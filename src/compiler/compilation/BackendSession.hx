@@ -131,6 +131,6 @@ interface BackendSession {
 	/** Packs lowered function bodies held by this session between builds (no-op for backends without packed bodies). */
 	function packLowered(scratch:compiler.core.Lz4Scratch):Void;
 
-	function retainedBytes():Int;
-	function wasm():Null<WasmBackendSession>;
+	/** Estimated retained bytes of the last build's module and live patch state, or null for a backend that is not Wasm's. */
+	function wasmRetainedBytes():Null<Int>;
 }

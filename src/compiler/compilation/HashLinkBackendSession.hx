@@ -69,7 +69,7 @@ class HashLinkBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return HashLink;
 
-	public function wasm():Null<WasmBackendSession>
+	public function wasmRetainedBytes():Null<Int>
 		return null;
 
 	/** Drops rebuildable caches on an archived retractable snapshot; retracted builds recompute them on demand. */
@@ -910,7 +910,6 @@ class HashLinkBackendSession implements BackendSession {
 		if (abi != null)
 			abi.places = found;
 	}
-	public function retainedBytes():Int return 0;
 }
 
 typedef HlSnapshotAnchorCache = {

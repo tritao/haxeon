@@ -140,9 +140,8 @@ class SessionMemoryReport {
 				estimatedBytes: backendBytes
 			});
 
-			var wasm = active.backend.wasm();
-			if (wasm != null) {
-				var wasmBytes = wasm.retainedBytes();
+			var wasmBytes = active.backend.wasmRetainedBytes();
+			if (wasmBytes != null) {
 				stores.push({
 					name: "state.backend.wasm",
 					memoryClass: Output,

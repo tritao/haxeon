@@ -28,7 +28,7 @@ class CBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return HashLinkC;
 
-	public function wasm():Null<WasmBackendSession>
+	public function wasmRetainedBytes():Null<Int>
 		return null;
 
 	public function readsEveryFunction():Bool
@@ -216,5 +216,4 @@ class CBackendSession implements BackendSession {
 	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
 			ir:compiler.ir.Ir.IrProgram):Void {}
 	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {}
-	public function retainedBytes():Int return 0;
 }

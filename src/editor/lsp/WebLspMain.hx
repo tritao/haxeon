@@ -6,13 +6,13 @@ import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmLinearBackend.Wasm32OnlyBackendRegistry;
-import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.SourceAnchor;
 import compiler.core.StdlibNames;
+import compiler.core.WasmHostFfi;
 import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
@@ -506,7 +506,7 @@ class WebLspMain {
 			interfaces.push({path: hostHxi, text: DiskFiles.readText(hostHxi)});
 		if (DiskFiles.exists(hostMap))
 			projections.push({path: hostMap, text: DiskFiles.readText(hostMap)});
-		for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
+		for (file in WasmHostFfi.hostInterfaceFiles()) {
 			var full = Paths.join([stdlibPath, "runtime/wasm/" + file]);
 			if (!DiskFiles.exists(full))
 				continue;

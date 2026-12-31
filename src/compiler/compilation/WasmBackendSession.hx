@@ -56,11 +56,8 @@ class WasmBackendSession implements BackendSession {
 	public function backendTarget():BackendTarget
 		return target;
 
-	public function wasm():Null<WasmBackendSession>
-		return this;
-
 	/** Estimated retained bytes held by the last Wasm build and live patch state (`SessionMemoryReport`). */
-	public function retainedBytes():Int {
+	public function wasmRetainedBytes():Null<Int> {
 		var bytes = lastBytes == null ? 0 : lastBytes.length;
 		if (patchState != null)
 			bytes += 1024;

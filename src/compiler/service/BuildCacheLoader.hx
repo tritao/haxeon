@@ -1,11 +1,11 @@
 package compiler.service;
 
 import compiler.backend.BackendTargets;
-import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
 import compiler.core.HostEnv;
 import compiler.core.Paths;
+import compiler.core.WasmHostFfi;
 import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.modules.CodeIdentityTable;
@@ -341,10 +341,9 @@ class BuildCacheLoader {
 	static function isWasmHostFfiPath(path:String):Bool {
 		var normalized = path.replace("\\", "/");
 		if (normalized.endsWith("runtime/wasm/HaxeonHost.hxi")
-			|| normalized.endsWith("runtime/wasm/HaxeonHost.hxmap")
-			|| WasmBuiltinRuntime.isBuiltinHostFfiPath(normalized))
+			|| normalized.endsWith("runtime/wasm/HaxeonHost.hxmap"))
 			return true;
-		for (file in WasmBuiltinRuntime.hostInterfaceFiles())
+		for (file in WasmHostFfi.hostInterfaceFiles())
 			if (normalized.endsWith("runtime/wasm/" + file))
 				return true;
 		return false;

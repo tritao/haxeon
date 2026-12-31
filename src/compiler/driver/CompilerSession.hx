@@ -9,7 +9,6 @@ import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlWriter;
-import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.compilation.BuildResults;
 import compiler.compilation.BuildResults.StoredBuild;
@@ -17,6 +16,7 @@ import compiler.compilation.SessionState;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
+import compiler.core.WasmHostFfi;
 import compiler.driver.CompilerRequest.CompileSessionMode;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
@@ -255,7 +255,7 @@ class CompilerSession {
 			case Wasm32 | WasmGc:
 				var interfaces = [Paths.join([stdlib, "runtime/wasm/HaxeonHost.hxi"])];
 				var projections = [Paths.join([stdlib, "runtime/wasm/HaxeonHost.hxmap"])];
-				for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
+				for (file in WasmHostFfi.hostInterfaceFiles()) {
 					var full = Paths.join([stdlib, "runtime/wasm/" + file]);
 					if (file.endsWith(".hxi"))
 						interfaces.push(full);

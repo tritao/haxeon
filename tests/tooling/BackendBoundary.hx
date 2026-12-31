@@ -68,12 +68,8 @@ class BackendBoundary {
 		"compiler.driver.SourceManifestLoader"
 	];
 
-	/**
-	 * The whole Wasm backend, which the language server still links: the backend interfaces (`compiler.compilation.BackendRegistry`,
-	 * `BackendSession`) name the concrete `WasmBackendSession`, and `compiler.service.BuildCacheLoader` imports `WasmBuiltinRuntime`.
-	 * Remove this once those are cut.
-	 */
-	static final LSP_DEBT_PACKAGES = ["compiler.backend.wasm."];
+	/** Whole guarded packages the language server still links. Empty: no code generator package may return to it. */
+	static final LSP_DEBT_PACKAGES:Array<String> = [];
 
 	public static function check():Void {
 		var buildModules:Array<String> = [], paths = ["src/editor/lsp/LspMain.hx"];

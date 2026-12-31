@@ -126,11 +126,9 @@ class AnalysisOnlyBackendSession implements BackendSession {
 			typed:compiler.types.TypedAst.TypedProgram):Array<compiler.ir.IrFunction>
 		return [];
 
-	public function retainedBytes():Int return 0;
-
 	public function packLowered(scratch:compiler.core.Lz4Scratch):Void {}
 
-	public function wasm():Null<WasmBackendSession> return null;
+	public function wasmRetainedBytes():Null<Int> return null;
 
 	public function captureLivePositions(context:CompilationContext, cached:Array<compiler.ir.IrFunction>,
 			ir:compiler.ir.Ir.IrProgram):Void {}
