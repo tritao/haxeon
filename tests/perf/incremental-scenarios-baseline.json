@@ -42,7 +42,7 @@
 			"why": "The C files whose content a one-file body edit of the program as C changes, added and removed ones too: the edited module's and build_id.c, which holds the build's id. Each one more is a file the C compiler compiles again on every edit, so there is no slack."
 		},
 		"hlc_body_edit_allocated_bytes": {
-			"value": 23694896,
+			"value": 22486344,
 			"tolerance": 0.03,
 			"why": "What the server allocates for that edit (its worker allocations), which emits the C of the whole program and writes what changed. Deterministic to about half a percent."
 		},
@@ -72,7 +72,7 @@
 			"why": "The build after a syntax error in a leaf module failed one, the error fixed with a small body change: it types what that body edit alone would. Deterministic."
 		},
 		"syntax_error_recovery_allocated_bytes": {
-			"value": 11008888,
+			"value": 9704616,
 			"tolerance": 0.04,
 			"why": "What the server allocates for that build, which a failed parse must not make dearer than a body edit."
 		},
@@ -82,7 +82,7 @@
 			"why": "As syntax_error_recovery_retyped_functions, after a type error, which fails the build in the middle of typing: the rolled back build must leave the other modules' results in place. Deterministic."
 		},
 		"error_recovery_allocated_bytes": {
-			"value": 30615152,
+			"value": 28355016,
 			"tolerance": 0.04,
 			"why": "What the server allocates for the build after the type error is fixed. It is about three times what the build after a syntax error allocates."
 		},

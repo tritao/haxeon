@@ -8,7 +8,7 @@
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
-			"value": 25,
+			"value": 16,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary."
 		},
@@ -28,9 +28,10 @@
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"peak_rss_bytes": {
-			"value": 720519168,
+			"value": 793276416,
 			"tolerance": 0.08,
-			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
+			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly.",
+			"raise_reason": "fd2cb59837 (#40) raised the one-shot phase trigger from 128 to 256 MB on purpose, for fewer instructions and pauses: 16 collections instead of 25 hold more garbage between them. The same tree at 128 MB measures 25 collections and 715714560 bytes."
 		},
 		"main_thread_instructions": {
 			"value": 150209354103,

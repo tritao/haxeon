@@ -17,10 +17,9 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"noop_allocated_bytes": {
-			"value": 1378752,
+			"value": 1344072,
 			"tolerance": 0.02,
-			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module.",
-			"raise_reason": "frozen inputs moved to 803056c76365: StringBuf was removed (738e9045c0), so the input pinned at 6e9b1673da no longer type-checks"
+			"why": "A no-op rebuild of a warm session: deterministic; it reads and compares the sources and reuses the module."
 		},
 		"noop_retyped_functions": {
 			"value": 0,
@@ -38,7 +37,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 96216072,
+			"value": 90100000,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
@@ -84,7 +83,7 @@
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 64111856,
+			"value": 58923536,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
 		},

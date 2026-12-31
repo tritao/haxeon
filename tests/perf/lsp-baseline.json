@@ -133,7 +133,7 @@
 			"raise_reason": "frozen inputs moved to 7c1181dbd285: the old input 803056c763 no longer type-checks: the UTF-16 String members and stdlib/compat are gone"
 		},
 		"lsp_ui_lsp_peak_rss_bytes": {
-			"value": 242532352,
+			"value": 206901248,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the delegated `LspMain` process on the VM while checking and editing the full app + haxeon-ui workspace."
 		},
