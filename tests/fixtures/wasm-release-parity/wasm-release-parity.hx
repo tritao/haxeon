@@ -144,7 +144,65 @@ function collections():String {
 	return parts.join(",") + " " + sorted.join("");
 }
 
+/** Remainders by powers of two, which release Wasm computes without dividing, of values no constant folds. */
+function remainders():String {
+	var out = "";
+	for (x in [0, 1, -1, 5, -5, 8, -8, 2147483647, -2147483647, -2147483647 - 1])
+		out += '${x % 2} ${x % -4} ${x % 1024} ${x % 1073741824} ${x % 2147483648};';
+	return out;
+}
+
+/** Reads a loop proves, and one past the length of an array whose storage still has room, which must throw. */
+function scans():String {
+	var cumulative = [0.25, 0.5, 0.75, 1.0], picks = "";
+	for (i in 0...9) {
+		var item = i / 8, pick = 0;
+		while (pick < cumulative.length - 1 && item >= cumulative[pick])
+			pick++;
+		picks += pick;
+	}
+	var values = [1, 2, 3, 4], index = 0;
+	try {
+		while (index < 4) {
+			picks += ' ${values[index]}';
+			values.pop();
+			index++;
+		}
+	} catch (error:Exception) {
+		picks += " past";
+	}
+	return picks;
+}
+
+/** Keys removed from and added to a map past its small form, over tombstones and compactions. */
+function churn():String {
+	var map = new Map<Int, Int>(), sum = 0, removed = 0;
+	for (i in 0...4000) {
+		map.set((i * 37) % 257, i);
+		if (map.remove((i * 91) % 257))
+			removed++;
+		sum += map.get((i * 13) % 257) ?? -1;
+	}
+	return '$sum $removed ${map.size()}';
+}
+
+/** Writes that split characters, which a Wasm host takes as text and so must be given whole. */
+function splitWrites():Void {
+	var bytes = std.bytes.Bytes.ofString("h\u00e9llo \u2713 \ud83d\ude00\n"), output = std.io.Stdio.stdout();
+	var offset = 0;
+	while (offset < bytes.length) {
+		var count = bytes.length - offset < 3 ? bytes.length - offset : 3;
+		output.write(bytes, offset, count).unwrap();
+		offset += count;
+	}
+	output.flush().unwrap();
+}
+
 function main():Int {
+	println(remainders());
+	println(scans());
+	println(churn());
+	splitWrites();
 	println(loops());
 	println(views());
 	println(closures());

@@ -88,22 +88,25 @@ class HashMap<K:Hashable, V> {
 		walk = null;
 	}
 
-	/** The position of `key`'s entry in a map with a table, `buckets`, or -1. */
-	inline function entryFor(buckets:Array<Int>, key:K):Int {
+	/** The bucket of `key`'s entry in a map with a table, `buckets`, or -1. */
+	inline function bucketFor(buckets:Array<Int>, key:K):Int {
 		var keys = keySlots;
 		if (keys == null) return -1;
 		var hash = bucketHash(Hashing.hash(key)), mask = this.mask;
 		// With `mask`'s bits set, a bucket whose entry's bucket hash has `hash`'s bits above them is `tag`.
 		var tag = hash | mask, at = hash & mask, bucket = buckets[at];
 		while (bucket != 0) {
-			if (bucket | mask == tag) {
-				var entry = (bucket & mask) - 1;
-				if (Hashing.keyEquals(keys[entry], key)) return entry;
-			}
+			if (bucket | mask == tag && Hashing.keyEquals(keys[(bucket & mask) - 1], key)) return at;
 			at = (at + 1) & mask;
 			bucket = buckets[at];
 		}
 		return -1;
+	}
+
+	/** The position of `key`'s entry in a map with a table, `buckets`, or -1. */
+	inline function entryFor(buckets:Array<Int>, key:K):Int {
+		var at = bucketFor(buckets, key);
+		return at < 0 ? -1 : (buckets[at] & mask) - 1;
 	}
 
 	/** The position of `key`'s entry in a map without a table, or -1. */
@@ -312,14 +315,12 @@ class HashMap<K:Hashable, V> {
 			if (entry < 0) return false;
 			mask &= ~(1 << entry);
 		} else {
-			entry = entryFor(buckets, key);
-			if (entry < 0) return false;
-			// The entry's bucket is the one on its hash's probe that holds its position.
-			var mask = this.mask, hashesAt = mask + 1, at = buckets[hashesAt + entry] & mask;
-			while (buckets[at] & mask != entry + 1)
-				at = (at + 1) & mask;
+			var at = bucketFor(buckets, key);
+			if (at < 0) return false;
+			var mask = this.mask;
+			entry = (buckets[at] & mask) - 1;
 			buckets[at] = mask;
-			buckets[hashesAt + entry] = 0;
+			buckets[mask + 1 + entry] = 0;
 		}
 		__array_clear_slot(keys, entry);
 		__array_clear_slot(values, entry);

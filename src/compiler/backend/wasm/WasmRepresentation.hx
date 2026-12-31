@@ -57,10 +57,11 @@ interface WasmAggregateRepresentation {
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction>;
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int, objectLocal:Int):Array<WasmInstruction>;
 	public function fieldSet(object:IrValue, fieldName:String, objectLocal:Int, valueLocal:Int):Array<WasmInstruction>;
-	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int,
-			indexLocal:Int):WasmLoweringResult;
+	/** `proven` is BCE's mark that the index is inside the array's length, so no length compare is needed. */
+	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int, indexLocal:Int,
+			proven:Bool):WasmLoweringResult;
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue, arrayLocal:Int, indexLocal:Int,
-			valueLocal:Int):WasmLoweringResult;
+			valueLocal:Int, proven:Bool):WasmLoweringResult;
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult;
 
 	/** Constructs a fresh mutable primitive array of `length` elements initialized from passive data segment `dataIndex`. */

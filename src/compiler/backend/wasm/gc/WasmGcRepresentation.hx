@@ -1885,13 +1885,13 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function fieldSet(object:IrValue, fieldName:String, objectLocal:Int, valueLocal:Int):Array<WasmInstruction>
 		return aggregates.fieldSet(object, fieldName, objectLocal, valueLocal);
 
-	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int,
-			indexLocal:Int):WasmLoweringResult
-		return aggregates.arrayGet(array, index, destination, arrayLocal, indexLocal);
+	public function arrayGet(array:IrValue, index:IrValue, destination:Int, arrayLocal:Int, indexLocal:Int,
+			proven:Bool):WasmLoweringResult
+		return aggregates.arrayGet(array, index, destination, arrayLocal, indexLocal, proven);
 
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue, arrayLocal:Int, indexLocal:Int,
-			valueLocal:Int):WasmLoweringResult
-		return aggregates.arraySet(array, index, value, arrayLocal, indexLocal, valueLocal);
+			valueLocal:Int, proven:Bool):WasmLoweringResult
+		return aggregates.arraySet(array, index, value, arrayLocal, indexLocal, valueLocal, proven);
 
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult
 		return aggregates.arraySize(array, destination, arrayLocal);
