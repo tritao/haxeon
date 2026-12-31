@@ -219,7 +219,9 @@ class TypedLint {
 			made.recordsLambdaTrailingValues = rule == "function-lambda";
 			languageService = made;
 		}
-		sources.flush(made);
+		// A lint types whole projects, so it takes the sources the workspace only registered too (`ProjectWorkspace`), which a
+		// plain flush leaves to an editor's demand loading.
+		sources.flushAll(made);
 		return made;
 	}
 

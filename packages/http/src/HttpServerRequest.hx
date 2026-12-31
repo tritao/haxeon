@@ -115,11 +115,11 @@ class HttpServerRequest {
 		// NativeKit already found the query delimiter. Its byte offset applies to the
 		// original bytes, including when a malformed target was decoded as Latin-1.
 		var size = view.get_path_size();
-		if (size == bytes.length)
+		if (size == bytes.length) {
 			path = target;
-		else if (target.byteLength() == bytes.length)
+		} else if (target.byteLength() == bytes.length) {
 			path = target.slice(target.startIndex(), target.utf8Bytes().textIndex(size));
-		else {
+		} else {
 			var mark = target.find("?");
 			path = mark == null ? target : target.slice(target.startIndex(), mark);
 		}
