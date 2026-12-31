@@ -66,6 +66,9 @@ class Theme {
 		tokens.warningSurface = rgba(0.96, 0.68, 0.14, light ? 0.18 : 0.20);
 		tokens.danger = light ? rgba(0.66, 0.10, 0.13) : rgba(0.98, 0.52, 0.53);
 		tokens.dangerSurface = rgba(0.84, 0.22, 0.22, light ? 0.14 : 0.20);
+		tokens.axisX = light ? rgba(0.80, 0.22, 0.22) : rgba(0.94, 0.40, 0.40);
+		tokens.axisY = light ? rgba(0.09, 0.49, 0.25) : rgba(0.26, 0.76, 0.46);
+		tokens.axisZ = light ? rgba(0.16, 0.42, 0.82) : rgba(0.35, 0.64, 0.96);
 		tokens.overlayBackdrop = rgba(0.0, 0.0, 0.0, 0.54);
 		tokens.tooltipBackground = light ? rgba(0.13, 0.17, 0.23) : rgba(0.08, 0.09, 0.11);
 		tokens.selectionPopupShadow = rgba(0.0, 0.0, 0.0, light ? 0.20 : 0.42);

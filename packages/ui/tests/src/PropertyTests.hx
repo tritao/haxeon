@@ -310,11 +310,84 @@ class PropertyTests {
 		check(!leadingBorderLeaked, "Leading axis chip inside TextField does not inherit parent border");
 	}
 
+	public static function checkAutoLabelWidthAndTokens():Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		defer ui.dispose();
+
+		function findLabelWidth(descriptors:Array<PropertyDescriptor>, labelText:String,
+				labelWidth:Float):Float {
+			var root = ui.submit(new PropertyEditor(descriptors, labelWidth: labelWidth, showCategories: false),
+				new LayoutFrame(360.0, 160.0));
+			var found:Null<Float> = null;
+			root.walk(node -> {
+				var resolved = node.resolved;
+				if (found == null && node.text == labelText && resolved != null) {
+					found = resolved.width;
+				}
+			});
+			if (found == null) throw Exception('Label "$labelText" was not rendered');
+			return found;
+		}
+
+		var shortDesc = [
+			new PropertyDescriptor("mass", "Mass", PropertyType.Float, () -> PropertyValue.Float(1.0),
+				(_, _) -> {}, new PropertyDescriptorOptions {unit = "kg"})
+		];
+		var shortW = findLabelWidth(shortDesc, "Mass", PropertyEditor.AutoLabelWidth);
+		check(shortW >= PropertyEditor.MinAutoLabelWidth && shortW <= 82.0,
+			'Short auto-sized label stays tight (got $shortW)');
+
+		var longDesc = [
+			new PropertyDescriptor("inner_bend_radius", "Inner bend radius", PropertyType.Float,
+				() -> PropertyValue.Float(0.002), (_, _) -> {}, new PropertyDescriptorOptions {unit = "mm"})
+		];
+		var longW = findLabelWidth(longDesc, "Inner bend radius", PropertyEditor.AutoLabelWidth);
+		check(longW > shortW && longW <= PropertyEditor.MaxAutoLabelWidth,
+			'Long auto-sized label grows to fit single line (short=$shortW, long=$longW)');
+
+		var explicitW = findLabelWidth(longDesc, "Inner bend radius", 52.0);
+		check(Math.abs(explicitW - 52.0) < 1.0,
+			'Explicit narrow labelWidth is still honored (got $explicitW)');
+
+		for (theme in [haxeon.ui.theme.Theme.light(), haxeon.ui.theme.Theme.dark()]) {
+			var t = theme.tokens;
+			check(haxeon.ui.theme.Theme.contrastRatio(t.axisX, t.surface) >= 3.0
+				&& haxeon.ui.theme.Theme.contrastRatio(t.axisY, t.surface) >= 3.0
+				&& haxeon.ui.theme.Theme.contrastRatio(t.axisZ, t.surface) >= 3.0,
+				"Semantic axis tokens maintain >= 3:1 contrast on theme surface");
+		}
+
+		var regularCaps = ui.submit(new haxeon.ui.widgets.commands.ShortcutKeycaps("Ctrl+K", false, false),
+			new LayoutFrame(200.0, 40.0));
+		var compactCaps = ui.submit(new haxeon.ui.widgets.commands.ShortcutKeycaps("Ctrl+K", false, true),
+			new LayoutFrame(200.0, 40.0));
+		function firstCapHeight(root:RenderNode):Float {
+			var h = 0.0;
+			root.walk(node -> {
+				var parentResolved = node.parent?.resolved;
+				if (h == 0.0 && node.resolved != null && node.text == "Ctrl" && parentResolved != null) {
+					h = parentResolved.height;
+				}
+			});
+			return h;
+		}
+		var regH = firstCapHeight(regularCaps);
+		var cmpH = firstCapHeight(compactCaps);
+		check(regH == 24.0 && cmpH == 18.0,
+			'Compact ShortcutKeycaps renders slimmer caps (regular=$regH, compact=$cmpH)');
+	}
+
 }
 
 #if !wasm
 @:test function inlineVectorGroups():Void
 	PropertyTests.checkInlineVectorGroups();
+
+@:test function autoLabelWidthAndTokens():Void
+	PropertyTests.checkAutoLabelWidthAndTokens();
 #end
 
 @:test function asynchronousBindingAndHistory():Void

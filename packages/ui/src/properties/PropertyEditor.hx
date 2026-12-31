@@ -45,6 +45,7 @@ import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.theme.TextRole;
@@ -131,7 +132,14 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** Whether the rows take input. */
 	public final enabled:Bool;
 
-	/** The label column's width, in logical pixels. A control with too little room beside it goes below its label. */
+	/** Sentinel `labelWidth` that auto-sizes the label column from the widest visible single-line row label. */
+	public static inline final AutoLabelWidth:Float = 0.0;
+	/** Minimum width used when auto-sizing row labels. */
+	public static inline final MinAutoLabelWidth:Float = 72.0;
+	/** Maximum width used when auto-sizing row labels. */
+	public static inline final MaxAutoLabelWidth:Float = 160.0;
+
+	/** The label column's width, in logical pixels. Values `<= 0` auto-size from the widest visible row label. */
 	public final labelWidth:Float;
 
 	/** Whether labels sit above their controls rather than beside them, for narrow panes. */
@@ -199,7 +207,25 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		var state = rowsOf(own);
 		var children:Array<Keyed> = [];
 		var categoryKeys:Map<String, Bool> = Map();
+		var singleRows:Array<PropertyDescriptor> = [];
 		var index = 0;
+		while (index < descriptors.length) {
+			var descriptor = descriptors[index].value;
+			if (isInlineGroupCandidate(descriptor) && descriptor.inlineGroup != null
+				&& !descriptor.inlineGroup.isEmpty()) {
+				var groupEnd = inlineGroupEnd(descriptors, index);
+				if (groupEnd - index >= 2) {
+					index = groupEnd;
+					continue;
+				}
+			}
+			singleRows.push(descriptor);
+			index++;
+		}
+		var effectiveLabelWidth = (labelWidth <= 0.0 && !stackedRows)
+			? measureLabelWidth(singleRows, context)
+			: labelWidth;
+		index = 0;
 		while (index < descriptors.length) {
 			var descriptor = descriptors[index].value;
 			var category = descriptor.category;
@@ -209,30 +235,102 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			}
 			var groupName = descriptor.inlineGroup;
 			if (groupName != null && !groupName.isEmpty() && isInlineGroupCandidate(descriptor)) {
-				var members:Array<PropertyDescriptor> = [descriptor];
-				var next = index + 1;
-				while (next < descriptors.length) {
-					var candidate = descriptors[next].value;
-					if (candidate.inlineGroup == groupName && candidate.category == category
-						&& isInlineGroupCandidate(candidate)) {
-						members.push(candidate);
-						next++;
-					} else {
-						break;
-					}
-				}
-				if (members.length >= 2) {
+				var groupEnd = inlineGroupEnd(descriptors, index);
+				if (groupEnd - index >= 2) {
+					var members:Array<PropertyDescriptor> = [
+						for (memberIdx in index...groupEnd) descriptors[memberIdx].value
+					];
 					children.push(Keyed("group:" + groupName + ":" + descriptor.id,
 						PropertyEditorInlineGroup(this, state, groupName, members)));
-					index = next;
+					index = groupEnd;
 					continue;
 				}
 			}
 			// Each build describes the rows with the current options; a row whose inputs are unchanged keeps its body.
-			children.push(Keyed("property:" + descriptor.id, PropertyEditorRow(this, state, descriptor)));
+			children.push(Keyed("property:" + descriptor.id,
+				PropertyEditorRow(this, state, descriptor, effectiveLabelWidth)));
 			index++;
 		}
 		return Column(children, style).build(context);
+	}
+
+	static function inlineGroupEnd(list:Array<Shared<PropertyDescriptor>>, start:Int):Int {
+		var head = list[start].value;
+		var groupName = head.inlineGroup;
+		var category = head.category;
+		var next = start + 1;
+		while (next < list.length) {
+			var candidate = list[next].value;
+			if (candidate.inlineGroup == groupName && candidate.category == category
+				&& isInlineGroupCandidate(candidate)) {
+				next++;
+			} else {
+				break;
+			}
+		}
+		return next;
+	}
+
+	static function inlineDescriptorGroupEnd(list:Array<PropertyDescriptor>, start:Int):Int {
+		var head = list[start];
+		var groupName = head.inlineGroup;
+		var category = head.category;
+		var next = start + 1;
+		while (next < list.length) {
+			var candidate = list[next];
+			if (candidate.inlineGroup == groupName && candidate.category == category
+				&& isInlineGroupCandidate(candidate)) {
+				next++;
+			} else {
+				break;
+			}
+		}
+		return next;
+	}
+
+	/**
+	 * Measures the widest single-line row label among `descriptors` (skipping inline-grouped vector rows),
+	 * clamped to `[MinAutoLabelWidth, MaxAutoLabelWidth]`.
+	 */
+	@:allow(haxeon.ui.properties)
+	static function measureLabelWidth(descriptors:Array<PropertyDescriptor>, context:BuildContext):Float {
+		var fonts = context.fonts;
+		var textStyle:Null<haxeon.ui.TextStyle> = null;
+		var paragraphStyle:Null<haxeon.ui.ParagraphStyle> = null;
+		if (fonts != null) {
+			var computed = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
+			textStyle = computed.textStyle();
+			paragraphStyle = computed.paragraphStyle().withWrap(TextWrap.None);
+		}
+		var maxWidth = 0.0;
+		var index = 0;
+		while (index < descriptors.length) {
+			var descriptor = descriptors[index];
+			if (isInlineGroupCandidate(descriptor) && descriptor.inlineGroup != null
+				&& !descriptor.inlineGroup.isEmpty()) {
+				var groupEnd = inlineDescriptorGroupEnd(descriptors, index);
+				if (groupEnd - index >= 2) {
+					index = groupEnd;
+					continue;
+				}
+			}
+			var label = hasInlineUnit(descriptor) ? descriptor.label : accessibleName(descriptor);
+			if (!label.isEmpty()) {
+				var measured = if (fonts != null && textStyle != null && paragraphStyle != null) {
+					var layout = TextLayout.create(fonts, label, 10000.0, textStyle, paragraphStyle);
+					var w = layout.measure().width;
+					layout.dispose();
+					w;
+				} else {
+					label.codePointCount() * 7.5;
+				};
+				if (measured > maxWidth) maxWidth = measured;
+			}
+			index++;
+		}
+		if (maxWidth <= 0.0) return MinAutoLabelWidth;
+		// Add a small buffer for subpixel rounding and glyph overhang.
+		return (maxWidth + 4.0).ceil().clamp(MinAutoLabelWidth, MaxAutoLabelWidth);
 	}
 
 	static inline function isInlineGroupCandidate(descriptor:PropertyDescriptor):Bool
@@ -477,7 +575,10 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		return Row([
 			Keyed("pip", Box(LayoutAxis.fixed(3.0), LayoutAxis.fixed(13.0), pipColor, 1.5)),
 			Keyed("axis", labelView)
-		], LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center});
+		], LayoutStyle {
+			childGap = 4.0,
+			childAlignY = LayoutAlignmentY.Center
+		});
 	}
 
 	static function axisTextColor(axis:String, tokens:ThemeTokens):Color {
@@ -491,9 +592,9 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 
 	static function axisPipColor(axis:String, tokens:ThemeTokens):Color {
 		return switch axis.toUpperCase() {
-			case "X" | "W" | "R": Color.rgba(0.86, 0.29, 0.29, 1.0);
-			case "Y" | "H" | "G": Color.rgba(0.18, 0.67, 0.39, 1.0);
-			case "Z" | "D" | "B": Color.rgba(0.24, 0.52, 0.94, 1.0);
+			case "X" | "W" | "R": tokens.axisX;
+			case "Y" | "H" | "G": tokens.axisY;
+			case "Z" | "D" | "B": tokens.axisZ;
 			default: tokens.borderStrong;
 		};
 	}
@@ -703,7 +804,7 @@ private struct PropertyEditorInlineGroup implements Component implements Equatab
 			if (error != null) {
 				errors.push(Keyed("error:" + descriptor.id,
 					Text(descriptor.label + ": " + error, LayoutStyle {width = LayoutAxis.grow()}, tokens.danger,
-						null, TextRole.Caption)));
+					null, TextRole.Caption)));
 			}
 		}
 		var rows:Array<Keyed> = [
@@ -724,7 +825,7 @@ private struct PropertyEditorRow implements Component implements Equatable {
 	public static final Kind = StyleType("property-editor-row");
 
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
-			final descriptor:PropertyDescriptor) {}
+			final descriptor:PropertyDescriptor, final labelWidth:Float) {}
 
 	public function kind():StyleType
 		return Kind;
@@ -735,13 +836,13 @@ private struct PropertyEditorRow implements Component implements Equatable {
 	 */
 	public function equals(other:PropertyEditorRow):Bool {
 		return state == other.state && descriptor == other.descriptor && owner.registry == other.owner.registry
-			&& owner.enabled == other.owner.enabled && owner.labelWidth == other.owner.labelWidth
+			&& owner.enabled == other.owner.enabled && labelWidth == other.labelWidth
 			&& owner.stackedRows == other.owner.stackedRows && owner.searchQuery == other.owner.searchQuery;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
 		var value = descriptor.readValue();
-		return PropertyEditorRowContent(owner, state, descriptor, value).buildWithId(context,
+		return PropertyEditorRowContent(owner, state, descriptor, value, labelWidth).buildWithId(context,
 			context.rootId("property-row-root"));
 	}
 
@@ -813,7 +914,8 @@ private class PropertyEditorRowContent {
 
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
 			final descriptor:PropertyDescriptor,
-			final value:PropertyValue) {}
+			final value:PropertyValue,
+			final resolvedLabelWidth:Float) {}
 
 	function buildRoot(context:BuildContext, id:Null<NodeId>, children:Array<Keyed>,
 			style:LayoutStyle):RenderNode {
@@ -830,7 +932,7 @@ private class PropertyEditorRowContent {
 	public function buildWithId(context:BuildContext, id:Null<NodeId>):RenderNode {
 		var observed = context.buildProbe != null;
 		var started = observed ? PlatformClock.now() : 0.0;
-		var labelStyle = state.labelStyle(owner.labelWidth, owner.stackedRows);
+		var labelStyle = state.labelStyle(resolvedLabelWidth, owner.stackedRows);
 		var custom = switch descriptor.type {
 			case Custom(_):
 				true;

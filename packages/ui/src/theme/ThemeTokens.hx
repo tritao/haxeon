@@ -95,6 +95,15 @@ class ThemeTokens implements Observable {
 	/** Soft tinted fill behind error and conflict badges. */
 	public var dangerSurface:Color;
 
+	/** Semantic X-axis (and width/red channel) indicator pip color for coordinate vectors. */
+	public var axisX:Color;
+
+	/** Semantic Y-axis (and height/green channel) indicator pip color for coordinate vectors. */
+	public var axisY:Color;
+
+	/** Semantic Z-axis (and depth/blue channel) indicator pip color for coordinate vectors. */
+	public var axisZ:Color;
+
 	/** The dimming behind modal overlays. */
 	public var overlayBackdrop:Color;
 
@@ -220,6 +229,9 @@ class ThemeTokens implements Observable {
 		warningSurface = Color.rgba(0.96, 0.68, 0.14, 0.20);
 		danger = Color.rgba(0.98, 0.52, 0.53, 1.0);
 		dangerSurface = Color.rgba(0.84, 0.22, 0.22, 0.20);
+		axisX = Color.rgba(0.94, 0.40, 0.40, 1.0);
+		axisY = Color.rgba(0.26, 0.76, 0.46, 1.0);
+		axisZ = Color.rgba(0.35, 0.64, 0.96, 1.0);
 		overlayBackdrop = Color.rgba(0.0, 0.0, 0.0, 0.48);
 		tooltipBackground = Color.rgba(0.08, 0.09, 0.11, 0.96);
 		selectionPopupShadow = Color.rgba(0.0, 0.0, 0.0, 0.36);

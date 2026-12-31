@@ -135,7 +135,7 @@ typedef SchemaInspectorRenderOptions = {
 	/** Whether the rows take edits, true by default. */
 	?enabled:Bool,
 
-	/** The width of the column of labels: 112 pixels by default. */
+	/** The width of the column of labels; auto-sized from visible labels when omitted or `<= 0`. */
 	?labelWidth:Float,
 
 	/** Whether it scrolls its rows itself, true by default. */
@@ -324,7 +324,7 @@ class HxonSchemaInspector {
 		final inspectorStyle = options?.style ?? LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return PropertyInspector(descriptors, inspectorStyle, null, sections, options?.controller,
 			options?.label ?? "HXON properties", enabled: options?.enabled ?? true,
-			labelWidth: options?.labelWidth ?? 112.0, scrollable: options?.scrollable ?? true);
+			labelWidth: options?.labelWidth ?? 0.0, scrollable: options?.scrollable ?? true);
 	}
 
 	/**

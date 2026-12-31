@@ -21,16 +21,17 @@ import std.regex.Regex;
 struct ShortcutKeycaps implements View implements Equatable {
 	static final whitespacePattern = Regex.compile("\\s+").unwrap();
 
-	/** Shows `shortcut` as keycaps, in the selected row's colors when `selected`. */
-	public function new(final shortcut:String, final selected:Bool = false) {}
+	/** Shows `shortcut` as keycaps, in the selected row's colors when `selected`, or slimmer when `compact`. */
+	public function new(final shortcut:String, final selected:Bool = false, final compact:Bool = false) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var children:Array<Keyed> = [];
 		var color = selected ? context.theme.tokens.textOnAccent : context.theme.tokens.textSecondary;
+		var sepSize = compact ? Length.rem(0.625) : Length.rem(0.6875);
 		for (alternative in shortcut.split(",")) {
 			if (children.length > 0) {
 				children.push(Keyed("or-" + children.length,
-					Text("or", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
+					Text("or", null, color, TextStyleOverride.text(sepSize))));
 			}
 			var chords = whitespacePattern.split(alternative.trim());
 			for (chord in chords) {
@@ -46,15 +47,21 @@ struct ShortcutKeycaps implements View implements Equatable {
 					if (key.isEmpty()) continue;
 					if (caps.length > 0) {
 						caps.push(Keyed("plus-" + caps.length,
-							Text("+", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
+							Text("+", null, color, TextStyleOverride.text(sepSize))));
 					}
-					caps.push(Keyed("key-" + caps.length, ShortcutKeycap(key, selected)));
+					caps.push(Keyed("key-" + caps.length, ShortcutKeycap(key, selected, compact)));
 				}
-				var chordStyle = LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
+				var chordStyle = LayoutStyle {
+					childGap = compact ? 3.0 : 4.0,
+					childAlignY = LayoutAlignmentY.Center
+				};
 				children.push(Keyed("chord-" + children.length, Row(caps, chordStyle)));
 			}
 		}
-		var style = LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
+		var style = LayoutStyle {
+			childGap = compact ? 6.0 : 10.0,
+			childAlignY = LayoutAlignmentY.Center
+		};
 		var modifier = RootModifier {
 			semantics = haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
 				shortcut),
@@ -65,14 +72,15 @@ struct ShortcutKeycaps implements View implements Equatable {
 }
 
 private struct ShortcutKeycap implements View implements Equatable {
-	public function new(final label:String, final selected:Bool) {}
+	public function new(final label:String, final selected:Bool, final compact:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
+		var capHeight = compact ? 18.0 : 24.0;
 		var style = LayoutStyle {
-			width = LayoutAxis.fit(24.0),
-			height = LayoutAxis.fixed(24.0),
-			padding = Insets(5.0, 0.0, 5.0, 0.0)
+			width = LayoutAxis.fit(capHeight),
+			height = LayoutAxis.fixed(capHeight),
+			padding = Insets(compact ? 4.5 : 5.0, 0.0, compact ? 4.5 : 5.0, 0.0)
 		};
 		// A Row distributes spare horizontal space through childDistribution.
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
@@ -80,7 +88,7 @@ private struct ShortcutKeycap implements View implements Equatable {
 		var base = selected ? tokens.accent : tokens.surface;
 		var ink = selected ? tokens.textOnAccent : tokens.textPrimary;
 		style.background = blend(base, ink, selected ? 0.12 : 0.04);
-		style.radius = CornerRadii.all(4.0);
+		style.radius = CornerRadii.all(compact ? 3.5 : 4.0);
 		var arrow:Null<haxeon.ui.icons.IconName> = switch label.toLowerCase() {
 			case "up", "uparrow":
 				haxeon.ui.icons.IconName.ArrowUp;
@@ -94,14 +102,16 @@ private struct ShortcutKeycap implements View implements Equatable {
 				null;
 		};
 		var foreground = selected ? tokens.textOnAccent : tokens.textSecondary;
+		var textSize = compact ? Length.rem(0.6875) : Length.rem(0.75);
+		var lineHeight = compact ? Length.rem(0.875) : Length.rem(1.0);
 		var content:View = arrow == null ? Text(label,
 			null,
 			foreground,
-			TextStyleOverride(null, Length.rem(0.75), null, null, null, haxeon.ui.TextStyle.TextWrap.None,
+			TextStyleOverride(null, textSize, null, null, null, haxeon.ui.TextStyle.TextWrap.None,
 			haxeon.ui.TextStyle.TextAlignment.Center,
-			Length.rem(1.0)))
+			lineHeight))
 			: haxeon.ui.widgets.Icon(arrow,
-			Length.rem(0.875),
+			compact ? Length.rem(0.75) : Length.rem(0.875),
 			foreground);
 		var surfaceStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -113,14 +123,16 @@ private struct ShortcutKeycap implements View implements Equatable {
 			surfaceStyle);
 		surface.hitTestSelf = false;
 		var border = blend(base, ink, selected ? 0.35 : 0.20);
+		var cornerRadius = compact ? 3.0 : 3.5;
+		var lipInset = compact ? 3.0 : 4.0;
 		surface.onPaint((canvas, geometry) -> {
 			if (geometry.width <= 2 || geometry.height <= 3) return;
 			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().roundRect(0.5, 0.5, geometry.width - 1,
-				geometry.height - 1, 3.5).build(),
+				geometry.height - 1, cornerRadius).build(),
 				border,
 				1.0);
-			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().moveTo(4,
-				geometry.height - 1.5).lineTo(geometry.width - 4, geometry.height - 1.5).build(),
+			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().moveTo(lipInset,
+				geometry.height - 1.5).lineTo(geometry.width - lipInset, geometry.height - 1.5).build(),
 				border,
 				1.0);
 		});

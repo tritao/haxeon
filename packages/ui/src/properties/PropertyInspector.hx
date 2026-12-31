@@ -76,7 +76,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	/** Whether the rows take input. */
 	public final enabled:Bool;
 
-	/** The label column's width, in logical pixels. */
+	/** The label column's width, in logical pixels. Values `<= 0` auto-size from the widest visible row label. */
 	public final labelWidth:Float;
 
 	/** Whether labels sit above their controls rather than beside them, for narrow panes. */
@@ -175,6 +175,16 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 		var started = observed ? PlatformClock.now() : 0.0;
 		var state = mount.controllerOf(this);
 		var result = {var children: Array<Keyed> = [];
+		var effectiveLabelWidth = labelWidth;
+		if (labelWidth <= 0.0 && !stackedRows) {
+			var expandedDescriptors:Array<PropertyDescriptor> = [];
+			for (section in sections) {
+				if (state.isExpanded(section.id)) {
+					for (descriptor in section.descriptors) expandedDescriptors.push(descriptor);
+				}
+			}
+			effectiveLabelWidth = PropertyEditor.measureLabelWidth(expandedDescriptors, context);
+		}
 		for (section in sections) {
 			var expanded = state.isExpanded(section.id), id = section.id;
 			var header = PropertyInspectorSectionHeader(section.label, expanded, () -> {
@@ -183,7 +193,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 			children.push(Keyed("section:" + section.id + ":header", header));
 			if (expanded) {
 				children.push(Keyed("section:" + section.id + ":body",
-					PropertyEditor(section.descriptors, null, registry, enabled, labelWidth,
+					PropertyEditor(section.descriptors, null, registry, enabled, effectiveLabelWidth,
 					stackedRows, searchQuery, false, state.editState(section.id))));
 			}
 		}
