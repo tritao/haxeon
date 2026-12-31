@@ -354,9 +354,11 @@ class FrontendPrunePhase {
 				if (record != null && record.module == name)
 					facts.removeUnit(unit);
 			}
-			// A specialization dropped because nothing in the program asks for it changes for the units outside the program that
-			// still do: one that comes back unchanged is typed again, and asks for it again.
-			if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization && fn.physicalOwner == null
+			// A specialization or shared helper dropped because nothing in the program asks for it changes for the units outside
+			// the program that still do: one that comes back unchanged is typed again, and asks for it again. An analysis that
+			// leaves a body untyped does not see what that body reaches, so a kept library function can still call one.
+			if ((fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization && fn.physicalOwner == null
+				|| ModuleFunctionEdges.shared(fn))
 				&& !typedByName.exists(cached) && !reached.has(cached)) {
 				var unit = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, cached);
 				if (unit >= 0)

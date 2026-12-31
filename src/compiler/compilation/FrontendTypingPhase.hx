@@ -177,10 +177,11 @@ class FrontendTypingPhase {
 				context.session == null && !context.options.checkReuse);
 			var lazyRestart = semanticAssembly.lazyRestart == true && !canReuseSemantic && !context.tolerateUnresolved;
 			var patchedSemantic = false, patchedHasExternChange = false;
-			// An editor's analysis keeps declarations as a build does while none of them has an unknown name to list again.
-			var keepsDeclarations = !context.tolerateUnresolved
-				|| (previousSemantic != null && previousSemantic.tolerated != null
-				&& !previousSemantic.toleratesInDeclarations() && context.state.moduleSetChanges.length == 0);
+			// An editor's analysis keeps declarations as a build does while none of them has an unknown name to list again. A build
+			// keeps none of an analysis that tolerates: patched ones tolerate too, and the build would accept bodies that fail.
+			var keepsDeclarations = !context.tolerateUnresolved ? previousSemantic == null
+				|| previousSemantic.tolerated == null : previousSemantic != null && previousSemantic.tolerated != null
+				&& !previousSemantic.toleratesInDeclarations() && context.state.moduleSetChanges.length == 0;
 			build.keepsDeclarations = keepsDeclarations;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {

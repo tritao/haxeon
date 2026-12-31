@@ -3,12 +3,19 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
 import compiler.query.NarrowColumn;
+import compiler.query.QueryStore.StoredQueries;
+import runtime.NumberText;
+import runtime.ValueText;
 
 /**
  * One warm edit after another in a session gives the bytes of a fresh build of the same sources. A body edit keeps what the
  * session knows of the functions it does not change (the on-demand assembly's functions, the values of the whole-program steps);
  * the edits after it change which functions are reached, a signature, what a closure and a generic call make, the names
  * modules see, fail to compile, and go back. Under `--check-reuse` each kept answer is also compared with one made anew.
+ *
+ * A second program puts what the warm paths keep in one session: generic specializations, struct equality helpers, interface
+ * dispatch, the doc comments a JSON Schema copies and the anchors of source snapshots, across failed builds, an editor analysis
+ * that parses closed modules as headers, and restarts from the query store.
  */
 class ServerBodyEditWarmMain {
 	static final MAIN =
@@ -75,6 +82,50 @@ class ServerBodyEditWarmMain {
 
 	static inline final BROKEN = "an edit that does not compile";
 
+	static inline final IDENTITY = "warm interaction matrix";
+
+	/** A struct with documented fields and its own equality, and enough documented types for the comments to be indexed. */
+	static function model():String {
+		var text =
+			"/** Where a robot stands. */\nstruct Point implements Equatable {\n\t/** Metres east. */\n\tpublic final x:Int;\n"
+			+ "\t/** Metres north. */\n\tpublic final y:Int;\n\tpublic function new(x:Int, y:Int) { this.x = x; this.y = y; }\n}\n",
+			fields = "",
+			values:Array<String> = [];
+		for (index in 0...10) {
+			text +=
+				'/** Tag number $index. */\nstruct Tag$index implements Equatable { public final n:Int; public function new(n:Int) this.n = n; }\n';
+			fields += '\t/** The tag $index. */\n\tpublic final tag$index:Tag$index;\n';
+			values.push('tag$index = new Tag$index($index);');
+		}
+		return text + "/** What a robot reports. */\nstruct Reading implements Equatable {\n\t/** Where it was. */\n"
+			+ "\tpublic final at:Point;\n\t/** What it saw. */\n\tpublic final label:Null<String>;\n" + fields
+			+ "\tpublic function new(at:Point, label:Null<String>) { this.at = at; this.label = label; "
+			+ values.join(" ") + " }\n}\n";
+	}
+
+	static final HOLDER = "class Holder<T> {\n\tfinal value:T;\n\tpublic function new(value:T) this.value = value;\n"
+		+ "\tpublic function get():T { return value; }\n}";
+
+	static final SHAPES =
+		"interface Measured { function measure():Int; }\n" + "class Square implements Measured {\n\tfinal side:Int;\n"
+		+ "\tpublic function new(side:Int) this.side = side;\n\tpublic function measure():Int { return side * side; }\n}";
+
+	static final CHECKS =
+		"import Model.Point;\nimport Model.Reading;\nclass Checks {\n\tpublic static function same(n:Int):Int {\n"
+		+ "\t\tvar left = new Reading(new Point(n, 2), 'a'), right = new Reading(new Point(n, 2), 'a');\n"
+		+ "\t\treturn left == right ? 1 : 0;\n\t}\n}";
+
+	static final SCHEMA = "import std.wire.JsonSchema;\nimport Model.Reading;\nclass Schema {\n"
+		+ "\tpublic static function size():Int { return JsonSchema.of<Reading>().toString().byteLength(); }\n}";
+
+	static final RUNNER = "import Model.Point;\nimport Shapes.Measured;\nimport Shapes.Square;\nclass Runner {\n"
+		+ "\tpublic static function run(seed:Int):Int {\n\t\tvar shape:Measured = new Square(seed);\n"
+		+ "\t\tvar held = new Holder<Int>(shape.measure());\n\t\tvar name = new Holder<String>('s' + seed);\n"
+		+ "\t\treturn held.get() + name.get().byteLength() + Checks.same(seed) + Schema.size();\n\t}\n}";
+
+	static final ENTRY =
+		"class Main { static function main():Int { var total = 0; for (i in 0...3) total += Runner.run(i); return total; } }";
+
 	static function main():Void {
 		columns();
 		var failures:Array<String> = [];
@@ -113,9 +164,276 @@ class ServerBodyEditWarmMain {
 					failures.push('$label: $error');
 			}
 		}
+		for (check in [false, true]) {
+			interactions(check, failures);
+			buildsAfterAnalysis(check, failures);
+			keepsHelpersAfterAnalysis(check, failures);
+		}
 		if (failures.length > 0)
 			throw failures.join("\n");
 		println("OK");
+	}
+
+	static function interactions(check:Bool, failures:Array<String>):Void {
+		var files = [
+			"Main.hx" => ENTRY,
+			"Model.hx" => model(),
+			"Holder.hx" => HOLDER,
+			"Shapes.hx" => SHAPES,
+			"Checks.hx" => CHECKS,
+			"Schema.hx" => SCHEMA,
+			"Runner.hx" => RUNNER
+		],
+			session = compilerOf(files, check);
+
+		function label(name:String):String
+			return 'interactions, $name' + (check ? ", checked" : "");
+
+		function change(path:String, from:String, to:String):Void {
+			var text = files.get(path);
+			if (text == null || !text.contains(from))
+				throw label('$path does not contain "$from"');
+			var next = text.replace(from, to);
+			files.set(path, next);
+			session.update(path, next);
+		}
+
+		// The session's build of `files`, which must have a fresh compiler's bytes; null when either build fails.
+		function build(name:String):Null<compiler.Compiler.CompileResult> {
+			try {
+				var expected = compilerOf(files, false).compile("Main"), warm = session.compile("Main");
+				if (bytes(warm).compare(bytes(expected)) != 0)
+					failures.push(label(name) + ": the warm module differs from a fresh one");
+				return warm;
+			} catch (error:Dynamic) {
+				failures.push(label(name) + ": " + ValueText.of(error));
+				return null;
+			}
+		}
+
+		function fails(name:String):Void {
+			var failed = false;
+			try
+				session.compile("Main")
+			catch (error:Dynamic)
+				failed = true;
+			if (!failed)
+				failures.push(label(name) + ": compiled");
+		}
+
+		// A build of an edit that must reach the output, so that the step tests what it names.
+		function reaches(name:String,
+				previous:Null<compiler.Compiler.CompileResult>):Null<compiler.Compiler.CompileResult> {
+			var next = build(name);
+			if (previous != null && next != null && bytes(previous).compare(bytes(next)) == 0)
+				failures.push(label(name) + ": the edit left the module as it was");
+			return next;
+		}
+
+		var last = build("the first build");
+
+		// 1. Lines move above the structures and their equality helpers, then a comment changes alone.
+		change("Model.hx", "/** Where a robot stands. */\n", "\n\n/** Where a robot stands. */\n");
+		change("Checks.hx", "return left == right", "\n\t\treturn left == right");
+		change("Runner.hx", "var held", "\n\t\tvar held");
+		last = reaches("lines above the structures", last);
+		change("Model.hx", "Metres east.", "Metres west, by the door.");
+		last = reaches("a field's comment alone", last);
+		change("Model.hx", "Tag number 9.", "The last tag, described at more length.");
+		change("Schema.hx", "return JsonSchema", "var more = 1;\n\t\treturn more + JsonSchema");
+		last = reaches("a comment and the body that reads it", last);
+
+		// 2. A generic body, with specializations, equality helpers and interface calls that come and go.
+		change("Holder.hx", "{ return value; }", "{\n\t\tvar kept = value;\n\t\treturn kept;\n\t}");
+		last = reaches("a generic body", last);
+		change("Runner.hx", "return held.get()",
+			"var spot = new Holder<Point>(new Point(seed, 1));\n\t\tvar other:Measured = new Square(spot.get().x);\n"
+			+ "\t\treturn (spot.get() == new Point(seed, 1) ? other.measure() : 0) + held.get()");
+		last = reaches("a new specialization, equality and interface call", last);
+		change("Shapes.hx", "return side * side;", "var area = side * side;\n\t\treturn area;");
+		change("Holder.hx", "return kept;", "\n\t\treturn kept;");
+		last = reaches("an implementation and the generic body together", last);
+
+		// 3. Builds that fail, each with a good edit beside the bad one, which the next build must still take.
+		change("Shapes.hx", "return area;", "return area + 1;");
+		change("Holder.hx", "var kept = value;", "var kept:Int = missing;");
+		fails("a generic body that does not type");
+		change("Model.hx", "Metres north.", "Metres south.");
+		change("Checks.hx", "left == right", "left == ");
+		fails("a module that does not parse");
+
+		// 4. The errors taken back, then every body back to lines it had before.
+		change("Holder.hx", "var kept:Int = missing;", "var kept = value;");
+		change("Checks.hx", "left == ", "left != right");
+		last = reaches("the failures fixed", last);
+		change("Checks.hx", "left != right", "left == right");
+		change("Shapes.hx", "return area + 1;", "return area;");
+		change("Holder.hx", "return kept;", "return value;");
+		last = reaches("bodies taken back", last);
+
+		// 5. An editor analysis parses closed modules as headers; the full build after it reads their bodies again.
+		function analyzes(name:String, headers:Array<String>):Void {
+			try
+				session.analyze("Main", null, {
+					tolerateUnresolved: true,
+					indexedBodyModules: ["Main" => true],
+					bodyLoading: HeaderOnlyImports
+				})
+			catch (error:Dynamic)
+				failures.push(label(name) + ": " + ValueText.of(error));
+			for (module in headers) {
+				var state = session.modules.get(module);
+				if (state == null || !state.headerOnly)
+					failures.push(label(name) + ': $module was not left a header');
+			}
+		}
+		change("Shapes.hx", "var area = side * side;", "var area = side * side + 1;");
+		change("Holder.hx", "return value;", "var again = kept;\n\t\treturn again;");
+		change("Model.hx", "Metres south.", "Metres north again.");
+		change("Schema.hx", "var more = 1;", "\n\t\tvar more = 2;");
+		analyzes("an analysis of closed edits", ["Shapes", "Schema"]);
+		last = reaches("the build after the analysis", last);
+		change("Checks.hx", "return left == right", "var equal = left == right;\n\t\treturn equal");
+		analyzes("an analysis before an entry edit", ["Checks"]);
+		change("Main.hx", "var total = 0;", "var total = 1;");
+		last = reaches("an entry edit over the headers", last);
+		change("Runner.hx", "seed:Int", "seed:Int, step:Int = 1");
+		analyzes("an analysis of a new signature", []);
+		change("Runner.hx", "new Square(seed)", "new Square(seed + step)");
+		last = reaches("a signature and body after analysis", last);
+
+		// 6. A session restarted from the store goes on editing, as does one restarted from that one's second segment.
+		var segments = [save(session, true)];
+		function restarts(name:String):Void {
+			session = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
+			configure(session, check);
+			for (path => text in files)
+				session.update(path, text);
+			if (!session.storeLoaded)
+				failures.push(label(name) + ": the store did not load");
+			var result = build(name);
+			if (result != null && restored(result) == 0)
+				failures.push(label(name) + ": no module was restored");
+			last = result;
+		}
+		restarts("an unchanged restart");
+		change("Holder.hx", "var again = kept;", "\n\t\tvar again = kept;");
+		change("Model.hx", "Metres west, by the door.", "Metres east of the door.");
+		last = reaches("a body and comment after a restart", last);
+		segments.push(save(session, false));
+		restarts("a restart from two segments");
+		change("Shapes.hx", "var area = side * side + 1;", "\n\t\tvar area = side * side + 2;");
+		change("Checks.hx", "var equal", "\n\t\tvar equal");
+		last = reaches("bodies after the second restart", last);
+		change("Holder.hx", "return again;", "return missing;");
+		fails("a failure after the restart");
+		change("Holder.hx", "return missing;", "return value;");
+		reaches("fixed after the restart", last);
+	}
+
+	/**
+	 * A build after an editor's analysis that parsed a closed module as a header rejects what a fresh build rejects: the purity
+	 * found over the skipped body is found again over the whole one, and the build keeps none of the declarations of an analysis
+	 * that goes on past errors.
+	 */
+	static function buildsAfterAnalysis(check:Bool, failures:Array<String>):Void {
+		var holder = "class Holder { public var item:Null<String>; public function new() this.item = 'a'; }",
+			reads = "class Closed { public static function touch(h:Holder):Int { return 0; } }",
+			writes = "class Closed { public static function touch(h:Holder):Int { h.item = null; return 0; } }";
+		function entry(body:String):String
+			return "class Main { static function main():Int { var h = new Holder(); " + body + " } }";
+		var valid = entry("var a = Closed.touch(h); return (h.item == null ? 40 : 1) + a;");
+		for (broken in [
+			{
+				name: "a narrowing the edited callee ends",
+				body: "if (h.item != null) { Closed.touch(h); return h.item.byteLength(); } return 0;"
+			},
+			{name: "a type mismatch", body: "var text:String = Closed.touch(h); return 0;"},
+			{name: "an unknown name", body: "return Closed.touch(h) + missing;"}
+		]) {
+			var label = 'after an analysis, ${broken.name}' + (check ? ", checked" : ""),
+				files = ["Holder.hx" => holder, "Closed.hx" => reads, "Main.hx" => valid],
+				// Null safety is on here, unlike `compilerOf`'s: the narrowing is what it rejects.
+				session = new Compiler("stdlib");
+			session.options = new CompileOptions({checkReuse: check});
+			for (path => text in files)
+				session.update(path, text);
+			try {
+				session.compile("Main");
+				files.set("Closed.hx", writes);
+				session.update("Closed.hx", writes);
+				session.analyze("Main", null, {
+					tolerateUnresolved: true,
+					indexedBodyModules: ["Main" => true],
+					bodyLoading: HeaderOnlyImports
+				});
+				if (session.modules.get("Closed")?.headerOnly != true)
+					failures.push('$label: Closed was not left a header');
+				// The build of the valid program first: it is the fresh one's, with the callee's whole body.
+				if (broken.name == "a type mismatch"
+					&& bytes(session.compile("Main")).compare(bytes(fresh(files).compile("Main"))) != 0)
+					failures.push('$label: the valid build differs from a fresh one');
+				session.update("Main.hx", entry(broken.body));
+			} catch (error:Dynamic) {
+				failures.push('$label: ${ValueText.of(error)}');
+				continue;
+			}
+			try {
+				session.compile("Main");
+				failures.push('$label: compiled');
+			} catch (error:compiler.core.Diagnostic.CompileError) {} catch (error:Dynamic)
+				failures.push('$label: ${ValueText.of(error)}');
+		}
+	}
+
+	/**
+	 * A library function keeps the shared helper it calls (here `Result.unwrap` of `JsonSchema`'s parse) across an editor's
+	 * analysis that leaves the one body reaching it untyped.
+	 */
+	static function keepsHelpersAfterAnalysis(check:Bool, failures:Array<String>):Void {
+		var label = "a library helper after an analysis" + (check ? ", checked" : ""),
+			files = [
+				"Schema.hx"
+					=> "import std.wire.JsonSchema; struct Item { public final n:Int; public function new(n:Int) this.n = n; } "
+					+ "class Schema { public static function size():Int { return JsonSchema.of<Item>().toString().byteLength(); } }",
+				"Runner.hx" => "class Runner { public static function run(n:Int):Int { return n + Schema.size(); } }",
+				"Main.hx" => "class Main { static function main():Int { return Runner.run(1); } }"
+			],
+			session = compilerOf(files, check);
+		try {
+			session.compile("Main");
+			var edited = "class Runner { public static function run(n:Int):Int { return 1 + n + Schema.size(); } }";
+			files.set("Runner.hx", edited);
+			session.update("Runner.hx", edited);
+			session.analyze("Main", null, {
+				tolerateUnresolved: true,
+				indexedBodyModules: ["Main" => true],
+				bodyLoading: HeaderOnlyImports
+			});
+			if (bytes(session.compile("Main")).compare(bytes(compilerOf(files, false).compile("Main"))) != 0)
+				failures.push('$label: the warm module differs from a fresh one');
+		} catch (error:Dynamic)
+			failures.push('$label: ${ValueText.of(error)}');
+	}
+
+	static function fresh(files:Map<String, String>):Compiler {
+		var compiler = new Compiler("stdlib");
+		for (path => text in files)
+			compiler.update(path, text);
+		return compiler;
+	}
+
+	static function bytes(result:compiler.Compiler.CompileResult)
+		return result.artifact.hashLink().hashLinkBytes().toBytes();
+
+	static function save(compiler:Compiler, whole:Bool):std.bytes.Bytes {
+		compiler.state.storedModules.capture(compiler.state);
+		return compiler.state.queries.save(IDENTITY, whole).bytes();
+	}
+
+	static function restored(result:compiler.Compiler.CompileResult):Int {
+		var report = result.metrics.storedModulesRestored;
+		return report == null ? 0 : NumberText.parseIntPrefix(report.split(" ")[0]) ?? 0;
 	}
 
 	/** The scans by entry (`NarrowColumn.nextUsedBelow`, `nextUsedSet`) of columns held wide, narrow and in runs. */
@@ -153,13 +471,17 @@ class ServerBodyEditWarmMain {
 
 	static function compilerOf(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
+		configure(compiler, check);
+		for (path => text in files)
+			compiler.update(path, text);
+		return compiler;
+	}
+
+	static function configure(compiler:Compiler, check:Bool):Void {
 		compiler.options = new CompileOptions({
 			checkReuse: check,
 			nullSafety: [new NullSafetyRule("", Off)]
 		});
 		compiler.addSourceRoot("stdlib");
-		for (path => text in files)
-			compiler.update(path, text);
-		return compiler;
 	}
 }

@@ -788,6 +788,13 @@ class DeclarationPrints {
 	function sameEntry(id:Int, slot:Int, tag:Int):Void
 		record(id, slot, tag, digest.first, digest.second, digest.third, digest.fourth);
 
+	/** Takes back the entry recorded last. */
+	function dropEntry():Void {
+		keys.truncate(keys.length - 1);
+		tags.truncate(tags.length - 1);
+		lanes.truncate(lanes.length - 4);
+	}
+
 	function record(id:Int, slot:Int, tag:Int, first:Int, second:Int, third:Int, fourth:Int):Void {
 		keys.push(id * 4 + slot);
 		tags.push(tag);
@@ -1070,7 +1077,7 @@ class DeclarationPrints {
 				// A generic class's specialized constructor runs its instance initializers, whose IR names their columns.
 				var positions = decl.typeParameters.length > 0 && !field.isStatic ? PositionsCount.Offsets
 					: PositionsCount.Lines;
-				printOrWalk(id, field.span, positions, isInferredGenericInit ? OWNER_BODY : 0,
+				printOrWalk(id, field.span, positions, isInferredGenericInit ? OWNER_BODY : 0, false,
 					() -> canonical.expression(initializer, positions));
 				canonical.expression(initializer, PositionsCount.Ignored);
 				entry(id, UNPLACED, 0);
@@ -1154,7 +1161,7 @@ class DeclarationPrints {
 			&& fn.typeParameters.length > 0) ? PositionsCount.Offsets
 			: ((tag & OWNER_BODY) != 0 || isSpecialized(id) ? PositionsCount.RelativeOffsets : PositionsCount.Lines);
 		printOrWalk(id, fn.span, positions,
-			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0,
+			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0, fn.body.skipped,
 			() -> {
 				if (positions == PositionsCount.RelativeOffsets)
 					digest.int(fn.span.end - fn.span.start);
@@ -1165,7 +1172,7 @@ class DeclarationPrints {
 		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets
 			|| (members != null && members.exists(factName(id))))
 			printOrWalk(factId(FactAspect.OwnerBody, factName(id)), fn.span, PositionsCount.Ignored, tag,
-				() -> representationInputs(fn));
+				fn.body.skipped, () -> representationInputs(fn));
 	}
 
 	/** Whether body fact `id` is of an instance method of a generic class (`specializedMethods`). */
@@ -1195,9 +1202,13 @@ class DeclarationPrints {
 			canonical.representationType(type);
 	}
 
-	/** Reuse the canonical print when text, scope and the positions observed by this reader are unchanged. */
+	/**
+	 * Reuse the canonical print when text, scope and the positions observed by this reader are unchanged. A body the parse
+	 * skipped (`AstBody.skipped`) may take the print made of that text, but its walk sees an empty placeholder: that print keeps no
+	 * text, so the parse of the whole body walks it and moves the fact.
+	 */
 	function printOrWalk(id:Int, span:compiler.core.Source.SourceSpan, positions:PositionsCount, tag:Int,
-			walk:() -> Void):Void {
+			skipped:Bool, walk:() -> Void):Void {
 		var file = span.file;
 		if (!file.text.isEmpty()) {
 			digest.string(file.path);
@@ -1213,6 +1224,8 @@ class DeclarationPrints {
 					before.lanes[at + 3]);
 				return;
 			}
+			if (skipped)
+				dropEntry();
 		}
 		walk();
 		entry(id, FACT, tag);
