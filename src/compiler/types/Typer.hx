@@ -95,6 +95,9 @@ typedef TypingRequest = {
 	/** Return the lint facts by unit (`TypingSession.recordsUnitLintFacts`): a build that keeps a session keeps them with its modules. */
 	final ?unitLintFacts:Bool;
 
+	/** Whether the program's native type descriptors are written, as a build's are and an analysis's are not; true if not given. */
+	final ?emitsDescriptors:Bool;
+
 	/**
 	 * The syntax errors of the modules typed as the parser repaired them (`ModuleState.syntaxRepairs`): the typing fails with them
 	 * first, as with a failed body's, once the bodies are typed.
@@ -123,6 +126,7 @@ class Typer {
 			request.lambdaTrailingValues == true, request.everyMember == true);
 		typer.setupAgain = request.setupAgain == true;
 		typer.leavesReachedBodies = request.leavesReachedBodies == true;
+		typer.emitsDescriptors = request.emitsDescriptors != false;
 		return typer.typeProgramMeasured(semantic,
 			request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,

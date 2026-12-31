@@ -3,7 +3,6 @@ package compiler.types;
 import runtime.ValueText;
 import std.bytes.Bytes;
 import std.crypto.Sha256;
-import std.text.Format;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 
@@ -247,11 +246,7 @@ class NativeTypeDescriptor {
 		appendAnnotationValues(canonical, annotationValues);
 		appendNodes(canonical, fields);
 		appendNodes(canonical, arguments);
-		var digest = Sha256.digest(Bytes.ofString(canonical.toString())),
-			result = new StringBuilder();
-		for (index in 0...digest.length)
-			result.append(Format.hex(digest.get(index), 2).toUpperCase());
-		return result.toString().toLowerCase();
+		return Sha256.digest(Bytes.ofString(canonical.toString())).toHex();
 	}
 
 	static function appendNodes(buffer:StringBuilder, nodes:Array<NativeTypeDescriptorField>):Void {
@@ -366,7 +361,7 @@ class NativeTypeDescriptor {
 	static function append(buffer:StringBuilder, value:String):Void {
 		// Each part is prefixed with its size in UTF-8 bytes, as std.wire.MessagePackSchema reads it: the same on every
 		// target, where a string's length need not be.
-		buffer.append('${Bytes.ofString(value).length}');
+		buffer.append('${value.byteLength()}');
 		buffer.append(":");
 		buffer.append(value);
 	}

@@ -30,6 +30,8 @@ private typedef DeclarationPlace = {
  */
 class DeclarationComments {
 	final places:Map<String, DeclarationPlace> = [];
+	/** `DeclarationPlace.members` of the types looked in, made once: a type is asked for each of its members. */
+	final memberPlaces:Map<String, Map<String, MemberPlace>> = [];
 	final scanned:runtime.ObjectMap<SourceFile, Array<DocumentationComment>> = new runtime.ObjectMap();
 
 	public function new(written:AstProgram) {
@@ -78,8 +80,13 @@ class DeclarationComments {
 	/** The doc comment of `member` (a field, constructor or method) of the type `owner`, which the program holds at `span`. */
 	public function ofMember(owner:String, member:String, span:SourceSpan,
 			metadata:Null<Array<AstMetadata>>):Documentation {
-		var declaration = places.get(owner),
-			place = declaration == null ? null : declaration.members().get(member);
+		var members = memberPlaces.get(owner);
+		if (members == null) {
+			var declaration = places.get(owner);
+			if (declaration != null)
+				memberPlaces.set(owner, members = declaration.members());
+		}
+		var place = members == null ? null : members.get(member);
 		return place == null ? at(span, metadata) : at(place.span, place.metadata);
 	}
 

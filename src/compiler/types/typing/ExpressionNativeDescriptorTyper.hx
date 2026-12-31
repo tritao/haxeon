@@ -144,8 +144,11 @@ class ExpressionNativeDescriptorTyper {
 	/**
 	 * Descriptors for every source struct and legacy C record in this typed program, but not borrowed views: nothing can store
 	 * one, so no schema describes one, and `std.bytes.BytesView` is loaded with `std.bytes.Bytes` whether a program uses it or not.
+	 *
+	 * Only a build writes them (`emitted`). An analysis describes each record all the same, for the errors that gives, but reads
+	 * no doc comment, hashes nothing and gives none.
 	 */
-	static function nativeTypeDescriptors(typer:ExpressionTyper):Array<NativeTypeDescriptorData> {
+	static function nativeTypeDescriptors(typer:ExpressionTyper, emitted:Bool):Array<NativeTypeDescriptorData> {
 		var session = typer.session;
 		// A generic struct has no native layout to describe: it has one for each instantiation.
 		var names = [
@@ -157,13 +160,15 @@ class ExpressionNativeDescriptorTyper {
 		];
 		std.Comparison.sort(names);
 		var descriptors:Array<NativeTypeDescriptorData> = [];
+		typer.checksDescriptorsOnly = !emitted;
 		for (name in names) {
 			var declaration = session.classDecls.get(name),
 				kind = hasCRepresentation(declaration) ? NominalKind.NativeValue : NominalKind.Class,
 				descriptor = buildNativeTypeDescriptor(typer, TInstance(kind, DeclarationId.of(name), []));
-			if (descriptor != null)
+			if (descriptor != null && emitted)
 				descriptors.push(descriptor);
 		}
+		typer.checksDescriptorsOnly = false;
 		return descriptors;
 	}
 
@@ -632,9 +637,11 @@ class ExpressionNativeDescriptorTyper {
 			annotationValues: root.annotationValues,
 			fields: root.fields,
 			arguments: root.arguments,
-			hash: NativeTypeDescriptor.contentHash(identity, name, root.type, sourceKind, interfaces, root.flat,
-				root.portable, root.size, root.alignment,
-				root.annotations, root.annotationValues, root.fields, root.arguments)
+			hash: typer.checksDescriptorsOnly
+				? "" : NativeTypeDescriptor.contentHash(identity, name, root.type, sourceKind,
+				interfaces, root.flat, root.portable, root.size, root.alignment, root.annotations,
+				root.annotationValues,
+				root.fields, root.arguments)
 		};
 	}
 
@@ -662,11 +669,14 @@ class ExpressionNativeDescriptorTyper {
 		return cached;
 	}
 
-	static function descriptorDoc(typer:ExpressionTyper, comment:Documentation, span:SourceSpan):Null<String> {
+	/** The prose of the doc comment `comment` gives, of a declaration at `span`; none is looked for in a check. */
+	static function descriptorDoc(typer:ExpressionTyper, comment:() -> Documentation, span:SourceSpan):Null<String> {
 		var reads = typer.session.declarations.reads;
 		if (reads != null && span.file.origin.byteLength > 0)
 			reads.read(compiler.semantic.DeclarationFacts.FactAspect.Snapshot, span.file.path);
-		var prose = DeclarationComments.prose(comment);
+		if (typer.checksDescriptorsOnly)
+			return null;
+		var prose = DeclarationComments.prose(comment());
 		return prose.isEmpty() ? null : prose;
 	}
 
@@ -721,9 +731,10 @@ class ExpressionNativeDescriptorTyper {
 			],
 			recordAnnotationValues = directDeclaration == null ? null : typedMetadata(typer,
 				directDeclaration.metadata),
-			recordDoc = directDeclaration == null ? null : descriptorDoc(typer,
-				comments(typer).ofType(directDeclaration.name, directDeclaration.span, directDeclaration.metadata),
-				directDeclaration.span);
+			recordDoc = if (directDeclaration == null) null else {
+				final decl = directDeclaration;
+				descriptorDoc(typer, () -> comments(typer).ofType(decl.name, decl.span, decl.metadata), decl.span);
+			};
 		return {
 			name: fieldName,
 			type: SemanticSignature.type(type),
@@ -773,7 +784,7 @@ class ExpressionNativeDescriptorTyper {
 					defaultValue = descriptorDefaultValue(typer, name, field.name, fieldType, field.initializer,
 						field.span),
 					fieldDoc = descriptorDoc(typer,
-						comments(typer).ofMember(name, field.name, field.span, field.metadata), field.span);
+						() -> comments(typer).ofMember(name, field.name, field.span, field.metadata), field.span);
 				fields.push(descriptorNode(typer, field.name, fieldType, offsets.get(field.name), fieldAnnotations,
 					typedMetadata(typer, field.metadata), nestedVisiting, defaultValue, fieldDoc));
 			}
@@ -938,8 +949,10 @@ class ExpressionNativeDescriptorTyper {
 				argDecl = argId == null ? null : session.classDecls.getById(argId.symbol),
 				argAnnotations = argDecl == null ? [] : [for (metadata in argDecl.metadata) metadata.name],
 				argAnnotationValues = argDecl == null ? [] : typedMetadata(typer, argDecl.metadata),
-				argDoc = argDecl == null ? null : descriptorDoc(typer,
-					comments(typer).ofType(argDecl.name, argDecl.span, argDecl.metadata), argDecl.span);
+				argDoc = if (argDecl == null) null else {
+					final decl = argDecl;
+					descriptorDoc(typer, () -> comments(typer).ofType(decl.name, decl.span, decl.metadata), decl.span);
+				};
 			descriptorNode(typer, argument.name, argument.type, null, argAnnotations, argAnnotationValues, visiting,
 				null, argDoc);
 		}];

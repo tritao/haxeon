@@ -207,6 +207,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** `TypingRequest.leavesReachedBodies`. */
 	public var leavesReachedBodies = false;
 
+	/** `TypingRequest.emitsDescriptors`. */
+	public var emitsDescriptors = true;
+
 	/** Whether this build keeps the last one's declarations (`keptTyped`), from which the generators make their functions. */
 	var declarationsKept = false;
 
@@ -1356,7 +1359,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(classCreators);
 		appendSorted(enumTexts);
 		appendSorted(typeInfos);
-		var nativeTypeDescriptors = semantic.isLazy ? [] : bodyTyper.expressionTyper.nativeTypeDescriptors();
+		var nativeTypeDescriptors = semantic.isLazy
+			? [] : bodyTyper.expressionTyper.nativeTypeDescriptors(emitsDescriptors);
 		var generatedDoneAt = Clock.unixTime() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
 		// Every call is typed, so an abstract's member no code called is checked alone; its lint facts join the program's.

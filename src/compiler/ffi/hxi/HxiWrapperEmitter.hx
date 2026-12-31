@@ -40,6 +40,9 @@ class HxiWrapperEmitter {
 			functionModule:String, pointerOwnedSlotHelper:String, functions:Map<String, HxiDeclaration>,
 			declarations:Map<String, HxiDeclaration>, aggregateDescriptors:Map<String, String>):Void {
 		var model = plan.source, abi = plan.abi, profile = plan.profile;
+		// By result enum and success value: naming a member takes the prefix of all the enum's values, and many functions
+		// return the same one.
+		var successMembers:Map<String, String> = [];
 		for (projectedFunction in plan.functions) {
 			var fn = projectedFunction.nativeSignature;
 			var publicName = projectedFunction.name;
@@ -221,7 +224,7 @@ class HxiWrapperEmitter {
 			}
 			if (projectedFunction.checked != null)
 				emitCheckedResultWrapper(output, model, declarations, fn.name, publicName, parameters, argumentTypes,
-					projectedFunction.checked, abi, profile);
+					projectedFunction.checked, abi, profile, successMembers);
 			var spanInputs = spanCompanionInputs(fn.semantics);
 			if (spanInputs != null)
 				emitSpanCompanion(output, library, fn.symbol, signature, fn.blocking, fn.name, publicName, parameters,
@@ -233,7 +236,7 @@ class HxiWrapperEmitter {
 			declarations:Map<String, HxiDeclaration>, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>, rawArgumentTypes:Array<String>,
 			planned:ProjectedCheckedFunction, abi:HxiAbi,
-			profile:HxiProjectionProfile):Void {
+			profile:HxiProjectionProfile, successMembers:Map<String, String>):Void {
 		var policy = planned.policy;
 		var queriedCounts = queriedCountParameters(parameters),
 			arrayCounts:Map<String, String> = [],
@@ -279,12 +282,14 @@ class HxiWrapperEmitter {
 				case Named(name): name;
 				case _: throw new InternalError('Result policy applied to non-enum result for "$nativeName"');
 			},
-				success = HxiNameValidator.resultSuccessMember(declarations, resultName, policy.successValue,
-				profile),
+				successKey = resultName + "." + policy.successValue,
+				success = successMembers.get(successKey)
+				?? HxiNameValidator.resultSuccessMember(declarations, resultName, policy.successValue, profile),
 				diagnosticFunction = policy.diagnosticFunction,
 				diagnostic = diagnosticFunction == null ? "null" : diagnosticFunction.contains(".")
 				? diagnosticFunction : HxiNameValidator.projectedFunctionName(diagnosticFunction, profile),
 				checkedName = planned.name;
+		successMembers.set(successKey, success);
 
 		output.append('/** Calls $publicName and throws what the failure function of its result policy gives when its result is not successful. */\n');
 		output.append('function $checkedName(${arguments.join(", ")}):$returnType {\n');

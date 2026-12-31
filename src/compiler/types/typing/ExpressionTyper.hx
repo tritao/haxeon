@@ -55,6 +55,8 @@ class ExpressionTyper {
 	final bodyTyper:BodyTyping;
 	var typedAnnotationValues:Map<String, Array<NativeTypeAnnotationData>> = [];
 	var declarationComments:Null<DeclarationComments> = null;
+	/** Whether the descriptors being described are for their errors alone (`nativeTypeDescriptors`). */
+	var checksDescriptorsOnly = false;
 	public var softConditionalExpected:Bool = false;
 
 	public function new(session:TypingSession, conversionResolver:ConversionResolver, callResolver:CallResolver,
@@ -748,9 +750,9 @@ class ExpressionTyper {
 	public function requireNativeTypeDescriptor(resolved:CompilerType, span:SourceSpan):NativeTypeDescriptorData
 		return ExpressionNativeDescriptorTyper.requireNativeTypeDescriptor(this, resolved, span);
 
-	/** Descriptors for every source struct and legacy C record in this typed program. */
-	public function nativeTypeDescriptors():Array<NativeTypeDescriptorData>
-		return ExpressionNativeDescriptorTyper.nativeTypeDescriptors(this);
+	/** Descriptors for every source struct and legacy C record in this typed program; none, only their errors, unless `emitted`. */
+	public function nativeTypeDescriptors(emitted:Bool):Array<NativeTypeDescriptorData>
+		return ExpressionNativeDescriptorTyper.nativeTypeDescriptors(this, emitted);
 
 	/** Shares the parent typer's prepared annotation values with a class-body worker (immutable after `prepareNativeTypeAnnotations`). */
 	public function shareAnnotationValues(parent:ExpressionTyper):Void

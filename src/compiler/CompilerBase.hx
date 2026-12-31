@@ -614,12 +614,12 @@ class CompilerBase {
 		return natives.configuration();
 	}
 
-	/** Parse and register one immutable target-specific ABI interface before compilation. */
-	public function addFfiInterface(path:String, source:String):Void {
+	/** Parse and register one immutable target-specific ABI interface before compilation (`FfiRegistry.registerInterface`). */
+	public function addFfiInterface(path:String, source:String, ?parsed:compiler.ffi.hxi.HxiModel.HxiInterface):Void {
 		if (state.compiledOnce)
 			throw new InternalError("FFI interfaces are frozen after the first compilation");
 		state.inputs.addFfiSource("interface", path, source);
-		ffi.registerInterface(path, source);
+		ffi.registerInterface(path, source, parsed);
 	}
 
 	/** Register Haxe-only naming policy without changing the generated ABI model. */

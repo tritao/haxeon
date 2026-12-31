@@ -389,10 +389,11 @@ class CompilerSession {
 						report("loading FFI projection " + source.path);
 					created.addFfiProjection(source.path, source.text);
 				}
-				for (source in HxiInterfaceOrder.dependenciesFirst(interfaces)) {
+				for (entry in HxiInterfaceOrder.parsedDependenciesFirst(interfaces)) {
+					var source = entry.source;
 					if (request.verbosity.atLeast(Verbosity.Detailed))
 						report("loading FFI interface " + source.path);
-					created.addFfiInterface(source.path, source.text);
+					created.addFfiInterface(source.path, source.text, entry.parsed);
 				}
 			}
 			for (root in request.roots)

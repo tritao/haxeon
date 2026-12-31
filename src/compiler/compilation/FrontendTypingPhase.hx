@@ -334,6 +334,7 @@ class FrontendTypingPhase {
 					entryPoint: semanticAssembly.entryPoint,
 					entrySpan: semanticAssembly.entrySpan,
 					requireMain: build.lowerToIr || context.requireEntry,
+					emitsDescriptors: build.lowerToIr || context.lowers,
 					specializations: context.state.genericSpecializations,
 					syntaxResolutions: syntaxResolutions,
 					nativeAbiTarget: context.nativeLayoutTarget(),

@@ -110,9 +110,12 @@ class FfiRegistry {
 		natives = null;
 	}
 
-	/** Parse, validate and register one ABI interface, projecting it when its profile is already registered. */
-	public function registerInterface(path:String, source:String):Void {
-		var parsed = HxiParser.parse(path, source);
+	/**
+	 * Parse, validate and register one ABI interface, projecting it when its profile is already registered. `given` is what
+	 * `HxiParser.parse` made of this path and source, for a caller that has parsed it.
+	 */
+	public function registerInterface(path:String, source:String, ?given:HxiInterface):Void {
+		var parsed = given ?? HxiParser.parse(path, source);
 		if (parsed.target == HxiInterface.PORTABLE)
 			hasPortableInterface = true;
 		var model = parsed.resolve(portableProfile);
