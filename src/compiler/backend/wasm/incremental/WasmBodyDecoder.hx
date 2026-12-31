@@ -44,8 +44,15 @@ class WasmBodyDecoder {
 				body.splice(body.length - 5, 5);
 				body.push(u32() == 6 ? I64FromF64 : I32FromF64);
 				converts = true;
-			} else
-				body.push(instruction(opcode));
+			} else {
+				var negated = negatedComparison(opcode);
+				if (negated == null)
+					body.push(instruction(opcode));
+				else {
+					body.push(negated);
+					body.push(I32Eqz);
+				}
+			}
 		}
 		if (position != last || byte() != 0x0b)
 			throw new InternalError('Wasm unit $name does not end its body');
@@ -53,6 +60,22 @@ class WasmBodyDecoder {
 			locals.pop();
 		return new WasmFunction(name, type, locals, body);
 	}
+
+	/** The comparison whose result `opcode` negates, which the encoder wrote with the `i32.eqz` after it as one, or null. */
+	static function negatedComparison(opcode:Int):Null<WasmInstruction>
+		return switch opcode {
+			case 0x47: I32Eq;
+			case 0x4a: I32LeS;
+			case 0x4b: I32LeU;
+			case 0x4e: I32LtS;
+			case 0x4f: I32LtU;
+			case 0x52: I64Eq;
+			case 0x55: I64LeS;
+			case 0x56: I64LeU;
+			case 0x59: I64LtS;
+			case 0x5a: I64LtU;
+			default: null;
+		};
 
 	function instruction(opcode:Int):WasmInstruction
 		return switch opcode {

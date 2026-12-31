@@ -202,10 +202,9 @@
 			"why": "Serialized release Wasm-GC module bytes for dispatch; deterministic across machines."
 		},
 		"codegen_dispatch_wasm_gc_max_bytes": {
-			"value": 1092,
+			"value": 1014,
 			"tolerance": 0.05,
-			"why": "Encoded bytes of the largest single Wasm-GC function in dispatch (EMITTED_CENSUS).",
-			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
+			"why": "Encoded bytes of the largest single Wasm-GC function in dispatch (EMITTED_CENSUS)."
 		},
 		"codegen_dispatch_wasm_gc_max_locals": {
 			"value": 14,

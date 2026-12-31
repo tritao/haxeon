@@ -519,7 +519,19 @@ class WasmEncoder {
 		// How many control frames are open, and how many were at the outermost open loop, whose constants are left whole: an engine's
 		// baseline tier converts a short one each time round.
 		var depth = 0, loopDepth = -1;
-		for (instruction in instructions) {
+		var position = 0;
+		while (position < instructions.length) {
+			var instruction = instructions[position++];
+			// An integer comparison that only feeds `i32.eqz` is the opposite comparison, one byte shorter. Floating point
+			// comparisons have no opposite: both are false for a NaN.
+			if (position < instructions.length && instructions[position] == I32Eqz) {
+				var opposite = oppositeComparison(instruction);
+				if (opposite >= 0) {
+					output.writeByte(opposite);
+					position++;
+					continue;
+				}
+			}
 			if (shortConstants)
 				switch instruction {
 					case Loop(_):
@@ -914,6 +926,22 @@ class WasmEncoder {
 	}
 
 	/** Whether `value` is an integer that an `i32.const` and a conversion give in fewer bytes than an `f64.const`; -0.0 is not one. */
+	/** The opcode of the integer comparison that holds exactly when `instruction`'s does not, or -1 for any other instruction. */
+	static function oppositeComparison(instruction:WasmInstruction):Int
+		return switch instruction {
+			case I32Eq: 0x47; // i32.ne
+			case I32LtS: 0x4e; // i32.ge_s
+			case I32LtU: 0x4f; // i32.ge_u
+			case I32LeS: 0x4a; // i32.gt_s
+			case I32LeU: 0x4b; // i32.gt_u
+			case I64Eq: 0x52; // i64.ne
+			case I64LtS: 0x59; // i64.ge_s
+			case I64LtU: 0x5a; // i64.ge_u
+			case I64LeS: 0x55; // i64.gt_s
+			case I64LeU: 0x56; // i64.gt_u
+			default: -1;
+		};
+
 	static function isShortInteger(value:Float):Bool
 		return value > -134217728.0 && value < 134217728.0 && Math.trunc(value) == value
 			&& (value != 0 || 1 / value > 0);

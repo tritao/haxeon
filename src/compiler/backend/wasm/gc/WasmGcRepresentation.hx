@@ -1244,11 +1244,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body.push(I32Const(plan.runtimeTypeIds.id(Virtual(SymbolTable.intern(interfaceName)))));
 		body.push(I32Eq);
 		body.push(If(null));
-		body.push(I32Const(0));
-		for (implementorType in implementors) {
+		for (index in 0...implementors.length) {
 			body.push(LocalGet(valueLocal));
-			body.push(RefTest({nullable: false, heap: Type(implementorType)}));
-			body.push(I32Or);
+			body.push(RefTest({nullable: false, heap: Type(implementors[index])}));
+			if (index > 0)
+				body.push(I32Or);
 		}
 		body.push(LocalSet(outputLocal));
 		body.push(End);

@@ -197,6 +197,7 @@ class TestCatalog {
 		"WasmGcErasedSlotRefinementMain",
 		"WasmGcClosureWarmEditMain",
 		"WasmGcArrayStorageHoistingMain",
+		"WasmGcKnownTypeTestMain",
 		"ScalarAbiEligibilityMain",
 		"GenericStructFunctionMain",
 		"GenericOwnerPolicyMain",

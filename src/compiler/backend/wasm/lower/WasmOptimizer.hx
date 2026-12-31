@@ -184,46 +184,72 @@ class WasmOptimizer {
 	}
 
 	/**
-	 * Drops each `ref.cast` of a value whose static type is already the one it casts to, and names the null of a struct or array type
-	 * `none`, their common null, whose type index is one byte.
+	 * Drops each `ref.cast` of a value whose static type is already the one it casts to, answers each `ref.test` that the
+	 * instruction producing its value already satisfies, and names the null of a struct or array type `none`, their common
+	 * null, whose type index is one byte.
 	 */
 	static function dropKnownCasts(module:WasmModule, fn:WasmFunction, scratch:WasmBodyScratch,
 			functionTypes:Array<WasmFunctionType>, globalTypes:Array<WasmValueType>,
 			structFields:Array<Null<Array<WasmFieldType>>>):Void {
 		var body = scratch.body, parameters = fn.type.parameters;
+		function localType(local:Int):WasmValueType
+			return local < parameters.length ? parameters[local] : fn.locals[local - parameters.length].type;
+		/** Whether the value `body[index]` leaves on the stack, by its static type there, is a `target`. */
+		function leaves(index:Int, target:WasmRefType):Bool
+			return switch body[index] {
+				case LocalGet(local) | LocalTee(local): castHolds(localType(local), target, module);
+				case GlobalGet(global): castHolds(globalTypes[global], target, module);
+				case StructGet(type, field):
+					var fields = structFields[type];
+					switch (fields == null ? I8 : fields[field].type) {
+						case Value(type): castHolds(type, target, module);
+						default: false;
+					}
+				case ArrayGet(type):
+					switch module.knownTypeAt(type).composite {
+						case Array({type: Value(element)}): castHolds(element, target, module);
+						default: false;
+					}
+				case Call(callee):
+					var results = functionTypes[callee].results;
+					results.length > 0 && castHolds(results[results.length - 1], target, module);
+				case RefCast(type): isReferenceSubtype(type, target, module);
+				default: false;
+			};
 		for (index in 0...body.length)
 			switch body[index] {
 				case RefNull(Type(type)) if (!module.knownTypeAt(type).composite.match(Func(_))):
 					body[index] = scratch.nullNone;
-				case RefCast(target) if (index > 0):
-					var holds = switch body[index - 1] {
-						case LocalGet(local) | LocalTee(local):
-							castHolds(local < parameters.length
-								? parameters[local] : fn.locals[local - parameters.length].type,
-								target, module);
-						case GlobalGet(global): castHolds(globalTypes[global], target, module);
-						case StructGet(type, field):
-							var fields = structFields[type];
-							switch (fields == null ? I8 : fields[field].type) {
-								case Value(type): castHolds(type, target, module);
-								default: false;
+				case RefCast(target) if (index > 0 && leaves(index - 1, target)):
+					body[index] = Nop;
+				case RefTest(target) if (index > 0):
+					// A test takes any reference, so unlike a cast it may look past a local of a wider type to what was just
+					// stored in it: the value is still read where it was, and the test's answer is known.
+					switch body[index - 1] {
+						case LocalGet(local):
+							var stored = index > 2 && body[index - 2].match(LocalSet(_) | LocalTee(_));
+							if (leaves(index - 1, target)
+								|| (stored && writes(body[index - 2], local) && leaves(index - 3, target))) {
+								body[index - 1] = Nop;
+								body[index] = I32Const(1);
 							}
-						case ArrayGet(type):
-							switch module.knownTypeAt(type).composite {
-								case Array({type: Value(element)}): castHolds(element, target, module);
-								default: false;
+						case LocalTee(local):
+							if (index > 1 && (castHolds(localType(local), target, module) || leaves(index - 2, target)))
+								{
+								body[index - 1] = LocalSet(local);
+								body[index] = I32Const(1);
 							}
-						case Call(callee):
-							var results = functionTypes[callee].results;
-							results.length > 0 && castHolds(results[results.length - 1], target, module);
-						case RefCast(type): isReferenceSubtype(type, target, module);
-						default: false;
-					};
-					if (holds)
-						body[index] = Nop;
+						default:
+					}
 				default:
 			}
 	}
+
+	static function writes(instruction:WasmInstruction, local:Int):Bool
+		return switch instruction {
+			case LocalSet(written) | LocalTee(written): written == local;
+			default: false;
+		};
 
 	static function castHolds(known:WasmValueType, target:WasmRefType, module:WasmModule):Bool
 		return switch known {
