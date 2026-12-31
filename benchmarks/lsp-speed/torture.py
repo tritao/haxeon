@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cross-language LSP Torture & Stress Suite.
 
-Reuses benchmarks/lsp-speed/run.py's 11-language Server adapters, stdio JSON-RPC harness, compile-speed/gen.py
+Reuses benchmarks/lsp-speed/run.py's Server adapters, stdio JSON-RPC harness, compile-speed/gen.py
 project generator, and systemd scope RSS tracking to stress-test LSP 3.17 servers across 6 capability-gated
 scenarios:
 

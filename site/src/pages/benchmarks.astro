@@ -412,6 +412,8 @@ const lsp = lspData as unknown as LspRun;
 const lspMeta: Record<string, { short: string; server: string }> = {
   haxeon: { short: 'Haxeon', server: 'haxeon lsp' },
   tsgo: { short: 'TypeScript (tsgo)', server: 'tsc --lsp' },
+  tsrs: { short: 'TypeScript (tsrs)', server: 'tsrs --lsp' },
+  'tsrs-fast': { short: 'TypeScript (tsrs) fast', server: 'TSRS_FAST=1 tsrs --lsp' },
   gopls: { short: 'Go', server: 'gopls' },
   'rust-analyzer': { short: 'Rust', server: 'rust-analyzer' },
   dart: { short: 'Dart', server: 'dart' },

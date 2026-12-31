@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs the language servers for lsp-speed into .tools/ (git-ignored), on the toolchains that
-# benchmarks/compile-speed/install-toolchains.sh installs: run that first, with at least go dotnet dart swift typescript zig nim.
-# Each one is skipped when present. Pass names to install a subset: tsgo gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr.
-# tsgo, dart and swift are part of their toolchains, so they are only looked for. rust-analyzer goes into the active rustup
+# benchmarks/compile-speed/install-toolchains.sh installs: run that first, with at least go dotnet dart swift typescript tsrs zig nim.
+# Each one is skipped when present. Pass names to install a subset: tsgo tsrs gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr.
+# tsgo, tsrs, dart and swift are part of their toolchains, so they are only looked for. rust-analyzer goes into the active rustup
 # toolchain (RUSTUP_HOME). A server whose toolchain is missing is reported, and the others are still installed.
 set -euo pipefail
 
@@ -21,7 +21,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 lsp=$tools/lsp
 mkdir -p "$lsp"
-want=${*:-tsgo gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr}
+want=${*:-tsgo tsrs gopls rust-analyzer dart csharp swift tsc6 haxe zls nimlangserver cmake-josetr}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 missing=0
@@ -41,6 +41,13 @@ for name in $want; do
 		if ! [[ -x $tools/ts7/node_modules/.bin/tsgo || -x $tools/ts7/tsgo || -x $tools/typescript/node_modules/.bin/tsc ]] \
 			&& ! command -v tsgo >/dev/null; then
 			lacks tsgo "run install-toolchains.sh typescript"
+			continue
+		fi
+		;;
+	tsrs)
+		# Built by install-toolchains.sh at its pinned commit; the npm package of the same name has it prebuilt. Serves tsrs-fast too.
+		if ! [[ -x $tools/tsrs/bin/tsrs || -x $tools/tsrs/node_modules/.bin/tsrs ]] && ! command -v tsrs >/dev/null; then
+			lacks tsrs "run install-toolchains.sh tsrs"
 			continue
 		fi
 		;;

@@ -6,7 +6,7 @@ written in its language by compile-speed's `gen.py`, over the Language Server Pr
 
 ```sh
 scripts/build-native.sh && scripts/haxeon dev aot       # once: Haxeon's language server, built ahead of time as a release ships it
-./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript zig nim   # once: the toolchains, into .tools/
+./benchmarks/compile-speed/install-toolchains.sh go dotnet dart swift typescript tsrs zig nim   # once: the toolchains, into .tools/
 ./benchmarks/lsp-speed/install-servers.sh               # once: the servers on them, into .tools/ (and rustup's toolchain)
 ./benchmarks/lsp-speed/run.py                           # 1000 units, every installed server, 3 sessions each
 ./benchmarks/lsp-speed/run.py --sizes 100 --runs 2 --only haxeon,gopls,tsgo
@@ -32,6 +32,8 @@ label it with the machine it ran on.
 |---|---|---|---|
 | `haxeon` | `haxeon-aot lsp`, else `scripts/haxeon lsp` | pulled | Its pushed ones wait 150 ms; pulled ones do not. No `haxeon check` server is running, so it analyses in its own process. |
 | `tsgo` | TypeScript 7's native compiler, `tsc --lsp --stdio` (`tsgo` in the preview package) | pulled | |
+| `tsrs` | [tsrs](https://github.com/oxc-project/tsrs), the Rust port of TypeScript 7, `tsrs --lsp --stdio` | pulled | Built at the commit compile-speed pins. `TSRS_FAST=0`. |
+| `tsrs-fast` | the same, with `TSRS_FAST=1` | pulled | Its fast preset: adaptive checker counts and more caches, as compile-speed's `tsrs-fast`. |
 | `gopls` | `gopls serve` | pushed | Its `diagnosticsDelay` of 1 s stays; the file being edited is diagnosed sooner, files that depend on it after the delay. `semanticTokens` is turned on. |
 | `rust-analyzer` | rustup's component | pulled | Its own diagnostics: `cargo check` runs on save, and once at the start. `diagnostics.experimental` is turned on, because an unknown field is among those. |
 | `dart` | `dart language-server` | pushed | |
@@ -115,7 +117,7 @@ The page computes these from `site/src/data/lsp-speed.json`; `to-site.py` does n
 
 ## Torture & Stress Suite
 
-`torture.py` (also reachable via `run.py --mode torture`) reuses `run.py`'s 11-language `Server` adapters, stdio
+`torture.py` (also reachable via `run.py --mode torture`) reuses `run.py`'s `Server` adapters, stdio
 JSON-RPC harness, `compile-speed/gen.py` projects, and systemd scope RSS tracking to stress-test LSP 3.17 reliability
 and tail latency under adversarial editor workloads. Every request is capability-gated and accounted for by ID:
 

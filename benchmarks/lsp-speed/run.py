@@ -496,6 +496,38 @@ class Tsgo(Server):
         return "TypeScript " + cs.first_line([self.binary(), "--version"])
 
 
+class Tsrs(Server):
+    name, source, language_id = "tsrs", "typescript", "typescript"
+    notes = "tsrs, the Rust port of TypeScript 7, at its defaults. Pulled diagnostics."
+    fast = "0"
+
+    def binary(self):
+        # The npm package's platform binary is taken before its .bin launcher, whose Node process would count as memory.
+        native = sorted((TOOLS / "tsrs" / "node_modules" / "@tsrs").glob("*/tsrs"))
+        for path in (cs.TSRS, *native, TOOLS / "tsrs" / "node_modules" / ".bin" / "tsrs"):
+            if path.exists():
+                return str(path)
+        return cs.tool(Path("/nonexistent"), "tsrs")
+
+    def setup(self, work, state):
+        self.binary()
+
+    def command(self, work):
+        return [self.binary(), "--lsp", "--stdio"]
+
+    def env(self, state):
+        return dict(super().env(state), TSRS_FAST=self.fast)  # set either way, so that the caller's own does not decide
+
+    def version(self):
+        return "tsrs " + cs.first_line([self.binary(), "--version"])
+
+
+class TsrsFast(Tsrs):
+    name = "tsrs-fast"
+    notes = "tsrs with its fast preset (`TSRS_FAST=1`). Pulled diagnostics."
+    fast = "1"
+
+
 class Gopls(Server):
     name, source, language_id = "gopls", "go", "go"
     quiet = 1.3
@@ -770,8 +802,8 @@ class CMakeJosetr(Server):
         return f"josetr.cmake-language-support {pkg.get('version', '?')}"
 
 
-SERVERS = [Haxeon(), Tsgo(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(), Zls(), NimLangServer(),
-           CMakeJosetr()]
+SERVERS = [Haxeon(), Tsgo(), Tsrs(), TsrsFast(), Gopls(), RustAnalyzer(), Dart(), CSharp(), Swift(), Tsc6(), Haxe(), Zls(),
+           NimLangServer(), CMakeJosetr()]
 
 
 # --- Processes and memory ---
