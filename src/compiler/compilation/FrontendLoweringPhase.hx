@@ -345,6 +345,48 @@ class FrontendLoweringPhase {
 	}
 
 	/**
+	 * A build that lowers every function cannot publish one that only a demand build could leave as it is: restored without its
+	 * body, deferred, and with no IR in the session, as a store or a compilation unit holds what its program did not reach. The
+	 * build may follow any such build: one that saves units (`eagerUnitLowering`, `savesUnitsAfterTables`) or has no entry. When
+	 * one is found, every deferred function without IR is typed again (`DemandBodiesNeeded`), those that still have their bodies
+	 * too: a helper typed again is made only when a function asking for it is typed, and each asking for it is one of these.
+	 */
+	static function requireDeferredBodies(build:FrontendBuild):Void {
+		var context = build.context,
+			owners = build.semanticAssembly.owners,
+			generation = context.state.irGeneration,
+			missing:Array<{module:String, name:String}> = [],
+			withoutBody = false;
+		for (module in build.names) {
+			var state = context.state.modules.get(module);
+			if (state == null || !state.units.anyDeferred())
+				continue;
+			for (name => unit in state.units.all) {
+				var held = unit.typed;
+				if (!unit.irDeferred || unit.ir != null || held == null)
+					continue;
+				var owner = owners.get(name), typed = build.typedByName.get(name);
+				// One this build typed again has its new body.
+				if ((owner != null && owner != module)
+					|| (typed != null && typed != held && typed.releasedReaches == null)
+					|| generation.kept(IrSymbol.of(name).id) != null)
+					continue;
+				if (held.releasedReaches != null)
+					withoutBody = true;
+				// A dispatch entry or a lambda is typed again with the function it is made with.
+				var needed:Null<String> = name, holder = module;
+				while (needed != null) {
+					holder = owners.get(needed) ?? holder;
+					missing.push({module: holder, name: needed});
+					needed = madeWith(context.state.modules.get(holder), needed);
+				}
+			}
+		}
+		if (withoutBody)
+			throw new BuildRetries.DemandBodiesNeeded(missing);
+	}
+
+	/**
 	 * Each typed function into its module's state, with the dependencies and queries typing recorded for it, and lowered to IR
 	 * when the build lowers.
 	 */
@@ -384,6 +426,8 @@ class FrontendLoweringPhase {
 		build.typedByName = typedByName;
 		for (fn in typedNew.functions)
 			typedByName.set(fn.name, fn);
+		if (lowerToIr && !canDemandLower)
+			requireDeferredBodies(build);
 		// Reversed with the typing order (`--reverse-typing-order`): what a function lowers to must not depend on the functions
 		// lowered before it (ADR 0036).
 		var publishOrder = typedNew.functions;

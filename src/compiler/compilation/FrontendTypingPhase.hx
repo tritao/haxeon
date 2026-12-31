@@ -331,6 +331,12 @@ class FrontendTypingPhase {
 				keptTyped = null;
 				unkeptSources = null;
 			}
+			// What a retry types again (`DemandBodiesNeeded`) is nothing to keep, as an edited unit is not: neither a helper nor a
+			// generic owner's specialization with such a method, which would not ask again for what its methods call.
+			var forced = context.forceDemandUnits;
+			if (forced != null)
+				for (name in forced.keys())
+					semanticAssembly.invalidated.set(name, true);
 			var deferred:Map<String, Map<String, Bool>> = [],
 				typingSelected = context.bodyLoading.defersTyping()
 					? withoutDeferrable(build, selected, deferred, previousSemantic != null) : selected;

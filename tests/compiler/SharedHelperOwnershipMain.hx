@@ -24,7 +24,8 @@ import std.process.Environment;
  * is the same; editing the first requester, making it stop asking and removing it while the other still asks keeps the helpers, as a
  * fresh build has them, and a requester that `main` folded in while it did not ask is called again once it asks. A session that
  * switches between two entries asking for the same helpers never joins one entry's module to the other's build, and builds what
- * fresh compilers build, also once restarted from its store. Lines added above a subject move its helpers with it. Each warm build is compared with a fresh one, in a build as it is and
+ * fresh compilers build, also once restarted from its store. Helpers a store holds without body or IR are typed again by a build
+ * that lowers everything. Lines added above a subject move its helpers with it. Each warm build is compared with a fresh one, in a build as it is and
  * in one checking its reuse.
  */
 class SharedHelperOwnershipMain {
@@ -121,6 +122,7 @@ class SharedHelperOwnershipMain {
 			withoutEntry(check);
 			movedSubjects(check, temp + "/shared-helper-ownership-moved.hl");
 			staleHelperOfKeptUser(check);
+			unreachedAfterRestart(check, temp + "/shared-helper-ownership-unreached.hl");
 		}
 		println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
 	}
@@ -318,6 +320,68 @@ class SharedHelperOwnershipMain {
 		var where = 'a function added beside a held class made by its creator (check: $check)';
 		if (bytes(compiler.compile("Main")).compare(bytes(newCompiler(files, false).compile("Main"))) != 0)
 			throw 'the warm module differs from a fresh one: $where';
+	}
+
+	/**
+	 * A store holds what its program did not reach without body or IR: a function asking for helpers no other does, and those
+	 * helpers. A later build that lowers everything, one saving compilation units (`Compiler.eagerUnitLowering`), types them
+	 * again rather than publishing them: right after the restart, after the unreached function was edited, so it has its body and
+	 * its helpers have none, and after a field type they compare changes. Each build, and a demand build after it, is byte for byte
+	 * a fresh one.
+	 */
+	static function unreachedAfterRestart(check:Bool, path:String):Void {
+		var lib = 'import std.Hashing;\nclass Lib { public static function unused(x:Key, y:Key):Bool return $asking; '
+			+ "public static function used():Int return 40; }";
+		var main = "function main():Int return Lib.used() + 2;";
+		var initial = [
+			"Key.hx" => keyModule,
+			"Shade.hx" => shadeModule,
+			"Lib.hx" => lib,
+			"Main.hx" => main
+		];
+		var saved = newCompiler(initial, false);
+		saved.compile("Main");
+		saved.state.storedModules.capture(saved.state);
+		var segment = saved.state.queries.save(STORE_IDENTITY, true).bytes();
+		var cases:Array<{label:String, demandEdit:Bool, path:String, text:String}> = [
+			{label: "the entry edited", demandEdit: false, path: "Main.hx", text: main + "\n// edit"},
+			{label: "the unreached function edited first", demandEdit: true, path: "Main.hx", text: main + "\n// edit"},
+			{
+				label: "a compared field's type changed",
+				demandEdit: false,
+				path: "Key.hx",
+				text: keyModule.replace("final b:Int", "final b:Float").replace("b:Int)", "b:Float)")
+			}
+		];
+		for (step in cases) {
+			var where = 'eager build after a restart, ${step.label} (check: $check)',
+				files = initial.copy(),
+				compiler = newCompiler(files, check, new StoredQueries(STORE_IDENTITY, [segment], true));
+			if (step.demandEdit) {
+				var edited = lib.replace("x == y &&", "y == x &&");
+				files.set("Lib.hx", edited);
+				compiler.update("Lib.hx", edited);
+				compiler.compile("Main");
+			}
+			compiler.eagerUnitLowering = true;
+			files.set(step.path, step.text);
+			compiler.update(step.path, step.text);
+			eagerMatchesFresh(compiler, files, true, path, where);
+			compiler.eagerUnitLowering = false;
+			var again = step.text + "\n// again";
+			files.set(step.path, again);
+			compiler.update(step.path, again);
+			eagerMatchesFresh(compiler, files, false, path, 'then a demand build, ${step.label} (check: $check)');
+		}
+	}
+
+	static function eagerMatchesFresh(compiler:Compiler, files:Map<String, String>, eager:Bool, path:String,
+			where:String):Void {
+		var warm = bytes(compiler.compile("Main")), fresh = newCompiler(files, false);
+		fresh.eagerUnitLowering = eager;
+		if (warm.compare(bytes(fresh.compile("Main"))) != 0)
+			throw 'the warm module differs from a fresh one: $where';
+		run(warm, path, where);
 	}
 
 	/** That the last build joined no module outside it to its own for the shared helpers it holds (`ProgramUnitsMark.joined`). */
