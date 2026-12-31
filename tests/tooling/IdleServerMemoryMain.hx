@@ -26,6 +26,22 @@ class IdleServerMemoryMain {
 		var kept = (Collector.heapBytes() - before).toFloat();
 		if (kept > BLOCKS * BLOCK_BYTES / 4)
 			throw new Exception('an idle server keeps ${Math.round(kept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
+
+		// A language server trims during bursts without suppressing the idle compaction that follows once messages pause.
+		ProcessMemory.languageServer();
+		var lspBefore = Collector.heapBytes();
+		var lspSum = work();
+		if (lspSum != BLOCKS)
+			throw new Exception('the LSP pool ran $lspSum of $BLOCKS pieces');
+		ProcessMemory.maintainLanguageServer();
+		if (!ProcessMemory.editorHasGarbage())
+			throw new Exception("maintainLanguageServer trim-only pass cleared editorHasGarbage before idle compaction");
+		ProcessMemory.whileEditorIdle();
+		if (ProcessMemory.editorHasGarbage())
+			throw new Exception("whileEditorIdle left editorHasGarbage set");
+		var lspKept = (Collector.heapBytes() - lspBefore).toFloat();
+		if (lspKept > BLOCKS * BLOCK_BYTES / 4)
+			throw new Exception('an idle language server keeps ${Math.round(lspKept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
 		println("idle server memory: OK");
 	}
 

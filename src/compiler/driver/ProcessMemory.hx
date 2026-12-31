@@ -28,13 +28,14 @@ import std.process.Environment;
  * A compile server, once its first request is answered, keeps young collections on where the runtime takes them
  * (`CollectorPolicy.KeepYoung`): the collection after a small edit then marks what the edit allocated and not the whole
  * session, and a full one, with the world stopped, comes once what survived passes the trigger, after a large request, or
- * once idle. Elsewhere it marks concurrently, as a language server does: a full collection pauses only twice and briefly
- * while worker threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A
- * language server,
- * which answers while the user types, takes the `Interactive` preset with the compile server's trigger floor, as it keeps a
- * session as large. The throughput profile, and so a one-shot compile, keeps marking with the world stopped, which costs it
- * fewer instructions (docs/design/COLLECTOR_PLAN.md). `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` set either way
- * wins in every profile.
+ * once idle. Elsewhere it marks concurrently, as a language server does once its initial workspace load settles: a full
+ * collection pauses only twice and briefly while worker threads mark, for a write barrier while they do, so an edit never
+ * waits on a whole mark of the session. During cold open, before the first idle cleanup, a language server marks with the
+ * world stopped (`CollectorPolicy.FullOnly`) so concurrent floating garbage and card tables do not inflate cold-open peak
+ * memory; `whileEditorIdle` compacts sparse pages in bounded steps and then enables `CollectorPolicy.ConcurrentMark`. The
+ * throughput profile, and so a one-shot compile, keeps marking with the world stopped, which costs it fewer instructions
+ * (docs/design/COLLECTOR_PLAN.md). `HAXEON_GC_CONCURRENT_MARK` or `HL_GC_CONCURRENT_MARK` set either way wins in every
+ * profile.
  *
  * `HAXEON_GC_PROFILE` (`throughput`, `server`, `interactive`, `low-memory`) and `HAXEON_GC_MIN_TRIGGER_MB`,
  * `HAXEON_GC_HEAP_TARGET_MB`, `HAXEON_GC_LIVE_RATIO`, `HAXEON_GC_TRIGGER_FRACTION`, `HAXEON_GC_EVAC`, `HAXEON_GC_EVAC_BUDGET`,
@@ -72,14 +73,18 @@ class ProcessMemory {
 	/** What a language server's compaction must give back for its pages to move: its session is small, and so is the stop. */
 	static inline final EDITOR_COMPACT_LEAST_FREED_BYTES = 4 * MEGABYTE;
 
-	static inline final LSP_MIN_TRIGGER_BYTES:Int64 = 32 * MEGABYTE;
-	static inline final LSP_LIVE_TRIGGER_RATIO = 0.45;
-	static inline final LSP_TRIM_ALLOC_BYTES:Int64 = 64 * MEGABYTE;
+	static inline final LSP_MIN_TRIGGER_BYTES:Int64 = 16 * MEGABYTE;
+	static inline final LSP_LIVE_TRIGGER_RATIO = 0.30;
+	static inline final LSP_TRIM_ALLOC_BYTES:Int64 = 24 * MEGABYTE;
 	static inline final LSP_COMPACT_ALLOC_BYTES:Int64 = 256 * MEGABYTE;
 	static inline final LSP_COMPACT_HEAP_GROWTH_BYTES:Int64 = 48 * MEGABYTE;
-	static inline final LSP_COMPACT_COPY_LIMIT_BYTES:Int64 = 64 * MEGABYTE;
-	static inline final LSP_COMPACT_MIN_FREED_BYTES:Int64 = 48 * MEGABYTE;
+	static inline final LSP_COMPACT_COPY_LIMIT_BYTES:Int64 = 16 * MEGABYTE;
+	static inline final LSP_COMPACT_MIN_FREED_BYTES:Int64 = 32 * MEGABYTE;
 	static inline final LSP_COMPACT_MIN_FREED_FRACTION = 0.10;
+	static inline final LSP_IDLE_COPY_LIMIT_BYTES:Int64 = 16 * MEGABYTE;
+	static inline final LSP_IDLE_COMPACT_MAX_PASSES = 3;
+	static inline final LSP_IDLE_COMPACT_CONTINUE_FREED_BYTES:Int64 = 12 * MEGABYTE;
+	static inline final LSP_IDLE_COMPACT_MIN_FREED_FRACTION = 0.05;
 
 	@:processWide("LSP allocation watermark for idle trims, which is the process's")
 	static var lspLastTrimAllocated:Int64 = 0;
@@ -89,6 +94,9 @@ class ProcessMemory {
 
 	@:processWide("LSP heap-bytes watermark for idle compactions, which is the process's")
 	static var lspLastCompactHeap:Int64 = 0;
+
+	@:processWide("whether the language server should enable concurrent marking after its first idle compaction")
+	static var lspConcurrentMarkAfterCold = false;
 
 	@:processWide("the collector's count of allocated bytes at the last collection between requests, which is the process's")
 	static var allocatedAtRequestEnd:Int64 = 0;
@@ -131,18 +139,38 @@ class ProcessMemory {
 		Collector.trim();
 	}
 
-	/** Sets the policy of a language server (`haxeon lsp`), before its first request: called first, as `oneShotCompile` is. */
+	/**
+	 * Sets the policy of a language server (`haxeon lsp`), before its first request: called first, as `oneShotCompile` is.
+	 *
+	 * Cold open builds the initial workspace session before the user starts typing, so it marks with the world stopped
+	 * (`FullOnly`) without concurrent floating garbage or card tables. Once the first idle cleanup compacts sparse cold-open
+	 * pages (`whileEditorIdle`), concurrent marking is turned on for low-pause interactive edits. Explicit `HAXEON_GC_*` or
+	 * `HL_GC_CONCURRENT_MARK` overrides apply from startup.
+	 */
 	public static function languageServer():Void {
 		#if !wasm
 		Collector.allowMoving();
-		applyProfile("interactive");
 		var requested = Environment.variable("HAXEON_GC_PROFILE");
 		var profile = requested != null && requested.trim() != "" ? requested.trim().toLowerCase() : "interactive";
-		if (profile == "interactive" || profile == "lsp") {
-			if (Environment.variable("HAXEON_GC_LIVE_RATIO") == null)
-				Collector.setLiveTriggerRatio(LSP_LIVE_TRIGGER_RATIO);
-			if (Environment.variable("HAXEON_GC_MIN_TRIGGER_MB") == null)
-				Collector.setMinimumTriggerBytes(LSP_MIN_TRIGGER_BYTES);
+		var explicitCm = Environment.variable("HAXEON_GC_CONCURRENT_MARK") != null
+			|| Environment.variable("HL_GC_CONCURRENT_MARK") != null;
+		if ((requested == null || requested.trim() == "" || profile == "interactive" || profile == "lsp")
+			&& !explicitCm) {
+			if (Environment.variable("HL_GC_EVAC") == null)
+				Collector.setEvacuation(false);
+			Collector.setPolicy(FullOnly);
+			Collector.setMinimumTriggerBytes(LSP_MIN_TRIGGER_BYTES);
+			Collector.setLiveTriggerRatio(LSP_LIVE_TRIGGER_RATIO);
+			applyEnvironmentOverrides();
+			lspConcurrentMarkAfterCold = true;
+		} else {
+			applyProfile("interactive");
+			if (profile == "interactive" || profile == "lsp") {
+				if (Environment.variable("HAXEON_GC_LIVE_RATIO") == null)
+					Collector.setLiveTriggerRatio(LSP_LIVE_TRIGGER_RATIO);
+				if (Environment.variable("HAXEON_GC_MIN_TRIGGER_MB") == null)
+					Collector.setMinimumTriggerBytes(LSP_MIN_TRIGGER_BYTES);
+			}
 		}
 		#end
 	}
@@ -150,6 +178,7 @@ class ProcessMemory {
 	/**
 	 * Performs idle LSP memory maintenance after foreground work drains: trims empty collector pages once allocation
 	 * crosses `LSP_TRIM_ALLOC_BYTES`, and compacts sparse pages when both allocation and heap growth cross their bounds.
+	 * Trim-only passes leave `allocatedAtRequestEnd` untouched so `whileEditorIdle` still compacts once the editor pauses.
 	 */
 	public static function maintainLanguageServer():Void {
 		#if !wasm
@@ -175,7 +204,6 @@ class ProcessMemory {
 		}
 		Collector.trim();
 		lspLastTrimAllocated = allocated;
-		allocatedAtRequestEnd = allocated;
 		#end
 	}
 
@@ -193,17 +221,34 @@ class ProcessMemory {
 	/**
 	 * Gives back what the last requests and the background work left in a language server's heap, once no message has come for a
 	 * moment (`LspDispatcher`): most of what opening a workspace or indexing it allocates is garbage right after, over pages that
-	 * each keep a little of the session. The worker pool is stopped first, as in `betweenRequests`; when only parked workers
-	 * remain below the garbage threshold, they are released without a collection.
+	 * each keep a little of the session. Compaction runs in bounded copy steps (`LSP_IDLE_COPY_LIMIT_BYTES`) so moving live
+	 * objects never spikes peak RSS above the cold-open heap. The worker pool is stopped first, as in `betweenRequests`; when
+	 * only parked workers remain below the garbage threshold, they are released without a collection.
 	 */
 	public static function whileEditorIdle():Void {
 		Parallel.releaseWorkers();
 		if (!editorHasGarbage())
 			return;
-		Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, EDITOR_COMPACT_LEAST_FREED_BYTES, 0);
+		var passes = 0;
+		while (passes < LSP_IDLE_COMPACT_MAX_PASSES) {
+			var before = Collector.heapBytes();
+			var minFrac = passes == 0 ? 0.0 : LSP_IDLE_COMPACT_MIN_FREED_FRACTION;
+			var moved = Collector.compactFreeing(LSP_IDLE_COPY_LIMIT_BYTES, EDITOR_COMPACT_LEAST_FREED_BYTES, minFrac);
+			passes++;
+			if (!moved || before - Collector.heapBytes() < LSP_IDLE_COMPACT_CONTINUE_FREED_BYTES)
+				break;
+		}
+		if (lspConcurrentMarkAfterCold) {
+			lspConcurrentMarkAfterCold = false;
+			Collector.setPolicy(ConcurrentMark);
+		}
 		Collector.trim();
 		QueryStoreFiles.evictMapped();
-		allocatedAtRequestEnd = Collector.allocatedBytes();
+		var after = Collector.allocatedBytes();
+		allocatedAtRequestEnd = after;
+		lspLastTrimAllocated = after;
+		lspLastCompactAllocated = after;
+		lspLastCompactHeap = Collector.heapBytes();
 	}
 
 	/**
