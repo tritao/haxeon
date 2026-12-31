@@ -638,6 +638,8 @@ class ProgramNames {
 			unitScopes = same.unitScopes;
 			// The index reads only these tables, so it holds for them as made for `same`.
 			nameIndex = same.nameIndex;
+			// Made from the tables above alone.
+			declarationModules = same.declarationModules;
 		} else {
 			sourceTypeAliases = [];
 			aliasesByModule = [];

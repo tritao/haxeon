@@ -645,9 +645,9 @@ class HashLinkBackendSession implements BackendSession {
 				for (anchor in code.functions[position].anchors())
 					noteAnchor(anchor);
 		} else if (snapshotCache != null && snapshotCache.functions == code.functions) {
-			// `attachSourceTexts` already maintained the exact active anchor set across `code.functions`.
-			for (anchor in snapshotCache.anchorCounts.keys())
-				noteAnchor(anchor);
+			// `attachSourceTexts` already maintained the files of the anchors of `code.functions`.
+			for (path in snapshotCache.anchors.paths())
+				files.set(path, true);
 		} else {
 			for (fn in code.functions)
 				for (anchor in fn.anchors())
@@ -681,7 +681,7 @@ class HashLinkBackendSession implements BackendSession {
 				reference(code.functions[position]);
 		} else {
 			var fns = code.functions, relocations = code.relocations;
-			var counts:Map<Int, Int>;
+			var anchors:HlSnapshotAnchors;
 			if (cache != null) {
 				var prevFns = cache.functions;
 				var minLen = fns.length < prevFns.length ? fns.length : prevFns.length;
@@ -703,60 +703,32 @@ class HashLinkBackendSession implements BackendSession {
 							dirty.push(i);
 						}
 				}
-				if (dirty == null && fns.length == prevFns.length) {
-					counts = cache.anchorCounts;
-					nextCache = {
-						serial: relocations == null ? 0 : relocations.serial,
-						functionNames: code.functionNames,
-						functions: fns,
-						anchorCounts: counts
-					};
-				} else {
-					counts = cache.anchorCounts.copy();
-					inline function addAnchors(fn:compiler.backend.hl.HlFunction):Void
-						for (anchor in fn.anchors())
-							counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
-					inline function removeAnchors(fn:compiler.backend.hl.HlFunction):Void
-						for (anchor in fn.anchors()) {
-							var next = (counts.get(anchor) ?? 0) - 1;
-							if (next <= 0)
-								counts.remove(anchor);
-							else
-								counts.set(anchor, next);
-						}
+				if (dirty == null && fns.length == prevFns.length)
+					anchors = cache.anchors;
+				else {
+					anchors = cache.anchors.copy();
 					if (dirty != null)
 						for (i in dirty) {
-							removeAnchors(prevFns[i]);
-							addAnchors(fns[i]);
+							anchors.remove(prevFns[i], sources);
+							anchors.add(fns[i], sources);
 						}
 					for (i in minLen...prevFns.length)
-						removeAnchors(prevFns[i]);
+						anchors.remove(prevFns[i], sources);
 					for (i in minLen...fns.length)
-						addAnchors(fns[i]);
-					nextCache = {
-						serial: relocations == null ? 0 : relocations.serial,
-						functionNames: code.functionNames,
-						functions: fns,
-						anchorCounts: counts
-					};
+						anchors.add(fns[i], sources);
 				}
 			} else {
-				counts = [];
+				anchors = new HlSnapshotAnchors();
 				for (fn in fns)
-					for (anchor in fn.anchors())
-						counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
-				nextCache = {
-					serial: relocations == null ? 0 : relocations.serial,
-					functionNames: code.functionNames,
-					functions: fns,
-					anchorCounts: counts
-				};
+					anchors.add(fn, sources);
 			}
-			for (anchor in counts.keys()) {
-				var hash = sources.hash(anchor);
-				if (hash != 0)
-					referenced.set(hash, true);
-			}
+			nextCache = {
+				serial: relocations == null ? 0 : relocations.serial,
+				functionNames: code.functionNames,
+				functions: fns,
+				anchors: anchors
+			};
+			anchors.reference(sources, referenced, context.options.checkReuse);
 		}
 		var byHash:Map<Int, Bytes> = [], pathsByHash:Map<Int, Array<String>> = [];
 		for (state in context.state.modules) {
@@ -945,5 +917,5 @@ typedef HlSnapshotAnchorCache = {
 	final serial:Int;
 	final functionNames:Array<String>;
 	final functions:Array<compiler.backend.hl.HlFunction>;
-	final anchorCounts:Map<Int, Int>;
+	final anchors:HlSnapshotAnchors;
 }

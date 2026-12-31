@@ -2958,7 +2958,11 @@ class FrontendTypingPhase {
 				case Specialization: activeCache.membersBySpecialization.get(keySym);
 			};
 			if (byMod != null)
-				for (modSym => entries in byMod) {
+				// By key: a pass over the entries would make a pair for each module of each retained type.
+				for (modSym in byMod.keys()) {
+					var entries = byMod.get(modSym);
+					if (entries == null)
+						continue;
 					var holder = anySelected && excluded.exists(modSym) ? session.modules.get(modSym.name()) : null;
 					for (member in entries)
 						if (holder == null || !typedAgainIn(holder, selected, member.name))
