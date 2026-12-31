@@ -246,6 +246,7 @@ class TestCatalog {
 		"NullableScalarFlowMain",
 		"NullableReceiverMain",
 		"NullableScalarResultAbiMain",
+		"WasmNullableReturnAbiMain",
 		"NullableArrayFlowMain",
 		"NullableStructIncrementalMain",
 		"InlineValueLayoutMain",

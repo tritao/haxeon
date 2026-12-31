@@ -252,11 +252,12 @@ class WasmScalarAbi {
 	/**
 	 * Whether `fn` is a value's method that its class's table does not name: a specialization, a method with a default that a value
 	 * cannot leave out, whose table entry is the one that fills it (`DefaultArgumentsEntry`), or the copy of either that takes its
-	 * nullable scalars or structs split, also when the method itself was pruned since every caller has a copy. Its writes to the receiver are the caller's to see, as those of a method in the table are.
+	 * nullable scalars, structs or fresh arguments split, also when the method itself was pruned since every caller has a copy. Its writes to the receiver are the caller's to see, as those of a method in the table are.
 	 */
 	function isUnlistedValueMethod(fn:IrFunction):Bool
 		return switch fn.kind {
 			case Ordinary, GenericSpecialization(_), DefaultArgumentsEntry, NullableScalarArguments(_),
+				FreshArguments(_),
 				OptionalScalar(_, _):
 				fn.arguments.length > 0 && fn.arguments[0].name == "this" && values.isValue(fn.arguments[0].type);
 			default: false;
