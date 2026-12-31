@@ -2,6 +2,7 @@ package compiler.driver;
 
 import compiler.core.DiskFiles;
 import compiler.core.EmbeddedText.EmbeddedInput;
+import compiler.core.InputsLine;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
@@ -60,19 +61,6 @@ class InputsReport {
 		return report.getBytes();
 	}
 
-	/**
-	 * One line of the report. Of its fields only a path can hold a tab or a line break, which a file name may on POSIX: they are
-	 * written as `%` escapes (and so is `%`), which leaves the back slashes of a Windows path as they are.
-	 */
-	public static function line(name:String, path:String, digest:String):String {
-		var escaped = path.replace("%", "%25").replace("\t", "%09").replace("\n", "%0A").replace("\r", "%0D");
-		return '$name\t$escaped\t$digest\n';
-	}
-
-	/** The path `line` wrote as `field`. */
-	public static function unescapePath(field:String):String
-		return field.replace("%09", "\t").replace("%0A", "\n").replace("%0D", "\r").replace("%25", "%");
-
 	/** The module's lines. */
 	static function rows(name:String, state:ModuleState, request:CompilerRequest, places:SourcePlaces):String {
 		// Explicit manifests use root-relative diagnostic paths; reports must name the physical input files.
@@ -83,10 +71,10 @@ class InputsReport {
 				path = DiskFiles.fullPath(standard);
 		}
 		// The identity table's text is generated from every other module during the compile; its file is the input.
-		var lines = line(name, path, state.loadedDigest()), embedded = state.embeddedInputs.copy();
+		var lines = InputsLine.write(name, path, state.loadedDigest()), embedded = state.embeddedInputs.copy();
 		embedded.sort((left, right) -> std.Comparison.compare(left.path, right.path));
 		for (input in embedded)
-			lines += line(name + ":embed", input.path, input.digest);
+			lines += InputsLine.write(name + ":embed", input.path, input.digest);
 		return lines;
 	}
 

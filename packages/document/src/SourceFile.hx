@@ -16,7 +16,9 @@ class SourceFile {
 	/** What the file holds outside any block, in source order. */
 	internal final items:Array<Item> = [];
 	internal final defaults:Array<Block> = [];
-	internal final locals:Array<LetBinding> = [];
+	/** The top-level `let` bindings, null until the file has one. */
+	internal var bindings:Null<Array<LetBinding>> = null;
+	internal var locals(get, never):Array<LetBinding>;
 	internal final localReferences:Array<PathUse> = [];
 	internal final localBlockReferences:Array<BlockReference> = [];
 	internal var localScope:Null<LocalScope> = null;
@@ -35,6 +37,8 @@ class SourceFile {
 
 	/** All `let` bindings visible at the top level of this file (including any inherited from importers). */
 	public function resolvedLocals():Map<String, LetBinding> return localScope?.collect() ?? [];
+
+	function get_locals():Array<LetBinding> return bindings ?? [];
 
 	/** The place of a byte offset. A `\r\n` is one line break. */
 	public function position(offset:Int):SourcePosition {

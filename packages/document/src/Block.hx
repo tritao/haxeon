@@ -33,7 +33,7 @@ class Block {
 	public final children:Array<Block> = [];
 	public final fields:Array<Field> = [];
 	/** The `let name = expr` bindings directly inside this block. */
-	public final locals:Array<LetBinding> = [];
+	public var locals(get, never):Array<LetBinding>;
 	/** The `defaults KIND { ... }` blocks directly inside, each with the kind it applies to as its `kind`. */
 	public final defaults:Array<Block> = [];
 
@@ -48,6 +48,8 @@ class Block {
 	internal final body:Array<Item> = [];
 	internal final references:Array<PathUse> = [];
 	internal final blockReferences:Array<BlockReference> = [];
+	/** `locals`, null until the block has a binding: most have none, and a document is mostly blocks. */
+	internal var bindings:Null<Array<LetBinding>> = null;
 	internal var scope:Null<DefaultScope> = null;
 	internal var localScope:Null<LocalScope> = null;
 
@@ -61,6 +63,8 @@ class Block {
 		this.labels = labels;
 		this.id = id;
 	}
+
+	function get_locals():Array<LetBinding> return bindings ?? [];
 
 	/** The field written in this block. */
 	public function field(name:String):Null<Field> return fields.find(f -> f.name == name);

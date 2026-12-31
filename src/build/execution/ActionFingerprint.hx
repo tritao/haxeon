@@ -1,10 +1,10 @@
 package build.execution;
 
 import compiler.core.DynamicJson;
+import compiler.core.InputsLine;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import compiler.driver.InputsReport;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
@@ -281,7 +281,7 @@ class ActionFingerprint {
 		if (text.contains("%"))
 			for (row in rows)
 				if (row.length == 3)
-					row[1] = InputsReport.unescapePath(row[1]);
+					row[1] = InputsLine.unescapePath(row[1]);
 		return rows;
 	}
 

@@ -242,8 +242,8 @@ internal class Parser {
 	function letBinding(owner:Null<Block>, letStart:Int, before:Int):LetBinding {
 		final nameStart = pos;
 		final bindingName = name();
-		final all = owner == null ? file.locals : owner.locals;
-		if (all.exists(existing -> existing.name == bindingName))
+		final declared = owner == null ? file.locals : owner.locals;
+		if (declared.exists(existing -> existing.name == bindingName))
 			fail('Duplicate let "$bindingName" here', nameStart);
 		if (peek() != "=".code) fail('Expected "=" after "let $bindingName", found ${found()}');
 		require("=".code);
@@ -258,7 +258,10 @@ internal class Parser {
 		if (pos == last && letter(peek()))
 			fail('Expected a space or line break after the value of "let $bindingName"');
 		final binding = new LetBinding(file, letStart, nameStart, bindingName, value, start, last, plain, trailing);
+		final all = (owner == null ? file.bindings : owner.bindings) ?? [];
 		all.push(binding);
+		if (owner == null) file.bindings = all;
+		else owner.bindings = all;
 		return binding;
 	}
 

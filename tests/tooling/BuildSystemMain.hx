@@ -46,12 +46,12 @@ import cli.live.WatchEventLines;
 import cli.live.WatchEvents;
 import cli.live.WatchRun;
 import compiler.core.DynamicJson;
+import compiler.core.InputsLine;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerResponses;
-import compiler.driver.InputsReport;
 import compiler.driver.ReportStyle;
 import compiler.driver.ResponseFile;
 import compiler.driver.Verbosity;
@@ -1117,9 +1117,9 @@ class BuildSystemMain {
 				compilerInvocations++;
 				HostFiles.writeText(compilerOutput, HostFiles.readText(discovered));
 				HostFiles.writeText(report,
-					InputsReport.line("Discovered", discovered,
+					InputsLine.write("Discovered", discovered,
 					std.crypto.Sha256.digest(HostFiles.readBytes(discovered)).toHex())
-					+ InputsReport.line("Generated", "ffi/Generated.hx", "generated digest"));
+					+ InputsLine.write("Generated", "ffi/Generated.hx", "generated digest"));
 				return 0;
 			}));
 		function executeReported() return new Executor(environment, 1,
@@ -1143,7 +1143,7 @@ class BuildSystemMain {
 
 	static function testCompilerInputRows():Void {
 		function written(rows:Array<Array<String>>, what:String) {
-			var text = [for (row in rows) InputsReport.line(row[0], row[1], row[2])].join("");
+			var text = [for (row in rows) InputsLine.write(row[0], row[1], row[2])].join("");
 			expect(DynamicJson.stringify(ActionFingerprint.compilerInputRows(text)) == DynamicJson.stringify(rows),
 				'compiler input rows differ from the rows written: $what');
 		}
@@ -1155,7 +1155,7 @@ class BuildSystemMain {
 		written([["A", "/p/a\tb\nc\rd.hx", "ab"]], "separators in a path");
 		written([["A", "/p/100%/%09%25%.hx", "ab"]], "percent signs in a path");
 		written([], "no rows");
-		expect(InputsReport.line("A", "C:\\p\\A.hx", "ab") == "A\tC:\\p\\A.hx\tab\n",
+		expect(InputsLine.write("A", "C:\\p\\A.hx", "ab") == "A\tC:\\p\\A.hx\tab\n",
 			"a Windows path is written as it is");
 		for (broken in ["A\tb\tc", "A\tb\tc\nD\te"]) {
 			var rejected = false;

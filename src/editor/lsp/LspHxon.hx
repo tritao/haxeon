@@ -43,8 +43,8 @@ private typedef HxonFile = {
 	/** The text with LSP's positions. */
 	final source:SourceFile;
 
-	/** The file on its own, its imports only listed; null while it does not parse. */
-	final document:Null<Document>;
+	/** Whether the text parses on its own. */
+	final parses:Bool;
 
 	/** The files it imports: those it last had when it does not parse, so that one mistyped key does not detach them. */
 	final imports:Array<String>;
@@ -57,6 +57,12 @@ private typedef HxonFile = {
 
 	/** Lazy token scan reused across completion requests while this snapshot stays current. */
 	var ?scan:HxonScan;
+
+	/**
+	 * The file on its own, its imports only listed: parsed again for the first request that reads it (`documentOf`). Most
+	 * files are only ever read as part of an importing program, which parses them itself.
+	 */
+	var ?document:Document;
 }
 
 private typedef CachedProgram = {
@@ -314,7 +320,7 @@ class LspHxon {
 			text: text,
 			stamp: stamp,
 			source: source,
-			document: document,
+			parses: document != null,
 			imports: imports,
 			schema: schema,
 			revision: ++fileRevision,
@@ -329,6 +335,16 @@ class LspHxon {
 		if (cached == null)
 			entry.scan = cached = HxonAssist.scan(entry.text);
 		return cached;
+	}
+
+	/** The file parsed on its own, null while it does not parse. */
+	static function documentOf(entry:HxonFile):Null<Document> {
+		if (entry.document == null && entry.parses)
+			entry.document = switch Document.parse(entry.text) {
+				case Ok(parsed): parsed;
+				case Err(_): null;
+			};
+		return entry.document;
 	}
 
 	static function importedPath(importer:String, target:String):String
@@ -508,8 +524,9 @@ class LspHxon {
 		}
 		if (!any) {
 			var entry = file(path);
-			if (entry != null && entry.document != null) {
-				var fallback:HxonProgram = {main: path, document: entry.document, problem: null},
+			var alone = entry == null ? null : documentOf(entry);
+			if (alone != null) {
+				var fallback:HxonProgram = {main: path, document: alone, problem: null},
 					source = fileOf(fallback, path);
 				if (source != null)
 					return visit(fallback, source);
@@ -623,7 +640,7 @@ class LspHxon {
 	function schemaDocOf(contract:Null<HxonContract>):Null<Document> {
 		var path = contract == null ? null : contract.path,
 			entry = path == null ? null : file(path);
-		return entry == null ? null : entry.document;
+		return entry == null ? null : documentOf(entry);
 	}
 
 	// ---- Diagnostics ----
@@ -749,7 +766,7 @@ class LspHxon {
 		var entry = file(path);
 		if (entry == null)
 			return null;
-		var imp = HxonAssist.importAtOffset(entry.text, offset, entry.document, scanOf(entry), path);
+		var imp = HxonAssist.importAtOffset(entry.text, offset, documentOf(entry), scanOf(entry), path);
 		if (imp == null)
 			return null;
 		var target = importedPath(path, imp.target);
@@ -927,7 +944,7 @@ class LspHxon {
 			result:Array<Dynamic> = [];
 		if (current == null || isSchema(path))
 			return result;
-		final entry = current, parsed = current.document;
+		final entry = current, parsed = documentOf(current);
 		if (parsed == null)
 			return result;
 		var blocks:Array<Block> = [],
