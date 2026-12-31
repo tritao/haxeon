@@ -534,6 +534,7 @@ class TestCatalog {
 		"ProtocolMain",
 		"LspLifecycleMain",
 		"LspDocumentsMain",
+		"SourceUtf8PositionsMain",
 		"LspNavigationMain",
 		"LspWorkspaceFoldersMain",
 		"LspEditorQueriesMain",

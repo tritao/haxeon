@@ -12,6 +12,18 @@ static inline int hx_utf8_seq_len( vbyte lead ) {
 	return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead < 0xF8 ? 4 : 1;
 }
 
+/* The first byte of `data` from `pos` that is not ASCII, or `byte_len`; eight bytes are tested at a time. */
+static int hx_utf8_ascii_end( const vbyte *data, int pos, int byte_len ) {
+	while( byte_len - pos >= 8 ) {
+		uint64_t word;
+		memcpy(&word, data + pos, 8);
+		if( word & 0x8080808080808080ull ) break;
+		pos += 8;
+	}
+	while( pos < byte_len && data[pos] < 0x80 ) pos++;
+	return pos;
+}
+
 /*
  * The bytes of `data` before its first malformed sequence: a byte that cannot lead one (a continuation byte, C0, C1 or
  * F5 and above), a lead without its continuation bytes, or one cut short by the end. Text made from bytes stops there, as
@@ -22,7 +34,7 @@ static int hx_utf8_valid_prefix( const vbyte *data, int byte_len ) {
 	while( pos < byte_len ) {
 		vbyte lead = data[pos];
 		if( lead < 0x80 ) {
-			pos++;
+			pos = hx_utf8_ascii_end(data, pos + 1, byte_len);
 			continue;
 		}
 		if( lead < 0xC2 || lead > 0xF4 ) return pos;

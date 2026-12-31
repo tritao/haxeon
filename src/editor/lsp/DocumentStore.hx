@@ -118,28 +118,38 @@ private class DocumentEdit {
 	var bytes:std.bytes.Bytes;
 	var lineStarts:Array<Int>;
 
-	function new(bytes:std.bytes.Bytes, lineStarts:Array<Int>) {
+	/** Whether `bytes` is known to be ASCII. A change that removes the last other byte leaves it false, which only costs a scan. */
+	var isAscii:Bool;
+
+	function new(bytes:std.bytes.Bytes, lineStarts:Array<Int>, isAscii:Bool) {
 		this.bytes = bytes;
 		this.lineStarts = lineStarts;
+		this.isAscii = isAscii;
 	}
 
 	public static function ofText(text:String):DocumentEdit {
-		var bytes = std.bytes.Bytes.ofString(text);
-		return new DocumentEdit(bytes, scanLines(bytes));
+		var bytes = std.bytes.Bytes.ofString(text), starts = [0];
+		var isAscii = scanLines(bytes, 0, starts);
+		return new DocumentEdit(bytes, starts, isAscii);
 	}
 
 	/** The text of `snapshot`, which holds `source`: its bytes are only read, so they are shared unless already let go of. */
 	public static function ofSnapshot(snapshot:SourceFile, source:String):DocumentEdit {
 		var bytes = snapshot.bytes;
-		return bytes.length == snapshot.byteLength ? new DocumentEdit(bytes, scanLines(bytes)) : ofText(source);
+		return bytes.length == snapshot.byteLength
+			? new DocumentEdit(bytes, snapshot.copyLineStarts(), snapshot.isAscii) : ofText(source);
 	}
 
-	static function scanLines(bytes:std.bytes.Bytes):Array<Int> {
-		var starts = [0];
-		for (index in 0...bytes.length)
-			if (bytes.get(index) == "\n".code)
-				starts.push(index + 1);
-		return starts;
+	/** Adds the line starts in `bytes`, which are at `base` in the document, to `starts`; answers whether `bytes` is ASCII. */
+	static function scanLines(bytes:std.bytes.Bytes, base:Int, starts:Array<Int>):Bool {
+		var seenBits = 0;
+		for (index in 0...bytes.length) {
+			var code = bytes.get(index);
+			seenBits |= code;
+			if (code == "\n".code)
+				starts.push(base + index + 1);
+		}
+		return seenBits < 0x80;
 	}
 
 	/** The UTF-8 offset of zero-based LSP position `line`:`character` (UTF-16 units), as `SourceFile.byteOffsetAt`. */
@@ -147,8 +157,13 @@ private class DocumentEdit {
 		if (line < 0 || character < 0 || line >= lineStarts.length)
 			throw new InternalError("LSP position is outside the source");
 		var offset = lineStarts[line], end = lineEnd(line), units = 0;
+		if (isAscii) {
+			if (character > end - offset)
+				throw new InternalError("LSP position is outside the source");
+			return offset + character;
+		}
 		while (offset < end && units < character) {
-			var width = utf8Width(bytes.get(offset)),
+			var width = SourceFile.utf8Width(bytes.get(offset)),
 				utf16 = width == 4 ? 2 : 1;
 			if (units + utf16 > character)
 				throw new InternalError("LSP position splits a UTF-16 surrogate pair");
@@ -162,9 +177,11 @@ private class DocumentEdit {
 
 	/** The length in UTF-16 units of the text from `start` to `end`, offsets `offset` gave. */
 	public function utf16Length(start:Int, end:Int):Int {
+		if (isAscii)
+			return end - start;
 		var units = 0, cursor = start;
 		while (cursor < end) {
-			var width = utf8Width(bytes.get(cursor));
+			var width = SourceFile.utf8Width(bytes.get(cursor));
 			units += width == 4 ? 2 : 1;
 			cursor += width;
 		}
@@ -181,9 +198,8 @@ private class DocumentEdit {
 		next.blit(startOffset + inserted.length, bytes, endOffset, tail);
 		var delta = inserted.length - (endOffset - startOffset),
 			starts = lineStarts.slice(0, startLine + 1);
-		for (index in 0...inserted.length)
-			if (inserted.get(index) == "\n".code)
-				starts.push(startOffset + index + 1);
+		var insertedAscii = scanLines(inserted, startOffset, starts);
+		isAscii = isAscii && insertedAscii;
 		for (line in endLine + 1...lineStarts.length)
 			starts.push(lineStarts[line] + delta);
 		bytes = next;
@@ -199,9 +215,6 @@ private class DocumentEdit {
 			end--;
 		return end;
 	}
-
-	static inline function utf8Width(code:Int):Int
-		return code < 0x80 ? 1 : code < 0xE0 ? 2 : code < 0xF0 ? 3 : 4;
 }
 
 /** Owns open-document identity independently of compiler module state. */

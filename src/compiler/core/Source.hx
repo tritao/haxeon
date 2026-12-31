@@ -19,6 +19,9 @@ class SourceFile {
 	/** The length of the text in UTF-8 bytes, which stays when the text is let go of (`releaseText`): lines are found up to it. */
 	public final byteLength:Int;
 
+	/** Whether every byte is ASCII, so a byte offset is also a UTF-16 offset. Stays when the text is let go of. */
+	public final isAscii:Bool;
+
 	static final EMPTY_BYTES = std.bytes.Bytes.alloc(0);
 
 	/**
@@ -86,6 +89,7 @@ class SourceFile {
 			origin = viewOf;
 			bytes = viewOf.bytes;
 			byteLength = viewOf.byteLength;
+			isAscii = viewOf.isAscii;
 			lineStarts = viewOf.lineStarts;
 			lineCount = viewOf.lineCount;
 			hash = viewOf.hash;
@@ -96,8 +100,10 @@ class SourceFile {
 			var lines = 1;
 			var contentHash:Int = cast 0x811C9DC5;
 			var second:Int = cast 0x2545F491;
+			var seenBits = 0;
 			for (index in 0...bytes.length) {
 				var code = bytes.get(index);
+				seenBits |= code;
 				contentHash = (contentHash ^ code) * 16777619;
 				second = (((second << 5) | (second >>> 27)) ^ code) * (cast 0x85EBCA6B:Int);
 				if (code == "\n".code)
@@ -121,6 +127,7 @@ class SourceFile {
 					}
 			hash = contentHash;
 			secondHash = second;
+			isAscii = seenBits < 0x80;
 			// Last: `this` escapes only once every other field is set.
 			origin = this;
 		}
@@ -421,6 +428,11 @@ class SourceFile {
 	public function byteOffsetForStringOffset(offset:Int):Int {
 		if (offset < 0)
 			throw new InternalError("String offset is outside the source");
+		if (isAscii) {
+			if (offset > bytes.length)
+				throw new InternalError("String offset is outside the source");
+			return offset;
+		}
 		var cursor = 0, characters = 0;
 		while (characters < offset) {
 			if (cursor >= bytes.length)
@@ -437,6 +449,8 @@ class SourceFile {
 	public function stringOffsetForByteOffset(offset:Int):Int {
 		if (offset < 0 || offset > bytes.length)
 			throw new InternalError("Byte offset is outside the source");
+		if (isAscii)
+			return offset;
 		var cursor = 0, characters = 0;
 		while (cursor < offset) {
 			var width = utf8Width(bytes.get(cursor));
@@ -447,6 +461,10 @@ class SourceFile {
 		}
 		return characters;
 	}
+
+	/** The byte offset each line starts at, in a new array the caller may change. */
+	public function copyLineStarts():Array<Int>
+		return [for (line in 0...lineCount) lineStart(line)];
 
 	inline function lineStart(line:Int):Int
 		return byteLength > 0xffff ? lineStarts[line] : (lineStarts[line >> 1] >>> ((line & 1) << 4)) & 0xffff;
@@ -517,6 +535,12 @@ class SourceFile {
 		if (line < 0 || character < 0 || line >= lineCount)
 			throw new InternalError("LSP position is outside the source");
 		var offset = lineStart(line), end = lineEnd(line), units = 0;
+		if (isAscii) {
+			// Character 0 is on every line, even one whose `end` is before its start because the bytes were let go of.
+			if (character > 0 && character > end - offset)
+				throw new InternalError("LSP position is outside the source");
+			return offset + character;
+		}
 		while (offset < end && units < character) {
 			var code = bytes.get(offset),
 				width = utf8Width(code),
@@ -534,7 +558,7 @@ class SourceFile {
 	/** Convert a compiler UTF-8 byte offset to a zero-based LSP UTF-16 position. */
 	public function lspPosition(offset:Int):{line:Int, character:Int} {
 		var line = lineAt(offset) - 1, cursor = lineStart(line);
-		if (bytes.length < offset)
+		if (isAscii || bytes.length < offset)
 			return {line: line, character: offset - cursor};
 		var units = 0;
 		while (cursor < offset) {
@@ -554,7 +578,8 @@ class SourceFile {
 		return end;
 	}
 
-	static inline function utf8Width(code:Int):Int
+	/** The length of the UTF-8 sequence that lead byte `code` starts, in well-formed text. */
+	public static inline function utf8Width(code:Int):Int
 		return code < 0x80 ? 1 : code < 0xE0 ? 2 : code < 0xF0 ? 3 : 4;
 
 	/** The same identity as `strongHash` for bytes that are not a source file. */
