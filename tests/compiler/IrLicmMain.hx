@@ -344,6 +344,55 @@ class IrLicmMain {
 		verifyAndRun(fn, [], makeArrayDriver("hoist_arr_size", []), 60, "hoist_arr_size");
 	}
 
+	/**
+	 * A header that only joins the loop's values: the condition's `ArraySize`, a block further on, still runs on every
+	 * entry. Behind an access that may trap, it must stay where it is.
+	 */
+	static function testHoistArraySizeAfterJoiningHeader():Void {
+		for (trapFirst in [false, true]) {
+			var b = new IrBuilder();
+			var arr = b.argument("arr", Array(I32)), other = b.argument("other", Array(I32));
+			var entry = b.currentBlock();
+			var header = b.createBlock(),
+				condition = b.createBlock(),
+				bodyBlock = b.createBlock(),
+				exit = b.createBlock();
+			var zero = b.constInt(0), one = b.constInt(1);
+			b.jump(header);
+
+			b.select(header);
+			var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, iInputs);
+			if (trapFirst)
+				b.arrayGet(other, i, I32);
+			b.jump(condition);
+
+			b.select(condition);
+			b.branch(b.less(i, b.arraySize(arr)), bodyBlock, exit);
+
+			b.select(bodyBlock);
+			iInputs.push({block: bodyBlock.id, value: b.add(i, one)});
+			b.jump(header);
+
+			b.select(exit);
+			b.returnValue(i);
+
+			var fn = runPass(b.finish("joining_header", I32, Ordinary));
+			var body = fn.encodedBody();
+			expect(countOpcodeInBlock(body, entry.id, IrOpcode.ArraySize) == (trapFirst ? 0 : 1),
+				'ArraySize after a joining header (trapFirst=$trapFirst)');
+			verifyAndRun(fn, [], makeTwoArrayDriver("joining_header"), 4, "joining_header");
+		}
+	}
+
+	static function makeTwoArrayDriver(targetName:String):IrFunction {
+		var b = new IrBuilder();
+		var arr = b.call("__array_alloc_i32", [b.constInt(4)], Array(I32));
+		var other = b.call("__array_alloc_i32", [b.constInt(8)], Array(I32));
+		b.returnValue(b.call(targetName, [arr, other], I32));
+		return b.finish("main", I32, Ordinary);
+	}
+
 	static function testHoistFieldGetNonMutating():Void {
 		var b = new IrBuilder();
 		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
@@ -1958,6 +2007,7 @@ class IrLicmMain {
 		testHoistProfitability();
 		testHoistPureArithmetic();
 		testHoistArraySizeAndCascade();
+		testHoistArraySizeAfterJoiningHeader();
 		testHoistFieldGetNonMutating();
 		testHoistNestedLoops();
 		testNoHoistDivModByZero();

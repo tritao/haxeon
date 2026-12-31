@@ -101,12 +101,15 @@ var HaxeonWasmHost = (() => {
 
   /**
    * Under Node, process.stdout or process.stderr (`name`) as a sink of the guest's bytes; null elsewhere. As with
-   * console.log, which this stands in for, a reader that has gone away is not an error.
+   * console.log, which this stands in for, a reader that has gone away is not an error. The stream is taken at the first
+   * write: Node makes each one when it is first read, which for a pipe costs several milliseconds of startup that a
+   * program writing nothing to it should not pay.
    */
   function nodeStream(name) {
     const node = typeof process === "object" && process !== null && process.versions?.node;
-    const stream = node ? process[name] : null;
-    if (typeof stream?.write !== "function") return null;
+    // `in` does not make the stream.
+    if (!node || !(name in process)) return null;
+    let stream = null;
     const ignore = () => {};
     const expectError = () => {
       if (stream.listenerCount("error") === 0) stream.once("error", ignore);
@@ -115,6 +118,7 @@ var HaxeonWasmHost = (() => {
       if (error) expectError();
     };
     return bytes => {
+      stream ??= process[name];
       expectError();
       try {
         stream.write(bytes, written);

@@ -50,13 +50,13 @@ import compiler.ir.reuse.IrStageMemos;
  *    `ExactCast`, `ToDyn`, `ToVirtual`, and all other calls/allocations are never hoisted.
  * 4. `ArraySize(arr)` is hoisted only when `arr` is loop-invariant, nothing in the loop can resize
  *    any array (no calls other than whitelisted length-preserving runtime helpers, no unchecked `ArraySet`),
- *    and either `arr` is provably non-null at the preheader or the `ArraySize` executes unconditionally in
- *    the loop header before any trapping or side-effecting instruction.
+ *    and either `arr` is provably non-null at the preheader or the `ArraySize` executes unconditionally on
+ *    entering the loop (`runsOnEntry`) before any trapping or side-effecting instruction.
  * 5. `FieldGet(obj, f)` is hoisted only when `obj` is loop-invariant, neither `obj` nor the output
  *    is an inline value object, `f` is not the receiver-check pseudo-field, nothing in the loop
  *    can write field `f` (no `FieldSet` of `f`, no non-whitelisted calls, no `MemoryStore`, no unknown writes),
  *    and either `obj` is provably non-null at the preheader or the `FieldGet` executes
- *    unconditionally in the loop header before any trapping or side-effecting instruction.
+ *    unconditionally on entering the loop before any trapping or side-effecting instruction.
  * 6. `GlobalGet(g)` is hoisted only when nothing in the loop can write global `g` (no `GlobalSet` of `g`,
  *    no unknown writes/calls, and if the output is an object type, no `FieldSet` in the loop).
  * 7. `__bytes_held(bytes, end)`, which answers null rather than trap, is hoisted only when nothing in the loop can give the
@@ -841,8 +841,7 @@ class IrBodyLicm {
 				return KIND_NONE;
 			var object = body.operand(row, 0);
 			if (isNonNullAtPreheader(body, graph, object, preheader, isReceiver)
-				|| (blockId == header && isOriginalInBlock
-				&& isUnconditionalInHeader(body, graph, header, row)))
+				|| (isOriginalInBlock && runsOnEntry(body, graph, header, blockId, row)))
 				return KIND_PURE;
 			return KIND_NONE;
 		}
@@ -851,7 +850,7 @@ class IrBodyLicm {
 		if (op == IrOpcode.EnumField) {
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 				return KIND_NONE;
-			if (blockId == header && isOriginalInBlock && isUnconditionalInHeader(body, graph, header, row))
+			if (isOriginalInBlock && runsOnEntry(body, graph, header, blockId, row))
 				return KIND_PURE;
 			return KIND_NONE;
 		}
@@ -863,8 +862,7 @@ class IrBodyLicm {
 					return KIND_NONE;
 				var arg = body.operand(row, 0);
 				if (isNonNullAtPreheader(body, graph, arg, preheader, isReceiver)
-					|| (blockId == header && isOriginalInBlock
-					&& isUnconditionalInHeader(body, graph, header, row)))
+					|| (isOriginalInBlock && runsOnEntry(body, graph, header, blockId, row)))
 					return KIND_PURE;
 				return KIND_NONE;
 			}
@@ -909,8 +907,7 @@ class IrBodyLicm {
 				return KIND_NONE;
 			var arr = body.operand(row, 0);
 			if (isNonNullAtPreheader(body, graph, arr, preheader, isReceiver)
-				|| (blockId == header && isOriginalInBlock
-				&& isUnconditionalInHeader(body, graph, header, row)))
+				|| (isOriginalInBlock && runsOnEntry(body, graph, header, blockId, row)))
 				return KIND_ARRAY_SIZE;
 			return KIND_NONE;
 		}
@@ -929,8 +926,7 @@ class IrBodyLicm {
 			if (isValueObject(body, obj, objects) || isValueObject(body, out, objects))
 				return KIND_NONE;
 			if (isNonNullAtPreheader(body, graph, obj, preheader, isReceiver)
-				|| (blockId == header && isOriginalInBlock
-				&& isUnconditionalInHeader(body, graph, header, row)))
+				|| (isOriginalInBlock && runsOnEntry(body, graph, header, blockId, row)))
 				return KIND_FIELD_GET;
 			return KIND_NONE;
 		}
@@ -1000,21 +996,35 @@ class IrBodyLicm {
 	}
 
 	/**
-	 * Checks whether `targetRow` (an original row in `header`) executes unconditionally upon
-	 * entering `header` with zero prior trapping or side-effecting instructions.
+	 * Checks whether `targetRow`, an original row of `target`, executes unconditionally upon entering `header` with no
+	 * trapping or side-effecting instruction before it: `target` is the header, or follows it through jumps to blocks
+	 * nothing else reaches, as a loop condition does where the header only joins the loop's values.
 	 */
-	function isUnconditionalInHeader(body:IrBody, graph:IrBodyGraph, header:Int, targetRow:Int):Bool {
-		var row = body.firstRow(graph.indexOf(header));
-		while (row >= 0 && row != targetRow) {
-			if (currentBlock[row] == header) {
-				var op = body.opcode(row);
-				if (op != IrOpcode.Phi && !isConstOpcode(op)
-					&& (!isPureNonTrapping(op) || (op == IrOpcode.Equal && !IrEffectQueries.isPureEqual(body, row))))
-					return false;
+	function runsOnEntry(body:IrBody, graph:IrBodyGraph, header:Int, target:Int, targetRow:Int):Bool {
+		var block = header;
+		while (true) {
+			var blockIdx = graph.indexOf(block), term = body.terminatorRow(blockIdx), row = body.firstRow(blockIdx);
+			while (row >= 0 && row != term && row != targetRow) {
+				if (currentBlock[row] == block) {
+					var op = body.opcode(row);
+					if (op != IrOpcode.Phi && !isConstOpcode(op)
+						&& (!isPureNonTrapping(op)
+						|| (op == IrOpcode.Equal && !IrEffectQueries.isPureEqual(body, row))))
+						return false;
+				}
+				row = body.nextRow(row);
 			}
-			row = body.nextRow(row);
+			if (row == targetRow)
+				return block == target;
+			if (block == target || term < 0 || body.opcode(term) != IrOpcode.Jump)
+				return false;
+			var next = body.aux(term);
+			// A block with one predecessor cannot lead back to the header, so the walk ends.
+			if (next == header || graph.predecessorCount(next) != 1)
+				return false;
+			block = next;
 		}
-		return row == targetRow;
+		return false;
 	}
 
 	/**
