@@ -141,15 +141,15 @@ class CompilerProvider {
 			arguments.push('--package-root=${root.packageName}=${root.path}');
 		for (root in compilerInputs.dependencyRoots)
 			arguments.push("--dependency-root=" + root);
-		// A build compiles these packages whole, each as its own unit on non-Wasm targets: a check types them whole too,
-		// reporting what the build would. Wasm builds compile only reachable modules, not whole dependency units.
+		// A build compiles these packages, each as its own unit on non-Wasm targets: a check types what such a unit does
+		// (`checkedPaths`), reporting what the build would. Wasm builds compile only reachable modules, not whole dependency units.
 		if (context.checkOnly && !describe && !library && !context.environment.target.isWasm())
 			for (unitPackage in build.BuildPlanner.unitPackages(project))
-				for (root in unitPackage.sourceRoots)
-					arguments.push("--check-root=" + root);
+				for (path in checkedPaths(unitPackage, context.selfHosted))
+					arguments.push("--check-root=" + path);
 		if (library)
-			for (root in project.rootPackage.sourceRoots)
-				arguments.push("--check-root=" + root);
+			for (path in checkedPaths(project.rootPackage, context.selfHosted))
+				arguments.push("--check-root=" + path);
 		for (projection in compilerInputs.ffiProjections)
 			arguments.push("--ffi-projection=" + projection);
 		for (interfacePath in compilerInputs.ffiInterfaces)
@@ -325,6 +325,18 @@ class CompilerProvider {
 			new ActionFlags().orderOnly().content(contentInputs));
 	}
 
+	/**
+	 * What of `pkg` is typed when it is checked or compiled as a unit (`--check-root=`), with whatever that imports: the
+	 * `sources` its manifest lists, or every module of its source roots when it lists none. The roots of a package that lists
+	 * its sources only say where imports are found, and may hold other programs' files. The committed bootstrap compiler
+	 * takes only directories.
+	 */
+	static function checkedPaths(pkg:project.ResolvedPackage, selfHosted:Bool):Array<String>
+		return selfHosted || !listsSources(pkg) ? pkg.sourceRoots : pkg.sources;
+
+	static function listsSources(pkg:project.ResolvedPackage):Bool
+		return pkg.manifest.legacySources.length > 0;
+
 	/** Adds which FFI files `pkg` declares, for the keys of the units (`CompilerRequest.ffiOwners`). */
 	static function ffiOwners(pkg:project.ResolvedPackage, layout:TargetLayout, arguments:Array<String>):Void
 		for (path in pkg.ffiInterfaces.concat(pkg.ffiProjections)
@@ -453,6 +465,10 @@ class CompilerProvider {
 			arguments.push(CompileOptions.WARNING + rule.argument());
 		if (context.warningsAsErrors && !context.selfHosted)
 			arguments.push(CompileOptions.WARNINGS_AS_ERRORS);
+		// Without this a unit is every module of its package's roots.
+		if (listsSources(resolvedPackage))
+			for (path in resolvedPackage.sources)
+				arguments.push("--check-root=" + path);
 		std.Comparison.sort(sourcePaths);
 		arguments.push("--sources-file=" + sourceManifest);
 		var defines:Array<String> = [];

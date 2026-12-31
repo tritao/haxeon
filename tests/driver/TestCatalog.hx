@@ -506,6 +506,7 @@ class TestCatalog {
 		"WorkspaceFilesMain",
 		"LintExcludeFilesByRuleMain",
 		"CheckLibraryMain",
+		"CheckExplicitSourcesMain",
 		"CheckWorkspaceLibrariesMain",
 		"WorkspaceCheckMain",
 		"VariantBuildDirectoryMain",

@@ -1316,7 +1316,8 @@ private class CheckedEditorSnapshot extends Compiler {
 				return null;
 			// A dependency made an extra root can demand bodies the entry never checked.
 			for (root in request.dependencyRoots)
-				if (Paths.keyContains(Paths.key(root), Paths.key(path)) && request.checkRoots.indexOf(root) < 0)
+				if (Paths.keyContains(Paths.key(root), Paths.key(path)) && request.checkRoots.indexOf(root) < 0
+					&& request.checkRoots.indexOf(source.physical) < 0)
 					return null;
 			files.push(source);
 		}

@@ -252,9 +252,12 @@ class CompilationUnitSession {
 	public static function markChecked(request:CompilerRequest, unitCacheDir:String, header:CompilationUnitHeader):Void
 		new CompilationUnitCache(unitCacheDir).markChecked(header.unitName, header.cacheKey, checkSettings(request));
 
-	/** What of a request says which warnings a compile reports, none of which is in a unit's key. */
+	/**
+	 * What of a request says which warnings a compile reports, none of which is in a unit's key: the warning rules, and the
+	 * files a package that lists its sources has typed (`--check-root=`).
+	 */
 	static function checkSettings(request:CompilerRequest):String
-		return [for (rule in request.options.warnings) rule.argument()].join("\n");
+		return [for (rule in request.options.warnings) rule.argument()].concat(request.checkRoots).join("\n");
 
 	/**
 	 * Captures and stores a single compilation unit (`--compile-unit=<unitName>`, ADR 0005 Step 4)

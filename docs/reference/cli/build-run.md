@@ -173,7 +173,7 @@ has an error.
 A program check visits the modules reached from the entry. Exercise a newly added module through a consumer or
 test before relying on a green check.
 
-A library, whose manifest names no `entry`, has every module under its `sourceRoots` checked instead, with its own
+A library, whose manifest names no `entry`, has every module under its `sourceRoots` checked instead (the files it lists in `sources`, and what they import, when it lists them), with its own
 `rootPackage`, `defines`, `nullSafety`, `warnings` and `dependencies`. Of a package it depends on, the check types what the
 library uses. `build` and `run` still need an `entry`. `--project` names the manifest or its directory:
 

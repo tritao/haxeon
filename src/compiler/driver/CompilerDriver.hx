@@ -477,6 +477,9 @@ class CompilerDriver {
 			unitName:String):Array<String> {
 		if (unitName == "stdlib")
 			return compiler.loadStandardLibrary();
+		// A package that lists its sources is compiled from those, not from all that its roots hold.
+		if (request.checkRoots.length > 0)
+			return describedModules(compiler, request.checkRoots);
 		var discovered = CompilationUnitSession.discoverDependencyPackages(request);
 		for (pkg in discovered)
 			if (pkg.unitName == unitName)
@@ -495,12 +498,17 @@ class CompilerDriver {
 	}
 
 	/**
-	 * The modules of the dependency packages a build compiles whole (`CompilerRequest.checkRoots`), which a check types with its
-	 * entry: under their package's name where the root is a package's (`--package-root`), as their compilation unit names them.
+	 * The modules of the dependency packages a build compiles (`CompilerRequest.checkRoots`), which a check types with its
+	 * entry: under their package's name where the root is a package's (`--package-root`), as their compilation unit names them,
+	 * and those loaded from the files among them.
 	 */
-	static function checkedPackageModules(request:CompilerRequest):Array<String> {
-		var modules:Array<String> = [], seen:Map<String, Bool> = [];
+	static function checkedPackageModules(request:CompilerRequest, compiler:compiler.Compiler):Array<String> {
+		var modules:Array<String> = [], seen:Map<String, Bool> = [], files:Array<String> = [];
 		for (root in request.checkRoots) {
+			if (DiskFiles.exists(root) && !DiskFiles.isDirectory(root)) {
+				files.push(root);
+				continue;
+			}
 			var prefix:Null<String> = null, key = Paths.normalize(root);
 			for (packageRoot in request.packageRoots)
 				if (Paths.normalize(packageRoot.path) == key)
@@ -511,6 +519,13 @@ class CompilerDriver {
 					modules.push(name);
 				}
 		}
+		// No file means no module here, where `describedModules` takes an empty list for every module.
+		if (files.length > 0)
+			for (name in describedModules(compiler, files))
+				if (!seen.exists(name)) {
+					seen.set(name, true);
+					modules.push(name);
+				}
 		return modules;
 	}
 
@@ -522,7 +537,8 @@ class CompilerDriver {
 	public static function checkRoots(request:CompilerRequest, compiler:compiler.Compiler):Array<String> {
 		var describes = request.apiJsonOutput != null || request.options.requireDocumentation,
 			hasEntry = request.entry != ModuleReachability.NO_ENTRY;
-		return !describes ? (hasEntry ? checkedPackageModules(request) : describedModules(compiler,
+		return !describes ? (hasEntry ? checkedPackageModules(request,
+			compiler) : describedModules(compiler,
 			request.checkRoots)) : request.apiStandardLibrary
 			? compiler.loadStandardLibrary() : describedModules(compiler,
 			request.apiSources);
@@ -648,8 +664,8 @@ class CompilerDriver {
 	}
 
 	/**
-	 * Whether an API description of `directories` (none for every source) covers `state`'s module: one loaded from a file of them
-	 * that is not the standard library's. `physicalPath` is the file to go by, the module's own by default.
+	 * Whether an API description of `directories` (none for every source; a file is taken for itself) covers `state`'s module:
+	 * one loaded from a file of them that is not the standard library's. `physicalPath` is the file to go by, the module's own by default.
 	 */
 	public static function describedIn(state:ModuleState, directories:Array<String>, ?physicalPath:String):Bool {
 		if (state.source.isStandardLibrarySource || !state.isSourceFile())
@@ -658,7 +674,7 @@ class CompilerDriver {
 			return true;
 		var file = absolutePath(physicalPath ?? state.source.physicalPath);
 		for (directory in directories)
-			if (file.startsWith(directory))
+			if (file.startsWith(directory) || Paths.addTrailingSlash(file) == directory)
 				return true;
 		return false;
 	}
