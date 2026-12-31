@@ -69,8 +69,10 @@ class CompilerProvider {
 			].concat(entry == null ? [] : ["--entry=" + entry]),
 			inputs:Array<String> = [],
 			contentInputs:Array<String> = [];
-		// Linux release programs can use the collector's thread-local allocation buffers.
-		if (aheadOfTime && !live && !context.developmentMetadata && context.environment.target.os == TargetOs.Linux)
+		// Release host programs use the collector's thread-local allocation buffers (`gc_inline.h`: static TLS on Linux,
+		// `hl_gc_sole_tlab` with hoisted TLS fallback on macOS and Windows).
+		if (aheadOfTime && !live && !context.developmentMetadata
+			&& supportsInlineAllocation(context.environment.target.os))
 			arguments.push(CompileOptions.INLINE_ALLOCATION);
 		var webHost = context.webHost;
 		if (webHost != null) {
@@ -378,7 +380,7 @@ class CompilerProvider {
 			contentInputs:Array<String> = [],
 			sourcePaths:Array<String> = [];
 
-		if (aheadOfTime && !context.developmentMetadata && context.environment.target.os == TargetOs.Linux)
+		if (aheadOfTime && !context.developmentMetadata && supportsInlineAllocation(context.environment.target.os))
 			arguments.push(CompileOptions.INLINE_ALLOCATION);
 
 		for (pkg in unitPackages) {
@@ -519,4 +521,7 @@ class CompilerProvider {
 		visit(resolvedPackage.name);
 		return ordered;
 	}
+
+	static function supportsInlineAllocation(os:TargetOs):Bool
+		return os == TargetOs.Linux || os == TargetOs.MacOS || os == TargetOs.Windows;
 }
