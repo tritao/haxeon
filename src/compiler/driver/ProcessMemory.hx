@@ -57,15 +57,15 @@ class ProcessMemory {
 	static inline final COMPILE_SERVER_LIVE_RATIO = 0.4;
 
 	/** The part of the heap a request allocates from which the collection after it may compact: a build of much of the program. */
-	static inline final LARGE_REQUEST_HEAP_FRACTION = 0.25;
+	static inline final LARGE_REQUEST_HEAP_FRACTION = 0.125;
 
 	/**
 	 * What a server's compaction must give back, in bytes and as a part of the heap, for its pages to move: moving them is a
 	 * second collection of the whole heap, with the process stopped.
 	 */
-	static inline final COMPACT_LEAST_FREED_BYTES = 64 * MEGABYTE;
+	static inline final COMPACT_LEAST_FREED_BYTES = 32 * MEGABYTE;
 
-	static inline final COMPACT_LEAST_FREED_FRACTION = 0.125;
+	static inline final COMPACT_LEAST_FREED_FRACTION = 0.1;
 
 	/** What a language server allocates before a pause in its messages is worth a collection: many small requests, or a large one. */
 	static inline final EDITOR_GARBAGE_BYTES = 16 * MEGABYTE;

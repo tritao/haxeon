@@ -23,9 +23,19 @@ class IdleServerMemoryMain {
 		if (during < BLOCKS * BLOCK_BYTES / 2)
 			throw new Exception('the job held only $during bytes, too few to tell');
 		ProcessMemory.whileIdle();
+		if (Parallel.hasWorkers())
+			throw new Exception("idle compile server retained worker threads");
 		var kept = (Collector.heapBytes() - before).toFloat();
 		if (kept > BLOCKS * BLOCK_BYTES / 4)
 			throw new Exception('an idle server keeps ${Math.round(kept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
+
+		// The next request recreates the pool. Its workers must also be gone before the idle timer fires.
+		Parallel.forEach(BLOCKS, 4, _ -> {});
+		if (!Parallel.hasWorkers())
+			throw new Exception("compile server did not restart its worker pool");
+		ProcessMemory.betweenRequests();
+		if (Parallel.hasWorkers())
+			throw new Exception("compile server retained worker threads between requests");
 
 		// A language server trims during bursts without suppressing the idle compaction that follows once messages pause.
 		ProcessMemory.languageServer();
