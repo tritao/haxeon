@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContract;
 import compiler.backend.wasm.WasmModulePipeline;
+import compiler.backend.wasm.WasmModulePipeline.WasmModuleStages;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.gc.WasmGcRoots;
@@ -35,7 +36,7 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
 /** Emits a complete Linear32 Wasm module from the IR its target layer left (`WasmLinearTargetIr`); it rewrites no IR. */
-class WasmLinearModuleBuilder {
+class WasmLinearModuleBuilder implements WasmModuleStages {
 	final program:IrProgram;
 	final logicalProgram:IrProgram;
 	final enumDeclarations:Array<IrEnum>;
@@ -161,13 +162,16 @@ class WasmLinearModuleBuilder {
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
 		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache, runtimeTypeIds,
-			"wasm32",
-			m -> {
-				if (cardTable >= 0)
-					WasmLinearWriteBarrier.instrument(m, cardTable, cardFunction, allocator, rootTop);
-				if (runtimeNeutral)
-					WasmFuelMetering.instrument(m, requiredFuelFunction(), [pendingExport]);
-			});
+			"wasm32", this);
+	}
+
+	public function afterCompaction(module:WasmModule):Void {}
+
+	public function afterExceptionLowering(module:WasmModule):Void {
+		if (cardTable >= 0)
+			WasmLinearWriteBarrier.instrument(module, cardTable, cardFunction, allocator, rootTop);
+		if (runtimeNeutral)
+			WasmFuelMetering.instrument(module, requiredFuelFunction(), [pendingExport]);
 	}
 
 	function prepareModule():Void {

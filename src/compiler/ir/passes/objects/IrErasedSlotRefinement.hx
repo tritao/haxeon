@@ -22,6 +22,9 @@ import compiler.ir.analysis.IrReachability;
  * writer gives an instance of one class (or of its subclasses) or null, and types them as that class. The casts of their reads
  * then go, and so does the need for a class id on a class that is only ever held as itself (`WasmGcHeaderElision`).
  *
+ * Wasm alone runs it (`WasmModulePipeline.narrowErasedSlots`): it takes reflective writes and dynamic calls to be instructions,
+ * and HashLink's runtime does both by name itself, unseen here.
+ *
  * A slot is narrowed only when every writer of it is an instruction this pass reads. Anything else leaves it `Dyn`: what a
  * native, a closure or an array gives, and the parameters and results of a function that something other than a direct or virtual
  * call may reach (a closure, a dispatch through an interface, a helper the module builder calls by name, the host, reflection).
