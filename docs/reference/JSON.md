@@ -131,6 +131,18 @@ reader.next(); // Integer(1)
 When the text is not JSON it answers `Failed(error)`, and the same from then on. `skipValue(token)` moves past the value
 a token starts. The reader refuses the same things `parse` does, as it reaches them.
 
+## Writing a token at a time
+
+```haxe
+var writer = new JsonWriter();
+writer.beginObject().name("items").beginArray().int(1).float(2.5).endArray().endObject();
+writer.toString(); // {"items":[1,2.5]}
+```
+
+`JsonWriter` places the commas, colons and, given an indent, the lines. It does not check the nesting: each value in an
+object follows its `name`, and each `begin` has its `end`. `float` writes a whole number without a fraction and `null`
+for one that is not finite, unlike `Json.print`.
+
 ## Typed JSON and TOML serialization
 
 For concrete models, Haxeon generates codecs directly from your declarations without a version envelope, using the

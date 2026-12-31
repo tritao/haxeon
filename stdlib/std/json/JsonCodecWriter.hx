@@ -2,6 +2,7 @@ package std.json;
 
 import std.bytes.Bytes;
 import std.encoding.Base64;
+import std.json.JsonWriter;
 import std.wire.Utf8Order;
 
 /**
@@ -10,7 +11,7 @@ import std.wire.Utf8Order;
  */
 internal class JsonCodecWriter {
 	final maxBytes:Int;
-	final output = std.text.StringBuilder();
+	final output = JsonWriter();
 	var hasRoot:Bool = false;
 
 	/** How many arrays and objects are open. The fields below are the innermost one's. */
@@ -21,10 +22,7 @@ internal class JsonCodecWriter {
 
 	var isObject = false;
 
-	/** Whether nothing was written in it yet. */
-	var isEmpty = true;
-
-	/** The same of the containers around it, `remaining * 2` and 1 for an object; none is empty. */
+	/** The same of the containers around it, `remaining * 2` and 1 for an object. */
 	var outer:Null<Array<Int>> = null;
 
 	/** A writer refusing output over `maxBytes` bytes. */
@@ -34,41 +32,39 @@ internal class JsonCodecWriter {
 		this.maxBytes = maxBytes;
 	}
 
-	function beginValue(stringValue:Bool):Void {
+	/** Counts the next value in the open array or object: whether it is the name of an object's field. */
+	function beginValue(stringValue:Bool):Bool {
 		if (depth == 0) {
 			if (hasRoot)
 				throw Exception("JSON writer has more than one root value");
 			hasRoot = true;
-			return;
+			return false;
 		}
-		if (isObject && remaining & 1 != 0)
-			output.appendChar(":".code);
-		else {
-			if (isObject && !stringValue)
-				throw Exception("JSON object key must be a string");
-			if (!isEmpty)
-				output.appendChar(",".code);
-			isEmpty = false;
-		}
+		final isName = isObject && remaining & 1 == 0;
+		if (isName && !stringValue)
+			throw Exception("JSON object key must be a string");
 		remaining--;
+		return isName;
 	}
 
 	function endValue():Void {
 		while (depth > 0 && remaining == 0) {
-			output.appendChar(isObject ? "}".code : "]".code);
+			if (isObject)
+				output.endObject();
+			else
+				output.endArray();
 			depth--;
 			final around = outer?.pop();
 			if (around != null) {
 				remaining = around >> 1;
 				isObject = around & 1 != 0;
-				isEmpty = false;
 			}
 		}
 	}
 
 	function writeLiteral(value:String):Void {
 		beginValue(false);
-		output.append(value);
+		output.raw(value);
 		endValue();
 	}
 
@@ -95,7 +91,7 @@ internal class JsonCodecWriter {
 	/** Writes `value` as a plain JSON integer. */
 	public function writeInt64(value:Int64):Void {
 		beginValue(false);
-		output.appendInteger(value);
+		output.int64(value);
 		endValue();
 	}
 
@@ -104,7 +100,7 @@ internal class JsonCodecWriter {
 		if (!value.isFinite())
 			throw Exception('$value is not a number JSON can write');
 		beginValue(false);
-		output.appendNumber(value);
+		output.float(value);
 		endValue();
 	}
 
@@ -112,8 +108,10 @@ internal class JsonCodecWriter {
 	public function writeString(value:String):Void {
 		if (value == null)
 			throw Exception("JSON string cannot be null; writeNil instead");
-		beginValue(true);
-		output.appendJson(value, false);
+		if (beginValue(true))
+			output.name(value);
+		else
+			output.string(value);
 		endValue();
 	}
 
@@ -144,7 +142,10 @@ internal class JsonCodecWriter {
 		if (count < 0 || count > 1000000)
 			throw Exception("JSON container count exceeds limit");
 		beginValue(false);
-		output.appendChar(isObject ? "{".code : "[".code);
+		if (isObject)
+			output.beginObject();
+		else
+			output.beginArray();
 		if (depth > 0) {
 			final containers = outer ?? [];
 			outer = containers;
@@ -153,7 +154,6 @@ internal class JsonCodecWriter {
 		depth++;
 		this.isObject = isObject;
 		remaining = isObject ? count * 2 : count;
-		isEmpty = true;
 		endValue();
 	}
 

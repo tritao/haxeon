@@ -8,7 +8,7 @@ import runtime.DynamicAccess;
 import runtime.ValueText;
 import std.json.JsonReader;
 import std.json.JsonToken;
-import std.text.StringBuilder;
+import std.json.JsonWriter;
 
 #if !wasm
 internal inline function jsonDynamicObject():Dynamic
@@ -103,33 +103,25 @@ private class Parser {
 /** Writes `Dynamic` values as JSON text. */
 @:noWarning("throw-non-exception")
 private class Printer {
-	public final output = new StringBuilder();
+	public final output:JsonWriter;
 	/** The arrays and objects being written, by identity: a value met again inside itself is a cycle. */
 	final active = new runtime.ObjectMap<Dynamic, Bool>();
-	final indent:String;
-	var depth:Int = 0;
 
 	public function new(space:Null<String>)
-		this.indent = space == null ? "" : space;
+		this.output = JsonText.writer(space ?? "");
 
 	public function write(value:Dynamic):Void {
 		switch DynamicAccess.valueKind(value) {
 			case 0:
-				output.append("null");
+				output.nil();
 			case 1:
-				output.appendJson(cast(value, String), true);
+				output.string(cast(value, String));
 			case 2:
-				output.append(cast(value, Bool) ? "true" : "false");
+				output.bool(cast(value, Bool));
 			case 3:
-				output.append(ValueText.of(value));
+				output.raw(ValueText.of(value));
 			case 4:
-				var number = cast(value, Float);
-				#if wasm
-				output.append(number == number && number != 1.0 / 0.0
-					&& number != -1.0 / 0.0 ? '$number' : "null");
-				#else
-				output.append(Math.isFinite(number) ? '$number' : "null");
-				#end
+				output.float(cast(value, Float));
 			case 5:
 				writeArray(value);
 			case 6:
@@ -141,40 +133,21 @@ private class Printer {
 
 	function writeArray(value:Dynamic):Void {
 		enter(value);
-		output.append("[");
-		depth++;
-		var length = DynamicAccess.arrayLength(value);
-		for (index in 0...length) {
-			if (index > 0)
-				output.append(",");
-			line();
+		output.beginArray();
+		for (index in 0...DynamicAccess.arrayLength(value))
 			write(DynamicAccess.arrayGet(value, index));
-		}
-		depth--;
-		if (length > 0)
-			line();
-		output.append("]");
+		output.endArray();
 		active.remove(value);
 	}
 
 	function writeObject(value:Dynamic):Void {
 		enter(value);
-		var fields = DynamicAccess.fields(value);
-		output.append("{");
-		depth++;
-		for (index in 0...fields.length) {
-			if (index > 0)
-				output.append(",");
-			line();
-			var field = fields[index];
-			output.appendJson(field, true);
-			output.append(indent.isEmpty() ? ":" : ": ");
+		output.beginObject();
+		for (field in DynamicAccess.fields(value)) {
+			output.name(field);
 			write(DynamicAccess.field(value, field));
 		}
-		depth--;
-		if (fields.length > 0)
-			line();
-		output.append("}");
+		output.endObject();
 		active.remove(value);
 	}
 
@@ -182,13 +155,5 @@ private class Printer {
 		if (active.exists(value))
 			throw new Exception("Cyclic value cannot be encoded as JSON");
 		active.set(value, true);
-	}
-
-	function line():Void {
-		if (indent.isEmpty())
-			return;
-		output.append("\n");
-		for (_ in 0...depth)
-			output.append(indent);
 	}
 }

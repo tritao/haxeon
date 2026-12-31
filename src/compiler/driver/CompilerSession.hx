@@ -15,6 +15,7 @@ import compiler.compilation.SessionState;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import std.json.JsonWriter;
 import compiler.core.Paths;
 import compiler.core.WasmHostFfi;
 import compiler.driver.CompilerRequest.CompileSessionMode;
@@ -1111,7 +1112,7 @@ class CompilerSession {
 				}
 			}
 			std.Comparison.sort(entries);
-			var key = new JsonText().beginObject();
+			var key = JsonText.writer().beginObject();
 			key.name("options").strings(request.options.arguments()).name("inputs").strings(entries);
 			key.name("ffiOwners");
 			var owners = request.ffiOwners;
@@ -1156,7 +1157,7 @@ class CompilerSession {
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
 	static function baseIdentityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		out.name("target").string(request.target).name("buildMode").string(request.buildMode);
 		out.name("importMemory").bool(request.importMemory).name("sharedMemory").bool(request.sharedMemory == true);
 		out.name("memoryBase").int(request.memoryBase).name("memoryContract").string(request.memoryContract);
@@ -1176,10 +1177,10 @@ class CompilerSession {
 		return out.endArray().endObject().toString();
 	}
 
-	static function writeFfiSource(out:JsonText, path:String, text:String):Void
+	static function writeFfiSource(out:JsonWriter, path:String, text:String):Void
 		out.beginObject().name("path").string(path).name("text").string(text).endObject();
 
-	static function writeSourceRoots(out:JsonText, roots:Array<CompilerRequest.PackageSourceRoot>):Void {
+	static function writeSourceRoots(out:JsonWriter, roots:Array<CompilerRequest.PackageSourceRoot>):Void {
 		out.beginArray();
 		for (root in roots)
 			out.beginObject().name("packageName").string(root.packageName).name("path").string(root.path).endObject();
@@ -1198,7 +1199,7 @@ class CompilerSession {
 
 	static function identityOf(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		out.name("stdlib").string(request.stdlib).name("options").string(request.options.key());
 		out.name("exports").strings(request.exports).name("live").bool(request.live);
 		out.name("noOutput").bool(request.noOutput).name("baselineOutput").bool(request.baselineOutput != null);

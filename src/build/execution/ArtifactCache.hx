@@ -105,7 +105,7 @@ class ArtifactCache {
 	}
 
 	static function encodeManifest(outputs:Array<CachedOutput>):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		out.name("version").int(2).name("outputs").beginArray();
 		for (output in outputs) {
 			out.beginObject().name("checksum").string(output.checksum);

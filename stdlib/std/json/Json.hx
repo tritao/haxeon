@@ -4,7 +4,7 @@ package std.json;
 import std.json.JsonCodecReader;
 import std.json.JsonCodecWriter;
 import std.json.JsonReader;
-import std.text.StringBuilder;
+import std.json.JsonWriter;
 import std.wire.WireError;
 import std.wire.WireFailure;
 
@@ -34,7 +34,7 @@ function parse(text:String, maxDepth:Int = 512):Result<JsonValue, JsonError> {
  */
 function print(value:JsonValue, indent:String = ""):String {
 	var writer = JsonWriter(indent);
-	writer.write(value);
+	JsonTree.write(writer, value);
 	return writer.toString();
 }
 
@@ -44,7 +44,7 @@ extern function encode<T>(value:T):String;
 /** Decodes one plain JSON value, or gives why the source is not one. Haxeon generates the codec from the expected result type. */
 extern function decode<T>(text:String):Result<T, WireError>;
 
-/** Reads values with a stack of open arrays and objects instead of calls, so their depth needs no call stack. */
+/** Reads and writes values with a stack of open arrays and objects instead of calls, so their depth needs no call stack. */
 private class JsonTree {
 	/** The value the reader's next tokens hold, or null when the reader failed. */
 	public static function read(reader:JsonReader):Null<JsonValue> {
@@ -92,6 +92,68 @@ private class JsonTree {
 		open.pop();
 		return closed;
 	}
+
+	public static function write(writer:JsonWriter, value:JsonValue):Void {
+		var open:Array<WriteFrame> = [];
+		while (true) {
+			switch value {
+				case Null:
+					writer.nil();
+				case Bool(scalar):
+					writer.bool(scalar);
+				case Integer(scalar):
+					writer.int64(scalar);
+				case Number(scalar):
+					writeNumber(writer, scalar);
+				case Text(scalar):
+					writer.string(scalar);
+				case List(items):
+					writer.beginArray();
+					open.push(WriteFrame(items, null));
+				case Object(fields):
+					writer.beginObject();
+					open.push(WriteFrame([], fields));
+			}
+			// Close the containers that have ended; the next value is the next item of the innermost one left.
+			var frame:Null<WriteFrame> = null;
+			while (open.length > 0) {
+				var top = open[open.length - 1];
+				if (top.position < top.length) {
+					frame = top;
+					break;
+				}
+				open.pop();
+				if (top.fields == null)
+					writer.endArray();
+				else
+					writer.endObject();
+			}
+			if (frame == null)
+				return;
+			var fields = frame.fields;
+			if (fields == null)
+				value = frame.items[frame.position++];
+			else {
+				var field = fields.fieldAt(frame.position++);
+				writer.name(field.name);
+				value = field.value;
+			}
+		}
+	}
+
+	/** A `Number` reads back as one, so a whole one gets a fraction. */
+	static function writeNumber(writer:JsonWriter, value:Float):Void {
+		if (!value.isFinite())
+			throw Exception('$value is not a number JSON can write');
+		// Only a whole number's text can have neither a fraction nor an exponent.
+		if (value.floor() != value) {
+			writer.float(value);
+			return;
+		}
+		var text = '$value';
+		var marked = text.find(".") != null || text.find("e") != null || text.find("E") != null;
+		writer.raw(marked ? text : '$text.0');
+	}
 }
 
 /** An array or object being read: its items, or its fields and the name of the one whose value comes next. */
@@ -110,98 +172,6 @@ private class OpenContainer {
 			fields.push(JsonField(name, value));
 		else
 			items.push(value);
-	}
-}
-
-/** Writes values with a stack of open arrays and objects instead of calls, so their depth needs no call stack. */
-private class JsonWriter {
-	final output = StringBuilder();
-	final indent:String;
-
-	public function new(indent:String)
-		this.indent = indent;
-
-	public function toString():String
-		return output.toString();
-
-	public function write(value:JsonValue):Void {
-		var open:Array<WriteFrame> = [];
-		while (true) {
-			switch value {
-				case List(items) if (items.length > 0):
-					output.appendChar("[".code);
-					open.push(WriteFrame(items, null));
-				case Object(fields) if (fields.length > 0):
-					output.appendChar("{".code);
-					open.push(WriteFrame([], fields));
-				case _:
-					writeLeaf(value);
-			}
-			// Close the containers that have ended; the next value is the next item of the innermost one left.
-			var frame:Null<WriteFrame> = null;
-			while (open.length > 0) {
-				var top = open[open.length - 1];
-				if (top.position < top.length) {
-					frame = top;
-					break;
-				}
-				open.pop();
-				line(open.length);
-				output.appendChar(top.fields == null ? "]".code : "}".code);
-			}
-			if (frame == null)
-				return;
-			if (frame.position > 0)
-				output.appendChar(",".code);
-			line(open.length);
-			var fields = frame.fields;
-			if (fields == null)
-				value = frame.items[frame.position++];
-			else {
-				var field = fields.fieldAt(frame.position++);
-				output.appendJson(field.name, false);
-				output.append(indent.isEmpty() ? ":" : ": ");
-				value = field.value;
-			}
-		}
-	}
-
-	/** A value with no items to write: a scalar, or an empty array or object. */
-	function writeLeaf(value:JsonValue):Void {
-		switch value {
-			case Null:
-				output.append("null");
-			case Bool(value):
-				output.append(value ? "true" : "false");
-			case Integer(value):
-				output.appendInteger(value);
-			case Number(value):
-				if (!value.isFinite())
-					throw Exception('$value is not a number JSON can write');
-				// Only a whole number's text can have neither a fraction nor an exponent.
-				if (value.floor() != value) {
-					output.appendNumber(value);
-					return;
-				}
-				var text = '$value';
-				output.append(text);
-				if (text.find(".") == null && text.find("e") == null && text.find("E") == null)
-					output.append(".0");
-			case Text(value):
-				output.appendJson(value, false);
-			case List(_):
-				output.append("[]");
-			case Object(_):
-				output.append("{}");
-		}
-	}
-
-	function line(depth:Int):Void {
-		if (indent.isEmpty())
-			return;
-		output.appendChar("\n".code);
-		for (_ in 0...depth)
-			output.append(indent);
 	}
 }
 

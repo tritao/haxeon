@@ -335,7 +335,7 @@ class ActionFingerprint {
 		var path = recordPath(buildRoot, action),
 			directory = Paths.directory(path);
 		Files.createDirectory(directory).unwrap();
-		var record = new JsonText().beginObject().name("fingerprint").string(fingerprint).endObject();
+		var record = JsonText.writer().beginObject().name("fingerprint").string(fingerprint).endObject();
 		HostFiles.writeText(path, record.toString() + "\n");
 	}
 

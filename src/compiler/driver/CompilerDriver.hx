@@ -790,7 +790,7 @@ class CompilerDriver {
 	static function publicationRecord(revision:Int, baseRevision:Int, unchanged:Null<Bool>, moduleIdentity:String,
 			requiresReload:Bool, reasons:Array<AbiChangeRecord>, patchAvailable:Bool,
 			changedFunctions:Array<String>):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		out.name("revision").int(revision).name("baseRevision").int(baseRevision);
 		if (unchanged != null)
 			out.name("unchanged").bool(unchanged);

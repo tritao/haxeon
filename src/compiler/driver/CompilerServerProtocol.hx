@@ -7,6 +7,7 @@ import std.bytes.Bytes;
 import std.io.Reader;
 import std.io.Writer;
 import std.json.JsonValue;
+import std.json.JsonWriter;
 
 /**
  * How a client reaches a compile server: the rendezvous file the server publishes once it listens, replaced atomically and
@@ -529,7 +530,7 @@ class CompilerServerProtocol {
 	public static inline final LINT_OUTSIDE_PROGRAM = 3;
 
 	public static function encodeState(state:CompilerServerState):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		out.name("port").int(state.port);
 		out.name("token").string(state.token);
 		var pid = state.pid;
@@ -574,7 +575,7 @@ class CompilerServerProtocol {
 	}
 
 	static function encodeRequest(token:String, request:CompilerServerRequest):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		out.name("token").string(token);
 		switch request {
 			case Compile(arguments):
@@ -608,14 +609,14 @@ class CompilerServerProtocol {
 		return out.endObject().toString();
 	}
 
-	static function writeLintedFiles(out:JsonText, files:Array<LintedFile>):Void {
+	static function writeLintedFiles(out:JsonWriter, files:Array<LintedFile>):Void {
 		out.beginArray();
 		for (file in files)
 			out.beginObject().name("absolute").string(file.absolute).name("display").string(file.display).endObject();
 		out.endArray();
 	}
 
-	static function writeWorkspaceLint(out:JsonText, lint:WorkspaceLintRequest):Void {
+	static function writeWorkspaceLint(out:JsonWriter, lint:WorkspaceLintRequest):Void {
 		out.beginObject().name("files");
 		var files = lint.files;
 		if (files == null)
@@ -638,7 +639,7 @@ class CompilerServerProtocol {
 		out.endObject();
 	}
 
-	static function writeAnalysis(out:JsonText, analysis:EditorAnalysis):Void {
+	static function writeAnalysis(out:JsonWriter, analysis:EditorAnalysis):Void {
 		out.beginObject().name("files").strings(analysis.files);
 		var lint = analysis.lint;
 		if (lint != null) {
@@ -652,14 +653,14 @@ class CompilerServerProtocol {
 		out.endObject();
 	}
 
-	static function writeOverlays(out:JsonText, overlays:Array<SourceOverlay>):Void {
+	static function writeOverlays(out:JsonWriter, overlays:Array<SourceOverlay>):Void {
 		out.beginArray();
 		for (overlay in overlays)
 			out.beginObject().name("path").string(overlay.path).name("text").string(overlay.text).endObject();
 		out.endArray();
 	}
 
-	static function writeQuery(out:JsonText, query:EditorQuery):Void {
+	static function writeQuery(out:JsonWriter, query:EditorQuery):Void {
 		out.beginObject().name("end").int(query.end).name("file").string(query.file);
 		var identity = query.identity, text = query.text;
 		if (identity != null)
@@ -1053,7 +1054,7 @@ class CompilerServerProtocol {
 	}
 
 	static function encodeResponse(response:CompilerServerResponse):String {
-		var out = new JsonText().beginObject();
+		var out = JsonText.writer().beginObject();
 		switch response {
 			case Message(text):
 				out.name("message").string(text);
@@ -1075,7 +1076,7 @@ class CompilerServerProtocol {
 	}
 
 	/** Writes `answer`, leaving out the optional fields it does not have; fields are in name order. */
-	static function writeAnswer(out:JsonText, answer:EditorAnswer):Void {
+	static function writeAnswer(out:JsonWriter, answer:EditorAnswer):Void {
 		out.beginObject();
 		var actions = answer.actions;
 		if (actions != null) {
@@ -1243,26 +1244,26 @@ class CompilerServerProtocol {
 		out.endObject();
 	}
 
-	static function writeDiagnostic(out:JsonText, diagnostic:ServedDiagnostic):Void {
+	static function writeDiagnostic(out:JsonWriter, diagnostic:ServedDiagnostic):Void {
 		out.beginObject().name("code").string(diagnostic.code).name("end").int(diagnostic.end);
 		out.name("message").string(diagnostic.message).name("severity").string(diagnostic.severity);
 		out.name("start").int(diagnostic.start).endObject();
 	}
 
-	static function writeRange(out:JsonText, range:ServedRange):Void {
+	static function writeRange(out:JsonWriter, range:ServedRange):Void {
 		out.beginObject().name("end").int(range.end).name("endCharacter").int(range.endCharacter);
 		out.name("endLine").int(range.endLine).name("path").string(range.path).name("start").int(range.start);
 		out.name("startCharacter").int(range.startCharacter).name("startLine").int(range.startLine).endObject();
 	}
 
-	static function writeRanges(out:JsonText, ranges:Array<ServedRange>):Void {
+	static function writeRanges(out:JsonWriter, ranges:Array<ServedRange>):Void {
 		out.beginArray();
 		for (range in ranges)
 			writeRange(out, range);
 		out.endArray();
 	}
 
-	static function writeEdits(out:JsonText, edits:Array<ServedEdit>):Void {
+	static function writeEdits(out:JsonWriter, edits:Array<ServedEdit>):Void {
 		out.beginArray();
 		for (edit in edits) {
 			out.beginObject().name("range");
@@ -1272,7 +1273,7 @@ class CompilerServerProtocol {
 		out.endArray();
 	}
 
-	static function writeHierarchyItem(out:JsonText, item:ServedHierarchyItem):Void {
+	static function writeHierarchyItem(out:JsonWriter, item:ServedHierarchyItem):Void {
 		out.beginObject().name("detail").string(item.detail).name("identity").string(item.identity);
 		out.name("kind").string(item.kind).name("name").string(item.name).name("range");
 		writeRange(out, item.range);

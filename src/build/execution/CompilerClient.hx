@@ -140,7 +140,7 @@ class CompilerClient {
 			new ActionFlags().content(contentInputs));
 		if (session == null)
 			return ActionFingerprint.compute(identity, buildRoot, HostSystem.systemName(), dependencies);
-		var key = new JsonText().beginArray().string(identity.id.key()).string(command);
+		var key = JsonText.writer().beginArray().string(identity.id.key()).string(command);
 		key.string(compilerSource).string(home).string(buildRoot).string(HostSystem.systemName());
 		var memoKey = key.strings(programFiles).endArray().toString();
 		return session.workerVersion(memoKey, () -> {
@@ -201,7 +201,7 @@ class CompilerClient {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = serverMode(session != null || profilePort != null);
 		// A one-shot server keeps no session for a lint to share.
-		var digest = TextDigest.sha256(new JsonText().strings([projectRoot, buildRoot, output, target]).toString()),
+		var digest = TextDigest.sha256(JsonText.writer().strings([projectRoot, buildRoot, output, target]).toString()),
 			outputKey = digest.slice(digest.startIndex(), digest.utf8Bytes().textIndex(16));
 		if (serverMode == "once")
 			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,
@@ -785,7 +785,7 @@ class CompilerClient {
 	 */
 	static function linkCheckSession(buildRoot:String, statePath:String, arguments:Array<String>):Void {
 		var path = checkSessionPath(buildRoot),
-			text = new JsonText().beginObject().name("state").string(statePath).name("arguments").strings(arguments)
+			text = JsonText.writer().beginObject().name("state").string(statePath).name("arguments").strings(arguments)
 				.endObject()
 				.toString();
 		try {
