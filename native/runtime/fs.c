@@ -202,13 +202,17 @@ DEFINE_PRIM(_BOOL,__fs_write_atomic,_ABSTRACT(hx_fs_root) _STRING _ABSTRACT(hx_b
    and its last modification as Unix seconds, a Float64 at 16. A buffer of 52 bytes or more also takes its last status
    change (Float64 at 24), device and file number (Int64 at 32 and 40) and mode (Int32 at 48). A symbolic link is
    described itself, not what it points to, unless `follow`. */
+static HX_NOINLINE bool hx_fs_metadata_path( hx_fs_root *root, vstring *path, bool follow, hx_fs_metadata *metadata ) {
+	HX_FS_PATH(native,path);
+	bool found = hx_fs_metadata_of(hx_fs_resolver(root),native,follow,metadata);
+	HX_FS_PATH_END(native);
+	return found;
+}
+
 HL_PRIM bool HL_NAME(__fs_metadata)( hx_fs_root *root, vstring *path, bool follow, hx_bytes *out ) {
 	if( out == NULL || out->length < 24 ) hl_error("metadata buffer is too small");
 	hx_fs_metadata metadata;
-	HX_FS_PATH(native,path);
-	bool found = hx_fs_metadata_of(hx_fs_resolver(root),native,follow,&metadata);
-	HX_FS_PATH_END(native);
-	if( !found ) return false;
+	if( !hx_fs_metadata_path(root,path,follow,&metadata) ) return false;
 	int32_t kind = metadata.kind;
 	memcpy(out->data,&kind,4);
 	memcpy(out->data + 8,&metadata.size,8);

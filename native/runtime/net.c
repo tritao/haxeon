@@ -283,16 +283,21 @@ static hx_net_fd hx_net_open( int family, int type ) {
 	return fd;
 }
 
-/* The address `text` spells (IPv4 dotted or IPv6), its family and bytes into `out` (port 0), or false. */
-HL_PRIM bool HL_NAME(__net_parse_address)( vstring *text, hx_bytes *out ) {
-	if( out == NULL || out->length < HX_NET_ADDRESS ) hl_error("std.net: a malformed address");
-	hx_net_init();
+static HX_NOINLINE int hx_net_parse_address_text( vstring *text, unsigned char raw[16] ) {
 	HX_UTF8_BEGIN(utf8,text);
-	unsigned char raw[16];
 	int family = 0;
 	if( inet_pton(AF_INET,utf8,raw) == 1 ) family = 4;
 	else if( inet_pton(AF_INET6,utf8,raw) == 1 ) family = 6;
 	HX_UTF8_END(utf8);
+	return family;
+}
+
+/* The address `text` spells (IPv4 dotted or IPv6), its family and bytes into `out` (port 0), or false. */
+HL_PRIM bool HL_NAME(__net_parse_address)( vstring *text, hx_bytes *out ) {
+	if( out == NULL || out->length < HX_NET_ADDRESS ) hl_error("std.net: a malformed address");
+	hx_net_init();
+	unsigned char raw[16];
+	int family = hx_net_parse_address_text(text,raw);
 	if( family == 0 ) return false;
 	int port = 0;
 	memset(out->data,0,HX_NET_ADDRESS);
