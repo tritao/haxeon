@@ -23,6 +23,7 @@ import compiler.semantic.DeclarationPrints;
 import compiler.semantic.DeclarationTable;
 import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
+import compiler.core.OverlaySymbolMap;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition;
@@ -115,25 +116,15 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * `signatures` and `methodInfo` by owner, then member name, as the program bound last has them; a lookup of a member reads its
 	 * signature (`readSignature`).
 	 */
-	public var signaturesByOwner(get, never):Map<String, Map<String, AstFunction>>;
+	public var signaturesByOwner(get, never):OverlaySymbolMap<Map<String, AstFunction>>;
 
-	inline function get_signaturesByOwner():Map<String, Map<String, AstFunction>>
+	inline function get_signaturesByOwner():OverlaySymbolMap<Map<String, AstFunction>>
 		return env.signaturesByOwner;
 
-	public var signaturesByOwnerId(get, never):SymbolMap<Map<String, AstFunction>>;
+	public var methodsByOwner(get, never):OverlaySymbolMap<Map<String, SemanticMethodInfo>>;
 
-	inline function get_signaturesByOwnerId():SymbolMap<Map<String, AstFunction>>
-		return env.signaturesByOwnerId;
-
-	public var methodsByOwner(get, never):Map<String, Map<String, SemanticMethodInfo>>;
-
-	inline function get_methodsByOwner():Map<String, Map<String, SemanticMethodInfo>>
+	inline function get_methodsByOwner():OverlaySymbolMap<Map<String, SemanticMethodInfo>>
 		return env.methodsByOwner;
-
-	public var methodsByOwnerId(get, never):SymbolMap<Map<String, SemanticMethodInfo>>;
-
-	inline function get_methodsByOwnerId():SymbolMap<Map<String, SemanticMethodInfo>>
-		return env.methodsByOwnerId;
 
 	/**
 	 * `name` with a typedef owner replaced by the class or abstract it names (`Alias.make` is `Real.make`), as Haxe reaches

@@ -2,6 +2,8 @@ package compiler.types.typing;
 
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.OverlayMap;
+import compiler.core.OverlaySymbolMap;
 import compiler.core.Symbol.SymbolMap;
 import compiler.runtime.CompilerIntrinsics;
 import compiler.runtime.RuntimeType;
@@ -88,19 +90,17 @@ class ProgramTypeEnv {
 	 * What the program knows of each method, by name. Its values are flat records, so they stay in a map: a lookup goes through
 	 * `methodInfoOf`, which reads the method's signature.
 	 */
-	public var methodInfo(default, null):Map<String, SemanticMethodInfo> = [];
+	public var methodInfo(default, null):OverlayMap<SemanticMethodInfo> = new OverlayMap([]);
 
 	/**
 	 * `signatures` and `methodInfo` by owner, then member name, as the program bound last has them; a lookup of a member reads its
 	 * signature (`readSignature`).
 	 */
-	public var signaturesByOwner(default, null):Map<String, Map<String, AstFunction>> = [];
+	public var signaturesByOwner(default,
+		null):OverlaySymbolMap<Map<String, AstFunction>> = new OverlaySymbolMap(new SymbolMap());
 
-	public var signaturesByOwnerId(default, null):SymbolMap<Map<String, AstFunction>> = new SymbolMap();
-
-	public var methodsByOwner(default, null):Map<String, Map<String, SemanticMethodInfo>> = [];
-
-	public var methodsByOwnerId(default, null):SymbolMap<Map<String, SemanticMethodInfo>> = new SymbolMap();
+	public var methodsByOwner(default,
+		null):OverlaySymbolMap<Map<String, SemanticMethodInfo>> = new OverlaySymbolMap(new SymbolMap());
 
 	/** The program's static extensions (`StaticExtensions`), from the program bound last. */
 	public var staticExtensions(default, null):StaticExtensionTable = StaticExtensionTable.empty();
@@ -195,13 +195,12 @@ class ProgramTypeEnv {
 		declarations = semantic.declarations;
 		relations = semantic.relations;
 		signatures = new DeclarationTable(FactAspect.Signature, FactAspect.Signature, DeclarationPrints.KIND_FUNCTIONS,
-			semantic.signatures);
+			semantic.signatures.base);
+		signatures.overlay = semantic.signatures.delta == null ? null : semantic.signatures;
 		declarations.bindTableMaterializer(signatures);
 		methodInfo = semantic.methodInfo;
 		signaturesByOwner = semantic.signaturesByOwner;
-		signaturesByOwnerId = semantic.signaturesByOwnerId;
 		methodsByOwner = semantic.methodsByOwner;
-		methodsByOwnerId = semantic.methodsByOwnerId;
 		signatures.reads = declarations.reads;
 		staticExtensions = semantic.staticExtensions;
 		unitScopes = semantic.unitScopes;

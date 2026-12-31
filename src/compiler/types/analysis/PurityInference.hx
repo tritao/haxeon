@@ -501,7 +501,7 @@ class PurityInference {
 	/** With complete indexes, a local walk needs only the declarations it actually looks up. */
 	public static function createLocal(signatures:DeclarationTable<AstFunction>, classes:DeclarationTable<AstClass>,
 			names:PurityNames, tables:PurityTables):PurityInference {
-		var result = new PurityInference(signatures.loadedEntries(), classes.loadedEntries(), [], names, tables);
+		var result = new PurityInference(signatures.baseEntries(), classes.loadedEntries(), [], names, tables);
 		result.localClasses = classes;
 		result.localSignatures = signatures;
 		return result;

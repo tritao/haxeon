@@ -439,7 +439,7 @@ class ApiModelBuilder {
 					curVars = ast.fields;
 				checkFields(currentStorage.name, state.name, currentStorage.fields, true, true, curVars);
 			}
-			var modFns = semantic.signaturesByOwner.get(state.name);
+			var modFns = semantic.ownerSignatures(state.name);
 			for (cur in ast.functions) {
 				var fn = modFns != null ? modFns.get(cur.name) : null;
 				if (fn == null)
@@ -832,7 +832,7 @@ class ApiModelBuilder {
 
 	function addMethods(members:Array<ApiMember>, owner:ApiOwner, methods:Array<AstFunction>, publicByDefault:Bool,
 			isAbstract:Bool = false):Void {
-		var declared = semantic.signaturesByOwner.get(owner.name);
+		var declared = semantic.ownerSignatures(owner.name);
 		for (method in methods) {
 			// A class's copy of an interface default is documented where it is written: the interface's method has a default.
 			if (has(method.metadata, InterfaceFieldAccessors.GENERATED) || method.interfaceDefault != null)
@@ -1033,7 +1033,7 @@ class ApiModelBuilder {
 				break;
 			seen.set(path.name, true);
 			decl = semantic.declarations.classes.get(path.name);
-			var methods = semantic.signaturesByOwner.get(path.name),
+			var methods = semantic.ownerSignatures(path.name),
 				method = methods == null ? null : methods.get(name);
 			if (method != null && (method.visibility != AstVisibility.Unwritten || method.isOverride != true))
 				return method.visibility.reachable(false);
