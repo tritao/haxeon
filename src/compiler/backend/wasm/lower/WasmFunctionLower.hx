@@ -6,7 +6,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrBody;
-import compiler.ir.IrValueId;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
@@ -1962,13 +1961,7 @@ class WasmFunctionLower {
 				var output = ir.value(ir.output(row)),
 					left = ir.value(ir.operand(row, 0)),
 					right = ir.value(ir.operand(row, 1));
-				var exponent = left.type == I32 ? powerOfTwoDivisor(ir, ir.operand(row, 1)) : 0;
-				if (exponent > 0)
-					emit(body, remainderByPowerOfTwo(requiredLocal(values, left.id), exponent,
-						requiredLocal(values, output.id)));
-				else
-					binary(body, output, left, right, values,
-						arithmeticInstruction(left.type, I32RemS, I64RemS, I32RemS));
+				binary(body, output, left, right, values, arithmeticInstruction(left.type, I32RemS, I64RemS, I32RemS));
 			case IrOpcode.BitAnd:
 				var output = ir.value(ir.output(row)),
 					left = ir.value(ir.operand(row, 0)),
@@ -2726,43 +2719,6 @@ class WasmFunctionLower {
 	function typeId(type:IrType):Int return context.module.runtimeTypeId(type);
 
 	static function align(value:Int, boundary:Int):Int return (value + boundary - 1) & ~(boundary - 1);
-
-	/** `k` when `divisor` is the constant `2^k` or `-2^k` with `k >= 1`, else 0. */
-	static function powerOfTwoDivisor(ir:IrBody, divisor:IrValueId):Int {
-		var row = ir.definingRow(divisor);
-		if (row < 0 || ir.opcode(row) != IrOpcode.ConstInt)
-			return 0;
-		var value = ir.aux(row);
-		// The most negative `Int` is its own negation, and its bits are already those of `2^31`.
-		var magnitude = value < 0 ? -value : value;
-		if (magnitude & (magnitude - 1) != 0)
-			return 0;
-		for (exponent in 1...32)
-			if (magnitude == (1 << exponent))
-				return exponent;
-		return 0;
-	}
-
-	/**
-	 * The signed remainder by `2^exponent` or its negation, without a division: the dividend less the multiple of the
-	 * divisor nearest it towards zero, which adding `2^exponent - 1` to a negative dividend finds. An optimizing tier
-	 * does this itself; a baseline tier divides, and V8 keeps a running loop in its baseline tier.
-	 */
-	static function remainderByPowerOfTwo(dividend:Int, exponent:Int, destination:Int):Array<WasmInstruction>
-		return [
-			LocalGet(dividend),
-			LocalGet(dividend),
-			LocalGet(dividend),
-			I32Const(31),
-			I32ShrS,
-			I32Const(32 - exponent),
-			I32ShrU,
-			I32Add,
-			I32Const(-1 << exponent),
-			I32And,
-			I32Sub,
-			LocalSet(destination)
-		];
 
 	static function binary(body:Array<WasmInstruction>,
 			output:IrValue,

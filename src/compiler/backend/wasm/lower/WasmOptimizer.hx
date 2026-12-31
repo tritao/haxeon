@@ -159,6 +159,8 @@ class WasmOptimizer {
 			callIndirectTypeOf:(Int) -> Null<WasmFunctionType> = index -> callIndirectTypes[index];
 		function compacted(fn:WasmFunction, scratch:WasmBodyScratch):WasmFunction {
 			scratch.load(fn.body);
+			reducePowerOfTwoRemainders(scratch, fn.type.parameters.length,
+				fn.type.parameters.length + fn.locals.length);
 			dropKnownCasts(module, fn, scratch, functionTypes, globalTypes, structFields);
 			optimizeScratch(scratch);
 			var locals = compactScratch(fn.locals, fn.type.parameters.length, scratch, functionTypeOf, structFieldsOf,
@@ -186,6 +188,123 @@ class WasmOptimizer {
 			if (updated != null)
 				module.setFunction(importCount + index, updated);
 		}
+	}
+
+	/**
+	 * Replaces each signed `i32` remainder of a local by a constant `2^k` or `-2^k`, `k >= 1`, with shifts and masks: the
+	 * dividend less the multiple of the divisor nearest it towards zero, which adding `2^k - 1` to a negative dividend
+	 * finds. An optimizing tier does this itself; a baseline tier divides, and V8 keeps a running loop in its baseline tier.
+	 *
+	 * The divisor is an `i32.const`, or a local that holds one here (`constantWrite`). Runs on a body as lowered, where
+	 * both operands of a remainder are still read from locals.
+	 */
+	static function reducePowerOfTwoRemainders(scratch:WasmBodyScratch, parameters:Int, count:Int):Void {
+		var body = scratch.body, found = false;
+		for (instruction in body)
+			if (instruction.match(I32RemS)) {
+				found = true;
+				break;
+			}
+		if (!found)
+			return;
+		// Where each local is written, -1 nowhere and -2 more than once, and where the walk below last saw it written.
+		var start = scratch.arena.save(),
+			only = scratch.arena.alloc<Int>(count),
+			latest = scratch.arena.alloc<Int>(count);
+		only.fill(-1);
+		latest.fill(-1);
+		for (index in 0...body.length)
+			switch body[index] {
+				case LocalSet(local) | LocalTee(local):
+					only.set(local, only.get(local) == -1 ? index : -2);
+				default:
+			}
+		var next = scratch.clearNext();
+		for (index in 0...body.length) {
+			var instruction = body[index], exponent = 0, dividend = -1;
+			if (instruction.match(I32RemS) && index >= 2) {
+				switch body[index - 2] {
+					case LocalGet(local):
+						dividend = local;
+					default:
+				}
+				switch body[index - 1] {
+					case I32Const(divisor):
+						exponent = powerOfTwoExponent(divisor);
+					case LocalGet(local) if (local >= parameters):
+						var write = constantWrite(body, only.get(local), latest.get(local), index - 1);
+						if (write > 0)
+							switch body[write - 1] {
+								case I32Const(divisor): exponent = powerOfTwoExponent(divisor);
+								default:
+							}
+					default:
+				}
+			}
+			switch instruction {
+				case LocalSet(local) | LocalTee(local):
+					latest.set(local, index);
+				default:
+			}
+			if (dividend < 0 || exponent == 0) {
+				next.push(instruction);
+				continue;
+			}
+			next.pop(); // The divisor; the dividend stays on the stack.
+			next.push(scratch.localGet(dividend));
+			next.push(scratch.localGet(dividend));
+			next.push(I32Const(31));
+			next.push(I32ShrS);
+			next.push(I32Const(32 - exponent));
+			next.push(I32ShrU);
+			next.push(I32Add);
+			next.push(I32Const(-1 << exponent));
+			next.push(I32And);
+			next.push(I32Sub);
+		}
+		scratch.arena.restore(start);
+		scratch.swap();
+	}
+
+	/**
+	 * The write whose value a local read at `read` holds, or -1 when this cannot tell, from the local's `only` write and
+	 * the `latest` one before the read.
+	 *
+	 * An only write is it, wherever it is: a read ahead of it finds zero, which as a divisor traps, so code that does not
+	 * trap reads what was written. Of several, as lowering makes by giving values that are never live at once one local, it
+	 * is the latest before the read, provided no `else`, `catch` or `end` leaves the block of that write on the way.
+	 */
+	static function constantWrite(body:Array<WasmInstruction>, only:Int, latest:Int, read:Int):Int {
+		if (only >= 0)
+			return only;
+		if (latest < 0)
+			return -1;
+		var depth = 0;
+		for (index in latest + 1...read)
+			switch body[index] {
+				case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _):
+					depth++;
+				case Else | Catch(_) if (depth == 0):
+					return -1;
+				case End:
+					if (depth == 0)
+						return -1;
+					depth--;
+				default:
+			}
+		return latest;
+	}
+
+	/** `k` when `divisor` is `2^k` or `-2^k` with `k >= 1`, else 0. */
+	static function powerOfTwoExponent(divisor:Int):Int {
+		// The most negative `Int` is its own negation, and its bits are already those of `2^31`.
+		var magnitude = divisor < 0 ? -divisor : divisor;
+		if (magnitude & (magnitude - 1) != 0)
+			return 0;
+		for (exponent in 1...32)
+			if (magnitude == (1 << exponent))
+				return exponent;
+		return 0;
 	}
 
 	/**
