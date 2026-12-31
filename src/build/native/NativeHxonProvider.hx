@@ -105,6 +105,8 @@ class NativeHxonProvider {
 				: Paths.join([packageRoot, "hxon-build"]),
 			stageDir = cacheRoot != null ? Paths.join([cacheRoot, layout.targetDirectory(), treeIdentity, "out"])
 				: publishedDir,
+			lockFile = cacheRoot != null ? Paths.join([cacheRoot, layout.targetDirectory(), treeIdentity + ".lock"])
+				: null,
 			ninjaFile = Paths.join([buildDir, "build.ninja"]);
 		HostFiles.createDirectory(buildDir);
 		HostFiles.createDirectory(stageDir);
@@ -118,7 +120,8 @@ class NativeHxonProvider {
 				.concat(external.inputFiles),
 			actionEnv = NativeCompilerCache.environment(ccache, [environment.projectRoot, model.sourceRoot]),
 			ninjaArgs = ["-C", buildDir].concat(generated.outputs),
-			flags = new ActionFlags().delegated().local().jobserver(NinjaToolchain.supportsJobserver(ninjaExe)),
+			flags = new ActionFlags().delegated().local().jobserver(NinjaToolchain.supportsJobserver(ninjaExe))
+				.lock(lockFile),
 			buildAction = ExecutionAction.create(buildActionId, external.actionDeps, inputs, generated.outputs,
 				'Build native.hxon ${hxon.target} (${resolvedPackage.name}) -> ${generated.outputs.join(", ")}',
 				Process(ninjaExe, ninjaArgs, resolvedPackage.root, actionEnv), flags),
@@ -129,15 +132,15 @@ class NativeHxonProvider {
 				for (built in generated.outputs)
 					Paths.join([publishedDir, Paths.withoutDirectory(built)])
 			],
-				publishId = new ActionId('native-hxon-publish:${resolvedPackage.name}:${target.toString()}'),
+				publishId = publishAction(resolvedPackage.name, context),
 				pairs = [
 					for (i in 0...generated.outputs.length)
 						{from: generated.outputs[i], to: publishedOutputs[i]}
 				],
 				publishAction = ExecutionAction.create(publishId, [buildActionId], generated.outputs, publishedOutputs,
 					'Publish native.hxon ${resolvedPackage.name} -> $publishedDir',
-					InProcess(["native-hxon-publish", stageDir, publishedDir], () -> publishFiles(pairs)),
-					new ActionFlags().delegated().local());
+					InProcess(["native-hxon-publish", stageDir, publishedDir], () -> publishFiles(publishedDir, pairs)),
+					new ActionFlags().delegated().local().lock(lockFile));
 			actions.push(publishAction);
 			finalActionId = publishId;
 		}
@@ -422,14 +425,22 @@ class NativeHxonProvider {
 		return 'hxon-$packageName-$hash';
 	}
 
-	static function publishFiles(pairs:Array<{from:String, to:String}>):Bool {
-		var changed = false;
+	/** Action ID used when publishing a cached `native.hxon` package's outputs into the project's `native/` dir. */
+	public static function publishAction(name:String, context:LoweringContext):ActionId
+		return new ActionId('native-hxon-publish:$name:${context.environment.target.toString()}');
+
+	static function publishFiles(publishedDir:String, pairs:Array<{from:String, to:String}>):Bool {
+		var changed = false,
+			names:Array<String> = [];
 		for (pair in pairs) {
 			if (!HostFiles.exists(pair.from))
 				throw new InternalError('Native HXON build did not produce ${pair.from}');
 			if (NativeFileOps.replaceFileIfChanged(pair.from, pair.to))
 				changed = true;
+			names.push(Paths.withoutDirectory(pair.to));
 		}
+		if (NativeFileOps.recordPublished(publishedDir, names))
+			changed = true;
 		return changed;
 	}
 }

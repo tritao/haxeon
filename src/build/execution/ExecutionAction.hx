@@ -27,6 +27,7 @@ typedef ActionChanges = {
 	final ?directoryOutputs:Array<String>;
 	final ?shareable:Bool;
 	final ?sharedLock:Bool;
+	final ?lockFile:String;
 	final ?contentInputs:Array<String>;
 }
 
@@ -79,14 +80,21 @@ class ExecutionAction {
 	 */
 	public final sharedLock:Bool;
 
+	/**
+	 * Optional OS file lock path acquired in-process via `std.fs.FileLock` before running this action (releasing the
+	 * executor slot while waiting for another build), used by shared `native.hxon` cache trees without invoking CMake.
+	 */
+	public final lockFile:Null<String>;
+
 	public function new(id:ActionId, dependencies:Array<ActionId>, inputs:Array<String>, outputs:Array<String>,
 			description:String, action:ActionKind,
 			fingerprintDependencies:Bool = true, alwaysRun:Bool = false, jobserverClient:Bool = false,
 			?directoryOutputs:Array<String>, shareable:Bool = true, sharedLock:Bool = false,
-			?contentInputs:Array<String>) {
+			?contentInputs:Array<String>, ?lockFile:String) {
 		this.jobserverClient = jobserverClient;
 		this.shareable = shareable;
 		this.sharedLock = sharedLock;
+		this.lockFile = lockFile;
 		this.id = id;
 		this.dependencies = dependencies.copy();
 		this.dependencies.sort((left, right) -> std.Comparison.compare(left.key(), right.key()));
@@ -114,7 +122,7 @@ class ExecutionAction {
 		return new ExecutionAction(id, dependencies, inputs, outputs, description, action,
 			flags.fingerprintDependencies,
 			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.shareable, flags.sharedLock,
-			flags.contentInputs);
+			flags.contentInputs, flags.lockFile);
 
 	/** A copy of this action with the fields `changes` names replaced and every other field kept. */
 	public function with(changes:ActionChanges):ExecutionAction
@@ -122,7 +130,8 @@ class ExecutionAction {
 			changes.outputs ?? outputs, changes.description ?? description, changes.action ?? action,
 			changes.fingerprintDependencies ?? fingerprintDependencies, changes.alwaysRun ?? alwaysRun,
 			changes.jobserverClient ?? jobserverClient, changes.directoryOutputs ?? directoryOutputs,
-			changes.shareable ?? shareable, changes.sharedLock ?? sharedLock, changes.contentInputs ?? contentInputs);
+			changes.shareable ?? shareable, changes.sharedLock ?? sharedLock, changes.contentInputs ?? contentInputs,
+			changes.lockFile ?? lockFile);
 
 	public function outputExists(output:String):Bool
 		return HostFiles.exists(output)
@@ -138,6 +147,7 @@ class ActionFlags {
 	public var alwaysRun(default, null) = false;
 	public var jobserverClient(default, null) = false;
 	public var sharedLock(default, null) = false;
+	public var lockFile(default, null):Null<String> = null;
 	public var shareable(default, null) = true;
 	public var directoryOutputs(default, null):Null<Array<String>> = null;
 	public var contentInputs(default, null):Null<Array<String>> = null;
@@ -165,6 +175,12 @@ class ActionFlags {
 	/** The process runs under a shared native tree's cross-process lock (`sharedLock`). */
 	public function underSharedLock(enabled:Bool = true):ActionFlags {
 		sharedLock = enabled;
+		return this;
+	}
+
+	/** Acquires the OS file lock at `path` in-process while this action runs (`lockFile`). */
+	public function lock(path:Null<String>):ActionFlags {
+		lockFile = path;
 		return this;
 	}
 

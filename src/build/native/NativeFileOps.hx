@@ -88,6 +88,37 @@ class NativeFileOps {
 	}
 
 	/**
+	 * Records `names` in `<dir>/.haxeon-published` and deletes any previously recorded entries that are no longer
+	 * present. Keeps `NativeHxonProvider` and `NativeCMakeProvider.pruneAction` aligned on stale library cleanup.
+	 */
+	public static function recordPublished(dir:String, names:Array<String>):Bool {
+		HostFiles.createDirectory(dir);
+		var sorted = names.copy();
+		std.Comparison.sort(sorted);
+		var kept = [for (name in sorted) name => true],
+			manifestPath = Paths.join([dir, ".haxeon-published"]),
+			previous = readManifest(manifestPath),
+			changed = false;
+		for (oldName in previous) {
+			if (kept.exists(oldName))
+				continue;
+			var oldPath = Paths.join([dir, oldName]);
+			if (HostFiles.exists(oldPath)) {
+				try {
+					HostFiles.deleteFile(oldPath);
+					changed = true;
+				} catch (_:Exception) {}
+			}
+		}
+		var listing = sorted.length == 0 ? "" : sorted.join("\n") + "\n";
+		if (!HostFiles.exists(manifestPath) || HostFiles.readText(manifestPath) != listing) {
+			HostFiles.writeText(manifestPath, listing);
+			changed = true;
+		}
+		return changed;
+	}
+
+	/**
 	 * Prunes stale native library directories (`stale`, removed whole when containing `.haxeon-published`) and
 	 * unpublishes previously recorded libraries from `unpublished` directories in-process, replacing
 	 * `cmake -DPRUNE=... -DUNPUBLISH=... -P haxeon-publish.cmake`.

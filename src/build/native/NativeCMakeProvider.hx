@@ -482,7 +482,8 @@ class NativeCMakeProvider {
 				continue;
 			if (!kept.exists(name))
 				stale.push(directory);
-			else if (!publishing.exists(publishAction(name, context).key()))
+			else if (!publishing.exists(publishAction(name, context).key())
+				&& !publishing.exists(NativeHxonProvider.publishAction(name, context).key()))
 				unpublished.push(directory);
 		}
 		if ((stale.length == 0 && unpublished.length == 0) || context.nativeCache == null)

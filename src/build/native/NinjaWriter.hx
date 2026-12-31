@@ -1,6 +1,6 @@
 package build.native;
 
-import compiler.core.Paths;
+import build.execution.AtomicFile;
 import platform.HostFiles;
 import std.text.StringBuilder;
 
@@ -117,12 +117,11 @@ class NinjaWriter {
 		return out;
 	}
 
-	/** Writes `content` to `path` only when missing or different, avoiding redundant Ninja timestamp invalidations. */
+	/** Writes `content` to `path` atomically only when missing or different, avoiding redundant Ninja timestamp invalidations and concurrent write races. */
 	public static function writeIfChanged(path:String, content:String):Bool {
 		if (HostFiles.exists(path) && HostFiles.readText(path) == content)
 			return false;
-		HostFiles.createDirectory(Paths.directory(path));
-		HostFiles.writeText(path, content);
+		AtomicFile.writeText(path, content);
 		return true;
 	}
 }

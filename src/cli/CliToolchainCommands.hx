@@ -2,6 +2,8 @@ package cli;
 
 import build.AotCompiler;
 import build.HashLinkPath;
+import build.native.CMakeToolchain;
+import build.native.NinjaToolchain;
 import build.native.ToolchainCheck;
 import build.native.ToolchainInstaller;
 import compiler.core.InternalError;
@@ -73,7 +75,7 @@ class CliToolchainCommands {
 				: 'stale: compiler bytecode ($bytecode), not built from these sources');
 		// A program builds without them; an app, a package with C or C++ code and a build ahead of time need them. So a
 		// missing tool names its install command but does not fail the check.
-		if (ToolchainCheck.report()) {
+		if (ToolchainCheck.report(home)) {
 			println("Apps, programs built ahead of time, and packages with C or C++ code need native build tools.");
 			println(ToolchainCheck.installGuidance());
 		}
@@ -98,7 +100,7 @@ class CliToolchainCommands {
 
 	public static function setup(arguments:Array<String>):Int {
 		if (arguments.length != 1)
-			throw new UsageError("Usage: haxeon setup <android|zig>");
+			throw new UsageError("Usage: haxeon setup <android|zig|ninja|cmake>");
 		var home = Cli.haxeonHome();
 		switch arguments[0] {
 			case "android":
@@ -108,8 +110,16 @@ class CliToolchainCommands {
 				return ToolchainInstaller.installAndroid(home);
 			case "zig":
 				return ToolchainInstaller.installZig(home);
+			case "ninja":
+				var executable = NinjaToolchain.ensureDownloaded(home);
+				println('Installed Ninja ${NinjaToolchain.VERSION} -> $executable');
+				return 0;
+			case "cmake":
+				var executable = CMakeToolchain.ensureDownloaded(home);
+				println('Installed CMake ${CMakeToolchain.VERSION} -> $executable');
+				return 0;
 			default:
-				throw new UsageError("Usage: haxeon setup <android|zig>");
+				throw new UsageError("Usage: haxeon setup <android|zig|ninja|cmake>");
 		}
 	}
 

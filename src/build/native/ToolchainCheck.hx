@@ -14,8 +14,8 @@ import std.regex.Regex;
  */
 class ToolchainCheck {
 	/** Prints an `ok:` or `missing:` line for each part of this machine's toolchain; true when something is missing. */
-	public static function report():Bool {
-		return check(false, (found, text) -> println('${found ? "ok" : "missing"}: $text'));
+	public static function report(?home:String):Bool {
+		return check(false, (found, text) -> println('${found ? "ok" : "missing"}: $text'), home);
 	}
 
 	/**
@@ -37,7 +37,7 @@ class ToolchainCheck {
 		return "Install what is missing with:\n  " + installCommands().join("\n  ");
 
 	/** Reports each tool to `report`; with `program`, only what a program compiled ahead of time needs. */
-	static function check(program:Bool, report:(Bool, String) -> Void):Bool {
+	static function check(program:Bool, report:(Bool, String) -> Void, ?home:String):Bool {
 		var host = Target.detectHost(), missing = false;
 		function line(found:Bool, text:String):Void {
 			report(found, text);
@@ -60,23 +60,25 @@ class ToolchainCheck {
 				compilers(line, program);
 		}
 		if (!program) {
-			var minimum = CMakeToolchain.MINIMUM_VERSION,
-				version = CMakeToolchain.versionParts(CMakeToolchain.resolveExisting(null) ?? "cmake");
-			if (version == null)
-				println('optional: CMake ${minimum.join(".")}+ (not on PATH; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
-			else if (version[0] < minimum[0] || (version[0] == minimum[0] && version[1] < minimum[1]))
-				println('optional: system CMake is ${version.join(".")} (< ${minimum.join(".")}; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages)');
+			var ninjaExe = NinjaToolchain.resolveExisting(home ?? "");
+			if (ninjaExe != null) {
+				var ninjaVer = NinjaToolchain.version(ninjaExe);
+				line(true, ninjaVer != null ? 'Ninja $ninjaVer ($ninjaExe)' : 'Ninja ($ninjaExe)');
+			} else if (host.os != TargetOs.Windows && HostCommand.text("make", ["--version"]) != null)
+				line(true,
+					'build tool (make; Haxeon auto-downloads Ninja ${NinjaToolchain.VERSION} on demand, or run "haxeon setup ninja")');
 			else
-				line(true, 'CMake ${version.join(".")}');
-			if (host.os != TargetOs.Windows) {
-				var ninjaExe = NinjaToolchain.resolveExisting("");
-				if (ninjaExe != null)
-					line(true, 'build tool ($ninjaExe)');
-				else if (HostCommand.text("make", ["--version"]) != null)
-					line(true, "build tool (make; Haxeon auto-downloads Ninja on demand)");
-				else
-					println('optional: build tool (ninja not on PATH; Haxeon auto-downloads Ninja ${NinjaToolchain.VERSION} on demand)');
-			}
+				println('optional: Ninja (not found; Haxeon auto-downloads Ninja ${NinjaToolchain.VERSION} on demand, or run "haxeon setup ninja")');
+
+			var minimum = CMakeToolchain.MINIMUM_VERSION,
+				cmakeExe = CMakeToolchain.resolveExisting(home),
+				version = CMakeToolchain.versionParts(cmakeExe ?? "cmake");
+			if (version == null)
+				println('optional: CMake ${minimum.join(".")}+ (not found; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages, or run "haxeon setup cmake")');
+			else if (version[0] < minimum[0] || (version[0] == minimum[0] && version[1] < minimum[1]))
+				println('optional: system CMake is ${version.join(".")} (< ${minimum.join(".")}; Haxeon auto-downloads CMake ${CMakeToolchain.VERSION} on demand for CMake packages, or run "haxeon setup cmake")');
+			else
+				line(true, cmakeExe != null ? 'CMake ${version.join(".")} ($cmakeExe)' : 'CMake ${version.join(".")}');
 		}
 		if (!program && host.os == TargetOs.Linux) {
 			// The UI package's window is GTK 3 and draws with OpenGL; Fontconfig finds the system's fonts. pkg-config is how

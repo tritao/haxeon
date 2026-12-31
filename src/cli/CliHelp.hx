@@ -116,15 +116,19 @@ class CliHelp {
 				},
 				{
 					name: "setup",
-					summary: "Install an optional target toolchain (android, zig)",
+					summary: "Install an optional target or build toolchain (android, zig, ninja, cmake)",
 					details: [
-						"Usage: haxeon setup <android|zig>",
+						"Usage: haxeon setup <android|zig|ninja|cmake>",
 						"",
 						"  android  Downloads the pinned Android command-line tools (if absent) and installs",
 						"           platform-tools, Android platform, build-tools, NDK, and CMake into",
 						"           ANDROID_HOME (or .tools/android-sdk when ANDROID_HOME is not set).",
 						"  zig      Downloads the pinned Zig C/C++ toolchain (zig cc / zig c++) with SHA-256",
-						"           verification into HAXEON_ZIG_HOME (or .tools/zig) and creates CMake wrappers."
+						"           verification into HAXEON_ZIG_HOME (or .tools/zig) and creates CMake wrappers.",
+						"  ninja    Downloads the pinned Ninja build tool with SHA-256 verification into",
+						"           .tools/ninja (or the user toolchain cache for packaged SDKs).",
+						"  cmake    Downloads the pinned CMake release with SHA-256 verification into",
+						"           .tools/cmake (or the user toolchain cache for packaged SDKs)."
 					]
 				},
 				{

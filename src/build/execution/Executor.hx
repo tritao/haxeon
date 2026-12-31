@@ -11,6 +11,7 @@ import platform.BuildOutput;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import runtime.SystemRandom;
+import std.fs.FileLock;
 import std.fs.Files;
 import std.thread.Mutex;
 import std.thread.Semaphore;
@@ -46,6 +47,9 @@ class Executor implements ExecutionBackend {
 
 	/** Which lines it prints: each action from `normal` up; a failed one always. */
 	final verbosity:Verbosity;
+
+	static final inProcessLockTableMutex = new Mutex();
+	static final inProcessLocks = new Map<String, Mutex>();
 
 	public function new(environment:BuildEnvironment, workerCount:Int = 1, ?print:(String) -> Void,
 			?sharedDigests:ContentDigestCache, ?verbosity:Verbosity, saveDigests:Bool = true) {
@@ -360,6 +364,93 @@ class Executor implements ExecutionBackend {
 				HostFiles.deleteFile(path);
 		} catch (_:Exception) {}
 
+	static function localLockMutex(lockPath:String):Mutex {
+		inProcessLockTableMutex.acquire();
+		var lock = inProcessLocks.get(lockPath);
+		if (lock == null) {
+			lock = new Mutex();
+			inProcessLocks.set(lockPath, lock);
+		}
+		inProcessLockTableMutex.release();
+		return lock;
+	}
+
+	/**
+	 * Runs `body` while holding the cross-process OS `FileLock` at `lockPath` (and an intra-process mutex so threads
+	 * of the same process also serialize). When another process holds the lock, waits outside the executor's worker
+	 * slot (`outsideSlot`) so ready actions keep running.
+	 */
+	function withFileLock(lockPath:String, outsideSlot:Null<(Void -> Int) -> Int>, body:Void->Int):Int {
+		Files.createDirectory(Paths.directory(lockPath)).unwrap();
+		var file = std.fs.Path.of(lockPath),
+			local = localLockMutex(lockPath),
+			started = Clock.unixTime(),
+			nextReport = started + 30.0,
+			deadline = started + 1800.0;
+		while (true) {
+			local.acquire();
+			var acquired:Null<FileLock> = null;
+			try {
+				switch FileLock.tryAcquire(file) {
+					case Ok(held):
+						acquired = held;
+					case Err(error):
+						local.release();
+						throw new InternalError('Could not lock $lockPath: ${error.describe()}');
+				}
+				if (acquired != null) {
+					var lock:FileLock = acquired;
+					try {
+						var status = body();
+						lock.release();
+						local.release();
+						return status;
+					} catch (error:Exception) {
+						lock.release();
+						local.release();
+						throw error;
+					}
+				}
+			} catch (error:Exception) {
+				if (acquired != null)
+					acquired.release();
+				throw error;
+			}
+			local.release();
+			var wait = () -> {
+				while (true) {
+					var now = Clock.unixTime();
+					if (now >= deadline)
+						throw new InternalError('Gave up waiting for native build lock $lockPath');
+					if (now >= nextReport) {
+						var waited = Math.floor(now - started);
+						print('haxeon: waiting ${waited} s for another build to finish with $lockPath');
+						nextReport = now + 30.0;
+					}
+					Clock.sleep(0.05);
+					local.acquire();
+					var probe:Null<FileLock> = null;
+					switch FileLock.tryAcquire(file) {
+						case Ok(held):
+							probe = held;
+						case Err(error):
+							local.release();
+							throw new InternalError('Could not lock $lockPath: ${error.describe()}');
+					}
+					if (probe != null) {
+						probe.release();
+						local.release();
+						return 0;
+					}
+					local.release();
+				}
+			};
+			var waited = outsideSlot != null ? outsideSlot(wait) : wait();
+			if (waited != 0)
+				return waited;
+		}
+	}
+
 	/** Tells an action under a shared tree's lock when this execution began (see `haxeon-locked.cmake`). */
 	function withBuildStart(action:ExecutionAction, variables:Map<String, String>):Map<String, String> {
 		if (!action.sharedLock)
@@ -465,7 +556,7 @@ class Executor implements ExecutionBackend {
 				ActionFingerprint.forget(environment.buildRoot, action);
 			ensureOutputDirectories(action);
 			var unchanged = false;
-			var status = switch action.action {
+			var runBody = () -> switch action.action {
 				case Process(command, arguments, cwd, variables):
 					runProcess(action, command, arguments, cwd, variables, outsideSlot);
 				case Compiler(_, _, _, _, invoke):
@@ -474,6 +565,7 @@ class Executor implements ExecutionBackend {
 					unchanged = !run();
 					0;
 			};
+			var status = action.lockFile != null ? withFileLock(action.lockFile, outsideSlot, runBody) : runBody();
 			if (status == 0)
 				requireOutputs(action);
 			if (status == 0)
