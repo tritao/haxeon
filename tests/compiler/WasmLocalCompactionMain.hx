@@ -116,7 +116,8 @@ class WasmLocalCompactionMain {
 
 	/**
 	 * A local holding a value the function made (function 0 returns a new reference, function 1 reads one) is cleared at
-	 * its last read when a call still follows, so a baseline tier that takes every local for a root can free the value.
+	 * its last read when a loop that calls or allocates still follows, so a baseline tier that takes every local for a root
+	 * can free the value.
 	 */
 	static function deadReferences():Void {
 		var reference:WasmValueType = Ref({nullable: true, heap: Any}),
@@ -132,23 +133,64 @@ class WasmLocalCompactionMain {
 					found++;
 			return found;
 		}
-		// Read twice, so it stays in a local: a null test and the use. Then another object is made.
+		// Read twice, so it stays in a local: a null test and the use. Then a loop makes more objects.
 		var made = compact([
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Drop,
+			Loop(null),
+			Call(0), Call(1), Drop,
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(0), Return
+		], 1);
+		if (clears(made) != 1)
+			throw 'A dead object stayed in its local: $made';
+		// Made and read by each pass of a loop: cleared before the next one makes another.
+		var each = compact([
+			Loop(null),
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Drop,
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(0), Return
+		], 1);
+		if (clears(each) != 1)
+			throw 'A dead object survived into the next pass: $each';
+		// A call follows the last read, but no loop: the one value is all the local can hold.
+		var straight = compact([
 			Call(0), LocalSet(0),
 			LocalGet(0), RefIsNull, If(null), Unreachable, End,
 			LocalGet(0), Call(1), Drop,
 			Call(0), Call(1), Return
 		], 0);
-		if (clears(made) != 1)
-			throw 'A dead object stayed in its local: $made';
-		// Nothing is called after the last read.
-		var last = compact([
-			Call(0), LocalSet(0),
-			LocalGet(0), RefIsNull, If(null), Unreachable, End,
-			LocalGet(0), RefIsNull, Return
-		], 0);
-		if (clears(last) != 0)
-			throw 'A local was cleared with nothing left to allocate: $last';
+		if (clears(straight) != 0)
+			throw 'A local was cleared with no loop left to allocate in: $straight';
+		// The loop that follows neither calls nor allocates.
+		var counting = compact([
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Drop,
+			Loop(null),
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(0), Return
+		], 1);
+		if (clears(counting) != 0)
+			throw 'A local was cleared before a loop that cannot collect: $counting';
+		// The loop is over by the last read.
+		var after = compact([
+			Loop(null),
+			Call(0), Call(1), Drop,
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			Call(0), LocalSet(1),
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), Call(1), Return
+		], 1);
+		if (clears(after) != 0)
+			throw 'A local was cleared after the last loop: $after';
 		// The parameter's value was not made here.
 		var passed = compact([
 			LocalGet(0), LocalSet(1),

@@ -43,8 +43,8 @@ class WasmOptimizer {
 	 * reads the fields' values in the order most were computed in, so more of them stay on the stack.
 	 *
 	 * The locals left then share slots where their values are never live at once (`WasmLocalCoalescing`).
-	 * A dead reference to an object the function made is cleared from its local, so an engine that takes every local for a
-	 * root can free it (`WasmDeadReferenceClearing`).
+	 * A dead reference to an object the function made is cleared from its local ahead of a loop that calls or allocates,
+	 * so an engine that takes every local for a root can free it (`WasmDeadReferenceClearing`).
 	 *
 	 * On wasm32 a reference live across a safepoint is also read by its root snapshot, so it is never read once and
 	 * stays in its local, where the collector finds it.

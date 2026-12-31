@@ -53,9 +53,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # As ci.yml: a run on main is queued, never cancelled, so every push there gets a verdict; elsewhere a push cancels the run it
-  # supersedes.
-  group: compiler-guards-${{ github.ref }}
+  # A push to main has a group of its own, so every one gets a verdict: a group holds only one pending run, and in a shared one the
+  # next push cancels it before it starts. Elsewhere a push cancels the run it supersedes.
+  group: compiler-guards-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
