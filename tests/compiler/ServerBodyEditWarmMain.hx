@@ -19,7 +19,16 @@ import runtime.ValueText;
  */
 class ServerBodyEditWarmMain {
 	static final MAIN =
-		"class Main { static function main():Int { var total = 0; for (i in 0...3) total += Work.run(i) + Other.run(i); return total; } }";
+		"class Main { static function main():Int { var total = 0; for (i in 0...3) total += Work.run(i) + Other.run(i) + Reader.run(i); return total; } }";
+
+	/** Reads what `Shapes` infers from its bodies and initializers, and compares its structures. */
+	static final READER =
+		"class Reader { public static function run(seed:Int):Int { var held = new Shapes(); var cell = new Cell(seed, 1); var same = cell == new Cell(1, 1) ? 1 : 0; return ('' + Shapes.pick() + held.tag + Shapes.first + held.twice()).byteLength() + same; } }";
+
+	static final INFERRED_SHAPES =
+		"class Shapes { public static var first = 3; public var tag = 4; public function new() {} public static function pick() return 7; public function twice() return tag; }";
+
+	static final CELL = "struct Cell implements Equatable { public final row:Int; public final column:Int; }";
 
 	static final OTHER =
 		"class Other { public static function run(seed:Int):Int { var box = new Box<String>('s' + seed); var f = (x:Int) -> x + seed; return f(box.get().byteLength()); } }";
@@ -77,7 +86,32 @@ class ServerBodyEditWarmMain {
 		{name: BROKEN, file: "Work.hx", text: work("return seed + missing;")},
 		{name: "a body after the failure", file: "Work.hx", text: work("\n\nreturn seed + Spare.twice(3);")},
 		{name: "a file whose code is all gone", file: "Work.hx", text: work("return seed;")},
-		{name: "everything as at the start", file: "Work.hx", text: PLAIN}
+		{name: "everything as at the start", file: "Work.hx", text: PLAIN},
+		// What a body or an initializer infers changes, which the module that reads it is typed again for.
+		{
+			name: "an inferred return type",
+			file: "Shapes.hx",
+			text: INFERRED_SHAPES.replace("return 7;", "return 7.25;")
+		},
+		{name: "an inferred field type", file: "Shapes.hx", text: INFERRED_SHAPES.replace("tag = 4", "tag = 'four'")},
+		{
+			name: "an inferred static type",
+			file: "Shapes.hx",
+			text: INFERRED_SHAPES.replace("first = 3", "first = 'three'")
+		},
+		// The generated equality of `Cell` is placed at its declaration, which moves.
+		{name: "a structure that moves", file: "Cell.hx", text: "\n\n" + CELL},
+		{
+			name: "a body beside the moved structure",
+			file: "Reader.hx",
+			text: READER.replace("new Cell(1, 1)", "new Cell(2, 1)")
+		},
+		{
+			name: "a field more",
+			file: "Shapes.hx",
+			text: INFERRED_SHAPES.replace("public var tag", "public var other = 0; public var tag")
+		},
+		{name: "the shapes as they were", file: "Shapes.hx", text: INFERRED_SHAPES}
 	];
 
 	static inline final BROKEN = "an edit that does not compile";
@@ -135,7 +169,10 @@ class ServerBodyEditWarmMain {
 				"Work.hx" => PLAIN,
 				"Other.hx" => OTHER,
 				"Box.hx" => BOX,
-				"Spare.hx" => SPARE
+				"Spare.hx" => SPARE,
+				"Reader.hx" => READER,
+				"Shapes.hx" => INFERRED_SHAPES,
+				"Cell.hx" => CELL
 			],
 				session = compilerOf(files, check);
 			session.compile("Main");

@@ -48,6 +48,11 @@ class LoweringFacts {
 	 */
 	public var changedAt(default, null) = 0;
 
+	/** The facts the last `publish` put, and the memos the kinds had dropped by then. */
+	var published:Null<ProgramFacts> = null;
+
+	var publishedDrops = 0;
+
 	public function new(queries:QueryDatabase, keys:compiler.query.QueryStore.QueryKeyIdentity) {
 		var symbolName = (id:Int) -> IrSymbol.at(id).name;
 		openness = queries.register(new ComputedQueryKind<String>("structure-openness", (left, right) -> left == right,
@@ -71,13 +76,24 @@ class LoweringFacts {
 	/**
 	 * Puts the fact of every shape read so far and of every open shape, and the owner of every type read so far, as `facts` decides
 	 * them (live builds keep every shape open). Returns whether one changed.
+	 *
+	 * The facts published last, which a body edit that leaves the declarations as they were keeps (`ProgramFacts.holdsFor`), put
+	 * over the same memos give the values they hold: a memo added since was put from the facts of its build, which are these, and
+	 * one a rollback replaced is dropped with it. Its memos are then verified without spelling each value again; `check`
+	 * (`--check-reuse`) spells them and fails when one differs.
 	 */
-	public function publish(queries:QueryDatabase, facts:ProgramFacts):Bool {
+	public function publish(queries:QueryDatabase, facts:ProgramFacts, check:Bool = false):Bool {
 		// Units saved by different programs can have been lowered over different facts.
 		var changed = false;
 		for (kind in [openness, owners, layouts])
 			if (kind.takeDisagreement())
 				changed = true;
+		var same = !changed && published == facts && publishedDrops == drops();
+		if (same && !check) {
+			for (kind in [openness, owners, layouts])
+				kind.verifyKept(queries);
+			return false;
+		}
 		for (shape in facts.openStructures.keys())
 			if (put(openness, queries, IrSymbol.of(shape).id, OPEN))
 				changed = true;
@@ -100,10 +116,17 @@ class LoweringFacts {
 				&& put(layouts, queries, key, facts.classLayoutOf(IrSymbol.at(key).symbolId())))
 				changed = true;
 		}
+		if (same && changed)
+			throw new compiler.core.InternalError("--check-reuse: republished lowering facts differ");
 		if (changed)
 			changedAt = queries.revision;
+		published = facts;
+		publishedDrops = drops();
 		return changed;
 	}
+
+	inline function drops():Int
+		return openness.drops + owners.drops + layouts.drops;
 
 	/**
 	 * The facts the memos of `generation` whose keys `include` takes read, for a snapshot that holds those memos. The selection is

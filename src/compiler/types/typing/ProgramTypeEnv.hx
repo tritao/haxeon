@@ -148,9 +148,6 @@ class ProgramTypeEnv {
 
 	var helperSpans:Map<String, SourceSpan> = [];
 
-	/** Whether `helperSpans` holds the bound program's declarations (`indexHelperSpans`). */
-	var helperSpansIndexed = false;
-
 	final builtinHelperSpan:SourceSpan = SourceSpan.generated("value-equality");
 
 	@:processWide("a shared empty value, never added to")
@@ -192,7 +189,6 @@ class ProgramTypeEnv {
 	public function bindSemantic(semantic:SemanticProgram):Void {
 		flagsMasks.clear();
 		helperSpans.clear();
-		helperSpansIndexed = false;
 		boundSemantic = semantic;
 
 		written = semantic.written;
@@ -249,24 +245,6 @@ class ProgramTypeEnv {
 	}
 
 	/**
-	 * Places each declaration of the bound program, on the first helper asked for: most fast-path typings ask for none. The program
-	 * says where a declaration is, which the declaration tables need not: they keep the object of one an edit only moved. Tables
-	 * answer for what the program does not declare yet (`DeclarationIndex.isLazy`).
-	 */
-	function indexHelperSpans():Void {
-		var semantic = boundSemantic;
-		if (helperSpansIndexed || semantic == null)
-			return;
-		helperSpansIndexed = true;
-		for (declaration in semantic.program.enums)
-			helperSpans.set(declaration.name, declaration.span);
-		for (declaration in semantic.program.classes)
-			helperSpans.set(declaration.name, declaration.span);
-		for (declaration in semantic.program.abstracts)
-			helperSpans.set(declaration.name, declaration.span);
-	}
-
-	/**
 	 * A shared generated implementation belongs to the type, independently of which caller requested it. A helper placed at a
 	 * declaration holds positions in that declaration: the unit being typed reads its place and text (`FactAspect.Location`), so a
 	 * helper kept from the last build is made again once the declaration moves or changes, not when the rest of its file does.
@@ -278,8 +256,14 @@ class ProgramTypeEnv {
 			case TNullable(element): helperSpan(element, fallback, sessionDeclarations, sessionClassDecls,
 				sessionEnumDecls, recorder);
 			case TInstance(_, name, _), TAbstract(name, _, _):
-				indexHelperSpans();
 				var span = helperSpans.get(name.name);
+				var semantic = boundSemantic;
+				// The program's span first: tables keep the object of a declaration an edit only moved.
+				if (span == null && semantic != null) {
+					span = semantic.declaredSpan(name.name);
+					if (span != null)
+						helperSpans.set(name.name, span);
+				}
 				if (span == null && sessionDeclarations != null) {
 					var cls = sessionClassDecls.entryById(name.symbol);
 					if (cls != null)
