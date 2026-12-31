@@ -233,7 +233,7 @@ class ActionFingerprint {
 					fields.add('compiler-inputs:$reported');
 					continue;
 				}
-				var rows:Array<Array<String>> = cast DynamicJson.parse(report.toString()),
+				var rows = compilerInputRows(report.toString()),
 					files:Array<String> = [],
 					expected:Array<String> = [];
 				for (row in rows) {
@@ -265,6 +265,33 @@ class ActionFingerprint {
 				fields.add("invalid-compiler-inputs");
 			}
 		}
+	}
+
+	/**
+	 * The rows of a compiler's inputs report (`compiler.driver.InputsReport`), `[name, path, digest]` each. Every build reads the
+	 * one before it, a row for each module of the program, so the form the compiler writes is read where it stands: no space
+	 * between tokens and, without a backslash in the text, each string ends at the next quote. Anything else is parsed as JSON.
+	 */
+	public static function compilerInputRows(text:String):Array<Array<String>> {
+		var cursor = new TextCursor(text), rows:Array<Array<String>> = [], row:Array<String> = [];
+		var plain = !text.contains("\\") && cursor.skipText('[["');
+		while (plain) {
+			var from = cursor.index(), end = text.find('"', from);
+			if (end == null)
+				break;
+			row.push(text.slice(from, end));
+			cursor = new TextCursor(text, end);
+			if (cursor.skipText('","'))
+				continue;
+			rows.push(row);
+			row = [];
+			if (cursor.skipText('"],["'))
+				continue;
+			if (cursor.skipText('"]]') && cursor.atEnd())
+				return rows;
+			break;
+		}
+		return cast DynamicJson.parse(text);
 	}
 
 	/** Portable identity for the global artifact cache; project-local paths are excluded. */
