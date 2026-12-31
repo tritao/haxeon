@@ -144,7 +144,12 @@ class IrPackedBodyMain {
 		var session = newCompiler(initialSources(), false);
 		session.compile("Main");
 		var memos = session.sessionScope.stageMemos, made = memos.packing.madeToPack.copy();
-		memos.pack();
+		var directory = "build/tests/packed-ir";
+		platform.HostFiles.createDirectory(directory);
+		var moved = compiler.core.ColdArena.during(directory, memos.pack);
+		if (moved == 0 && platform.HostSystem.systemName() != "Windows")
+			throw "packing moved no IR buffers to the cold arena";
+		std.memory.Collector.collectFully();
 		var packed = [for (fn in made) if (!fn.bodyDecoded()) fn];
 		if (packed.length == 0)
 			throw "packing held no form packed";

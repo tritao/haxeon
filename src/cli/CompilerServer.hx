@@ -382,8 +382,12 @@ class CompilerServer {
 					// their storage on that walk, even when successive edits postpone the first store save.
 					// Later edits keep their new blocks on the heap until the next pause.
 					if (firstBuild && !once && built != null && session.hasDeferredQueryStore())
-						compiler.core.ColdArena.during(Paths.directory(HostFiles.absolutePath(statePath)),
-							session.betweenBuilds);
+						compiler.core.ColdArena.during(Paths.directory(HostFiles.absolutePath(statePath)), () -> {
+							session.betweenBuilds();
+							// The packed forms still refer to the cold build's positions and symbols by number.
+							compiler.ir.IrPosition.keepCold();
+							compiler.core.Symbol.SymbolTable.keepCold();
+						});
 					else
 						session.betweenBuilds();
 					if (built != null)

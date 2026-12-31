@@ -1,5 +1,6 @@
 package compiler.ir.reuse;
 
+import compiler.core.ColdArena;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.IrInliner.IrInlineQueries;
 
@@ -7,6 +8,7 @@ import compiler.ir.passes.IrInliner.IrInlineQueries;
  * The bodies the build holds decoded until it ends (`IrStageMemos.pack`): the forms its stages made, to be held packed, and the
  * functions held packed that a stage had decoded.
  */
+@:access(compiler.ir.IrPackedBody)
 class IrStagePacking {
 	/** The forms the stages kept in their own kinds in this build (`IrStageMemos.kept`). */
 	var madeToPack:Array<IrFunction> = [];
@@ -92,6 +94,16 @@ class IrStagePacking {
 			var forms = compiler.ir.IrPackedBody.packAll(bodies, keys,
 				bodies.length < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1
 				: compiler.ir.pipeline.IrFunctionStages.irThreads());
+			// The workers have finished and no reader has seen the new buffers yet. Forms of one function
+			// share their columns and names, including the inliner's forms. keep moves each buffer only once.
+			if (ColdArena.active() != null)
+				for (form in forms)
+					if (form != null) {
+						ColdArena.keep(form.columns);
+						var strings = form.strings;
+						if (strings != null)
+							ColdArena.keep(strings.bytes);
+					}
 			for (index in 0...made.length)
 				made[index].holdPacked(forms[index]);
 			inlineQueries.holdPacked(forms, made.length);
