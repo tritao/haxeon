@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood and TypeScript (Porffor), ahead of time and on their JITs.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena and TypeScript (Porffor), ahead of time and on their JITs.
 
 Targets come in three groups, compared like with like (GROUPS): release native executables, programs a JIT or VM runs, and
-Wasm modules under Node: Haxeon's two backends, Dart, Rust and Zig.
+Wasm modules under Node: Haxeon's two backends, Dart, Zena, Rust and Zig.
 
-Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood,js}; expected outputs in
+Sources live in <problem>/<variant>.{hx,cs,dart,go,rs,zig,nim,blood,js,zena}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
@@ -43,6 +43,7 @@ BLOOD = TOOLS / "blood" / "bin" / "blood"
 ZIG = TOOLS / "zig" / "zig"
 NIM = TOOLS / "nim" / "bin" / "nim"
 PORFFOR = TOOLS / "porffor" / "bin" / "porf"
+ZENA = TOOLS / "zena" / "zena"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -82,28 +83,28 @@ def tool_env():
 STARTUP = "hello"
 # variant file per language, unit-test inputs (with expected-output file) and bench inputs.
 PROBLEMS = {
-    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
+    STARTUP: dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
                   tests=[("", "expected_out")], bench=["", ""]),
-    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
+    "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
                         tests=[("10", "10_out")], bench=["18", "20"]),
     # 2.cs calls x86 AVX intrinsics unconditionally; NativeAOT's default x64 baseline lacks AVX so x64 asks for it,
     # while non-x64 hosts (e.g. ARM64) use the portable scalar 8.cs variant.
-    "nbody": dict(haxe="1.hx", csharp="2.cs", csharp_portable="8.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", csharp_aot_isa="avx",
+    "nbody": dict(haxe="1.hx", csharp="2.cs", csharp_portable="8.cs", dart="3.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
-    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
+    "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
-    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
+    "fasta": dict(haxe="1.hx", csharp="5.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
                   tests=[("1000", "1000_out")], bench=["2500000", "10000000"]),
-    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
+    "merkletrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
                         tests=[("10", "10_out")], bench=["16", "18"]),
-    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js",
+    "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart", go="1.go", rust="1.rs", zig="1.zig", nim="1.nim", blood="1.blood", porffor="1.js", zena="1.zena",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
 # Report groups: targets are compared within their group.
 GROUPS = [
     ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim", "blood", "porffor"]),
     ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
-    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32", "zig-wasm32"]),
+    ("WebAssembly (Node / V8)", ["haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "zena-wasm-gc", "rust-wasm32", "zig-wasm32"]),
 ]
 AOT_LANGS = GROUPS[0][1]
 WASM_LANGS = GROUPS[2][1]
@@ -114,7 +115,7 @@ TITLES = {
     "dart-jit": "Dart JIT", "go": "Go", "rust": "Rust", "zig": "Zig", "nim": "Nim", "blood": "Blood",
     "porffor": "TypeScript (Porffor)",
     "haxeon-wasm-gc": "Haxeon Wasm GC", "haxeon-wasm32": "Haxeon Wasm32",
-    "dart-wasm": "Dart Wasm GC", "rust-wasm32": "Rust Wasm32", "zig-wasm32": "Zig Wasm32",
+    "dart-wasm": "Dart Wasm GC", "zena-wasm-gc": "Zena Wasm GC", "rust-wasm32": "Rust Wasm32", "zig-wasm32": "Zig Wasm32",
 }
 # Other names --langs accepts; results always carry the canonical one.
 ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
@@ -234,13 +235,13 @@ interface BenchHost @target("portable-abi32") @library("bench_host") {
 NODE_VERSION = 22
 
 
-def find_node():
+def find_node(minimum=NODE_VERSION):
     node = shutil.which("node")
     if not node:
         raise Skip("node not installed")
     version = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
-    if int(version.lstrip("v").partition(".")[0] or 0) < NODE_VERSION:
-        raise Skip(f"Wasm targets need Node {NODE_VERSION} or newer (found {version})")
+    if int(version.lstrip("v").partition(".")[0] or 0) < minimum:
+        raise Skip(f"Wasm targets need Node {minimum} or newer (found {version})")
     return node
 
 
@@ -272,6 +273,24 @@ def build_dart_wasm(src, work):
     # -O2 optimizes without omitting the checks the language requires, which -O3 does.
     sh([dart, "compile", "wasm", "-O2", "--no-source-maps", "app.dart", "-o", "app.wasm"], work, tool_env())
     return [node, str(HERE / "dart-wasm-host.js"), str(work / "app.mjs"), str(work / "app.wasm")], None
+
+
+# Zena's JavaScript targets use the js-string builtins, which the first Node to have without flags is this one.
+ZENA_NODE_VERSION = 24
+
+
+def build_zena_wasm(src, work):
+    zena = find(ZENA, "zena")
+    if not zena:
+        raise Skip("zena not installed (.tools/zena)")
+    node = find_node(ZENA_NODE_VERSION)
+    shutil.copy(src, work / "app.zena")
+    module = work / "app.wasm"
+    # --no-cache so a build compiles the program. The cache directory also holds the compiler itself, translated to
+    # machine code on first use, which `prime` does once for the run, as it does for Zig's global cache.
+    sh([zena, "-O", "2", "build", "app.zena", "--target", "zena-js", "--no-cache", "-o", str(module)], work,
+       dict(os.environ, ZENA_CACHE_DIR=str(work.parent / "zena-cache")))
+    return [node, str(HERE / "zena-wasm-host.js"), str(module)], None
 
 
 def build_rust_wasm(src, work):
@@ -487,6 +506,8 @@ def build(lang, problem, spec, work, root=ROOT):
     work.mkdir(parents=True, exist_ok=True)
     if lang == "dart-wasm":
         return build_dart_wasm(src, work)
+    if lang == "zena-wasm-gc":
+        return build_zena_wasm(src, work)
     if lang == "rust-wasm32":
         return build_rust_wasm(src, work)
     if lang.startswith("zig"):
@@ -577,7 +598,7 @@ def sizes(lang, cmd):
     program = Path(cmd[-1])
     size = program.stat().st_size
     if lang in WASM_LANGS:
-        # A Wasm program ships with the JavaScript that hosts it: Haxeon's host, dart2wasm's glue, or the WASI loader.
+        # A Wasm program ships with the JavaScript that hosts it: Haxeon's host, dart2wasm's glue, Zena's host, or the WASI loader.
         return dict(exe_bytes=size, shipped_bytes=size + Path(cmd[-2]).stat().st_size,
                     runtime_bytes=runtime_bytes(lang, cmd))
     # A .NET program is a directory. The others are one file, among intermediate files of the build.

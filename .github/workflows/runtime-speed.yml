@@ -96,13 +96,17 @@ jobs:
         with:
           path: .tools/porffor
           key: porffor-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.porffor }}
+      - uses: actions/cache@v5
+        with:
+          path: .tools/zena
+          key: zena-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.zena }}
       - name: Install comparison toolchains
         # .NET NativeAOT (csharp-aot) links with clang and zlib. Blood runs LLVM 18's llc and clang. Porffor compiles
         # through C with clang (or cc) and links with lld when installed. Go and Rust come with the runner image;
         # printing their versions fails the step if they ever stop doing so.
         run: |
           sudo apt-get install -y clang lld zlib1g-dev llvm-18 clang-18
-          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood zig nim porffor
+          benchmarks/compile-speed/install-toolchains.sh dotnet dart blood zig nim porffor zena
           # rust-wasm32's standard library; dart-wasm needs only the Dart SDK, and zig-wasm32 only Zig. Nim links with gcc.
           rustup target add wasm32-wasip1
           {
@@ -115,6 +119,7 @@ jobs:
             .tools/zig/zig version | sed 's/^/Zig /'
             .tools/nim/bin/nim --version | sed -n '1s/.*Version \([^ ]*\).*/Nim \1/p'
             .tools/porffor/bin/porf --version | sed 's/^/Porffor /'
+            .tools/zena/zena --version | sed -n 's/^zena \([^ ]*\).*/Zena \1/p'
             node --version | sed 's/^v/Node /'
             echo "Blood $(cat .tools/blood/COMMIT)"
             llc-18 --version | sed -n 's/^ *\(LLVM version\)/\1/p'
@@ -202,6 +207,15 @@ jobs:
           scripts/bootstrap-tools.sh
           scripts/build-native.sh
           scripts/haxeon dev aot
+      - name: Pinned commits
+        if: inputs.platform == 'all' || inputs.platform == matrix.platform
+        id: pins
+        run: benchmarks/compile-speed/install-toolchains.sh --pins >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        if: inputs.platform == 'all' || inputs.platform == matrix.platform
+        with:
+          path: .tools/zena
+          key: zena-${{ runner.os }}-${{ runner.arch }}-${{ steps.pins.outputs.zena }}
       - name: Install comparison toolchains
         if: inputs.platform == 'all' || inputs.platform == matrix.platform
         run: |
@@ -216,6 +230,7 @@ jobs:
             unzip -q /tmp/dart.zip -d .tools && rm -f /tmp/dart.zip
             brew install zig || true
           fi
+          benchmarks/compile-speed/install-toolchains.sh zena
           rustup target add wasm32-wasip1 || true
           {
             uname -a
@@ -226,6 +241,7 @@ jobs:
             go version || true
             rustc --version || true
             zig version | sed 's/^/Zig /' || true
+            .tools/zena/zena --version | sed -n 's/^zena \([^ ]*\).*/Zena \1/p'
             node --version | sed 's/^v/Node /' || true
             cc --version | sed -n '1p' || true
             clang --version | sed -n '1p' || true

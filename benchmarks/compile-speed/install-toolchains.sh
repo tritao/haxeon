@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Installs competitor toolchains for compile-speed and cross-lang into .tools/ (git-ignored).
 # Each one is skipped when present. Pass names to install a
-# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor. Rust and Java come from the system. Nim compiles
+# subset: go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena. Rust and Java come from the system. Nim compiles
 # through C, with the system's gcc; Porffor compiles through C, with clang or cc.
 # tsrs and blood have no fixed release to follow, so each is pinned to a commit and installed again when its pin changes;
-# --pins prints the pins as name=commit (or, for Zig, Nim and Porffor, name=version) lines, which the workflows key their caches by.
+# --pins prints the pins as name=commit (or, for Zig, Nim, Porffor and Zena, name=version) lines, which the workflows key their caches by.
 set -euo pipefail
 
-# Zig, Nim and Porffor are pinned releases, checked against their published SHA-256.
+# Zig, Nim, Porffor and Zena are pinned releases, checked against their published SHA-256.
 zig_version=0.17.1
 zig_sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 nim_version=2.4.4
@@ -17,6 +17,10 @@ porffor_linux_x64_sha256=38ddfb49bd26735e923c2e39e93d2b894d257c887abfb9ebbe084f0
 porffor_linux_arm64_sha256=6e61afe32b49184a8b0a1bd49f20ec081a3f79bc4b4c1d064d8c25a53723ed20
 porffor_darwin_arm64_sha256=92c88aa5e30a4551e5ee235c04b39f7af8659aa314ba7a3ba7db8f05dc6973ab
 porffor_darwin_x64_sha256=9295250745469582252348e7e5d1c77344f21e3cd508c84c7363190156e19f5f
+zena_version=0.0.2-preview.2
+zena_linux_x64_sha256=8fea63f4cad62c9adccd9eed6fd0cc16c722f7cb3ca9c3ed46a59e7e7530872e
+zena_linux_arm64_sha256=0a7bba0cb3983b659ee0dbae7df243fbfc07abe1082fd7e172f1e740b3971337
+zena_darwin_arm64_sha256=0c8f1a04aebca108cd8f8120da2ba7f6d87d12f9396f5f9c1b4f40acf52e7c56
 
 # oxc-project/tsrs v7.1.0, built with cargo; its rust-toolchain.toml names the Rust version, which rustup installs.
 tsrs_commit=a65767fabed748f84e7293abfa4c853a02f560be
@@ -27,14 +31,14 @@ blood_commit=3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2
 blood_seed_sha256=ad7067b6cb3024abcdb5f7c6b1dd121839690b82f2645e1a1051a260145ca822
 blood_runtime_sha256=b46bfbc68f268cec4dd4fd26ea4fe9772cf435adc4cfe4d52c75d0a9ffe91ae0
 if [[ ${1:-} == --pins ]]; then
-	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version"
+	printf 'tsrs=%s\nblood=%s\nzig=%s\nnim=%s\nporffor=%s\nzena=%s\n' "$tsrs_commit" "$blood_commit" "$zig_version" "$nim_version" "$porffor_version" "$zena_version"
 	exit 0
 fi
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tools=$root/.tools
 mkdir -p "$tools"
-want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor}
+want=${*:-go dotnet dart kotlin swift typescript tsrs blood zig nim porffor zena}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -147,6 +151,21 @@ for name in $want; do
 		tar -xzf "$tmp/porffor.tar.gz" -C "$tools/porffor/bin"
 		chmod 0755 "$tools/porffor/bin/porf"
 		echo "$porffor_version" > "$tools/porffor/COMMIT"
+		;;
+	zena)
+		pinned zena "$zena_version" && continue
+		case "$(uname -s)-$(uname -m)" in
+		Linux-x86_64)  zena_target=x86_64-unknown-linux-gnu;  zena_sha256=$zena_linux_x64_sha256 ;;
+		Linux-aarch64) zena_target=aarch64-unknown-linux-gnu; zena_sha256=$zena_linux_arm64_sha256 ;;
+		Darwin-arm64)  zena_target=aarch64-apple-darwin;      zena_sha256=$zena_darwin_arm64_sha256 ;;
+		*) echo "unsupported platform for zena: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+		esac
+		curl -fsSL "https://github.com/elematic/zena/releases/download/v$zena_version/zena-v$zena_version-$zena_target.tar.gz" -o "$tmp/zena.tar.gz"
+		check_sha256 "$zena_sha256" "$tmp/zena.tar.gz"
+		rm -rf "$tools/zena"
+		mkdir -p "$tools/zena"
+		tar -xzf "$tmp/zena.tar.gz" -C "$tools/zena"
+		echo "$zena_version" > "$tools/zena/COMMIT"
 		;;
 	*) echo "unknown toolchain: $name" >&2; exit 1 ;;
 	esac

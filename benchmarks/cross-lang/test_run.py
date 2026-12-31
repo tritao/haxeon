@@ -71,13 +71,15 @@ class RunnerTest(unittest.TestCase):
     def test_targets(self):
         self.assertEqual(run.LANGS, ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot", "go", "rust", "zig", "nim",
                                      "blood", "porffor", "haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit",
-                                     "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "rust-wasm32", "zig-wasm32"])
+                                     "haxeon-wasm-gc", "haxeon-wasm32", "dart-wasm", "zena-wasm-gc",
+                                     "rust-wasm32", "zig-wasm32"])
         self.assertEqual(set(run.TITLES), set(run.LANGS))
         for lang in run.LANGS:
             for spec in run.PROBLEMS.values():
                 self.assertTrue(run.source_name(lang, spec).endswith(
                     {"h": ".hx", "c": ".cs", "d": ".dart", "g": ".go", "r": ".rs", "b": ".blood",
-                     "z": ".zig", "n": ".nim", "p": ".js"}[lang[0]]), lang)
+                     "z": ".zig", "n": ".nim", "p": ".js"}[lang[0]] if lang != "zena-wasm-gc" else ".zena"),
+                    lang)
         with self.assertRaises(ValueError):
             run.build("cobol", "nbody", run.PROBLEMS["nbody"], Path("."))
 
@@ -131,11 +133,33 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual((sizes["exe_bytes"], sizes["shipped_bytes"]),
                                  (5, 5 + Path(cmd[-2]).stat().st_size))
 
+    def test_zena_wasm_build(self):
+        def execute(cmd, cwd, env=None):
+            self.assertEqual(cmd[1:8], ["-O", "2", "build", "app.zena", "--target", "zena-js", "--no-cache"])
+            self.assertEqual(Path(env["ZENA_CACHE_DIR"]), cwd.parent / "zena-cache")  # one compiler for the run
+            Path(cmd[-1]).write_bytes(bytes(5))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value="zena"), \
+                patch.object(run, "find_node", return_value=sys.executable) as node, \
+                patch.object(run, "sh", side_effect=execute):
+            work = Path(tmp) / "zena-wasm-gc"
+            cmd, _ = run.build("zena-wasm-gc", "nbody", run.PROBLEMS["nbody"], work)
+            node.assert_called_once_with(24)
+            self.assertEqual(cmd[1:], [str(run.HERE / "zena-wasm-host.js"), str(work / "app.wasm")])
+            sizes = run.sizes("zena-wasm-gc", cmd)
+            self.assertEqual((sizes["exe_bytes"], sizes["shipped_bytes"]), (5, 5 + Path(cmd[-2]).stat().st_size))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "find", return_value=None), \
+                self.assertRaisesRegex(run.Skip, "not installed"):
+            run.build("zena-wasm-gc", "nbody", run.PROBLEMS["nbody"], Path(tmp))
+
     def test_old_node_is_skipped(self):
         with patch.object(run.shutil, "which", return_value="node"), patch.object(run.subprocess, "run") as node:
             node.return_value.stdout = "v20.19.0\n"
             with self.assertRaisesRegex(run.Skip, "Node 22"):
                 run.find_node()
+            node.return_value.stdout = "v22.12.0\n"
+            with self.assertRaisesRegex(run.Skip, "Node 24"):
+                run.find_node(run.ZENA_NODE_VERSION)
 
     def test_haxe_hlc_build(self):
         commands, cmd, files = self.commands("haxe-hlc")
@@ -484,7 +508,7 @@ class ReportTest(unittest.TestCase):
         status, text = self.render(data, allow_skip=True)
         self.assertEqual(status, 0)
         self.assertIn("| Problem | Haxeon AOT | Haxe HL/C | C# NativeAOT | Dart AOT | Go | Rust |\n", text)
-        self.assertIn("| Problem | Haxeon Wasm GC | Haxeon Wasm32 | Dart Wasm GC | Rust Wasm32 |\n", text)
+        self.assertIn("| Problem | Haxeon Wasm GC | Haxeon Wasm32 | Dart Wasm GC | Zena Wasm GC | Rust Wasm32 |\n", text)
         self.assertNotIn("TypeScript (Porffor)", text)
         self.assertIn("Skipped optional targets: `zig`, `nim`, `blood`, `porffor`, `zig-wasm32`.", text)
         # A peer skipped on just one problem renders a dash instead of crashing.

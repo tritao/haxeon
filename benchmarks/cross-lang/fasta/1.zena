@@ -1,0 +1,118 @@
+// The Computer Language Benchmarks Game
+// https://salsa.debian.org/benchmarksgame-team/benchmarksgame/
+//
+// Follows 1.go: one generator, and lines collected in a byte buffer (here linear memory, which the host writes out)
+import { console } from 'zena:console';
+import { Memory } from 'zena:memory';
+
+@external("bench", "write")
+declare function write(pointer: i32, length: i32): void;
+
+let WIDTH = 60;
+let BUFFER_SIZE = (WIDTH + 1) * 1024;
+// Linear memory holds the line buffer at 0, then the doubled repeat.
+let SEQUENCE = BUFFER_SIZE;
+
+let ALU = 'GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGG'
+  + 'GAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGA'
+  + 'CCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAAT'
+  + 'ACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCA'
+  + 'GCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGG'
+  + 'AGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCC'
+  + 'AGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA';
+
+class Random {
+  var seed: i32 = 42;
+
+  next(): f64 {
+    this.seed = (this.seed * 3877 + 29573) % 139968;
+    return (this.seed as f64) / 139968.0;
+  }
+}
+
+class Output {
+  memory: Memory;
+  var used: i32 = 0;
+  new(this.memory);
+
+  flush(): void {
+    if (this.used > 0) {
+      write(0, this.used);
+      this.used = 0;
+    }
+  }
+
+  endLine(count: i32): void {
+    this.used += count;
+    this.memory[this.used] = 10;
+    this.used += 1;
+    if (this.used == BUFFER_SIZE) {
+      this.flush();
+    }
+  }
+}
+
+function repeatFasta(output: Output, n: i32): void {
+  let memory = output.memory;
+  let length = ALU.length;
+  // The repeat is longer than a line. A second copy covers lines that wrap.
+  memory.copyFromString(SEQUENCE, ALU, 0, length);
+  memory.copyFromString(SEQUENCE + length, ALU, 0, length);
+  var offset = 0;
+  var left = n;
+  while (left > 0) {
+    let count = if (left < WIDTH) left else WIDTH;
+    memory.copy(output.used, SEQUENCE + offset, count);
+    output.endLine(count);
+    offset = (offset + count) % length;
+    left -= count;
+  }
+  output.flush();
+}
+
+function randomFasta(output: Output, random: Random, symbols: String, probabilities: FixedArray<f64>, n: i32): void {
+  let memory = output.memory;
+  let last = probabilities.length - 1;
+  let codes = new FixedArray<i32>(symbols.length, 0);
+  let cumulative = new FixedArray<f64>(probabilities.length, 0.0);
+  var sum = 0.0;
+  for (var i = 0; i < probabilities.length; i += 1) {
+    codes[i] = symbols.getByteAt(i);
+    sum += probabilities[i];
+    cumulative[i] = sum;
+  }
+  var left = n;
+  while (left > 0) {
+    let count = if (left < WIDTH) left else WIDTH;
+    for (var i = 0; i < count; i += 1) {
+      let item = random.next();
+      var pick = 0;
+      while (pick < last && item >= cumulative[pick]) {
+        pick += 1;
+      }
+      memory[output.used + i] = codes[pick];
+    }
+    output.endLine(count);
+    left -= count;
+  }
+  output.flush();
+}
+
+export let main = (n: i32): void => {
+  let memory = Memory.default;
+  // Two 64 KiB pages hold the buffer and the doubled repeat.
+  memory.grow(2);
+  let output = new Output(memory);
+  let random = new Random();
+
+  console.log('>ONE Homo sapiens alu');
+  repeatFasta(output, n * 2);
+
+  console.log('>TWO IUB ambiguity codes');
+  let iub: FixedArray<f64> = [0.27, 0.12, 0.12, 0.27, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02];
+  randomFasta(output, random, 'acgtBDHKMNRSVWY', iub, n * 3);
+
+  console.log('>THREE Homo sapiens frequency');
+  let homoSapiens: FixedArray<f64> = [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008];
+  randomFasta(output, random, 'acgt', homoSapiens, n * 5);
+};

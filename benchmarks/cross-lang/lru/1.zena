@@ -1,0 +1,61 @@
+// Follows 1.dart: a least recently used cache over the standard library's insertion-ordered hash map
+import { console } from 'zena:console';
+import { OrderedHashMap } from 'zena:collections';
+
+class LCG {
+  var seed: u32;
+  new(this.seed);
+
+  next(): u32 {
+    // Unsigned arithmetic wraps modulo 2^32, which 2^31 divides.
+    this.seed = (this.seed * (1103515245 as u32) + (12345 as u32)) % (2147483648 as u32);
+    return this.seed;
+  }
+}
+
+class LRU {
+  size: i32;
+  map: OrderedHashMap<i32, i32> = new OrderedHashMap<i32, i32>();
+  new(this.size);
+
+  get(key: i32): inline (true, i32) | inline (false, _) {
+    if (let (true, value) = this.map.get(key)) {
+      this.map.delete(key);
+      this.map[key] = value;
+      return (true, value);
+    }
+    return (false, _);
+  }
+
+  put(key: i32, value: i32): void {
+    if (this.map.has(key)) {
+      this.map.delete(key);
+    } else if (this.map.size == this.size) {
+      for (let oldest in this.map.keys()) {
+        this.map.delete(oldest);
+        break;
+      }
+    }
+    this.map[key] = value;
+  }
+}
+
+export let main = (size: i32, n: i32): void => {
+  let mod = (size * 10) as u32;
+  var hit = 0;
+  var missed = 0;
+  let rng0 = new LCG(0 as u32);
+  let rng1 = new LCG(1 as u32);
+  let lru = new LRU(size);
+  for (var i = 0; i < n; i += 1) {
+    let n0 = (rng0.next() % mod) as i32;
+    lru.put(n0, n0);
+    let n1 = (rng1.next() % mod) as i32;
+    if (let (true, _) = lru.get(n1)) {
+      hit += 1;
+    } else {
+      missed += 1;
+    }
+  }
+  console.log(`${hit}\n${missed}`);
+};
