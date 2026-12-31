@@ -42,7 +42,10 @@ class IrScalarAbiEligibility {
 			// where its arguments are scalars already (`IrScalarArguments`).
 			case NullableScalarArguments(_): wasm;
 			case WasmClosureRestore: wasm;
-			case GeneratedHelper, ScalarArguments(_, _), FreshArguments(_), ValueArraySlot(_, _, _),
+			// Reached by direct calls alone, so its signature is Wasm's to change. Without the ABI a clone of a split nullable
+			// scalar's specialization allocates the result's pair on every call. HashLink has run its ABI pass for these already.
+			case FreshArguments(_): wasm;
+			case GeneratedHelper, ScalarArguments(_, _), ValueArraySlot(_, _, _),
 				EnumDynamicUnbox(_),
 				OptionalField(_, _, _, _), NullableScalar(_, _),
 				EnumDynamicBox(_, _), EnumDynamicTest(_, _), EnumDynamicEquality(_),
