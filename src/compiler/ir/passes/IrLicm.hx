@@ -353,7 +353,8 @@ class IrBodyLicm {
 	static inline final INTEGER_LIVE_BUDGET = 8;
 	static inline final FLOAT_LIVE_BUDGET = 8;
 	// A float load is cheap to repeat, so it stops earlier and leaves registers to the loop body's temporaries: past this the
-	// x86-64 JIT spills the values the loop carries (nbody's velocities), which costs more than the loads did.
+	// x86-64 JIT spills the values the loop carries (nbody's velocities), which costs more than the loads did. Measured on
+	// nbody, x86-64: 7 or 8 costs the JIT about 11% more cycles, and AOT runs the same either way.
 	static inline final FLOAT_LOAD_BUDGET = 6;
 	static inline final REF_TO_DYN_BUDGET = 4;
 	var seen = new IrValueMarks();
