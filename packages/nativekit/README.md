@@ -13,7 +13,8 @@
 
 Each package says which features it uses in its manifest's `nativeFeatures`, and a program gets the smallest build that has
 all of them. A desktop program whose packages need no more than `io` and `audio` gets the `audio` build: NativeKit's core
-without the GPU module and, on Linux, without a window backend, so building it needs neither OpenGL nor GTK. A package that
+without the GPU module and the window backend (`NK_BUILD_WINDOW=OFF`), so building it needs neither OpenGL nor GTK and its
+window functions report that there is no backend. A package that
 depends on `haxeon-platform` asks for `ui`, which brings the default build back; a package that only needs the event pump,
 resources and errors depends on `haxeon-platform-core`.
 

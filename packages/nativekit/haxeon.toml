@@ -14,8 +14,8 @@ features = ["io"]
 platforms = ["linux", "macos", "windows"]
 cmake = { target = "haxeon_nativekit_headless", libraries = ["nativekit"], source = "headless", staticTargets = { nativekit = "nativekit_io" } }
 
-# For programs that use the audio module and no windows or GPU: nativekit without its GPU module and, on Linux, without
-# GTK, so that building it needs neither OpenGL nor GTK.
+# For programs that use the audio module and no windows or GPU: nativekit without its GPU module and its window backend,
+# so that building it needs neither OpenGL nor GTK.
 [native.variants.audio]
 features = ["io", "audio"]
 platforms = ["linux", "macos", "windows"]
