@@ -1,0 +1,45 @@
+import { console } from 'zena:console';
+
+let MIN_DEPTH = 4;
+
+class Node {
+  left: Node | null;
+  right: Node | null;
+  new(this.left, this.right);
+
+  check(): i32 {
+    var sum = 1;
+    let left = this.left;
+    let right = this.right;
+    if (left != null && right != null) {
+      sum += left.check() + right.check();
+    }
+    return sum;
+  }
+}
+
+function make(depth: i32): Node {
+  if (depth < 1) {
+    return new Node(null, null);
+  }
+  return new Node(make(depth - 1), make(depth - 1));
+}
+
+export let main = (n: i32): void => {
+  let maxDepth = if (MIN_DEPTH + 2 > n) MIN_DEPTH + 2 else n;
+  let stretchDepth = maxDepth + 1;
+  let stretchTree = make(stretchDepth);
+  console.log(`stretch tree of depth ${stretchDepth}\t check: ${stretchTree.check()}`);
+  let longLivedTree = make(maxDepth);
+
+  for (var depth = MIN_DEPTH; depth <= maxDepth; depth += 2) {
+    let iterations = 1 << (maxDepth - depth + MIN_DEPTH);
+    var sum = 0;
+    for (var i = 0; i < iterations; i += 1) {
+      sum += make(depth).check();
+    }
+    console.log(`${iterations}\t trees of depth ${depth}\t check: ${sum}`);
+  }
+
+  console.log(`long lived tree of depth ${maxDepth}\t check: ${longLivedTree.check()}`);
+};

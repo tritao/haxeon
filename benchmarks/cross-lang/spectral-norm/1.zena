@@ -1,0 +1,49 @@
+// The Computer Language Benchmarks Game
+// https://salsa.debian.org/benchmarksgame-team/benchmarksgame/
+import { sqrt } from 'zena:math';
+
+@external("bench", "log_fixed")
+declare function logFixed(value: f64, digits: i32): void;
+
+function evalA(i: i32, j: i32): f64 {
+  return 1.0 / ((((i + j) * (i + j + 1)) >> 1) + i + 1) as f64;
+}
+
+function timesU(u: FixedArray<f64>, au: FixedArray<f64>): void {
+  for (var i = 0; i < au.length; i += 1) {
+    var sum = 0.0;
+    for (var j = 0; j < u.length; j += 1) {
+      sum += evalA(i, j) * u[j];
+    }
+    au[i] = sum;
+  }
+}
+
+function transposeTimesU(u: FixedArray<f64>, au: FixedArray<f64>): void {
+  for (var i = 0; i < au.length; i += 1) {
+    var sum = 0.0;
+    for (var j = 0; j < u.length; j += 1) {
+      sum += evalA(j, i) * u[j];
+    }
+    au[i] = sum;
+  }
+}
+
+export let main = (n: i32): void => {
+  let u = new FixedArray<f64>(n, 1.0);
+  let v = new FixedArray<f64>(n, 0.0);
+  let w = new FixedArray<f64>(n, 0.0);
+  for (var i = 0; i < 10; i += 1) {
+    timesU(u, w);
+    transposeTimesU(w, v);
+    timesU(v, w);
+    transposeTimesU(w, u);
+  }
+  var vBv = 0.0;
+  var vv = 0.0;
+  for (var i = 0; i < n; i += 1) {
+    vBv += u[i] * v[i];
+    vv += v[i] * v[i];
+  }
+  logFixed(sqrt(vBv / vv), 9);
+};

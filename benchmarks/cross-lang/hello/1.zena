@@ -1,0 +1,5 @@
+import { console } from 'zena:console';
+
+export let main = (): void => {
+  console.log('hello');
+};

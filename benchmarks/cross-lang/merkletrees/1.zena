@@ -1,0 +1,75 @@
+import { console } from 'zena:console';
+
+let MIN_DEPTH = 4;
+
+// A primitive cannot be null, so an optional number is a flag beside it, as in 1.go.
+class Node {
+  var hash: i32 = 0;
+  var hasHash: boolean = false;
+  value: i32;
+  hasValue: boolean;
+  left: Node | null;
+  right: Node | null;
+  new(this.value, this.hasValue, this.left, this.right);
+
+  calHash(): void {
+    if (this.hasHash) {
+      return;
+    }
+    if (this.hasValue) {
+      this.hash = this.value;
+      this.hasHash = true;
+      return;
+    }
+    let left = this.left;
+    let right = this.right;
+    if (left != null && right != null) {
+      left.calHash();
+      right.calHash();
+      this.hash = left.hash + right.hash;
+      this.hasHash = true;
+    }
+  }
+
+  check(): boolean {
+    if (!this.hasHash) {
+      return false;
+    }
+    if (this.hasValue) {
+      return true;
+    }
+    let left = this.left;
+    let right = this.right;
+    return left != null && right != null && left.check() && right.check();
+  }
+}
+
+function make(depth: i32): Node {
+  if (depth < 1) {
+    return new Node(1, true, null, null);
+  }
+  return new Node(0, false, make(depth - 1), make(depth - 1));
+}
+
+export let main = (n: i32): void => {
+  let maxDepth = if (MIN_DEPTH + 2 > n) MIN_DEPTH + 2 else n;
+  let stretchDepth = maxDepth + 1;
+  let stretchTree = make(stretchDepth);
+  stretchTree.calHash();
+  console.log(`stretch tree of depth ${stretchDepth}\t root hash: ${stretchTree.hash} check: ${stretchTree.check()}`);
+  let longLivedTree = make(maxDepth);
+
+  for (var depth = MIN_DEPTH; depth <= maxDepth; depth += 2) {
+    let iterations = 1 << (maxDepth - depth + MIN_DEPTH);
+    var sum = 0;
+    for (var i = 0; i < iterations; i += 1) {
+      let tree = make(depth);
+      tree.calHash();
+      sum += tree.hash;
+    }
+    console.log(`${iterations}\t trees of depth ${depth}\t root hash sum: ${sum}`);
+  }
+
+  longLivedTree.calHash();
+  console.log(`long lived tree of depth ${maxDepth}\t root hash: ${longLivedTree.hash} check: ${longLivedTree.check()}`);
+};

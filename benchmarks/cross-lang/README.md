@@ -1,9 +1,9 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood and TypeScript (Porffor) on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena and TypeScript (Porffor) on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
 group, WebAssembly, runs modules under Node: Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`),
-Dart (`dart-wasm`, `dart compile wasm`), Rust (`rust-wasm32`, `wasm32-wasip1`) and Zig (`zig-wasm32`,
+Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena) (`zena-wasm-gc`), Rust (`rust-wasm32`, `wasm32-wasip1`) and Zig (`zig-wasm32`,
 `wasm32-wasi`).
 
 ```sh
@@ -14,13 +14,13 @@ Dart (`dart-wasm`, `dart compile wasm`), Rust (`rust-wasm32`, `wasm32-wasip1`) a
 ```
 
 The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
-`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor` installs seven of them there; Rust comes from the
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena` installs eight of them there; Rust comes from the
 system, and so do the `gcc` Nim compiles with, the `clang`/`cc` Porffor compiles with, and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
 `apt install clang llvm-18 clang-18`).
 
 ## WebAssembly
 
-The Wasm targets need Node 22 or newer and are skipped without it. Haxeon's run the same programs with one change: a Wasm GC
+The Wasm targets need Node 22 or newer (`zena-wasm-gc` Node 24) and are skipped without it. Haxeon's run the same programs with one change: a Wasm GC
 program has no `Sys.args()`, so `run.py` replaces it with a module that asks the host for the arguments, which
 [`wasm-host.js`](wasm-host.js) gives it over the web SDK's `haxeon-host.js`. Each is built with
 `haxeon build --target TARGET --build-mode release`. Program size is the `.wasm` module; Shipped adds the host script, and
@@ -29,12 +29,18 @@ Runtime is Node. Times include Node's startup and its compilation of the module.
 The external baselines use the same sources as their native targets. `dart-wasm` is built with `-O2`, which keeps the
 checks the language requires, and runs over the glue the compiler writes ([`dart-wasm-host.js`](dart-wasm-host.js)).
 dart2wasm has no `dart:io`, so `fasta` writes through a stand-in for `stdout` that hands its bytes to the host.
+`zena-wasm-gc` compiles each `1.zena` with `zena -O 2 build --target zena-js --no-cache`, using a pinned preview release,
+and runs it over [`zena-wasm-host.js`](zena-wasm-host.js), a few imports rather than `@zena-lang/runtime`. That target
+is Zena's Wasm GC output for JavaScript hosts: strings are JavaScript strings, through the `js-string` builtins, and
+numbers are formatted by the host. The arguments go to the exported `main` as numbers. `fasta` collects its lines in
+linear memory, which the host writes out. The programs follow the Go ones, and `lru` follows `lru/1.dart` with Zena's
+`OrderedHashMap`.
 `rust-wasm32` is built with `-O` for `wasm32-wasip1` (`rustup target add wasm32-wasip1`) and runs under Node's WASI
 ([`wasi-host.js`](wasi-host.js)). Every host writes stdout synchronously ([`sync-stdout.js`](sync-stdout.js)), so peak
 RSS does not count buffered output.
 
 ```sh
-./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32,dart-wasm,rust-wasm32,zig-wasm32 --runs 3
+./benchmarks/cross-lang/run.py --langs haxeon-wasm-gc,haxeon-wasm32,dart-wasm,zena-wasm-gc,rust-wasm32,zig-wasm32 --runs 3
 ```
 
 ## GitHub Actions
