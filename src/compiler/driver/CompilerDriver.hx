@@ -426,13 +426,14 @@ class CompilerDriver {
 		}
 	}
 
-	/** The result of a unit's compile the unit cache answered. */
-	static function nothingAnalyzed():compiler.Compiler.AnalysisResult
+	/** A result served without typing. */
+	@:allow(compiler.driver)
+	static function nothingAnalyzed(?names:Array<String>, elapsed:Float = 0.0):compiler.Compiler.AnalysisResult
 		return {
-			moduleNames: [],
+			moduleNames: names ?? [],
 			retyped: [],
 			diagnosticModules: [],
-			elapsedMs: 0.0,
+			elapsedMs: elapsed,
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],
@@ -527,6 +528,20 @@ class CompilerDriver {
 	static function checkWithSession(request:CompilerRequest, @:escaping report:(String) -> Void,
 			progressReport:(String) -> Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
 			diagnostics:Null<(String) -> Void>):compiler.Compiler.AnalysisResult {
+		var started = Clock.unixTime() * 1000.0, key = compilerSession.checkKey(request);
+		if (key != null) {
+			var stored = compilerSession.storedCheck(request, key);
+			if (stored != null) {
+				if (cancellation != null)
+					cancellation.check();
+				var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
+					warned = diagnostics == null ? report : diagnostics;
+				compiler.Compiler.reportStoredWarnings(request.options.warnings, stored.warnings,
+					warnings -> warned(printer.warnings(warnings)), request.options.warningsAsErrors);
+				progressReport('checked ${stored.moduleNames.length} modules (stored result)');
+				return nothingAnalyzed(stored.moduleNames, Clock.unixTime() * 1000.0 - started);
+			}
+		}
 		var compiler = compilerSession.prepare(request, report),
 			apiJsonOutput = request.apiJsonOutput;
 		// A description covers every source it was given, not only what an entry reaches: each loaded module but the standard
@@ -547,6 +562,8 @@ class CompilerDriver {
 			printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
 		compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
+		if (key != null)
+			compilerSession.recordCheck(request, key, result.moduleNames);
 		progressReport("checked " + '${result.moduleNames.length}' + " modules");
 		if (describes) {
 			var model = describeAnalysis(request, compiler, roots);

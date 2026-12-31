@@ -415,11 +415,20 @@ class FrontendGraphPhase {
 		var context = build.context;
 		var parseThreads = context.options.parseThreads > 1
 			? context.options.parseThreads : compiler.ir.pipeline.IrFunctionStages.irThreads();
+		var headers = context.restoredHeaders;
+		function header(state:ModuleState):Bool
+			return headers?.exists(state.name) == true;
 		if (parseThreads > 1 && unparsed.length >= 24)
-			context.moduleAnalyzer.prefetchParses(unparsed, parseThreads);
+			context.moduleAnalyzer.prefetchParses(unparsed, parseThreads, header);
 		for (state in unparsed) {
 			var restored = state.outline;
-			var parsed = parseReached(build, state.name);
+			var warnings = state.parseWarnings, suppressions = state.warningSuppressions;
+			var parsed = parseReached(build, state.name, header(state));
+			if (parsed.headerOnly) {
+				// Body-local warnings and suppressions came from the verified full parse.
+				parsed.parseWarnings = warnings;
+				parsed.warningSuppressions = suppressions;
+			}
 			if (context.options.checkReuse && restored != null) {
 				var fresh = parsed.outline;
 				if (fresh == null || !restored.same(fresh))

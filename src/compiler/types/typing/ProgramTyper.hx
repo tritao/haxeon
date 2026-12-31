@@ -88,6 +88,9 @@ typedef KeptDeclarations = {
 	/** The body `name` as an earlier build of the session typed it, which this build keeps without typing it; null if none. */
 	final keptFunction:(String) -> Null<TypedFunction>;
 
+	/** A diagnostics-only restart also keeps verified bodies without lowered code. */
+	final ?checkedBody:(String) -> Bool;
+
 	/**
 	 * In a build that restored compilation units: visits a kept function and what it reaches that no walk followed yet
 	 * (`compiler.compilation.ProgramUnits.RestoredReach`). An earlier build of a session typed what the bodies it kept reach.
@@ -155,6 +158,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/** The bodies an earlier build typed that this one keeps (`KeptDeclarations.keptFunction`); null in a compile without one. */
 	var keptFunction:Null<(String) -> Null<TypedFunction>> = null;
+	var checkedBody:Null<(String) -> Bool> = null;
 
 	/**
 	 * The methods of the specializations this build keeps as the last one typed them: what they reach was typed with them, so
@@ -324,6 +328,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		semantic.lifecycle.requireAtLeast(SignatureTyped);
 		selectedBodies = selected;
 		keptFunction = kept == null ? null : kept.keptFunction;
+		checkedBody = kept?.checkedBody;
 		var declaresFunction = kept == null ? null : kept.declares;
 		keptSpecializationMethods.clear();
 		memberNotes.clear();

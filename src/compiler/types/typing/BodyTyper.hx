@@ -413,6 +413,8 @@ class BodyTyper implements BodyTyping {
 			?abstractReceiver:CompilerType, ?physicalOwner:String,
 			?ownerTypeArguments:Array<CompilerType>,
 			?inference:DeclarationTypeTable.FunctionInference):TypedFunction {
+		if (fn.body.skipped)
+			throw new compiler.syntax.AstBody.BodyRequired(fn.name);
 		var name = specializedName == null ? (owner == null ? fn.name : owner + "." + fn.name) : specializedName,
 			declarations = session.declarations,
 			enclosingFunction = declarations.typingFunction;

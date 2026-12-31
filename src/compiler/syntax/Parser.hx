@@ -1859,7 +1859,7 @@ class Parser {
 			body = AstBody.empty();
 		} else if (canSkipFunctionBody(name, isInline, typeParameters, arguments, result, metadata)) {
 			end = skipBracedBody();
-			body = AstBody.empty();
+			body = AstBody.placeholder();
 			skippedBody = true;
 			skippedAnyBody = true;
 		} else {
@@ -2257,7 +2257,7 @@ class Parser {
 						accessorEnd:SourceSpan;
 					if (canSkipAccessorBody(fieldInline || accessorInline)) {
 						accessorEnd = skipBracedBody();
-						body = AstBody.empty();
+						body = AstBody.placeholder();
 						skippedAnyBody = true;
 					} else {
 						var outer = enterLambdaMember(methodName),
@@ -2329,7 +2329,7 @@ class Parser {
 						accessorEnd:SourceSpan;
 					if (canSkipAccessorBody(fieldInline || accessorInline)) {
 						accessorEnd = skipBracedBody();
-						body = AstBody.empty();
+						body = AstBody.placeholder();
 						skippedAnyBody = true;
 					} else {
 						var outer = enterLambdaMember(methodName),

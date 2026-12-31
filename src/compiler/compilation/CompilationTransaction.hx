@@ -48,6 +48,7 @@ class CompilationTransaction {
 
 	public function run():BaseCompileResult {
 		var attempts = 0,
+			allowHeaders = true,
 			forceDemandUnits:Null<Map<String, Bool>> = null,
 			typesStaticInitializers = false;
 		while (true) {
@@ -63,6 +64,7 @@ class CompilationTransaction {
 				var context = new CompilationContext(compiler, candidate, indexSemantics);
 				context.forceDemandUnits = forceDemandUnits;
 				context.typesStaticInitializers = typesStaticInitializers;
+				context.allowRestoredHeaders = allowHeaders && !inPlace && !indexSemantics;
 				var frontendStartedAt = Clock.unixTime() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,
@@ -74,6 +76,12 @@ class CompilationTransaction {
 				else
 					compiler.publication.candidate(result.revision, abi, snapshot);
 				return result;
+			} catch (needed:compiler.syntax.AstBody.BodyRequired) {
+				if (!allowHeaders || inPlace)
+					throw needed;
+				compiler.state.undoUntaken();
+				allowHeaders = false;
+				continue;
 			} catch (needed:DemandBodiesNeeded) {
 				if (!inPlace)
 					compiler.state.undoUntaken();

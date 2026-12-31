@@ -386,6 +386,29 @@ typedef EditorAnswer = {
 	final ?types:Array<ServedHierarchyItem>;
 }
 
+/** Keep an incoming analysis with its arguments through parsing, without changing the wire format. */
+private typedef InvocationData = {
+	final flags:Array<String>;
+	final analysis:Null<EditorAnalysis>;
+}
+
+abstract CompilerInvocation(InvocationData) {
+	public inline function new(flags:Array<String>, ?analysis:EditorAnalysis)
+		this = {flags: flags, analysis: analysis};
+
+	@:from static inline function ofFlags(flags:Array<String>):CompilerInvocation
+		return new CompilerInvocation(flags);
+
+	public inline function flags():Array<String>
+		return this.flags;
+
+	public inline function analysis():Null<EditorAnalysis>
+		return this.analysis;
+
+	public inline function concat(extra:Array<String>):CompilerInvocation
+		return new CompilerInvocation(this.flags.concat(extra), this.analysis);
+}
+
 /** One request to a compile server. Each is sent on a connection of its own. */
 enum CompilerServerRequest {
 	/** Compiles with the compiler's own arguments (`CompilerArguments`); the answer is messages, then a status. */
@@ -417,7 +440,7 @@ enum CompilerServerRequest {
 	 * The overlays are the session's text only while the analysis runs; the session keeps what is on disk. The answer is one
 	 * `FileDiagnostics` for each file of the program, none for a file the program has not loaded, then status 0.
 	 */
-	Analyze(arguments:Array<String>, analysis:EditorAnalysis);
+	Analyze(arguments:CompilerInvocation, analysis:EditorAnalysis);
 
 	/**
 	 * Answers an editor's query (`EditorQueryKind`: what one file's typing answers, and what reads the program's: references,
@@ -539,7 +562,7 @@ class CompilerServerProtocol {
 			case Background(arguments): {token: token, arguments: arguments, background: true};
 			case Lint(arguments, lint): {token: token, arguments: arguments, lint: lint};
 			case LintWorkspace(lint): {token: token, lintWorkspace: lint};
-			case Analyze(arguments, analysis): {token: token, arguments: arguments, analyze: analysis};
+			case Analyze(arguments, analysis): {token: token, arguments: arguments.flags(), analyze: analysis};
 			case Query(arguments, query): {token: token, arguments: arguments, query: query};
 			case Ping: {token: token, ping: true};
 			case Retire: {token: token, retire: true};
@@ -580,8 +603,10 @@ class CompilerServerProtocol {
 		}
 		if (value.lint != null)
 			return Lint(arguments, readLint(value.lint));
-		if (value.analyze != null)
-			return Analyze(arguments, readAnalysis(value.analyze));
+		if (value.analyze != null) {
+			var analysis = readAnalysis(value.analyze);
+			return Analyze(new CompilerInvocation(arguments, analysis), analysis);
+		}
 		if (value.query != null)
 			return Query(arguments, readQuery(value.query));
 		return value.background == true ? Background(arguments) : Compile(arguments);

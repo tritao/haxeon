@@ -25,8 +25,8 @@ class CompilerArguments {
 		"--null-safety"
 	];
 
-	public static function parse(arguments:Array<String>):CompilerRequest {
-		arguments = joinValues(arguments);
+	public static function parse(invocation:CompilerServerProtocol.CompilerInvocation):CompilerRequest {
+		var arguments = joinValues(invocation.flags());
 		var target = "hl",
 			buildMode = "development",
 			output = "out/main.hl",
@@ -286,6 +286,7 @@ class CompilerArguments {
 			while (optionFlags.remove(compiler.CompileOptions.NO_KEEP_SESSION)) {}
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {
+			editorAnalysis: invocation.analysis(),
 			target: target,
 			buildMode: buildMode,
 			defines: defines,

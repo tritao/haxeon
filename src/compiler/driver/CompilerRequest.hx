@@ -28,6 +28,8 @@ enum QueryStoreMode {
 }
 
 typedef CompilerRequest = {
+	/** Only present on a decoded Analyze request, never supplied by command-line flags. */
+	final ?editorAnalysis:CompilerServerProtocol.EditorAnalysis;
 	final target:String;
 	/** Build mode controls metadata required by development tools. */
 	final buildMode:String;

@@ -443,9 +443,19 @@ class SemanticAssembly {
 				}
 			}
 		}
-		var reuseRestartEligible = !context.options.checkReuse && lowers && !refreshUnchangedModules
+		var reuseRestartEligible = !context.options.checkReuse && (lowers || context.allowRestoredHeaders)
+			&& !refreshUnchangedModules
 			&& !context.livePatching && !context.describesRuntimeAbi() && !context.tolerateUnresolved
 			&& !context.typesStaticInitializers;
+		// An analysis that audits allocation needs the typed implementations of its islands.
+		if (!lowers && reuseRestartEligible)
+			for (name in names) {
+				var module = modules.get(name);
+				if (module != null && !module.source.isStandardLibrarySource && module.source.text.contains("@:noGc")) {
+					reuseRestartEligible = false;
+					break;
+				}
+			}
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
 			&& demandRoots == session.lastBuild.demandRoots && !reachMayDrop
@@ -2162,6 +2172,24 @@ class SemanticAssembly {
 		var materializeNameFn:Null<(SemanticProgram, String) -> Void> = null;
 		var materializeAllFn:Null<(SemanticProgram) -> Void> = null;
 		if (stayLazy) {
+			// Only after invalidation, purity and body selection have settled. An eager fallback above
+			// always gets full syntax, as do the owners of selected bodies and invalid declarations.
+			if (context.allowRestoredHeaders) {
+				var headers:Map<String, Bool> = [];
+				for (mod in lazySet.keys()) {
+					var name = mod.name(), state = modules.get(name);
+					if (state != null && !invalidModules.exists(name) && !readerDeclarations.exists(name)
+						&& state.embeddedInputs.length == 0 && state.lastGoodRevision == state.revision
+						&& state.typedDeclarations != null && facts.prints.of(name) != null)
+						headers.set(name, true);
+				}
+				for (unit in selected.keys()) {
+					var owner = owners.get(unit);
+					if (owner != null)
+						headers.remove(owner);
+				}
+				context.restoredHeaders = headers;
+			}
 			function resolveLazyModule(target:String):Null<String> {
 				var mod = owners.get(target);
 				if (mod != null && lazySet.exists(SymbolTable.known(mod)))

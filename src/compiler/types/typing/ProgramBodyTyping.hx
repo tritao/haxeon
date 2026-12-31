@@ -1073,7 +1073,9 @@ class ProgramBodyTyping {
 				adapters,
 				name -> {
 					var keptFn = keptFunction;
-					!selectedMap.exists(name) && (keptFn == null || keptFn(name) == null);
+					var checked = typer.checkedBody;
+					!selectedMap.exists(name) && (keptFn == null || keptFn(name) == null)
+						&& (checked == null || !checked(name));
 				},
 					fn -> {
 				var keptFn = keptFunction;

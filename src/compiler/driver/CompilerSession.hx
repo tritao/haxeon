@@ -54,6 +54,9 @@ private typedef SourceRead = {
 /** One reusable semantic compiler, reset whenever its source/FFI configuration changes. */
 class CompilerSession {
 	var compiler:Null<Compiler>;
+
+	/** A verified disk snapshot is disposable and must never become the session for a body query. */
+	var editorSnapshot:Null<Compiler>;
 	var configuration:Null<String>;
 
 	/**
@@ -285,6 +288,19 @@ class CompilerSession {
 	}
 
 	public function prepare(request:CompilerRequest, report:(String) -> Void):Compiler {
+		editorSnapshot = null;
+		var analysis = request.editorAnalysis;
+		if (compiler == null && analysis != null && request.noOutput && request.session != Fresh
+			&& (analysis.lint == null || analysis.lint.length == 0)) {
+			var key = checkKey(request), stored = key == null ? null : storedCheck(request, key);
+			if (stored != null) {
+				var snapshot = CheckedEditorSnapshot.of(request, analysis, stored);
+				if (snapshot != null) {
+					editorSnapshot = snapshot;
+					return snapshot;
+				}
+			}
+		}
 		// A fresh request owes nothing to the requests before it.
 		if (request.session == CompileSessionMode.Fresh)
 			reset();
@@ -697,6 +713,13 @@ class CompilerSession {
 	 * bodies (`AnalysisRequest.keepsFailedBodies`) is no build's. Returns how many overlays went in.
 	 */
 	public function withOverlays(overlays:Array<SourceOverlay>, analysis:(Compiler) -> Void):Int {
+		var snapshot = editorSnapshot;
+		if (snapshot != null) {
+			editorSnapshot = null;
+			defer snapshot.close();
+			analysis(snapshot);
+			return 0;
+		}
 		final current = compiler;
 		if (current == null)
 			throw new InternalError("No compiler to analyse with overlays");
@@ -1002,9 +1025,14 @@ class CompilerSession {
 	 * request writes only its output, and everything that build read and wrote holds; null otherwise. Read before the store is
 	 * loaded, which a build it answers never does.
 	 */
-	public function storedBuild(request:CompilerRequest):Null<StoredBuild> {
-		if (request.queryStore.match(Off) || request.session == Fresh || compiler != null || !answerable(request))
+	public function storedBuild(request:CompilerRequest):Null<StoredBuild>
+		return storedResult(request, null);
+
+	function storedResult(request:CompilerRequest, checkKey:Null<String>):Null<StoredBuild> {
+		if (request.queryStore.match(Off) || request.session == Fresh || compiler != null
+			|| (checkKey == null && !answerable(request)))
 			return null;
+		requestSources = [];
 		var host = hostInterfaces(BackendTargets.parse(request.target), request.stdlib);
 		var interfaces:Array<FfiInterfaceSource> = [
 			for (path in request.ffiInterfaces.concat(host.interfaces)) {path: path, text: read(path)}
@@ -1015,7 +1043,106 @@ class CompilerSession {
 		var identity = identityOf(request, interfaces, projections),
 			store = storeDirectory(request.queryStore, identity);
 		return store == null ? null : BuildResults.answer(storeIdentity(identity), QueryStoreFiles.newestFirst(store),
-			request.entry, request.paths, DiskFiles.absolutePath(request.output));
+			request.entry, request.paths, checkKey ?? DiskFiles.absolutePath(request.output), checkKey != null);
+	}
+
+	/**
+	 * A check uses the build-result section in its own (noOutput) store. Its output key covers even the
+	 * options omitted from the session key and the source search space, including newly shadowing files.
+	 * The result itself verifies loaded source contents and embeds. Never answer an editor overlay here.
+	 */
+	public function checkKey(request:CompilerRequest):Null<String> {
+		if (request.queryStore.match(Off) || request.apiJsonOutput != null || request.options.requireDocumentation
+			|| request.options.checkReuse || request.live || request.baseline != null || !request.options.keepSession)
+			return null;
+		try {
+			var listed = [for (path in request.paths) Paths.key(DiskFiles.absolutePath(path)) => true],
+				roots = request.roots.concat([for (root in request.packageRoots) root.path]).concat([request.stdlib]),
+				seen:Map<String, Bool> = [],
+				entries:Array<String> = [],
+				parents:Map<String, Bool> = [];
+			function visit(path:String):Void {
+				var resolved = DiskFiles.fullPath(path);
+				if (seen.exists(resolved))
+					return;
+				seen.set(resolved, true);
+				switch std.fs.Files.list(path) {
+					case Err(_): throw new InternalError('Cannot list $path');
+					case Ok(files):
+						for (file in files) {
+							var child = Paths.join([path, file.name]);
+							if (file.kind.match(SymbolicLink))
+								entries.push(child + "=" + DiskFiles.fullPath(child));
+							if (file.kind.match(Directory)
+								|| (file.kind.match(SymbolicLink) && DiskFiles.isDirectory(child)))
+								visit(child);
+							else if (file.name.endsWith(".hx")) {
+								// The manifest's modules are checked against the bytes actually compiled. Include
+								// other candidates too, even a file the previous graph did not load.
+								if (listed.exists(Paths.key(DiskFiles.absolutePath(child))))
+									entries.push(child);
+								else {
+									var sum = SegmentChecksum.ofFile(child);
+									if (sum == null)
+										throw new InternalError('Cannot read $child');
+									entries.push(child + "=" + sum.first + ":" + sum.second);
+								}
+							}
+						}
+				}
+			}
+			for (root in roots) {
+				if (DiskFiles.isDirectory(root))
+					visit(root);
+				var path = DiskFiles.absolutePath(root);
+				while (path != "" && !parents.exists(path)) {
+					parents.set(path, true);
+					for (name in ["haxeon.toml", "haxeon.json"]) {
+						var file = Paths.join([path, name]);
+						if (DiskFiles.exists(file))
+							entries.push(file + "=" + digest(DiskFiles.readBytes(file)));
+					}
+					path = Paths.directory(path);
+				}
+			}
+			std.Comparison.sort(entries);
+			return DynamicJson.stringify({
+				options: request.options.arguments(),
+				inputs: entries,
+				ffiOwners: request.ffiOwners,
+				unitInputs: request.unitInputs
+			});
+		} catch (_:Exception) {
+			return null;
+		}
+	}
+
+	public function storedCheck(request:CompilerRequest, key:String):Null<StoredBuild> {
+		var stored = storedResult(request, key);
+		// The full printer resolves module paths back to the spellings in the manifest. A hit
+		// bypasses SourceManifestLoader.load, so restore those mappings from the verified texts.
+		if (stored != null && stored.warnings.length > 0 && request.diagnosticFormat == DiagnosticFormat.Full
+			&& request.editorAnalysis == null) {
+			var placer = new SourceManifestLoader.SourcePlacer(request.roots, request.packageRoots,
+				request.dependencyRoots);
+			for (path in request.paths) {
+				var source = stored.checked.get(Paths.key(DiskFiles.absolutePath(path)));
+				if (source != null)
+					sourcePlaces.add(path, placer.place(path, source.text));
+			}
+		}
+		return stored;
+	}
+
+	public function recordCheck(request:CompilerRequest, key:String, names:Array<String>):Void {
+		var current = compiler;
+		if (current != null && request.queryStore.match(ReadWrite(_))) {
+			var projected:Map<String, Bool> = [];
+			for (model in current.ffi.interfaces())
+				for (path in current.ffi.projectedFiles(model.name))
+					projected.set(path, true);
+			current.state.buildResults.record(current.state, request.entry, request.paths, names, key, projected);
+		}
 	}
 
 	/** What a session is a session of (`configuration`): what a build of `request` reads but its sources. */
@@ -1159,4 +1286,48 @@ class CompilerSession {
 		requestSources.set(key, text);
 		return text;
 	}
+}
+
+/** A cold Analyze with no typed lint or unsaved changes reads only module diagnostics. */
+private class CheckedEditorSnapshot extends Compiler {
+	final names:Array<String>;
+
+	function new(request:CompilerRequest, names:Array<String>) {
+		super(request.stdlib);
+		this.names = names;
+		options = request.options;
+	}
+
+	public static function of(request:CompilerRequest, analysis:CompilerServerProtocol.EditorAnalysis,
+			stored:StoredBuild):Null<CheckedEditorSnapshot> {
+		for (overlay in analysis.overlays) {
+			var source = stored.checked.get(Paths.key(overlay.path));
+			if (source == null || source.text != overlay.text)
+				return null;
+		}
+		var files:Array<compiler.compilation.BuildResults.CheckedSource> = [];
+		for (path in analysis.files) {
+			var source = stored.checked.get(Paths.key(path));
+			if (source == null || request.paths.indexOf(source.physical) < 0)
+				return null;
+			// A dependency made an extra root can demand bodies the entry never checked.
+			for (root in request.dependencyRoots)
+				if (Paths.keyContains(Paths.key(root), Paths.key(path)) && request.checkRoots.indexOf(root) < 0)
+					return null;
+			files.push(source);
+		}
+		var result = new CheckedEditorSnapshot(request, stored.moduleNames);
+		for (file in files)
+			result.update(file.path, file.text, file.name, file.physical);
+		for (warning in stored.warnings) {
+			var module = result.modules.get(warning.module);
+			if (module != null)
+				module.diagnostics.push(warning.diagnostic);
+		}
+		return result;
+	}
+
+	override public function analyze(entryModule:String, ?token:compiler.core.CancellationToken,
+			?request:compiler.Compiler.AnalysisRequest):compiler.Compiler.AnalysisResult
+		return CompilerDriver.nothingAnalyzed(names);
 }

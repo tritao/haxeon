@@ -183,7 +183,7 @@ class AnalysisTransaction {
 		this.token = token;
 	}
 
-	public function run():AnalysisResult {
+	public function run(allowRestart:Bool = true):AnalysisResult {
 		var snapshot = compiler.state,
 			startedAt = Clock.unixTime() * 1000.0;
 		var fastResult = tryFastAnalysis(snapshot, startedAt);
@@ -210,7 +210,10 @@ class AnalysisTransaction {
 		try {
 			var context = new CompilationContext(compiler, candidate, indexSemantics, requireEntry, lowers,
 				tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies, keepsFailedBodies);
-			context.defersBodies = defersBodies;
+			context.defersBodies = allowRestart && defersBodies;
+			context.allowRestoredHeaders = allowRestart && fastCheck && !lowers && !indexSemantics && !readsBodies
+				&& !repairsSyntax
+				&& !describesDeclarations && !keepsFailedBodies && snapshot.semanticProgram == null;
 			for (root in roots)
 				if (context.rootModules.indexOf(root) < 0)
 					context.rootModules.push(root);
@@ -297,6 +300,8 @@ class AnalysisTransaction {
 			if (error is KeptFailure)
 				throw error;
 			compiler.state.undoUntaken();
+			if (allowRestart && (error is compiler.syntax.AstBody.BodyRequired))
+				return run(false);
 			if (error is compiler.core.CancellationError)
 				throw error;
 			var failedDiagnostics:Map<String, Array<Diagnostic>> = [];

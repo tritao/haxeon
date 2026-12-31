@@ -372,6 +372,15 @@ final class AstSpanSlab {
  */
 @:lifetime(syntax)
 final class AstBody {
+	/** Distinguishes a header placeholder from a genuinely empty implementation. */
+	public var skipped(default, null) = false;
+
+	public static function placeholder():AstBody {
+		var body = empty();
+		body.skipped = true;
+		return body;
+	}
+
 	public static inline final EXPR_STRIDE = 3;
 	public static inline final STMT_STRIDE = 3;
 
@@ -3295,3 +3304,6 @@ private final class AstSpanBufferStorage {
 		capacity = 0;
 	}
 }
+
+/** A late body request invalidates a declaration-only restart. */
+class BodyRequired extends Exception {}

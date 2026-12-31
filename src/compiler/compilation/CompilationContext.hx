@@ -57,6 +57,12 @@ class CompilationContext {
 	/** `AnalysisRequest.defersBodies`; set by the analysis that asked. */
 	public var defersBodies = false;
 
+	/** A non-indexing build or strict check can retry with full syntax on a late body request. */
+	public var allowRestoredHeaders = false;
+
+	/** Restored modules needed only for declaration lookup after the demand walk. */
+	public var restoredHeaders:Null<Map<String, Bool>>;
+
 	/** `AnalysisRequest.tolerateUnresolved`: tolerate missing modules and unknown types or variables as `Dynamic`. */
 	public final tolerateUnresolved:Bool;
 

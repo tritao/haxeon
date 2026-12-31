@@ -1898,10 +1898,11 @@ class FrontendTypingPhase {
 		return result;
 	}
 
-	public static function resetSemanticModel(state:ModuleState, ast:AstProgram):Void {
+	public static function resetSemanticModel(state:ModuleState, ast:AstProgram,
+			?tokens:compiler.syntax.TokenTable):Void {
 		var previous = state.semanticModel;
 		state.semanticModel = new compiler.semantic.SemanticModel(ast, state.source, state.name,
-			state.revision, state.keptTokens(),
+			state.revision, tokens ?? state.keptTokens(),
 			previous == null ? null : previous.declarationsFor(ast, state.revision));
 		state.clearUnindexedBodies();
 	}
@@ -2011,7 +2012,14 @@ class FrontendTypingPhase {
 		if (build.indexSemantics) {
 			for (module in reindexedModules.keys()) {
 				var state = context.state.writableState(module, build.rollbackModules);
-				resetSemanticModel(state, state.parsedAst());
+				// A check may have parsed this module without retaining tokens. Re-lex the same
+				// conditional source, never the unprocessed directives or inactive branches.
+				var tokens = state.keptTokens();
+				if (tokens == null)
+					tokens = new compiler.syntax.Lexer(state.source,
+						compiler.syntax.ConditionalCompilation.process(state.source,
+						context.rawDefines()).text).tokenizeTable();
+				resetSemanticModel(state, state.parsedAst(), tokens);
 			}
 			context.state.semanticWorkspace.invalidateResolutionCache();
 			if (context.options.checkReuse)
@@ -2185,6 +2193,11 @@ class FrontendTypingPhase {
 						}
 				}
 			};
+		function checkedBody(name:String):Bool {
+			var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
+			return module != null && module.lastGoodRevision == module.revision && !assembly.invalidated.exists(name)
+				&& module.units.typedBody(name);
+		}
 		return {moduleKeys: moduleKeys,
 			signature: signature,
 			check: context.options.checkReuse,
@@ -2193,6 +2206,7 @@ class FrontendTypingPhase {
 			forEachKeptFunction: forEachKeptFunction,
 			typeUses: typeUsesLookup,
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
+			checkedBody: context.restoredHeaders == null || context.lowers ? null : checkedBody,
 			keptFunction: name -> {
 				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
 				// One that is stale and not selected is none to keep: the typer types it when code it types reaches it.

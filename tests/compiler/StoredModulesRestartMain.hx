@@ -2,6 +2,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlStaticLink;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.semantic.ProgramNames.ModuleNames;
@@ -54,6 +57,8 @@ class StoredModulesRestartMain {
 
 	static function main():Void {
 		nativeOrder();
+		storedCheck();
+		restartedCheckBodies();
 		resolversAfterRestart();
 		staticInitializerAfterRestart();
 		genericCallAfterOriginEdit();
@@ -95,6 +100,90 @@ class StoredModulesRestartMain {
 		recursiveInterfaceContractPersists();
 		restartKeepsKeptHelperOpenings();
 		println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
+	}
+
+	static function storedCheck():Void {
+		var root = HostFiles.fullPath(".") + "/out/check-result-" + runtime.SystemRandom.next(0x3fffffff),
+			path = root + "/Main.hx",
+			ffi = root + "/Test.hxi",
+			manifest = root + "/haxeon.toml",
+			source = "function main():Int { var unused = 0; return 1; }",
+			binding = 'interface Test @target("portable") @library("test") { const NUMBER = 1; }';
+		HostFiles.createDirectory(root);
+		defer std.fs.Files.removeTree(root).unwrap();
+		HostFiles.writeText(path, source);
+		HostFiles.writeText(ffi, binding);
+		HostFiles.writeText(manifest, 'entry = "Main"');
+		var arguments = [
+			"--target=hl",
+			"--entry=Main",
+			"--no-output",
+			"--root=" + root,
+			"--build-cache=" + root + "/store",
+			"--ffi-interface=" + ffi,
+			"--verbosity=detailed",
+			"--diagnostic-format=full",
+			path
+		];
+		function check(hit:Bool, ?flags:Array<String>, ?version:String):String {
+			var request = CompilerArguments.parse(arguments.concat(flags ?? [])),
+				session = new CompilerSession(version ?? "compiler"),
+				messages:Array<String> = [],
+				warnings:Array<String> = [];
+			var result = CompilerDriver.check(request, text -> messages.push(text), session, null,
+				text -> warnings.push(text));
+			expect(messages.join(" ").contains("(stored result)") == hit, messages.join(" "));
+			expect(result.moduleNames.indexOf("Main") >= 0, "check preserves module names");
+			session.saveQueryStore(request);
+			return warnings.join(" ");
+		}
+		var warnings = check(false);
+		expect(warnings.contains(path) && check(true) == warnings, "check replays warnings with physical paths");
+		var editor = new CompilerSession("compiler"),
+			request = CompilerArguments.parse(new compiler.driver.CompilerServerProtocol.CompilerInvocation(arguments,
+				{files: [path], overlays: []}));
+		editor.prepare(request, _ -> {});
+		editor.withOverlays([], active -> {
+			var result = active.analyze("Main", null, {requireEntry: true, indexSemantics: false, fastCheck: true}),
+				module = active.modules.get("Main");
+			expect(active.state.semanticProgram == null && result.retyped.length == 0,
+				"cold editor diagnostics should not run the frontend");
+			expect(module != null && module.diagnostics.length > 0, "cold editor replays warnings");
+		});
+		check(false, ["--define=extra"]);
+		check(false, ["--no-inline"]);
+		check(false, [], "next");
+		HostFiles.writeText(manifest, 'entry = "Main"\n');
+		check(false);
+		HostFiles.writeText(ffi, binding.replace("1", "2"));
+		check(false);
+		HostFiles.writeText(path, source.replace("return 1", "return 2"));
+		check(false);
+		check(true);
+		HostFiles.writeText(path, source.replace("return 1", 'return "wrong"'));
+		var failed = false;
+		try check(false) catch (_:compiler.core.Diagnostic.CompileError) failed = true;
+		expect(failed, "a new type error cannot reuse a stored success");
+		HostFiles.writeText(path, source);
+		check(false);
+		check(true);
+	}
+
+	static function restartedCheckBodies():Void {
+		var lib = "class Lib { public static function twice(x:Int):Int { return x * 2; } }",
+			bridge = "class Bridge { public static function apply(x:Int):Int { return Lib.twice(x); } }",
+			main = "function main():Int { return Bridge.apply(1); }",
+			first = compiler(["Main.hx" => main, "Lib.hx" => lib, "Bridge.hx" => bridge]);
+		first.analyze("Main", null, {requireEntry: true, indexSemantics: false, fastCheck: true});
+		var next = loaded([save(first, true)]);
+		update(next, ["Main.hx" => main.replace("1", "2"), "Lib.hx" => lib, "Bridge.hx" => bridge]);
+		var result = next.analyze("Main", null, {requireEntry: true, indexSemantics: false, fastCheck: true});
+		expect(result.retyped.indexOf("Lib.twice") < 0, "unchanged body should be reused");
+		var state = next.modules.get("Lib");
+		expect(state != null && (state.ast == null || state.headerOnly), "restart parsed a restored body");
+		next.analyze("Main", null, {readsBodies: true});
+		state = next.modules.get("Lib");
+		expect(state != null && !state.headerOnly && state.ast != null, "body query upgrades restored syntax");
 	}
 
 	static function restartsAsBuilt(name:String, text:String):Void {
