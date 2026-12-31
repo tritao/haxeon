@@ -551,6 +551,7 @@ class IrInterpreter {
 			case "__string_hash": stringHash(arguments[0]);
 			case "__string_utf8_length": '${arguments[0]}'.byteLength();
 			case "__string_byte_at": utf8ByteAt('${arguments[0]}', Math.trunc(arguments[1]));
+			case "__string_is_ascii": isAsciiText('${arguments[0]}');
 			case "__string_byte_find": '${arguments[0]}'.utf8Bytes()
 				.indexOf('${arguments[1]}', Math.trunc(arguments[2]));
 			case "__string_byte_find_last": utf8FindLast('${arguments[0]}', '${arguments[1]}',
@@ -1120,6 +1121,15 @@ class IrInterpreter {
 	static function utf8ByteAt(value:String, offset:Int):Int {
 		var bytes = value.utf8Bytes();
 		return offset < 0 || offset >= bytes.length ? -1 : bytes.get(offset);
+	}
+
+	/** `__string_is_ascii`: whether no byte of `value` is 0x80 or above. */
+	static function isAsciiText(value:String):Bool {
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length)
+			if (bytes.get(index) >= 0x80)
+				return false;
+		return true;
 	}
 
 	/** `__string_compare_full`: the order of the UTF-8 bytes, which is that of the code points. */

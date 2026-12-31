@@ -37,13 +37,18 @@ internal function codePointAt(text:String, offset:Int):Int {
 internal inline function width(code:Int):Int
 	return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
 
-/** Whether `text` is ASCII, read byte by byte. */
-internal function isAscii(text:String):Bool {
+/** Whether `text` is ASCII. The runtime tests eight bytes at a time; Wasm reads them one by one. */
+#if wasm
+@:noGc internal function isAscii(text:String):Bool {
 	for (offset in 0...end(text))
 		if (byteAt(text, offset) >= 0x80)
 			return false;
 	return true;
 }
+#else
+@:hlNative("haxeon_runtime", "__string_is_ascii") @:noGc
+internal extern function isAscii(text:String):Bool;
+#end
 
 /** The offset of the code point that ends at `offset`, which is after the start of `text`. */
 internal function previous(text:String, offset:Int):Int {

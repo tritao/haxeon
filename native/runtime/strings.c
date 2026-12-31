@@ -215,6 +215,13 @@ HL_PRIM int HL_NAME(__string_byte_at)( vstring *value, int offset ) {
 }
 DEFINE_PRIM(_I32,__string_byte_at,_STRING _I32);
 
+/* std.text.Storage.isAscii: the decoder's eight-byte scan over the whole string; a null or empty one is ASCII. */
+HL_PRIM bool HL_NAME(__string_is_ascii)( vstring *value ) {
+	int length = hx_string_units(value);
+	return length == 0 || hx_utf8_ascii_end(hx_string_data(value), 0, length) == length;
+}
+DEFINE_PRIM(_BOOL,__string_is_ascii,_STRING);
+
 /*
  * std.text.Storage's searches, over a String's bytes (a null one has none). An offset below 0 counts as 0, one past the end
  * of the text as the end.

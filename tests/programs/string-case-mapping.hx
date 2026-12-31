@@ -15,5 +15,22 @@ function main():Int {
 	if ("ı".toUpperCase() != "I" || "ǅ".toLowerCase() != "ǆ" || "ǅ".toUpperCase() != "Ǆ"
 		|| "😀a".toUpperCase() != "😀A")
 		return 5;
+	// The ASCII test reads eight bytes at a time: every length across several words, with the one code point that is not
+	// ASCII at each position, which the ASCII mapping would leave as it is.
+	var lowers = [""], uppers = [""];
+	if ("".toUpperCase() != "" || "".toLowerCase() != "")
+		return 6;
+	for (length in 0...81) {
+		var lower = lowers[length], upper = uppers[length];
+		if (lower.toUpperCase() != upper || upper.toLowerCase() != lower)
+			return 7;
+		for (at in 0...length + 1) {
+			var mixed = lowers[at] + "é" + lowers[length - at], mapped = uppers[at] + "É" + uppers[length - at];
+			if (mixed.toUpperCase() != mapped || mapped.toLowerCase() != mixed)
+				return 8;
+		}
+		lowers.push(lower + "a");
+		uppers.push(upper + "A");
+	}
 	return 42;
 }
