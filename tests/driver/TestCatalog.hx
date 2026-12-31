@@ -458,6 +458,7 @@ class TestCatalog {
 		"ModuleSourceLoaderCacheMain",
 		"CompilerTypeInternMain",
 		"SymbolTableMain",
+		"SymbolTableConcurrencyMain",
 		"SmallArrayMain",
 		"ReadonlyViewsMain",
 		"IrGvnMain",
