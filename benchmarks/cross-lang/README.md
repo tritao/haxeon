@@ -1,6 +1,6 @@
 # Cross-language benchmarks
 
-Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena and TypeScript (Porffor) on the same algorithms, like with like: release native
+Compare Haxeon with stock Haxe/HashLink, .NET, Dart, Go, Rust, Zig, Nim, Blood, Zena, TypeScript (Porffor) and LuaJIT on the same algorithms, like with like: release native
 executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT). A third
 group, WebAssembly, runs modules under Node: Haxeon's Wasm GC and wasm32 backends (`haxeon-wasm-gc`, `haxeon-wasm32`),
 Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena) (`zena-wasm-gc`), Rust (`rust-wasm32`, `wasm32-wasip1`) and Zig (`zig-wasm32`,
@@ -14,8 +14,8 @@ Dart (`dart-wasm`, `dart compile wasm`), [Zena](https://github.com/elematic/zena
 ```
 
 The runner uses the toolchains in `.tools/`, then those on `PATH`, and skips a target whose toolchain is missing.
-`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena` installs eight of them there; Rust comes from the
-system, and so do the `gcc` Nim compiles with, the `clang`/`cc` Porffor compiles with, and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
+`benchmarks/compile-speed/install-toolchains.sh go dotnet dart zig nim blood porffor zena luajit` installs nine of them there; Rust comes from the
+system, and so do the `gcc` Nim compiles with, the `clang`/`cc` Porffor compiles with, the `make` and C compiler that build LuaJIT, and the `llc-18` and `clang-18` Blood runs (on Ubuntu 24.04,
 `apt install clang llvm-18 clang-18`).
 
 ## WebAssembly
@@ -102,6 +102,7 @@ gh run download RUN_ID -n runtime-speed -D out/ci
 | `haxe-hl` | Pinned stock Haxe's bytecode, run on the same JIT |
 | `csharp` | .NET 9 release build, run by the .NET JIT with tiered PGO |
 | `dart-jit` | `dart compile kernel`, then `dart run app.dill` on the Dart VM |
+| `luajit` | [LuaJIT](https://luajit.org/) 2.1 (GC64, a pinned commit of its rolling branch) runs `1.lua`: an interpreter and a tracing JIT, with no build step |
 
 Run times exclude the build in every configuration, but JIT compilation happens during the run and counts.
 
@@ -119,6 +120,9 @@ programs use implicit nullability, including null children at tree leaves.
   a skipped target as an incomplete run, so leave it out of `--langs` there. NativeAOT compiles for a generic x64
   processor, and only `nbody`, whose source calls AVX intrinsics unconditionally, is built with AVX enabled.
 - **`dart run` adds** its own startup to `dart-jit`.
+- **`luajit` numbers are doubles**, exact to 53 bits, so `lru` multiplies its generator's seed in two halves.
+  `spectral-norm` and `fasta` hold their arrays in FFI memory; the trees are plain tables. Its build time is only that of
+  copying the source.
 - **`go` collects garbage on other threads**, which the pinned core keeps from running in parallel; `--no-pin` does not.
 - **`rust` frees each tree node** through the default allocator, where the other languages collect garbage. So does `blood`.
 - **`zig` frees each tree node** as `rust` does, through the standard library's general-purpose allocator. `-OReleaseFast`
