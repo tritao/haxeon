@@ -895,8 +895,8 @@ class LanguageService {
 				if (state != null)
 					noteTyped(state, false, entryModule, roots);
 			}
+			recordAnalysisOutcome(entryModule, Succeeded);
 			if (roots == null || roots.length == 0) {
-				recordAnalysisOutcome(entryModule, Succeeded);
 				for (name in result.moduleNames) {
 					var state = compiler.modules.get(name);
 					// A module with bodies left for later has no outcome yet: analysing it types them.

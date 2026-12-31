@@ -250,15 +250,6 @@ class FrontendGraphPhase {
 					classes);
 			build.graphInitializationMs = now() - initializationStartedAt;
 		}
-		// Warm typing selects all previously deferred bodies, including empty ASTs for skipped bodies.
-		// A partial graph needs fresh body selection on the private candidate. The published program
-		// stays available to fast edits and survives cancellation or a failed analysis.
-		if (headerOnlyActive && context.state.semanticProgram != null)
-			for (name in names)
-				if (modules.get(name)?.headerOnly == true) {
-					context.state.semanticProgram = null;
-					break;
-				}
 		context.moduleAnalyzer.releaseLookupParses();
 		build.names = names;
 		build.initializationClasses = initializationClasses;

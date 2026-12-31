@@ -245,4 +245,12 @@ class BuiltinMethods {
 		}
 		return false;
 	}
+
+	/** Whether `module` is one of `MODULES`. */
+	public static function givesMethods(module:String):Bool {
+		for (entry in MODULES)
+			if (entry.module == module)
+				return true;
+		return false;
+	}
 }

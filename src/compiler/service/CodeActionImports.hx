@@ -355,9 +355,11 @@ class CodeActionImports {
 				checkDecl(fn.name, fn.visibility, true);
 		}
 
-		for (modState in service.compiler.modules) {
+		function mentions(text:String):Bool
+			return CodeActionText.find(text, targetName) >= 0;
+		function scanModule(modState:ModuleState):Void {
 			var modAst = LanguageService.effectiveAst(modState);
-			if (modAst == null && CodeActionText.find(modState.source.text, targetName) >= 0) {
+			if (modAst == null && mentions(modState.source.text)) {
 				try {
 					var tokens = new compiler.syntax.Lexer(modState.source).tokenizeTable();
 					modAst = new compiler.syntax.Parser(tokens).parseProgram();
@@ -366,6 +368,13 @@ class CodeActionImports {
 			if (modAst != null)
 				scanProgram(modState.name, modState.source.path, modAst);
 		}
+		for (modState in service.compiler.modules)
+			scanModule(modState);
+		// Modules load on demand, so one nothing imports yet is only in the roots. The standard library is looked up below.
+		service.compiler.visitSources(mentions, modState -> {
+			if (!service.compiler.modules.exists(modState.name) && !modState.source.isStandardLibrarySource)
+				scanModule(modState);
+		});
 
 		#if !wasm
 		if (candidates.length == 0 && service.stdlib != null && service.stdlib.byteLength() > 0) {

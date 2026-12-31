@@ -837,7 +837,9 @@ class ModuleAnalyzer {
 			parser = new Parser(tokens, embedded, conditional.inactive, scratch);
 		parser.escapingByDefault = options != null
 			&& options.escapesByDefault(state.source.physicalPath, state.source.isStandardLibrarySource);
-		parser.skipBodies = headerOnly && repairs == null && state.name != scriptModule;
+		// A built-in type's method library is typed from its bodies at each call (`BuiltinMethodCalls.typeLibraryMethodId`).
+		parser.skipBodies = headerOnly && repairs == null && state.name != scriptModule
+			&& !compiler.runtime.BuiltinMethods.givesMethods(state.name);
 		var program = try {
 			var parsed = if (repairs != null) {
 				var recovered = parser.parseProgramRecovering();

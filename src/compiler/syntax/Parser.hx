@@ -1184,7 +1184,8 @@ class Parser {
 		}
 		consume(TokenKind.LeftBrace);
 		var previousRequiresBodies = enclosingTypeRequiresBodies;
-		enclosingTypeRequiresBodies = typeParameters.length > 0;
+		// An enum method is typed from its body at each call, for the enum instance the call names (`EnumConformanceMethods`).
+		enclosingTypeRequiresBodies = true;
 		defer enclosingTypeRequiresBodies = previousRequiresBodies;
 		while (!check(TokenKind.RightBrace)) {
 			var caseMetadata = parseMetadata(),

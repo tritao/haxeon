@@ -675,6 +675,13 @@ class CompilerBase {
 	public function readModule(name:String):Null<ModuleState>
 		return modules.exists(name) ? modules.get(name) : sourceLoader.copy().load(name, []);
 
+	/**
+	 * Visits each source of the configured roots whose text `matches`, a module the build never loaded included, leaving the
+	 * build's modules and lookup caches as they were (`ModuleSourceLoader.visitSources`).
+	 */
+	public function visitSources(matches:(String) -> Bool, visit:(ModuleState) -> Void):Void
+		sourceLoader.visitSources(matches, visit);
+
 	/** Every source root that holds the module `name`, whichever the build read it from (`ModuleSourceLoader.holding`). */
 	public function rootsHolding(name:String):Array<compiler.modules.ModuleSourceLoader.HeldModule>
 		return sourceLoader.holding(name);

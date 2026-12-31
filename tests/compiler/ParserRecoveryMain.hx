@@ -328,5 +328,42 @@ class ParserRecoveryMain {
 		if (compiled.ir == null || upgradedHelper == null || upgradedHelper.headerOnly
 			|| upgradedHelper.ast == null || upgradedHelper.ast.classes[0].methods[0].body.isEmpty())
 			throw "full compile did not upgrade header-only Helper to a full parse";
+		testCallSiteTypedBodiesSurviveHeaderOnly();
+	}
+
+	/**
+	 * A String method and an enum method are typed from their bodies at each call, so a deferring analysis that reads them from a
+	 * closed import must not parse those bodies away.
+	 */
+	static function testCallSiteTypedBodiesSurviveHeaderOnly():Void {
+		var compiler = new compiler.Compiler("stdlib");
+		compiler.update("Shade.hx",
+			"enum Shade {\n  Dark;\n  Light;\n\n  public function code():Int {\n    return this == Dark ? 1 : 2;\n  }\n}\n");
+		compiler.update("Main.hx",
+			"import Shade;\n"
+			+ "function main():Int {\n"
+			+ "  return \"7\".padStart(3, \"0\").codePointCount() + Shade.Dark.code();\n"
+			+ "}\n");
+		compiler.analyze("Main", null, {
+			tolerateUnresolved: true,
+			indexedBodyModules: ["Main" => true],
+			defersBodies: true
+		});
+		var mainState = compiler.modules.get("Main");
+		if (mainState == null || mainState.diagnostics.length != 0)
+			throw "deferring analysis lost a body that a call is typed from";
+		// A warm analysis keeps the program over header-only imports: it has no skipped body to type.
+		compiler.update("Helper.hx", "class Helper { public static function twice(x:Int):Int { return x * 2; } }");
+		for (body in ["return Helper.twice(1);", "return Helper.twice(extra()); } function extra():Int { return 2;"]) {
+			compiler.update("Main.hx", "import Helper; function main():Int { " + body + " }");
+			compiler.analyze("Main", null, {
+				tolerateUnresolved: true,
+				indexedBodyModules: ["Main" => true],
+				defersBodies: true
+			});
+			var helper = compiler.modules.get("Helper"), warm = compiler.modules.get("Main");
+			if (helper == null || !helper.headerOnly || warm == null || warm.diagnostics.length != 0)
+				throw "warm deferring analysis typed a skipped body";
+		}
 	}
 }

@@ -329,8 +329,8 @@ class FrontendTypingPhase {
 				unkeptSources = null;
 			}
 			var deferred:Map<String, Map<String, Bool>> = [],
-				typingSelected = context.defersBodies && previousSemantic == null
-					? withoutDeferrable(build, selected, deferred) : selected;
+				typingSelected = context.defersBodies
+					? withoutDeferrable(build, selected, deferred, previousSemantic != null) : selected;
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
 			// Both typings of a build ask for the same thing: what the second one leaves out it would take as kept from the last build.
@@ -789,12 +789,13 @@ class FrontendTypingPhase {
 	}
 
 	/**
-	 * `selected` without the bodies an editor's first analysis leaves for later (`AnalysisRequest.defersBodies`), whose modules
-	 * it records in `deferred` by module: those of modules whose bodies are not indexed, but for constructors and the entry point. A body
+	 * `selected` without the bodies an editor's analysis leaves for later (`AnalysisRequest.defersBodies`), recorded in
+	 * `deferred` by module. A first analysis leaves those of modules whose bodies are not indexed; a `warm` one, over a kept
+	 * program, those of modules parsed header-only, which have no body to type. Constructors and the entry point are always typed. A body
 	 * left out has its signature in the typed program, and the next full analysis selects it (`selectDeferredBodies`). A program with a `@:noGc` function defers nothing, as its audit reads every body.
 	 */
 	static function withoutDeferrable(build:FrontendBuild, selected:Map<String, Bool>,
-			deferred:Map<String, Map<String, Bool>>):Map<String, Bool> {
+			deferred:Map<String, Map<String, Bool>>, warm:Bool):Map<String, Bool> {
 		var context = build.context, indexed = context.indexedBodyModules;
 		if (indexed == null || BuildRetentionPolicy.mayAuditNoGc(context, build.names))
 			return selected;
@@ -803,7 +804,8 @@ class FrontendTypingPhase {
 			result:Map<String, Bool> = [];
 		for (name in selected.keys()) {
 			var owner = owners.get(name);
-			if (owner == null || indexed.exists(owner) || name == entryPoint || name.endsWith(".new"))
+			if (owner == null || indexed.exists(owner) || name == entryPoint || name.endsWith(".new")
+				|| (warm && context.state.modules.get(owner)?.headerOnly != true))
 				result.set(name, true);
 			else {
 				var left = deferred.get(owner);

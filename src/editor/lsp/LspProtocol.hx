@@ -860,19 +860,13 @@ class LspProtocol {
 	}
 
 	/**
-	 * A first analysis can leave imported bodies deferred and their dependencies unread. Promoting an
-	 * import or editing several tabs together can require a new graph. Start it with the open files
-	 * of this configuration as roots, so it need not expand every closed import transitively.
+	 * A pull client's analysis parses closed imports as headers, with the open files of this configuration as its other roots.
+	 * The roots follow what is open alone, never what has been parsed: analyses of one set of documents then reach one set of
+	 * modules, so each keeps the semantic program the last one built.
 	 */
 	function analyzeDocument(local:LanguageService, module:String, token:Null<CancellationToken>):Void {
 		if (!documentSync.supportsPullDiagnostics || !documentSync.deferDiagnostics) {
 			local.analyze(module, token);
-			return;
-		}
-		var current = local.compiler.modules.get(module);
-		if (openDocumentPaths.size() < 2 || current == null
-			|| (current.ast != null && !current.hasDeferredWork())) {
-			local.analyzeOpenDocuments(module, token);
 			return;
 		}
 		var roots:Array<String> = [];
@@ -881,7 +875,8 @@ class LspProtocol {
 			if (name != module && project.configurationFor(path, activeConfigurationId)?.id == activeConfigurationId)
 				roots.push(name);
 		}
-		local.analyzeOpenDocuments(module, token, roots);
+		std.Comparison.sort(roots);
+		local.analyzeOpenDocuments(module, token, roots.length == 0 ? null : roots);
 	}
 
 	/** Indexes up to `limit` workspace modules for the editor's own compiler, once it has answered (`answeredService`). */

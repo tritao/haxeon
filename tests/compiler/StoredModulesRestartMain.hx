@@ -139,17 +139,15 @@ class StoredModulesRestartMain {
 		}
 		var warnings = check(false);
 		expect(warnings.contains(path) && check(true) == warnings, "check replays warnings with physical paths");
-		var editor = new CompilerSession("compiler"),
-			request = CompilerArguments.parse(new compiler.driver.CompilerServerProtocol.CompilerInvocation(arguments,
-				{files: [path], overlays: []}));
-		editor.prepare(request, _ -> {});
-		editor.withOverlays([], active -> {
-			var result = active.analyze("Main", null, {requireEntry: true, indexSemantics: false, fastCheck: true}),
-				module = active.modules.get("Main");
-			expect(active.state.semanticProgram == null && result.retyped.length == 0,
-				"cold editor diagnostics should not run the frontend");
-			expect(module != null && module.diagnostics.length > 0, "cold editor replays warnings");
-		});
+		coldEditor(arguments, path);
+		// A manifest may spell a file otherwise than the module's physical path does, as Windows separators do.
+		var spelled = root + "/./Main.hx",
+			respelled = arguments.slice(0, arguments.length - 1).concat([spelled]),
+			checking = new CompilerSession("compiler"),
+			spelledRequest = CompilerArguments.parse(respelled);
+		CompilerDriver.check(spelledRequest, _ -> {}, checking, null, _ -> {});
+		checking.saveQueryStore(spelledRequest);
+		coldEditor(respelled, spelled);
 		check(false, ["--define=extra"]);
 		check(false, ["--no-inline"]);
 		check(false, [], "next");
@@ -167,6 +165,21 @@ class StoredModulesRestartMain {
 		HostFiles.writeText(path, source);
 		check(false);
 		check(true);
+	}
+
+	/** An editor's first diagnostics of an unchanged checked file replay its warnings without running the frontend. */
+	static function coldEditor(arguments:Array<String>, path:String):Void {
+		var editor = new CompilerSession("compiler"),
+			request = CompilerArguments.parse(new compiler.driver.CompilerServerProtocol.CompilerInvocation(arguments,
+				{files: [path], overlays: []}));
+		editor.prepare(request, _ -> {});
+		editor.withOverlays([], active -> {
+			var result = active.analyze("Main", null, {requireEntry: true, indexSemantics: false, fastCheck: true}),
+				module = active.modules.get("Main");
+			expect(active.state.semanticProgram == null && result.retyped.length == 0,
+				"cold editor diagnostics should not run the frontend");
+			expect(module != null && module.diagnostics.length > 0, "cold editor replays warnings");
+		});
 	}
 
 	static function restartedCheckBodies():Void {

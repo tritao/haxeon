@@ -1294,11 +1294,11 @@ class CompilerSession {
 
 /** A cold Analyze with no typed lint or unsaved changes reads only module diagnostics. */
 private class CheckedEditorSnapshot extends Compiler {
-	final moduleNames:Array<String>;
+	final names:Array<String>;
 
-	function new(request:CompilerRequest, moduleNames:Array<String>) {
+	function new(request:CompilerRequest, names:Array<String>) {
 		super(request.stdlib);
-		this.moduleNames = moduleNames;
+		this.names = names;
 		options = request.options;
 	}
 
@@ -1309,16 +1309,19 @@ private class CheckedEditorSnapshot extends Compiler {
 			if (source == null || source.text != overlay.text)
 				return null;
 		}
-		var files:Array<compiler.compilation.BuildResults.CheckedSource> = [];
+		// The manifest and the roots are spelled as given (separators, `.` segments, case on Windows); compare them by key.
+		var listed = [for (path in request.paths) Paths.key(DiskFiles.absolutePath(path)) => true],
+			checkRoots = [for (path in request.checkRoots) Paths.key(DiskFiles.absolutePath(path)) => true],
+			dependencyRoots = [for (path in request.dependencyRoots) Paths.key(DiskFiles.absolutePath(path))],
+			files:Array<compiler.compilation.BuildResults.CheckedSource> = [];
 		for (path in analysis.files) {
-			var source = stored.checked.get(Paths.key(path));
-			// The manifest spells its paths as the request gave them, the stored build as the loader resolved them.
-			if (source == null || !names(request.paths, source.physical))
+			var key = Paths.key(path), source = stored.checked.get(key);
+			if (source == null || !listed.exists(Paths.key(source.physical)))
 				return null;
 			// A dependency made an extra root can demand bodies the entry never checked.
-			for (root in request.dependencyRoots)
-				if (Paths.keyContains(Paths.key(root), Paths.key(path)) && request.checkRoots.indexOf(root) < 0
-					&& !names(request.checkRoots, source.physical))
+			for (root in dependencyRoots)
+				if (Paths.keyContains(root,
+					key) && !checkRoots.exists(root) && !checkRoots.exists(Paths.key(source.physical)))
 					return null;
 			files.push(source);
 		}
@@ -1335,13 +1338,5 @@ private class CheckedEditorSnapshot extends Compiler {
 
 	override public function analyze(entryModule:String, ?token:compiler.core.CancellationToken,
 			?request:compiler.Compiler.AnalysisRequest):compiler.Compiler.AnalysisResult
-		return CompilerDriver.nothingAnalyzed(moduleNames);
-
-	static function names(paths:Array<String>, physical:String):Bool {
-		var key = Paths.key(physical);
-		for (path in paths)
-			if (Paths.key(DiskFiles.absolutePath(path)) == key)
-				return true;
-		return false;
-	}
+		return CompilerDriver.nothingAnalyzed(names);
 }
