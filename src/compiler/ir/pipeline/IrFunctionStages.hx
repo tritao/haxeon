@@ -1519,6 +1519,9 @@ class IrFunctionStages {
 						var fn = functions[idx];
 						workerReader.begin(true);
 						var rewritten = pass.transform(fn, hasSummary ? summaries[idx] : 0, workerReader);
+						// A rewrite's body is its own, so the thread that made it compacts and freezes it.
+						if (rewritten != fn)
+							rewritten.freeze(compiler.ir.IrBodyBuilder.worker());
 						missOutputs[missPos] = rewritten;
 						var fCount = workerReader.factCount();
 						if (fCount > 0) {
@@ -1547,8 +1550,6 @@ class IrFunctionStages {
 					}
 					var rewritten = missOutputs[missPos] ?? fn;
 					memos.rewrote();
-					if (rewritten != fn)
-						rewritten.freeze(builder);
 					var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
 					memos.kept(stage, fn, outFn);
 					if (outFn != fn) {

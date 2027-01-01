@@ -225,6 +225,9 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function parallelSummarize():Bool
 		return true;
 
+	override public function parallelMemoizedSummarize():Bool
+		return true;
+
 	override public function hasPrepare():Bool
 		return false;
 
