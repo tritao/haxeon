@@ -15,6 +15,8 @@ import httpData from '../data/http-server.json';
 import debugData from '../data/debug-speed.json';
 // Written by benchmarks/profile-overhead/to-site.py from one run of benchmarks/profile-overhead/run.py.
 import profileData from '../data/profile-overhead.json';
+// Written by basic-ui-framework-diff/benchmarks/to-site.mjs from one run of benchmarks/run.mjs.
+import uiMarketData from '../data/ui-market.json';
 
 const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/${path}`;
 const compileReadme = source('benchmarks/compile-speed/README.md');
@@ -23,6 +25,8 @@ const lspReadme = source('benchmarks/lsp-speed/README.md');
 const httpReadme = source('benchmarks/http-server/README.md');
 const debugReadme = source('benchmarks/debug-speed/README.md');
 const profileReadme = source('benchmarks/profile-overhead/README.md');
+const marketRepo = uiMarketData.repo;
+const marketReadme = `${marketRepo}/blob/market-benchmarks/benchmarks/README.md`;
 
 const tiers = {
   'JS emit': 'Types erased and JavaScript text written: no IR, code generation or linking',
@@ -982,9 +986,94 @@ if (profileHaxeon) {
   });
 }
 
+// ---------- Web UI (Market) ----------
+type UiMarketMetric = 'scrollCpuMs' | 'readyMs' | 'transferBytes' | 'visibleIdleMsPerMin';
+interface UiMarketRow {
+  id: string;
+  label: string;
+  url: string;
+  renderer: string;
+  error: string | null;
+  readyMs: number | null;
+  transferBytes: number | null;
+  decodedBytes: number | null;
+  wasmTransferBytes: number;
+  jsTransferBytes: number;
+  fontTransferBytes: number;
+  requests: number | null;
+  visibleIdleMsPerMin: number | null;
+  hiddenIdleMsPerMin: number | null;
+  scrollCpuMs: number | null;
+  rafGapP95Ms: number | null;
+  longGapsPct: number | null;
+  verifiedBursts: number;
+  totalBursts: number;
+  accessibility: {
+    controls: number;
+    namedControls: number;
+    namedPct: number | null;
+    searchExposed: boolean;
+  } | null;
+  score: number | null;
+  rank: number | null;
+}
+interface UiMarketRun {
+  label: string;
+  note: string | null;
+  repo: string;
+  revision: string | null;
+  haxeonVersion: string | null;
+  date: string;
+  startedAt: string;
+  gpuMode: string;
+  browser: string | null;
+  gpuRenderer: string | null;
+  machine: { cpu: string; cores: number; mem_gib: number; kernel: string };
+  viewport: { width: number; height: number; deviceScaleFactor: number; mobile: boolean };
+  workload: { events: number; wheelDelta: number; spacingMs: number; settleMs: number; trials: number; idleMs: number };
+  rows: UiMarketRow[];
+}
+const uiMarket = uiMarketData as unknown as UiMarketRun;
+const uiMarketTabs: { metric: UiMarketMetric; label: string; title: string; better: string }[] = [
+  { metric: 'scrollCpuMs', label: 'Scroll CPU', title: 'Median Chrome CPU per 24-event wheel burst', better: 'lower is faster' },
+  { metric: 'readyMs', label: 'Catalog ready', title: 'Cold navigation to visible catalog marker', better: 'lower is faster' },
+  { metric: 'transferBytes', label: 'Transfer size', title: 'Cold network wire transfer (compressed)', better: 'smaller is lighter' },
+  { metric: 'visibleIdleMsPerMin', label: 'Visible idle CPU', title: 'Settled Chrome CPU while visible and idle', better: 'lower is quieter' },
+];
+const uiMarketGroups = ['Canvas/GPU', 'DOM']
+  .map((renderer) => ({
+    renderer,
+    heading: renderer === 'Canvas/GPU' ? 'Canvas / GPU frameworks' : 'DOM frameworks',
+    rows: uiMarket.rows
+      .filter((r) => r.renderer === renderer)
+      .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || a.label.localeCompare(b.label)),
+  }))
+  .filter((g) => g.rows.length > 0);
+const uiMarketHaxeonUrl = uiMarket.rows.find((r) => r.id === 'haxeon')?.url ?? 'https://haxeon-market.joao-9f7.workers.dev/';
+const fmtUiMetric = (metric: UiMarketMetric, value: number) => {
+  if (metric === 'transferBytes') return bytes(value);
+  if (metric === 'visibleIdleMsPerMin') return `${thousands(Math.round(value))} ms/min`;
+  return value < 1000 ? milliseconds(value) : seconds(value / 1000);
+};
+
 const clientPayload = {
   tiers,
   tools: { debug: debugCharts, profile: profileCharts },
+  uiMarket: {
+    tabs: uiMarketTabs,
+    rows: uiMarket.rows.map((r) => ({
+      id: r.id,
+      label: r.label,
+      renderer: r.renderer,
+      isHaxeon: r.id === 'haxeon',
+      values: {
+        scrollCpuMs: r.scrollCpuMs,
+        readyMs: r.readyMs,
+        transferBytes: r.transferBytes,
+        visibleIdleMsPerMin: r.visibleIdleMsPerMin,
+      },
+    })),
+  },
   http: {
     defaultWorkload: defaultHttpWorkload,
     titles: httpTitles,
@@ -1151,6 +1240,13 @@ if (lspOwnMs != null) {
   });
 }
 
+const initialUiMarketBars = uiMarket.rows
+  .filter((r) => r.renderer === 'Canvas/GPU' && r.scrollCpuMs != null)
+  .map((r) => ({ id: r.id, label: r.label, renderer: r.renderer, isHaxeon: r.id === 'haxeon', val: r.scrollCpuMs as number }))
+  .sort((a, b) => a.val - b.val);
+const initialUiMarketHaxeon = initialUiMarketBars.find((r) => r.isHaxeon)?.val ?? initialUiMarketBars[0]?.val ?? 1;
+const initialUiMarketMax = Math.max(...initialUiMarketBars.map((r) => r.val), 1);
+
 const sections = [
   ['overview', 'Overview'],
   ['sweet-spot', 'Build vs. runtime'],
@@ -1162,6 +1258,7 @@ const sections = [
   ['runtime-speed', 'Runtime speed'],
   ['startup-size', 'Startup & size'],
   ...(http.rows.length > 0 ? [['http-server', 'HTTP server']] : []),
+  ...(uiMarket.rows.length > 0 ? [['ui-market', 'Web UI']] : []),
   ['methodology', 'Methodology'],
 ];
 
@@ -1276,6 +1373,26 @@ const runs = [
             `${httpMetaOf(entry).short} (${httpMetaOf(entry).badge})`,
             version,
           ]),
+        },
+      ]
+    : []),
+  ...(uiMarket.rows.length > 0
+    ? [
+        {
+          id: 'ui-market-run',
+          heading: 'Web UI (Market) run',
+          data: { label: uiMarket.label, date: uiMarket.date, url: uiMarket.repo, load: null as (number | null)[] | null },
+          machine: `${uiMarket.machine.cpu}, ${uiMarket.machine.cores} cores, ${uiMarket.machine.mem_gib} GiB, Linux ${uiMarket.machine.kernel}`,
+          samples: `${uiMarket.workload.trials} scroll bursts (${uiMarket.workload.events} wheel events each), ${uiMarket.workload.idleMs / 1000} s idle windows`,
+          revisions: [
+            ['Haxeon', uiMarket.haxeonVersion ?? ''],
+            ['Benchmark repo', uiMarket.revision ?? ''],
+          ].filter(([, revision]) => Boolean(revision)),
+          versions: [
+            ...(uiMarket.browser ? [['Browser', uiMarket.browser]] : []),
+            ...(uiMarket.gpuRenderer ? [['GPU', uiMarket.gpuRenderer]] : []),
+            ['GPU mode', uiMarket.gpuMode],
+          ],
         },
       ]
     : []),
@@ -3180,6 +3297,208 @@ const strippedNote =
     )
   }
 
+  {
+    uiMarket.rows.length > 0 && (
+      <section>
+        <div class="wrap">
+          <div class="prose">
+            <h2 id="ui-market">Web UI (Market)</h2>
+            <p>
+              The same 10,000-row virtualized product catalog, search filter, and basket implemented in{' '}
+              {uiMarket.rows.length} web UI frameworks in{' '}
+              <a href={marketRepo}>basic-ui-framework-diff</a> (try the{' '}
+              <a href={uiMarketHaxeonUrl}>live Haxeon Market demo</a>). Each app runs independently on Cloudflare
+              Workers and is measured in a fresh headless Chrome profile with hardware WebGL (<code>{uiMarket.gpuMode}</code>).
+            </p>
+            {uiMarket.note && <p class="note">{uiMarket.note}.</p>}
+          </div>
+
+          <div class="chart-card">
+            <div class="toolbar">
+              <div class="seg-group" role="group" aria-label="Web UI metric">
+                {uiMarketTabs.map(({ metric, label }, idx) => (
+                  <button type="button" class:list={['seg', { 'is-active': idx === 0 }]} data-ui-metric={metric}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div class="toolbar-right">
+                <div class="seg-group" role="group" aria-label="Renderer group">
+                  <button type="button" class="seg is-active" data-ui-group="Canvas/GPU">
+                    Canvas / GPU
+                  </button>
+                  <button type="button" class="seg" data-ui-group="all">
+                    All ({uiMarket.rows.length})
+                  </button>
+                  <button type="button" class="seg" data-ui-group="DOM">
+                    DOM
+                  </button>
+                </div>
+
+                <div class="seg-group" role="group" aria-label="Bar scale">
+                  <button type="button" class="seg is-active" data-ui-scale="linear">
+                    Linear
+                  </button>
+                  <button type="button" class="seg" data-ui-scale="log">
+                    Log
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="chart-meta">
+              <span id="ui-market-chart-title">
+                {uiMarketTabs[0].title} (Canvas / GPU) — {uiMarketTabs[0].better} (linear scale)
+              </span>
+              <span class="legend">
+                <i class="swatch own" /> Haxeon
+                <i class="swatch best" /> Best
+              </span>
+            </div>
+
+            <div id="ui-market-bars" class="bar-chart">
+              {initialUiMarketBars.map((row, idx) => (
+                <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
+                  <div class="bar-label">
+                    <span class="bar-name">{row.label}</span>
+                  </div>
+                  <div class="bar-track">
+                    <div class="bar-fill" style={`width: ${linPct(row.val, initialUiMarketMax).toFixed(1)}%`} />
+                  </div>
+                  <div class="bar-val">
+                    <strong>{fmtUiMetric('scrollCpuMs', row.val)}</strong>
+                    <small>{row.isHaxeon ? 'baseline' : ratioText(row.val / initialUiMarketHaxeon)}</small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div class="tables-header">
+            <div class="prose">
+              <h3 id="ui-market-data">Full results by renderer</h3>
+              <p>
+                Canvas / GPU frameworks render their own layout and glyphs to WebGL/Canvas; DOM frameworks delegate to
+                the browser’s HTML/CSS engine. Default accessibility tree exposure is measured after scrolling without
+                enabling special screen-reader flags. Click any numeric column header to sort.
+              </p>
+            </div>
+          </div>
+
+          {uiMarketGroups.map(({ renderer, heading, rows }) => {
+            const bestTransfer = Math.min(...rows.map((r) => r.transferBytes ?? Infinity));
+            const bestReady = Math.min(...rows.map((r) => r.readyMs ?? Infinity));
+            const bestVisIdle = Math.min(...rows.map((r) => r.visibleIdleMsPerMin ?? Infinity));
+            const bestHidIdle = Math.min(...rows.map((r) => r.hiddenIdleMsPerMin ?? Infinity));
+            const bestScroll = Math.min(...rows.map((r) => r.scrollCpuMs ?? Infinity));
+            const bestP95 = Math.min(...rows.map((r) => r.rafGapP95Ms ?? Infinity));
+            const bestGaps = Math.min(...rows.map((r) => r.longGapsPct ?? Infinity));
+            return (
+              <div class="size">
+                <h4 id={`ui-market-${renderer.toLowerCase().replace(/[^a-z]+/g, '-')}`}>{heading}</h4>
+                <div class="table-scroll">
+                  <table class="data-table sortable" aria-label={`Web UI Market benchmark, ${heading}`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Framework</th>
+                        <th scope="col" class="num" data-sort="num">Transfer</th>
+                        <th scope="col" class="num" data-sort="num">Ready</th>
+                        <th scope="col" class="num" data-sort="num">Visible idle</th>
+                        <th scope="col" class="num" data-sort="num">Hidden idle</th>
+                        <th scope="col" class="num" data-sort="num">Scroll CPU</th>
+                        <th scope="col" class="num" data-sort="num">rAF p95</th>
+                        <th scope="col" class="num" data-sort="num">Gaps &gt;25 ms</th>
+                        <th scope="col" class="num" data-sort="num">Default AX tree</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => {
+                        const ax = row.accessibility;
+                        const axSort = ax ? -(ax.namedControls * 10 + (ax.searchExposed ? 1 : 0)) : 1e12;
+                        const axText = !ax
+                          ? '—'
+                          : ax.controls === 0
+                            ? '0 controls'
+                            : `${ax.namedControls}/${ax.controls}${ax.searchExposed ? ' · search' : ''}`;
+                        return (
+                          <tr class:list={{ own: row.id === 'haxeon' }}>
+                            <th scope="row">
+                              <a href={row.url} class="row-title">{row.label}</a>
+                              {row.rank != null && <small>#{row.rank}</small>}
+                            </th>
+                            <td class:list={['num', { best: row.transferBytes === bestTransfer }]} data-val={row.transferBytes ?? 1e12}>
+                              {row.transferBytes == null ? '—' : bytes(row.transferBytes)}
+                            </td>
+                            <td class:list={['num', { best: row.readyMs === bestReady }]} data-val={row.readyMs ?? 1e12}>
+                              {row.readyMs == null ? '—' : row.readyMs < 1000 ? milliseconds(row.readyMs) : seconds(row.readyMs / 1000)}
+                            </td>
+                            <td class:list={['num', { best: row.visibleIdleMsPerMin === bestVisIdle }]} data-val={row.visibleIdleMsPerMin ?? 1e12}>
+                              {row.visibleIdleMsPerMin == null ? '—' : `${thousands(Math.round(row.visibleIdleMsPerMin))} ms/m`}
+                            </td>
+                            <td class:list={['num', { best: row.hiddenIdleMsPerMin === bestHidIdle }]} data-val={row.hiddenIdleMsPerMin ?? 1e12}>
+                              {row.hiddenIdleMsPerMin == null ? '—' : `${thousands(Math.round(row.hiddenIdleMsPerMin))} ms/m`}
+                            </td>
+                            <td class:list={['num', { best: row.scrollCpuMs === bestScroll }]} data-val={row.scrollCpuMs ?? 1e12}>
+                              {row.scrollCpuMs == null ? '—' : milliseconds(row.scrollCpuMs)}
+                            </td>
+                            <td class:list={['num', { best: row.rafGapP95Ms === bestP95 }]} data-val={row.rafGapP95Ms ?? 1e12}>
+                              {row.rafGapP95Ms == null ? '—' : `${row.rafGapP95Ms.toFixed(1)} ms`}
+                            </td>
+                            <td class:list={['num', { best: row.longGapsPct === bestGaps }]} data-val={row.longGapsPct ?? 1e12}>
+                              {row.longGapsPct == null ? '—' : `${row.longGapsPct.toFixed(1)}%`}
+                            </td>
+                            <td class:list={['num', { best: ax != null && ax.namedControls >= 20 && ax.searchExposed }]} data-val={axSort}>
+                              {axText}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
+
+          <details class="disclosure" id="ui-market-notes">
+            <summary>How the Market browser benchmark measures each metric</summary>
+            <div class="disclosure-body">
+              <dl class="facts">
+                <dt>Transfer</dt>
+                <dd>
+                  Cold-load wire bytes (<code>Network.loadingFinished</code> <code>encodedDataLength</code>) from navigation
+                  until 1.5 s after the catalog is visible; CDP network tracking is disabled before any CPU windows begin.
+                </dd>
+                <dt>Ready</dt>
+                <dd>
+                  Cold navigation until the first screenshot showing the catalog’s green action marker in a 1280 × 800
+                  viewport.
+                </dd>
+                <dt>Idle CPU</dt>
+                <dd>
+                  Total Chrome process CPU time across settled {uiMarket.workload.idleMs / 1000} s visible and hidden
+                  windows, scaled to ms per minute.
+                </dd>
+                <dt>Scroll CPU &amp; pacing</dt>
+                <dd>
+                  Median browser CPU over {uiMarket.workload.trials} verified bursts of {uiMarket.workload.events} wheel
+                  events ({uiMarket.workload.wheelDelta} CSS px every {uiMarket.workload.spacingMs} ms), plus p95
+                  <code>requestAnimationFrame</code> callback gaps and the share of gaps exceeding 25 ms.
+                </dd>
+                <dt>Default AX tree</dt>
+                <dd>
+                  Named interactive controls and search textbox exposure read from Chrome’s default accessibility tree
+                  after scrolling.
+                </dd>
+              </dl>
+            </div>
+          </details>
+        </div>
+      </section>
+    )
+  }
+
   <section>
     <div class="wrap">
       <div class="prose">
@@ -3188,7 +3507,8 @@ const strippedNote =
           Each harness lives in the repository with exact commands, verification rules, and how to reproduce it locally:{' '}
           <a href={compileReadme}>compile speed README</a>, <a href={runtimeReadme}>runtime speed README</a>,{' '}
           <a href={lspReadme}>editor / LSP README</a>, <a href={debugReadme}>debugger README</a>,{' '}
-          <a href={profileReadme}>profiler overhead README</a> and <a href={httpReadme}>HTTP server README</a>. Because the runs execute on separate machines, compare figures
+          <a href={profileReadme}>profiler overhead README</a>, <a href={httpReadme}>HTTP server README</a> and{' '}
+          <a href={marketReadme}>Web UI Market README</a>. Because the runs execute on separate machines, compare figures
           within each section rather than across sections.
         </p>
       </div>
@@ -3207,7 +3527,7 @@ const strippedNote =
                 <dd>{data.date}</dd>
                 {data.url && (
                   <>
-                    <dt>CI run</dt>
+                    <dt>{id === 'ui-market-run' ? 'Repo' : 'CI run'}</dt>
                     <dd>
                       <a href={data.url}>{data.url.replace(/^https:\/\/github\.com\//, '')}</a>
                     </dd>
@@ -3215,8 +3535,12 @@ const strippedNote =
                 )}
                 <dt>Samples</dt>
                 <dd>{samples}</dd>
-                <dt>Load avg</dt>
-                <dd>{load(data.load)}</dd>
+                {data.load && data.load.length > 0 && (
+                  <>
+                    <dt>Load avg</dt>
+                    <dd>{load(data.load)}</dd>
+                  </>
+                )}
               </dl>
               <details class="disclosure nested">
                 <summary>Tool versions ({revisions.length + versions.length})</summary>
@@ -4107,6 +4431,76 @@ const strippedNote =
         });
       });
     });
+
+    // ---------------- 6b. Web UI (Market) Chart ----------------
+    let uiMetric: string = data.uiMarket?.tabs?.[0]?.metric ?? 'scrollCpuMs';
+    let uiGroup: 'Canvas/GPU' | 'DOM' | 'all' = 'Canvas/GPU';
+    let uiScale: 'linear' | 'log' = 'linear';
+
+    const uiBarsEl = document.getElementById('ui-market-bars');
+    const uiTitleEl = document.getElementById('ui-market-chart-title');
+
+    function fmtUiVal(metric: string, val: number) {
+      if (metric === 'transferBytes') return fmtBytes(val);
+      if (metric === 'visibleIdleMsPerMin') return `${Math.round(val).toLocaleString('en-US')} ms/min`;
+      return val < 1000 ? fmtMs(val) : fmtSec(val / 1000);
+    }
+
+    function renderUiMarketChart() {
+      if (!uiBarsEl || !data.uiMarket) return;
+      const items = data.uiMarket.rows
+        .filter((r: any) => uiGroup === 'all' || r.renderer === uiGroup)
+        .map((r: any) => ({ ...r, val: r.values[uiMetric] }))
+        .filter((r: any) => r.val != null && Number.isFinite(r.val))
+        .sort((a: any, b: any) => a.val - b.val);
+      if (items.length === 0) return;
+
+      const positive = items.map((r: any) => r.val).filter((v: number) => v > 0);
+      const minVal = positive.length ? Math.min(...positive) : 1;
+      const maxVal = Math.max(...items.map((r: any) => r.val), 1);
+      const haxeonRow = items.find((r: any) => r.isHaxeon);
+      const base = haxeonRow && haxeonRow.val > 0 ? haxeonRow.val : minVal;
+
+      if (uiTitleEl) {
+        const tab = data.uiMarket.tabs.find((t: any) => t.metric === uiMetric);
+        const groupLabel = uiGroup === 'all' ? 'Canvas / GPU + DOM' : uiGroup === 'Canvas/GPU' ? 'Canvas / GPU' : 'DOM';
+        uiTitleEl.textContent = `${tab.title} (${groupLabel}) — ${tab.better} (${uiScale} scale)`;
+      }
+
+      uiBarsEl.innerHTML = items
+        .map((row: any, idx: number) => {
+          const pct = uiScale === 'log' ? logPct(Math.max(row.val, 1), minVal, maxVal) : linPct(row.val, maxVal);
+          const badgeHtml = uiGroup === 'all' ? `<span class="mode-pill">${esc(row.renderer)}</span>` : '';
+          const sub = row.isHaxeon
+            ? 'baseline'
+            : haxeonRow && haxeonRow.val > 0
+              ? fmtRatio(row.val / base)
+              : idx === 0
+                ? 'best'
+                : fmtRatio(row.val / minVal);
+          return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+            <div class="bar-label"><span class="bar-name">${esc(row.label)}</span>${badgeHtml}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+            <div class="bar-val"><strong>${fmtUiVal(uiMetric, row.val)}</strong><small>${sub}</small></div>
+          </div>`;
+        })
+        .join('');
+    }
+
+    const bindUi = (attribute: string, set: (value: string) => void) => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>(`[${attribute}]`);
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          set(btn.getAttribute(attribute) ?? '');
+          buttons.forEach((b) => b.classList.toggle('is-active', b === btn));
+          renderUiMarketChart();
+        });
+      });
+    };
+    bindUi('data-ui-metric', (value) => (uiMetric = value));
+    bindUi('data-ui-group', (value) => (uiGroup = value === 'DOM' || value === 'all' ? value : 'Canvas/GPU'));
+    bindUi('data-ui-scale', (value) => (uiScale = value === 'log' ? 'log' : 'linear'));
+    renderUiMarketChart();
 
     // ---------------- 7. Click-to-Sort Tables ----------------
     document.querySelectorAll<HTMLTableElement>('table.sortable').forEach((table) => {
