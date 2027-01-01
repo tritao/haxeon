@@ -350,6 +350,9 @@ typedef IrRuntimeSurfaceCache = {
 	final entryPoint:Null<String>;
 	final hasInit:Bool;
 	final unreachedBodiesEmpty:Bool;
+
+	/** What `functionsIn` need of the runtime, counted; null until a function's needs change. */
+	var tally:Null<compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeedsTally>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final interfacesIn:Array<compiler.ir.Ir.IrInterface>;
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;

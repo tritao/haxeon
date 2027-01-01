@@ -98,6 +98,53 @@ class IrRuntimeSurface {
 		var stageMemos = context.stageMemos,
 			cache = stageMemos != null && !hasUnreachedNeeds
 				? stageMemos.runtimeSurfaceCache.active(stageMemos.checks) : null;
+		var cNativeNames:Null<Map<String, Bool>> = null,
+			runtimeSymbols:Null<Map<String, String>> = null,
+			callNeeds:Null<Map<String, IrRuntimeNeeds>> = null,
+			givenNatives:Null<Array<String>> = null,
+			nativesGeneration = -2;
+		// Built only when a function's runtime needs change or the surface is rebuilt, so unchanged body edits pay none of it.
+		function ensureNativeLookup():Void {
+			if (cNativeNames != null)
+				return;
+			var cNames:Map<String, Bool> = [for (native in cNatives) native.name => true];
+			// A call reaches a runtime native by its symbol, whatever it was declared as (a std extern has its own name).
+			var symbols:Map<String, String> = [
+				for (native in natives)
+					if (native.symbol != native.name)
+					native.name => native.symbol
+			];
+			var bindings = [for (name => symbol in symbols) name + "=" + symbol];
+			std.Comparison.sort(bindings);
+			var given = [for (native in cNatives) native.name].concat(bindings);
+			cNativeNames = cNames;
+			runtimeSymbols = symbols;
+			callNeeds = [];
+			givenNatives = given;
+			// The natives a call is read against, by generation: a function's needs are read again only when they change.
+			var memos = stageMemos;
+			nativesGeneration = memos == null ? -1 : memos.runtimeNatives(given.join("\n"));
+		}
+		// What a call of each name needs in this program, worked out once.
+		function callOf(declared:String):IrRuntimeNeeds {
+			var known = callNeeds,
+				cNames = cNativeNames,
+				symbols = runtimeSymbols;
+			if (known == null || cNames == null || symbols == null) {
+				ensureNativeLookup();
+				known = callNeeds;
+				cNames = cNativeNames;
+				symbols = runtimeSymbols;
+			}
+			var call = known == null ? null : known.get(declared);
+			if (call == null) {
+				call = IrRuntimeNeeds.ofCall(cNames != null && cNames.exists(declared),
+					(symbols == null ? null : symbols.get(declared)) ?? declared);
+				if (known != null)
+					known.set(declared, call);
+			}
+			return call;
+		}
 		if (cache != null && stageMemos != null
 			&& cache.entryPoint == entryPoint
 			&& cache.hasInit == hasInit
@@ -110,6 +157,8 @@ class IrRuntimeSurface {
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameCNatives(cache.cNativesIn, cNatives)) {
 			var ok = true, dirty:Array<Int> = [], prevIn = cache.functionsIn;
+			// The places among `dirty` whose function needs something else of the runtime than the one it replaces.
+			var changedNeeds:Array<Int> = [];
 			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
 			var candidates = told != null && toldPrevious == cache.received ? told : null,
 				scanFrom = candidates != null ? toldPrefix : 0;
@@ -119,9 +168,10 @@ class IrRuntimeSurface {
 					return true;
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
 					|| (cache.sensitiveEntryNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))
-					|| cache.cNativeCallerNames.exists(fn.symbol.symbolId())
-					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, stageMemos), IrRuntimeNeeds.of(prev, stageMemos)))
+					|| cache.cNativeCallerNames.exists(fn.symbol.symbolId()))
 					return false;
+				if (!IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, stageMemos), IrRuntimeNeeds.of(prev, stageMemos)))
+					changedNeeds.push(i);
 				dirty.push(i);
 				return true;
 			}
@@ -140,14 +190,55 @@ class IrRuntimeSurface {
 						ok = false;
 						break;
 					}
+			// Functions that need something else leave the surface as it is while every feature and fast path the program needed
+			// is still needed by some function, and no other is.
+			var shift:Null<IrRuntimeNeedsTally> = null;
+			if (ok && changedNeeds.length > 0) {
+				ensureNativeLookup();
+				var tally = cache.tally;
+				if (tally == null) {
+					tally = new IrRuntimeNeedsTally();
+					// The needs' walk holds what it read of each, so none is read again: the session may have swept the records.
+					var held = NEEDS_STEP.of(stageMemos);
+					for (fn in prevIn) {
+						var needs = held.settledSummary(fn.symbol.functionKey(), fn)
+							?? IrRuntimeNeeds.of(fn, stageMemos);
+						tally.count(needs.resolve(nativesGeneration, callOf), 1);
+					}
+					stageMemos.runtimeSurfaceCache.changeInPlace();
+					cache.tally = tally;
+				}
+				shift = new IrRuntimeNeedsTally();
+				for (i in changedNeeds) {
+					var needs = IrRuntimeNeeds.of(allFunctions[i], stageMemos).resolve(nativesGeneration, callOf);
+					// A new call of a C native is rewritten, which only making the surface does.
+					if (needs.flags & IrRuntimeNeeds.C_NATIVES != 0)
+						ok = false;
+					shift.count(needs, 1);
+					shift.count(IrRuntimeNeeds.of(prevIn[i], stageMemos).resolve(nativesGeneration, callOf), -1);
+				}
+				ok = ok && tally.sameNeededWith(shift);
+			}
 			if (ok) {
 				// The needs' walk is settled with these functions as a build that makes the surface settles it: it holds the functions
 				// it last settled, and would keep those an edit replaced for as long as the cache answers.
-				var walkProgram = new IrProgram("__entry");
+				var walkProgram = new IrProgram("__entry"),
+					walk = NEEDS_STEP.of(stageMemos),
+					database = stageMemos.database;
 				walkProgram.cNatives = cNatives;
-				ok = NEEDS_STEP.of(stageMemos).kept(stageMemos.database, walkProgram, allFunctions, cache.givenNatives,
-					[],
-					fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun) != null;
+				if (walk.kept(database, walkProgram, allFunctions, cache.givenNatives, [],
+					fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun) == null) {
+					// Changed needs read by the walk: it finds the same summary, by the tally, over the same functions.
+					var summary = shift != null ? walk.previousResult() : null;
+					if (summary == null)
+						ok = false;
+					else {
+						walk.begin(database);
+						for (fn in allFunctions)
+							walk.summary(fn);
+						walk.end(database, summary);
+					}
+				}
 			}
 			var nextEnumRun = 0;
 			if (ok) {
@@ -180,6 +271,9 @@ class IrRuntimeSurface {
 				// finds the new input unchanged takes its output from the cache.
 				stageMemos.runtimeSurfaceCache.changeInPlace();
 				cache.enumMentionsRun = nextEnumRun;
+				var tally = cache.tally;
+				if (shift != null && tally != null)
+					tally.add(shift);
 				for (idx in dirty) {
 					prevIn[idx] = allFunctions[idx];
 					cache.functionsOut[idx] = allFunctions[idx];
@@ -222,29 +316,11 @@ class IrRuntimeSurface {
 		if (classIds != null)
 			program.classIds = classIds;
 		program.cNatives = cNatives;
-		var cNativeNames:Map<String, Bool> = [for (native in program.cNatives) native.name => true];
-		// A call reaches a runtime native by its symbol, whatever it was declared as (a std extern has its own name).
-		var runtimeSymbols:Map<String, String> = [
-			for (native in program.natives)
-				if (native.symbol != native.name)
-				native.name => native.symbol
-		];
+		ensureNativeLookup();
+		var cNativeNames = cNativeNames ?? [],
+			runtimeSymbols = runtimeSymbols ?? [],
+			givenNatives = givenNatives ?? [];
 		var builder = context.passScratch.bodyBuilder;
-		// What a call of each name needs in this program, worked out once.
-		var callNeeds:Map<String, IrRuntimeNeeds> = [];
-		function callOf(declared:String):IrRuntimeNeeds {
-			var call = callNeeds.get(declared);
-			if (call == null) {
-				call = IrRuntimeNeeds.ofCall(cNativeNames.exists(declared), runtimeSymbols.get(declared) ?? declared);
-				callNeeds.set(declared, call);
-			}
-			return call;
-		}
-		// The natives a call is read against, by generation: a function's needs are read again only when they change.
-		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
-		std.Comparison.sort(bindings);
-		var givenNatives = [for (native in program.cNatives) native.name].concat(bindings);
-		var nativesGeneration = stageMemos == null ? -1 : stageMemos.runtimeNatives(givenNatives.join("\n"));
 		// What a function needs of the runtime surface.
 		var needFlags = 0;
 		inline function take(needs:IrRuntimeNeeds):Void {
@@ -413,6 +489,7 @@ class IrRuntimeSurface {
 				entryPoint: entryPoint,
 				hasInit: hasInit,
 				unreachedBodiesEmpty: true,
+				tally: null,
 				objectsIn: objects.copy(),
 				interfacesIn: interfaces.copy(),
 				enumsIn: enums.copy(),
@@ -1187,6 +1264,51 @@ class IrRuntimeNeeds {
 		}
 		needs.flags = flags;
 		return needs.sealed();
+	}
+}
+
+/**
+ * How many functions need each runtime feature (a bit of `IrRuntimeNeeds.flags`) and each string fast path, their calls
+ * resolved. The runtime surface depends only on which are needed at all, so functions that change what they need leave it as it
+ * is unless one adds the first user of a feature or takes away the last (`IrRuntimeSurface.finish`). Also the difference two
+ * such counts make.
+ */
+class IrRuntimeNeedsTally {
+	final features:Array<Int> = [for (_ in 0...32) 0];
+	final fastPaths:Map<String, Int> = [];
+
+	public function new() {}
+
+	public function count(needs:IrRuntimeNeeds, by:Int):Void {
+		var rest = needs.flags, bit = 0;
+		while (rest != 0) {
+			if (rest & 1 != 0)
+				features[bit] += by;
+			rest >>>= 1;
+			bit++;
+		}
+		for (name in needs.fastPaths)
+			fastPaths.set(name, (fastPaths.get(name) ?? 0) + by);
+	}
+
+	/** Whether the same features and fast paths are needed with `shift` added as without. */
+	public function sameNeededWith(shift:IrRuntimeNeedsTally):Bool {
+		for (bit in 0...features.length)
+			if ((features[bit] > 0) != (features[bit] + shift.features[bit] > 0))
+				return false;
+		for (name => by in shift.fastPaths) {
+			var held = fastPaths.get(name) ?? 0;
+			if ((held > 0) != (held + by > 0))
+				return false;
+		}
+		return true;
+	}
+
+	public function add(shift:IrRuntimeNeedsTally):Void {
+		for (bit in 0...features.length)
+			features[bit] += shift.features[bit];
+		for (name => by in shift.fastPaths)
+			fastPaths.set(name, (fastPaths.get(name) ?? 0) + by);
 	}
 }
 
