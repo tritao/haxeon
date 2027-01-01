@@ -4,6 +4,7 @@ import compiler.abi.RuntimeAbi;
 import compiler.backend.BackendTarget;
 import compiler.backend.c.CBuildManifest;
 import compiler.backend.c.CModule;
+import compiler.backend.c.CRuntimeNatives;
 import compiler.backend.c.HlcDirectory;
 import compiler.backend.c.HlcFile;
 import compiler.backend.hl.incremental.HlPlainBuild;
@@ -101,6 +102,7 @@ class CBackendSession implements CodegenBackendSession {
 		var hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session),
 			plain = HlPlainBuild.trim(ir, context.options.checkReuse, hlCaches == null ? null : hlCaches.hlFunctions),
 			assembler = HlPlainBuild.assembler(false);
+		CRuntimeNatives.ensure(plain);
 		assembler.keepsProgram = true;
 		assembler.sources = context.sourceAnchors();
 		var assembly = assembler.assemble(plain, [for (fn in plain.functions) fn.name], Patch);

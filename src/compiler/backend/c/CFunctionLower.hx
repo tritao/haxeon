@@ -210,10 +210,6 @@ class CFunctionLower {
 				if (kind == "i8" || kind == "u8" || kind == "i16" || kind == "u16" || kind == "u32" || kind == "u64"
 					|| kind == "bytes") {
 					module.requireSlot("__array_alloc_" + kind);
-				} else if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)
-					&& HlLoweringDecisions.nestedArrayElement(element) != null) {
-					collectTypeValue(element);
-					module.requireSlot("__array_alloc_typed_ref");
 				} else {
 					collectTypeValue(element);
 				}
@@ -1134,11 +1130,6 @@ class CFunctionLower {
 					|| kind == "bytes") {
 					var slot = module.requireSlot("__array_alloc_" + kind);
 					callSlot(row, slot, [v(body.operand(row, 0))], [module.i32]);
-				} else if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)
-					&& HlLoweringDecisions.nestedArrayElement(element) != null) {
-					var slot = module.requireSlot("__array_alloc_typed_ref");
-					callSlot(row, slot, [v(body.operand(row, 0)), typeValue(element)],
-						[module.i32, module.typeRef]);
 				} else {
 					assign(row, 'hl_alloc_array(${typeValue(element)}, ${v(body.operand(row, 0))})', typeOf(output));
 				}
@@ -1987,8 +1978,6 @@ class CFunctionLower {
 		if (!isDirectBytesCall(name))
 			return false;
 		var header = module.runtimeHeader(BytesHeader);
-		if (name != "__bytes_length" && name != "__bytes_get_data")
-			module.requireSlot(name);
 		var headerStruct = structNameOf(header),
 			data = "",
 			length = "";
@@ -2200,18 +2189,6 @@ class CFunctionLower {
 				if (out != "") {
 					var a = v(body.operand(row, 0)), b = v(body.operand(row, 1));
 					line('${out}((uint64)$a < (uint64)$b ? -1 : (uint64)$a > (uint64)$b ? 1 : 0);');
-				}
-				return true;
-			case "__f64_to_i64_bits":
-				if (out != "") {
-					var id = temporaries++;
-					line('{ double fx$id = ${v(body.operand(row, 0))}; int64 ix$id; memcpy(&ix$id, &fx$id, 8); ${out}ix$id; }');
-				}
-				return true;
-			case "__i64_to_f64_bits":
-				if (out != "") {
-					var id = temporaries++;
-					line('{ int64 ix$id = ${v(body.operand(row, 0))}; double fx$id; memcpy(&fx$id, &ix$id, 8); ${out}fx$id; }');
 				}
 				return true;
 			case "__float_to_f32_bits":
