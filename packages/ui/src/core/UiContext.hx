@@ -1127,7 +1127,6 @@ class UiContext implements Disposable {
 			|| surface.isDisposed()) {
 			throw Exception("Accessibility projection requires a live NativeKit surface");
 		}
-		#if !wasm
 		var bridge = accessibilityBridge;
 		if (accessibilitySurface != surface || bridge == null) {
 			bridge?.dispose();
@@ -1145,7 +1144,6 @@ class UiContext implements Disposable {
 		bridge.send(projection);
 		accessibilityDeferred = false;
 		accessibilityFlushAt = -1.0;
-		#end
 	}
 
 	/** Builds, lays out and draws the UI into `surface` for `frame`. */
