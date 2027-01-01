@@ -65,6 +65,32 @@ class JsonValues {
 			case _: throw new Exception(mismatch(value, "array"));
 		}
 
+	/** The strings of the array `value`, as `items` reads it; an item that is no string, `null` too, fails as one does. */
+	public static function stringItems(value:Null<JsonValue>):Array<String>
+		return [for (item in items(value))
+			switch item {
+				case Text(text): text;
+				case _: throw new Exception(mismatch(item, "String"));
+			}];
+
+	/** The string `value` is, or null when it holds nothing, for a reader without an error of its own, as `items`. */
+	public static function text(value:Null<JsonValue>):Null<String>
+		return switch value {
+			case null | Null: null;
+			case Text(text): text;
+			case _: throw new Exception(mismatch(value, "String"));
+		}
+
+	/** The `Int` `value` is, or 0 when it holds nothing (a number with a fraction loses it), failing as `text` does. */
+	public static function int(value:Null<JsonValue>):Int
+		return switch value {
+			case null | Null: 0;
+			case Integer(whole) if (whole >= -2147483648 && whole <= 2147483647): whole.toInt();
+			case Integer(whole): Math.trunc(whole.toFloat());
+			case Number(number): Math.trunc(number);
+			case _: throw new Exception(mismatch(value, "i32"));
+		}
+
 	/** The message of reading `value` as the `expected` it is not. */
 	public static function mismatch(value:Null<JsonValue>, expected:String):String {
 		var found = switch value {

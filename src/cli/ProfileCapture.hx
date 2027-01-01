@@ -1,15 +1,14 @@
 package cli;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
 import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.ProcessStatus;
-import runtime.DynamicAccess;
 import runtime.NumberText;
 import runtime.SystemRandom;
 import std.fs.Files;
@@ -77,8 +76,8 @@ class ProfileCapture {
 		// capture.json describes one capture, so a directory holds one capture; recording the same path again replaces it.
 		var manifest = Paths.join([directory, "capture.json"]);
 		if (HostFiles.exists(manifest)) {
-			var artifacts:Dynamic = DynamicAccess.field(DynamicJson.parse(HostFiles.readText(manifest)), "artifacts");
-			if (artifacts == null || DynamicAccess.field(artifacts, "profile") != Paths.withoutDirectory(capture))
+			var artifacts = JsonText.field(JsonValues.parse(HostFiles.readText(manifest)), "artifacts");
+			if (artifacts == null || JsonText.textOf(artifacts.field("profile")) != Paths.withoutDirectory(capture))
 				throw new InternalError('Capture directory $directory already holds another capture; choose an empty directory');
 		}
 	}

@@ -223,7 +223,7 @@ class LspProtocol {
 		}
 		var name = LspWire.text(rawMethod);
 		if (name == null)
-			throw new Exception(JsonValues.mismatch(rawMethod, "String"));
+			return id == null ? [] : [error(id, -32600, "Invalid Request")];
 		final method = name;
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];

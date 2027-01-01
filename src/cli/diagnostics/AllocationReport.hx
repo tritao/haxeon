@@ -1,9 +1,10 @@
 package cli.diagnostics;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import platform.HostFiles;
 import runtime.NumberText;
+import std.json.JsonValue;
 import std.regex.Regex;
 import std.text.StringBuilder;
 
@@ -70,9 +71,41 @@ class AllocationReport {
 			throw new InternalError(USAGE);
 		if (!HostFiles.exists(path))
 			throw new InternalError('No allocation census at $path');
-		var census:CensusFile = cast DynamicJson.parse(HostFiles.readText(path));
+		var census = read(JsonValues.parse(HostFiles.readText(path)));
 		print(report(census, top));
 		return 0;
+	}
+
+	/** The census `value`, a census file's JSON, holds. */
+	static function read(value:JsonValue):CensusFile
+		return {
+			every: number(value, "every"),
+			types: [
+				for (type in JsonValues.items(value.field("types")))
+					{type: text(type, "type"), count: number(type, "count"), bytes: number(type, "bytes")}
+			],
+			stacks: [
+				for (stack in JsonValues.items(value.field("stacks")))
+					{
+						frames: JsonValues.stringItems(stack.field("frames")),
+						samples: number(stack, "samples"),
+						bytes: number(stack, "bytes")
+					}
+			]
+		};
+
+	static function number(value:JsonValue, field:String):Float {
+		var found = value.field(field), number = found == null ? null : found.asNumber();
+		if (number == null)
+			throw new InternalError('Allocation census field "$field" must be a number');
+		return number;
+	}
+
+	static function text(value:JsonValue, field:String):String {
+		var found = value.field(field), text = found == null ? null : found.asText();
+		if (text == null)
+			throw new InternalError('Allocation census field "$field" must be a string');
+		return text;
 	}
 
 	/** The report on `census`, the census's JSON, with the `top` entries of each ranking. */

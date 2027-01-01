@@ -1,7 +1,7 @@
 package compiler.core;
 
 import compiler.core.Diagnostic.CompileError;
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.Source.SourceFile;
 import std.hxon.HxonDialect;
 import std.hxon.HxonReader;
@@ -135,15 +135,7 @@ class HxonParser extends HxonReader<HxonFrame, HxonTerm> {
 		throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, file.span(start, end)));
 
 	override function decodeString(raw:String):Null<String> {
-		var decoded:Dynamic;
-		try {
-			decoded = DynamicJson.parse(raw);
-		} catch (_:Exception) {
-			return null;
-		}
-		if (!(decoded is String))
-			return null;
-		return cast decoded;
+		return JsonText.textOf(JsonText.read(raw));
 	}
 
 	override function openBlock(owner:Null<HxonFrame>, start:Int, kind:String, labels:Array<String>,

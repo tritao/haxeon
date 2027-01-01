@@ -97,6 +97,12 @@ class LspLifecycleMain {
 			throw "LSP sent refresh requests without client support";
 		if (handle(protocol, '{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":999}}').length != 0)
 			throw "LSP cancellation notification produced a response";
+		var badMethod = handle(protocol, '{"jsonrpc":"2.0","id":1,"method":5}');
+		if (badMethod.length != 1 || DynamicJson.parse(badMethod[0]).error.code != -32600
+			|| DynamicJson.parse(badMethod[0]).id != 1)
+			throw "LSP did not reject a method that is no string as an invalid request";
+		if (handle(protocol, '{"jsonrpc":"2.0","method":5}').length != 0)
+			throw "LSP answered a notification whose method is no string";
 		var lifecycle = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			shutdown = handle(lifecycle, '{"jsonrpc":"2.0","id":20,"method":"shutdown"}');
 		if (shutdown.length != 1 || DynamicJson.parse(shutdown[0]).result != null)

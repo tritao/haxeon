@@ -1,15 +1,16 @@
 package cli.diagnostics;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import project.Sdk;
-import runtime.DynamicAccess;
 import std.fs.Files;
 import std.fs.TempDir;
+import std.json.JsonValue;
 
 /** Runs the vendored HashLink heap analyzer on a bytecode/dump pair. */
 class HeapInspector {
@@ -45,11 +46,12 @@ class HeapInspector {
 				manifestPath = Paths.join([directory, "capture.json"]);
 			if (!HostFiles.exists(manifestPath))
 				throw new InternalError('Capture manifest is missing: $manifestPath');
-			var manifest:Dynamic = DynamicJson.parse(HostFiles.readText(manifestPath));
-			if (DynamicAccess.field(manifest, "kind") != "haxeon.capture"
-				|| DynamicAccess.field(manifest, "schemaVersion") != 1)
+			var manifest = JsonValues.parse(HostFiles.readText(manifestPath)),
+				kind = JsonText.field(manifest, "kind"),
+				version = JsonText.field(manifest, "schemaVersion");
+			if (JsonText.textOf(kind) != "haxeon.capture" || version == null || version.asNumber() != 1)
 				throw new InternalError("Unsupported capture manifest");
-			var artifacts:Dynamic = DynamicAccess.field(manifest, "artifacts");
+			var artifacts = JsonText.field(manifest, "artifacts");
 			paths = [
 				captureArtifact(directory, artifacts, "bytecode"),
 				captureArtifact(directory, artifacts, "heap")
@@ -127,11 +129,11 @@ class HeapInspector {
 		return 0;
 	}
 
-	static function captureArtifact(directory:String, artifacts:Dynamic, name:String):String {
+	static function captureArtifact(directory:String, artifacts:Null<JsonValue>, name:String):String {
 		if (artifacts == null)
 			throw new InternalError("Capture manifest has no artifacts");
-		var relative:Dynamic = DynamicAccess.field(artifacts, name);
-		if (!(relative is String) || relative == "" || Paths.isAbsolute(relative)
+		var relative = JsonText.textOf(artifacts.field(name));
+		if (relative == null || relative == "" || Paths.isAbsolute(relative)
 			|| relative.contains(".."))
 			throw new InternalError('Capture manifest has no valid $name artifact');
 		return Paths.join([directory, relative]);

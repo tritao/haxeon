@@ -49,7 +49,6 @@ import std.fs.PublishedFile;
 import std.memory.Collector;
 import std.process.Environment;
 import std.random.SecureRandom;
-import runtime.DynamicAccess;
 import runtime.NumberText;
 import runtime.SystemRandom;
 import std.text.Format;
@@ -444,43 +443,48 @@ class CompilerServer {
 		var failure:Null<Exception> = null;
 		var fullModule = new FullModuleWrite();
 		// Stage every artifact so cancellation preserves the previous successful publication.
-		var staged:Dynamic = DynamicAccess.copy(request);
 		var outputs:Array<{temporary:String, destination:String}> = [];
 		// Of one length whatever the number drawn, so the paths a build stages under allocate alike from one build to the next.
 		var stagingSuffix = ".request-" + Format.hex(SystemRandom.next(0x3fffffff), 8).toUpperCase();
-		for (field in [
-			"output",
-			"apiJsonOutput",
-			"irOutput",
-			"inputsOutput",
-			"ffiHeader",
-			"baselineOutput"
-		]) {
-			var destination:Null<String> = DynamicAccess.field(request, field);
+		function stage(destination:Null<String>, ?suffixes:Array<String>):Null<String> {
 			if (destination == null)
-				continue;
+				return null;
 			var temporary = destination + stagingSuffix;
-			DynamicAccess.setField(staged, field, temporary);
-			for (suffix in (field == "output" ? [
-				"",
-				".functions",
-				".hli",
-				".hlp",
-				".live.json",
-				".live.json.tmp",
-				".live.patch.json",
-				".live.patch.json.tmp",
-				".live.stamp",
-				".live.stamp.tmp",
-				".build-id",
-				".descriptors",
-				".descriptors.json",
-				".live.full"
-			] : [""]))
+			for (suffix in suffixes ?? [""])
 				outputs.push({temporary: temporary + suffix, destination: destination + suffix});
+			return temporary;
 		}
-		if (request.output != null)
-			DynamicAccess.setField(staged, "publishedOutput", request.output);
+		// Staged in the order they are published in.
+		var stagedOutput = stage(request.output, [
+			"",
+			".functions",
+			".hli",
+			".hlp",
+			".live.json",
+			".live.json.tmp",
+			".live.patch.json",
+			".live.patch.json.tmp",
+			".live.stamp",
+			".live.stamp.tmp",
+			".build-id",
+			".descriptors",
+			".descriptors.json",
+			".live.full"
+		]),
+			stagedApiJson = stage(request.apiJsonOutput),
+			stagedIr = stage(request.irOutput),
+			stagedInputs = stage(request.inputsOutput),
+			stagedFfiHeader = stage(request.ffiHeader),
+			stagedBaseline = stage(request.baselineOutput);
+		var staged:CompilerRequest = request with {
+			output: stagedOutput ?? request.output,
+			apiJsonOutput: stagedApiJson,
+			irOutput: stagedIr,
+			inputsOutput: stagedInputs,
+			ffiHeader: stagedFfiHeader,
+			baselineOutput: stagedBaseline,
+			publishedOutput: request.output != null ? request.output : request.publishedOutput
+		};
 		var promoted:Map<String, Bool> = [];
 		var output = request.output;
 		// A live patch is published mid-request, ahead of the module: the destination marker goes first so no host reloads
@@ -512,8 +516,8 @@ class CompilerServer {
 					send(requester, Diagnostics(message));
 			}
 			try
-				retyped = request.noOutput ? CompilerDriver.check(cast staged, progress, session, cancellation,
-					diagnostics, fullModule).retyped.length : CompilerDriver.compile(cast staged, progress, session,
+				retyped = request.noOutput ? CompilerDriver.check(staged, progress, session, cancellation,
+					diagnostics, fullModule).retyped.length : CompilerDriver.compile(staged, progress, session,
 					cancellation, publishEarly, diagnostics, fullModule).metrics.retypedFunctions
 			catch (error:Exception) {
 				failure = error;

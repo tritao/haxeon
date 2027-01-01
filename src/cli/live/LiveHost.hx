@@ -2,8 +2,9 @@ package cli.live;
 
 import build.LiveEntryPoints;
 import cli.live.LivePublication.LiveDescription;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.driver.LiveRefusal;
 import platform.Console;
 import platform.HostFiles;
@@ -397,24 +398,26 @@ class LiveHost {
 			return null;
 	}
 
-	/** Built field by field, and validated before the host attempts a patch: Haxeon cannot yet cast a parsed Dynamic object to a structure type. */
+	/** Built field by field, and validated before the host attempts a patch. */
 	static function readDescription(path:String, file:String = ".live.json"):LiveDescription {
-		var value:Dynamic = DynamicJson.parse(HostFiles.readText(path + file));
-		var changed:Null<Array<Dynamic>> = value.changedFunctions,
-			reasons:Null<Array<Dynamic>> = value.reloadReasons;
-		var identity:Null<String> = value.moduleIdentity;
-		var base:Null<Dynamic> = value.baseRevision;
+		var value = JsonValues.parse(HostFiles.readText(path + file));
+		var changed = JsonText.field(value, "changedFunctions"),
+			reasons = JsonText.field(value, "reloadReasons"),
+			identity = JsonValues.text(value.field("moduleIdentity")),
+			base = JsonText.field(value, "baseRevision");
 		if (changed == null || identity == null)
 			throw new InternalError('Incomplete live description "$path$file"');
 		return {
-			revision: value.revision,
-			baseRevision: base == null ? -1 : (base: Int),
+			revision: JsonValues.int(value.field("revision")),
+			baseRevision: base == null ? -1 : JsonValues.int(base),
 			moduleIdentity: identity,
-			requiresReload: value.requiresReload,
-			reloadReasons: reasons == null
-				? [] : [for (reason in reasons) '${reason.code}' + " " + '${reason.entityId}'],
-			patchAvailable: value.patchAvailable,
-			changedFunctions: [for (name in changed) '$name']
+			requiresReload: JsonText.field(value, "requiresReload")?.asBool() == true,
+			reloadReasons: reasons == null ? [] : [
+				for (reason in JsonValues.items(reasons))
+					JsonValues.display(reason.field("code")) + " " + JsonValues.display(reason.field("entityId"))
+			],
+			patchAvailable: JsonText.field(value, "patchAvailable")?.asBool() == true,
+			changedFunctions: [for (name in JsonValues.items(changed)) JsonValues.display(name)]
 		};
 	}
 

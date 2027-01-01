@@ -23,7 +23,8 @@ class IrStageVisits {
 	/** The stages whose whole-program step was not told what changed, whatever it read (`IrFunctionPass.prepareRun`). */
 	public final untold:Array<String> = [];
 
-	var known = false;
+	/** Whether what changed was known after the last stage. */
+	public var known(default, null) = false;
 
 	public function new() {}
 

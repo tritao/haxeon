@@ -1,8 +1,8 @@
 package compiler.ir.passes.nullability;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -134,7 +134,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int {
 		var pair = key.splitOnce("\n") ?? {before: "", after: key},
-			parts:Array<String> = cast DynamicJson.parse(pair.before);
+			parts = JsonValues.stringItems(JsonValues.parse(pair.before));
 		return switch declaredType(parts[0], parts[1], parts.slice(2)) {
 			case Nullable(Obj(nameSym)) if (IrTypeIdentity.text(Obj(nameSym)) == pair.after): 1;
 			default: 0;

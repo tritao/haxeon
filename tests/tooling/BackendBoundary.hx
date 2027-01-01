@@ -5,6 +5,7 @@ import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerSession;
 import platform.HostFiles;
 import project.ModuleBoundary;
+import std.regex.Regex;
 
 /**
  * Keeps the code generators out of the language server (`editor.lsp.LspMain`), the build tool (`src/build`) and the browser's
@@ -12,6 +13,9 @@ import project.ModuleBoundary;
  * `import compiler.driver.InputsReport` can link the HashLink and C backends into all of them. Each is a `ModuleBoundary`, as
  * `[[boundaries]]` of a haxeon.toml declares one: every backend, driver or whole-compiler module it reaches must be listed here,
  * and every entry listed must still be reached. The browser's server links none of the desktop's extensions either.
+ *
+ * No source under `src` names `compiler.core.DynamicJson` either: what ships reads and writes typed JSON (`std.json`,
+ * `JsonValues`, `JsonText`).
  */
 class BackendBoundary {
 	static inline final LSP_ROOT = "editor.lsp.LspMain";
@@ -65,6 +69,9 @@ class BackendBoundary {
 	/** What it reaches besides, through the workspace: nothing, and nothing of the driver in particular. Keep it empty. */
 	static final WEB_LSP_DEBT:Array<String> = [];
 
+	/** The sources that may name `DynamicJson`: itself, and the debug adapter until it too reads typed JSON. */
+	static final DYNAMIC_JSON_ALLOWED = ["src/compiler/core/DynamicJson.hx", "src/editor/debug/"];
+
 	public static function check():Void {
 		var buildModules:Array<String> = [], paths = ["src/editor/lsp/LspMain.hx"];
 		collect("src/build", "build", buildModules, paths);
@@ -75,9 +82,34 @@ class BackendBoundary {
 			new ModuleBoundary(LSP_ROOT, [LSP_ROOT], GUARDED, LSP_ONLY)))
 			.concat(violations(web,
 			new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], GUARDED, WEB_LSP_ONLY.concat(WEB_LSP_DEBT))))
-			.concat(violations(web, new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], WEB_LSP_DENIED, [])));
+			.concat(violations(web, new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], WEB_LSP_DENIED, [])))
+			.concat(dynamicJsonUses());
 		if (failures.length > 0)
 			throw new InternalError("Backend boundary (tests/tooling/BackendBoundary.hx):\n  " + failures.join("\n  "));
+	}
+
+	/**
+	 * Each line of a source under `src` that names `DynamicJson` outside a comment. The sources are read as text: a module of its
+	 * package needs no import, and a module no root reaches is in no dependency graph.
+	 */
+	static function dynamicJsonUses():Array<String> {
+		var modules:Array<String> = [],
+			paths:Array<String> = [],
+			failures:Array<String> = [],
+			name = Regex.compile("\\bDynamicJson\\b").unwrap();
+		collect("src", "", modules, paths);
+		for (path in paths) {
+			var relative = path.replace("\\", "/");
+			if (DYNAMIC_JSON_ALLOWED.any(allowed -> relative.startsWith(allowed)))
+				continue;
+			var lines = HostFiles.readText(path).split("\n");
+			for (index in 0...lines.length) {
+				var line = lines[index].trim();
+				if (!line.startsWith("*") && !line.startsWith("/") && name.find(line) != null)
+					failures.push('$relative:${index + 1} uses DynamicJson: read and write typed JSON (JsonValues, JsonText)');
+			}
+		}
+		return failures;
 	}
 
 	static function violations(dependencies:Map<String, Array<String>>, boundary:ModuleBoundary):Array<String>

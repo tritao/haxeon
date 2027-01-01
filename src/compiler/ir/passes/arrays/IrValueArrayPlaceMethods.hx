@@ -1,8 +1,8 @@
 package compiler.ir.passes.arrays;
 
-import compiler.core.DynamicJson;
 import compiler.core.JsonText;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.codec.IrTypeCodec;
@@ -768,8 +768,8 @@ class IrValueArrayPlaceMethods {
 			return null;
 		var colon = name.findLast(":"),
 			encoded = colon == null ? name : name.slice(name.indexAfter(colon)),
-			parts:Null<Array<Dynamic>> = DynamicJson.parse(std.encoding.Base64.decode(encoded).unwrap().toString());
-		return parts == null ? null : parts[0];
+			parts = JsonValues.present(JsonValues.parse(std.encoding.Base64.decode(encoded).unwrap().toString()));
+		return parts == null ? null : JsonValues.text(JsonValues.items(parts)[0]);
 	}
 
 	public function resolveMethod(receiverType:IrType, method:String, originals:IrFunctionIndex):String {

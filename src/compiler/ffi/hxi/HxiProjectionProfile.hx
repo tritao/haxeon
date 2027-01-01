@@ -281,9 +281,8 @@ class HxiProjectionProfile {
 		if (raw == null)
 			throw new InternalError('Invalid Haxe projection profile "$path": "$field" must be an object');
 		var result:Map<String, Map<String, String>> = [];
-		// An inner table's errors have always called it "value".
 		for (entry in raw)
-			result.set(entry.name, stringEntries(entry.value, "value", path));
+			result.set(entry.name, stringEntries(entry.value, '$field.${entry.name}', path));
 		return result;
 	}
 }

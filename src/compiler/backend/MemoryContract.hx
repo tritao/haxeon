@@ -1,11 +1,12 @@
 package compiler.backend;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
-import runtime.DynamicAccess;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import std.bytes.Bytes;
 import std.bytes.BytesWriter;
+import std.json.JsonValue;
 
 typedef MemoryContract = {
 	final name:String;
@@ -30,9 +31,9 @@ class MemoryContractCodec {
 		return contract.version == HOST_MANAGED_VERSION;
 
 	public static function load(path:String):MemoryContract {
-		var parsed:Dynamic;
+		var parsed:JsonValue;
 		try {
-			parsed = DynamicJson.parse(DiskFiles.readText(path));
+			parsed = JsonValues.parse(DiskFiles.readText(path));
 		} catch (error:Exception) {
 			throw new InternalError('Invalid Wasm memory contract "$path": $error');
 		}
@@ -97,17 +98,20 @@ class MemoryContractCodec {
 		return output.toBytes();
 	}
 
-	static function requiredString(value:Dynamic, field:String):String {
-		var result:Dynamic = value == null ? null : DynamicAccess.field(value, field);
-		if (result == null || !(result is String) || result == "")
+	static function requiredString(value:JsonValue, field:String):String {
+		var result = JsonText.textOf(value.field(field));
+		if (result == null || result == "")
 			throw new InternalError('Wasm memory contract field "$field" must be a non-empty string');
 		return result;
 	}
 
-	static function requiredInt(value:Dynamic, field:String):Int {
-		var raw:Dynamic = value == null ? null : DynamicAccess.field(value, field);
-		if (raw == null)
+	static function requiredInt(value:JsonValue, field:String):Int {
+		var found = JsonText.field(value, field);
+		if (found == null)
 			throw new InternalError('Wasm memory contract field "$field" is required');
+		var raw = found.asNumber();
+		if (raw == null)
+			throw new Exception(JsonValues.mismatch(found, "f64"));
 		var result = Math.trunc(raw);
 		if (result < 0 || raw != result)
 			throw new InternalError('Wasm memory contract field "$field" must be a non-negative integer');

@@ -2,9 +2,9 @@ package cli.live;
 
 import build.ProjectBuild;
 import cli.ProfileCapture;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.Verbosity;
 import platform.Console;
@@ -22,6 +22,7 @@ import std.bytes.Bytes;
 import std.fs.Files;
 import std.fs.WatchEvent;
 import std.fs.Watcher;
+import std.json.JsonValue;
 import std.process.Child;
 import std.process.Environment;
 import std.process.ShellQuote;
@@ -765,20 +766,22 @@ class WatchRun {
 	/** The revision and reload reasons of the live publication the compiler just wrote, or null without one. */
 	static function publication(output:String):Null<{revision:Int, reloadReasons:Array<String>}> {
 		try {
-			var value:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.patch.json"));
-			if (!(value.revision is Int))
+			var value = JsonValues.parse(HostFiles.readText(output + ".live.patch.json")),
+				revision = JsonText.intOf(value.field("revision"));
+			if (revision == null)
 				return null;
-			var reasons:Null<Array<Dynamic>> = value.reloadReasons;
-			function describe(reason:Dynamic):String {
-				if (reason.code == null)
-					return '$reason';
-				return reason.entityId == null ? '${reason.code}' : '${reason.code}' + " "
-					+ '${reason.entityId}';
+			var reasons = JsonText.field(value, "reloadReasons");
+			function describe(reason:JsonValue):String {
+				var code = JsonText.field(reason, "code"), entity = JsonText.field(reason, "entityId");
+				if (code == null)
+					return JsonValues.display(reason);
+				return entity == null ? JsonValues.display(code) : JsonValues.display(code) + " "
+					+ JsonValues.display(entity);
 			}
-			var described = reasons == null ? [] : [for (reason in reasons) describe(reason)];
-			if (value.requiresReload == true && described.length == 0)
+			var described = reasons == null ? [] : [for (reason in JsonValues.items(reasons)) describe(reason)];
+			if (JsonText.field(value, "requiresReload")?.asBool() == true && described.length == 0)
 				described.push("the build requires a reload");
-			return {revision: (value.revision: Int), reloadReasons: described};
+			return {revision: revision, reloadReasons: described};
 		} catch (_:Exception) {
 			return null;
 		}

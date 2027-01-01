@@ -409,6 +409,9 @@ class HxiParserMain {
 		expectProfileError(() -> unknownFieldCompiler.addFfiProjection("unknown-field.hxmap",
 			'{"interface":"unknown_field","fieldNames":{"point":{"missing":"value"}}}'),
 			"fieldNames.point.missing");
+		expectProfileError(() -> HxiProjectionProfile.parse("nested-name.hxmap",
+			'{"interface":"nested_name","fieldNames":{"point":{"x":1}}}'),
+			'"fieldNames.point.x" must be a string');
 		var enumCollisionCompiler = newCompiler();
 		enumCollisionCompiler.addFfiInterface("enum-collision.hxi",
 			'interface enum_collision @target("x86_64-linux-gnu") @library("enum_collision") { enum mode : i32 { MODE_FAST = 1; MODE__FAST = 2; } }');

@@ -8,7 +8,6 @@ import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
 import compiler.core.JsonValues;
@@ -27,7 +26,7 @@ import std.thread.Mutex;
 
 	Editors depend on the bytes of a response, the order of its fields included. Responses are written field by field
 	with `JsonText.writer`. Requests and ids are `JsonValues`', which take a repeated field name; the records passed on whole
-	(metrics, completion items) are written by `DynamicJson`, which leaves out an unset optional field.
+	(metrics, completion items) are written by `ProtocolRecords`, which leaves out an unset optional field.
  */
 class LanguageServiceProtocol {
 	final service:BuildingLanguageService;
@@ -114,7 +113,7 @@ class LanguageServiceProtocol {
 					result.name("targetRevision").int(build.revision);
 					result.endObject();
 					result.name("metrics");
-					DynamicJson.write(result, build.metrics);
+					ProtocolRecords.writeMetrics(result, build.metrics);
 					result.name("moduleBase64")
 						.string(Base64.encode(BackendArtifacts.hashLinkBytes(hashLink).toBytes()));
 					result.name("patchAvailable").bool(patch != null);
@@ -163,7 +162,7 @@ class LanguageServiceProtocol {
 						token);
 					result.beginArray();
 					for (item in items)
-						DynamicJson.write(result, item);
+						ProtocolRecords.writeCompletionItem(result, item);
 					result.endArray();
 				case "hover":
 					result.string(service.hover(requiredString(request, "path"), requiredInt(request, "position")));

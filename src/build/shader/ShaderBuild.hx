@@ -2,8 +2,8 @@ package build.shader;
 
 import build.execution.AtomicFile;
 import compiler.core.DiagnosticCode;
-import compiler.core.DynamicJson;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.Console;
@@ -33,7 +33,7 @@ class ShaderBuild {
 			target = args[2],
 			style = args[3],
 			variants = ManifestObject.parseJson(args[4], "shader variants"),
-			roots:Array<String> = cast DynamicJson.parse(args[5]);
+			roots = JsonValues.stringItems(JsonValues.parse(args[5]));
 		var sources:Map<String, String> = [];
 		for (root in roots)
 			discover(root, root, sources);

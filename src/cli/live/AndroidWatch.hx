@@ -3,8 +3,9 @@ package cli.live;
 import build.BuildScope;
 import build.BuildSession;
 import build.ProjectBuild;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.driver.LiveRefusal;
 import platform.Console;
@@ -120,10 +121,10 @@ class AndroidWatch {
 			println("haxeon: the edit did not compile; fix it and save again");
 			return null;
 		}
-		var description:Dynamic = DynamicJson.parse(HostFiles.readText(output + ".live.json")),
+		var description = JsonValues.parse(HostFiles.readText(output + ".live.json")),
 			identity = Base64.encode(HostFiles.readBytes(output + ".hli").sub(4, 16)),
-			revision:Int = description.revision;
-		if (description.requiresReload == true) {
+			revision = JsonValues.int(description.field("revision"));
+		if (JsonText.field(description, "requiresReload")?.asBool() == true) {
 			var bundle = reloadBundle(HostFiles.readBytes(output), HostFiles.readBytes(output + ".hli"));
 			println('compiled Android reload revision $revision (${bundle.length} bytes)');
 			return {
@@ -135,7 +136,7 @@ class AndroidWatch {
 				revision: revision
 			};
 		}
-		if (description.patchAvailable == true) {
+		if (JsonText.field(description, "patchAvailable")?.asBool() == true) {
 			var patch = HostFiles.readBytes(output + ".hlp");
 			println('compiled Android patch revision $revision (${patch.length} bytes)');
 			return {
