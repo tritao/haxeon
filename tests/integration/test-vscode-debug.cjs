@@ -625,6 +625,30 @@ async function hotReload(cwd) {
   return "the debugger records a module's lifecycle through hot reload and retirement, and reads patched locals";
 }
 
+/** Calls made by evaluation whose arguments do not all fit the processor's registers (on x86-64). */
+async function calls(cwd) {
+  const file = join(cwd, "src/DapCallProbe.hx");
+  await scenario(cwd, [], async debug => {
+    await debug.setBreakpoints(file, [{line: await lineOf("DapCallProbe.hx", "// @stop")}]);
+    await debug.request("configurationDone");
+    const {threadId, frame} = await debug.stop({file: "DapCallProbe.hx"});
+    const result = async expression => (await debug.evaluate(frame, expression)).result;
+    // ARM64 passes 8 of each in registers and refuses more: x86-64 takes the rest on the stack.
+    assert.equal(await result("sum(1, 2, 3, 4, 5, 6, 7, 8)"), "12345678");
+    assert.equal(await result("digits(one, two, three, four, one, two, three)"), "1234123");
+    assert.equal(await result("text(half, 1, 2, 3, 4, 5, 6, 7, half + half + half)"), '"0.5:1234567:1.5"');
+    assert.equal(await result("flags(yes, 2, yes, 4, yes, 6, 7, yes, 9)"), "121416719");
+    if (process.arch === "x64") assert.equal(await result("decimals(1, 2, 3, 4, 5, 6, 7, 8, 9, 1)"), "1234567891");
+    assert.equal(await result("four.before(1, 2, 3, 4, 5, 6, 7)"), "41234567");
+    // The stack and the registers are as they were: the frame reads the same, and the program goes on.
+    assert.equal(await result("sum(8, 7, 6, 5, 4, 3, 2, 1) + half"), "87654321.5");
+    assert.equal(await result("four.value + one.value"), "5");
+    await debug.setBreakpoints(file, []);
+    await debug.request("continue", {threadId});
+  });
+  return "evaluation calls functions with more arguments than registers, of integers, pointers, floats and booleans";
+}
+
 /** The extension's debug providers, compiled, over as much of the "vscode" module as an AOT launch uses. */
 function extension() {
   const Module = require("node:module");
@@ -785,13 +809,14 @@ const scenarios = {
   inlineFunctions: ["DapInlineProbe"],
   threads: ["DapThreadProbe"],
   threadBreakpoints: ["DapThreadRaceProbe"],
+  calls: ["DapCallProbe"],
   // The probe builds the compiler, whose sources are built as the compiler's own build does: on the haxe compatibility layer,
   // without null safety.
   hotReload: ["DapHotReloadProbe", [join(root, "src")], {nullSafety: "off"}]
 };
 const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions, functionBreakpoints,
   topLevelFunctionBreakpoints, inlineFunctions, threads, threadBreakpoints,
-  hotReload};
+  calls, hotReload};
 
 /** Runs every scenario, or those named on the command line (`basics` is the debug-project fixture's,
  * `aot` the native launch). */

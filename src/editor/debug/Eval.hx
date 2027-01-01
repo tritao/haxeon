@@ -46,6 +46,20 @@ enum VarAddress {
 
 typedef VarRecord = {id:Int, start:Int, end:Int, reg:Int};
 
+/** Where an x86-64 call takes one of its arguments. **/
+enum ArgumentPlace {
+	InRegister(register:NativeReg);
+	/** `offset` bytes above the stack pointer, as it is at the call. **/
+	OnStack(offset:Int);
+}
+
+typedef CallLayout = {
+	/** In the arguments' order. **/
+	final places:Array<ArgumentPlace>;
+	/** What the stack pointer goes down by for the call, a multiple of 16: it keeps the stack aligned. **/
+	final stackSize:Int;
+}
+
 class Eval {
 
 	var align:Align;
@@ -605,6 +619,32 @@ class Eval {
 		throw new Exception("The call threw an exception");
 	}
 
+	/**
+	 * How the x86-64 C calling convention, which compiled code follows, passes arguments that are floats where `floats` says.
+	 * System V has 6 general and 8 float registers, counted apart. Windows has 4 positions, each a general or a float register,
+	 * and keeps 32 bytes of shadow space for the callee above its return address. What the registers do not take goes in 8-byte
+	 * slots on the stack, the first lowest.
+	 */
+	public static function x86CallLayout(floats:Array<Bool>, isWinCall:Bool):CallLayout {
+		var general:Array<NativeReg> = isWinCall ? [Ecx, Edx, R8, R9] : [Edi, Esi, Edx, Ecx, R8, R9];
+		var floatCount = isWinCall ? 4 : 8, shadow = isWinCall ? 32 : 0;
+		var nextCpu = 0, nextFpu = 0, slots = 0;
+		var places = [for (float in floats) {
+			if (float) {
+				var index = isWinCall ? nextCpu : nextFpu;
+				if (index < floatCount) {
+					if (isWinCall) nextCpu++ else nextFpu++;
+					InRegister(NativeReg.XMM(index));
+				} else
+					OnStack(shadow + 8 * slots++);
+			} else if (nextCpu < general.length)
+				InRegister(general[nextCpu++]);
+			else
+				OnStack(shadow + 8 * slots++);
+		}];
+		return {places: places, stackSize: (shadow + 8 * slots + 15) & ~15};
+	}
+
 	function callX86(addr:Pointer, vargs:Array<Value>, tret:HLType):Value {
 		var eax = Api.Register.makeCpu(0);
 		// every general register: a call that throws or faults is abandoned inside the callee, which has not put back the
@@ -649,8 +689,12 @@ class Eval {
 		function setReg(r:NativeReg, ptr:Pointer) {
 			if (r.isFpu()) {
 				setReg(Eax, ptr);
-				pushReg(Eax);
-				popReg(r);
+				// movq xmm?, rax
+				asmOut.addByte(0x66);
+				asmOut.addByte(0x48);
+				asmOut.addByte(0x0F);
+				asmOut.addByte(0x6E);
+				asmOut.addByte(0xC0 | (r.toInt() & 7) << 3);
 				return;
 			}
 			var r64 = 8;
@@ -660,34 +704,49 @@ class Eval {
 			asmOut.addInt64(ptr.i64);
 		}
 
-		var nextCpu = 0, nextFpu = 0;
+		/** `sub rsp, size` or, with `opcode` 0xC4, `add rsp, size`. **/
+		function moveStack(opcode:Int, size:Int) {
+			asmOut.addByte(0x48);
+			asmOut.addByte(0x81);
+			asmOut.addByte(opcode);
+			asmOut.addInt32(size);
+		}
+
 		// Save all SCRATCH_REGS because we might be in the middle of a function
-		var callRegs = jit.isWinCall ? [Ecx, Edx, R8, R9, R10, R11] : [Edi, Esi, Edx, Ecx, R8, R9, R10, R11];
-		for (i => r in callRegs) {
+		var savedRegs = jit.isWinCall ? [Ecx, Edx, R8, R9, R10, R11] : [Edi, Esi, Edx, Ecx, R8, R9, R10, R11];
+		for (i => r in savedRegs) {
 			pushReg(r);
 			pushReg(NativeReg.XMM(i));
 		}
-		var regs = [];
-		for (v in vargs) {
-			var isCpu = !isFloat(v.t);
-			var r:Null<NativeReg> = if (isCpu)
-				nextCpu >= callRegs.length ? null : callRegs[nextCpu++]
-				else if (jit.isWinCall)
-				nextCpu >= callRegs.length ? null : NativeReg.XMM(nextCpu++)
-				else nextFpu >= callRegs.length ? null : NativeReg.XMM(nextFpu++);
-			if (r == null)
-				throw new Exception("TODO : stack arguments");
-			regs.push(r);
-		}
-
-		for (i in 0...vargs.length) {
-			var v = vargs[vargs.length - i - 1];
-			setReg(regs[vargs.length - i - 1], argumentBits(v));
-		}
+		var layout = x86CallLayout([for (v in vargs) isFloat(v.t)], jit.isWinCall);
+		var values = [for (v in vargs) argumentBits(v)];
+		// the pushes above leave the stack aligned, as `stackSize` does
+		if (layout.stackSize > 0)
+			moveStack(0xEC, layout.stackSize);
+		// the stack first, as it goes through rax
+		for (i => place in layout.places)
+			switch (place) {
+				case OnStack(offset):
+					setReg(Eax, values[i]);
+					// mov [rsp + offset], rax
+					asmOut.addByte(0x48);
+					asmOut.addByte(0x89);
+					asmOut.addByte(0x84);
+					asmOut.addByte(0x24);
+					asmOut.addInt32(offset);
+				case InRegister(_):
+			}
+		for (i => place in layout.places)
+			switch (place) {
+				case InRegister(register): setReg(register, values[i]);
+				case OnStack(_):
+			}
 		// insert call asm
 		setReg(Eax, addr);
 		asmOut.addByte(0xFF); // call eax
 		asmOut.addByte(0xD0);
+		if (layout.stackSize > 0)
+			moveStack(0xC4, layout.stackSize);
 		switch (tret) {
 			case HF32:
 				asmOut.addInt32(0x10EC8348); // sub rsp, 16
@@ -706,10 +765,10 @@ class Eval {
 			default:
 				// use RAX
 		}
-		for (i in 0...callRegs.length) {
-			var i = callRegs.length - 1 - i;
+		for (i in 0...savedRegs.length) {
+			var i = savedRegs.length - 1 - i;
 			popReg(NativeReg.XMM(i));
-			popReg(callRegs[i]);
+			popReg(savedRegs[i]);
 		}
 		asmOut.addByte(0xCC); // break
 		var completed = runCode(asmOut.getBytes(), eip, prevEsp);

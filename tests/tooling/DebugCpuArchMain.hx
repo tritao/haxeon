@@ -40,7 +40,34 @@ class DebugCpuArchMain {
 			&& CpuArch.Arm64.framePointerName == "x29");
 		expect("x86 names", CpuArch.X86.registerName(0) == "rax" && CpuArch.X86.registerName(15) == "r15"
 			&& CpuArch.X86.floatRegisterName(1) == "xmm1" && CpuArch.X86.framePointerName == "rbp");
+		expect("System V takes 6 integers in registers",
+			layout([false, false, false, false, false, false, false, false],
+			false) == "rdi rsi rdx rcx r8 r9 +0 +8 |16");
+		expect("Windows takes 4, above its shadow space",
+			layout([false, false, false, false, false, false, false], true) == "rcx rdx r8 r9 +32 +40 +48 |64");
+		expect("no argument, no stack", layout([], false) == "|0");
+		expect("Windows keeps its shadow space without arguments", layout([], true) == "|32");
+		expect("System V counts floats apart",
+			layout([true, false, true, false], false) == "xmm0 rdi xmm1 rsi |0");
+		expect("Windows numbers floats by position",
+			layout([true, false, true, false, true], true) == "xmm0 rdx xmm2 r9 +32 |48");
+		expect("System V floats past 8 and integers past 6 share the stack, in order", layout([
+			true, true, true, true, true, true, true, true, false, false, false, false, false, false, false, true
+		], false) == "xmm0 xmm1 xmm2 xmm3 xmm4 xmm5 xmm6 xmm7 rdi rsi rdx rcx r8 r9 +0 +8 |16");
 		println("PASS: the debugger's processor descriptions");
+	}
+
+	/** Where a call puts arguments that are floats where `floats` says: registers, stack offsets, and the stack's size. */
+	static function layout(floats:Array<Bool>, isWinCall:Bool):String {
+		var layout = Eval.x86CallLayout(floats, isWinCall);
+		var places = [for (place in layout.places)
+			switch (place) {
+				case InRegister(register): register.isFpu()
+					? CpuArch.X86.floatRegisterName(register.toInt() - NativeReg.FPU)
+					: CpuArch.X86.registerName(register.toInt());
+				case OnStack(offset): "+" + offset;
+			}];
+		return places.join(" ") + (places.length > 0 ? " " : "") + "|" + layout.stackSize;
 	}
 
 	static function expect(name:String, condition:Bool):Void {
