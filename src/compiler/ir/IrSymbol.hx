@@ -18,9 +18,6 @@ import std.thread.Mutex;
  */
 @:lifetime(permanent)
 final class IrSymbol {
-	/** Symbol is `IrReceiverCheck.NAME` (`$receiver:check`). */
-	public static inline final FLAG_RECEIVER_CHECK = 1;
-
 	/** Symbol is `IrReferenceIdentity.NAME` (`$reference:same`). */
 	public static inline final FLAG_REFERENCE_IDENTITY = 2;
 
@@ -124,8 +121,6 @@ final class IrSymbol {
 			if (len < 10)
 				return result;
 			var intrinsic = IrIntrinsic.of(name);
-			if (intrinsic == IrIntrinsic.ReceiverCheck)
-				return result | FLAG_RECEIVER_CHECK | (intrinsic << INTRINSIC_SHIFT);
 			if (intrinsic == IrIntrinsic.ReferenceIdentity)
 				return result | FLAG_REFERENCE_IDENTITY | (intrinsic << INTRINSIC_SHIFT);
 			if (intrinsic != IrIntrinsic.NotIntrinsic)

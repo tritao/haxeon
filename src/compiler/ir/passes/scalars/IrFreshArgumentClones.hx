@@ -10,7 +10,6 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
@@ -1067,12 +1066,11 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	/** Adds to `reads` the direct calls of `body` that pass on one of its parameters, in row order. */
 	static function readCalls(body:IrBody, reads:IrParameterReads):Void {
-		var receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row);
-				if (IrArgEscapeSummary.passesOn(body, row, opcode, receiverCheck)) {
+				if (IrArgEscapeSummary.passesOn(opcode)) {
 					var count = body.operandCount(row), start = reads.operands.length, passes = false;
 					reads.operands.push(count);
 					for (index in 0...count) {
@@ -1220,7 +1218,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		if (allocations == 0)
 			return 0;
 		// A direct call marks an allocation passed. Other escapes restrict where it can be specialized.
-		var receiverCheck = IrReceiverCheck.symbol(), handlers = body.mayContain(IrOpcode.BeginTry), passed = 0;
+		var handlers = body.mayContain(IrOpcode.BeginTry), passed = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -1236,12 +1234,12 @@ class IrFreshArgumentClones extends IrFunctionPass {
 						states[root] = REJECTED;
 					else if (handlers && !isEnum && homes[root] != block)
 						states[root] = REJECTED;
-					else if (opcode == IrOpcode.Call && body.aux(row) != receiverCheck) {
+					else if (opcode == IrOpcode.Call) {
 						if (states[root] == FRESH)
 							states[root] = PASSED;
 						if (eligible(root, block))
 							passed++;
-					} else if (IrArgEscapeSummary.escapes(body, row, opcode, index, count, receiverCheck)
+					} else if (IrArgEscapeSummary.escapes(body, row, opcode, index, count)
 						|| (isEnum && opcode == IrOpcode.EnumField && body.auxInt(row, 0) != body.auxInt(def, 1)))
 						states[root] = rejectUse(body, root, block);
 				}
@@ -1271,7 +1269,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && body.aux(row) != receiverCheck)
+				if (body.opcode(row) == IrOpcode.Call)
 					checkCall(body, block, row, reader, states);
 				row = body.nextRow(row);
 			}
@@ -1282,7 +1280,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && body.aux(row) != receiverCheck) {
+				if (body.opcode(row) == IrOpcode.Call) {
 					var mask = 0;
 					for (index in 0...body.operandCount(row)) {
 						var root:Int = IrArgEscapeSummary.rootOf(body, body.operand(row, index));
@@ -1495,13 +1493,12 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		// The rows that read a taken parameter, decided before any is copied: a phi may read a value defined later in block order.
 		var dropped:Map<Int, Bool> = [],
 			falses:Map<Int, Bool> = [],
-			passes:Map<Int, Bool> = [],
-			receiverCheck = IrReceiverCheck.symbol();
+			passes:Map<Int, Bool> = [];
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
 				var opcode = source.opcode(row);
-				if (IrArgEscapeSummary.passesOn(source, row, opcode, receiverCheck)) {
+				if (IrArgEscapeSummary.passesOn(opcode)) {
 					for (index in 0...source.operandCount(row))
 						if (taken.exists(IrArgEscapeSummary.rootOf(source, source.operand(row, index))))
 							passes.set(row, true);
@@ -1521,8 +1518,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 						case IrOpcode.EnumField: slotValue(slotValues, root,
 							slots.slot(source.auxInt(row, 0), source.auxInt(row, 1)));
 						case IrOpcode.EnumIndex: tags.get(root) ?? -1;
-						case IrOpcode.Equal, IrOpcode.Upcast, IrOpcode.ExactCast: 0;
-						case IrOpcode.Call if (source.aux(row) == receiverCheck): 0;
+						case IrOpcode.Equal, IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.NullCheck: 0;
 						default: -1;
 					}
 					if (read < 0)

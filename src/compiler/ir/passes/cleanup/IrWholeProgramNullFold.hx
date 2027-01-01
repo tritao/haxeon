@@ -11,7 +11,6 @@ import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -1108,10 +1107,9 @@ class IrWholeProgramNullFold {
 				if (kind != FOLD_NONE) {
 					var out = body.output(row), where = body.position(row);
 					if (body.opcode(row) == IrOpcode.FieldGet) {
-						var checked = body.newValue("$receiver-check", body.typeId(Void));
 						body.beginRow();
 						body.pushOperand(body.operand(row, 0));
-						var check = body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
+						var check = body.endRow(IrOpcode.NullCheck, IrValueId.of(-1), 0, where);
 						body.linkBefore(b, next, check);
 					}
 					var constant = kind == FOLD_CONSTANT ? answers.constantOf(body.symbol(row).symbolId()) : null;

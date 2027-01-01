@@ -169,6 +169,10 @@ class HlRowLower {
 				else
 					HlCallLower.lowerEqualityBool(lower, actual, expected, output, instructions, registers,
 						registerTypes);
+			case IrOpcode.NullCheck:
+				if (!nonNull.has(row))
+					instructions.emit(HlOp.NullCheck,
+						HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));
 			case IrOpcode.ToDyn:
 				if (!lower.scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
 					var source = body.operand(row, 0);

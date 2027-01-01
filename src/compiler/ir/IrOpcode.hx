@@ -106,16 +106,22 @@ enum abstract IrOpcode(Int) from Int to Int {
 	/** Whether operand 0 is a plain object whose class is exactly the `TypeRef` in operand 1 (`Bool`). */
 	var ExactTypeTest = 72;
 
-	var Unreachable = 73;
-	var Return = 74;
-	var Throw = 75;
-	var Rethrow = 76;
-	var Jump = 77;
-	var Branch = 78;
-	var Switch = 79;
+	/**
+	 * Operand 0, a reference or enum tag, checked against null: traps with a null access if null, otherwise a no-op.
+	 * Output is none (`Void`); aux is `0` (`Plain`).
+	 */
+	var NullCheck = 73;
+
+	var Unreachable = 74;
+	var Return = 75;
+	var Throw = 76;
+	var Rethrow = 77;
+	var Jump = 78;
+	var Branch = 79;
+	var Switch = 80;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 80;
+	public static inline final COUNT = 81;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -206,6 +212,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"StructureGet",
 		"StructureSet",
 		"ExactTypeTest",
+		"NullCheck",
 		"Unreachable",
 		"Return",
 		"Throw",

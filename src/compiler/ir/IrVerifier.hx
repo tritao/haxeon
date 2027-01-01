@@ -2048,6 +2048,17 @@ class IrVerifier {
 					throw new InternalError('IR exact type test must produce Bool, not $outType');
 				if (body.operandCount(row) != 2 || !sameType(body.valueType(body.operand(row, 1)), TypeRef))
 					throw new InternalError('IR exact type test requires an operand and a TypeRef');
+			case IrOpcode.NullCheck:
+				if (out.exists())
+					throw new InternalError('IR null check must not produce a value');
+				if (body.operandCount(row) != 1)
+					throw new InternalError('IR null check requires one operand');
+				var checkedType = body.valueType(body.operand(row, 0));
+				if (!isReference(checkedType) && !(switch checkedType {
+					case EnumTag(_): true;
+					default: false;
+				}))
+					throw new InternalError("Invalid receiver check");
 			case IrOpcode.ToVirtual:
 				switch [outType, body.valueType(body.operand(row, 0))] {
 					case [Virtual(_), _]:
@@ -2241,7 +2252,6 @@ class IrVerifier {
 				case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack: "Scalar word transport";
 				case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: "A lane reference cast";
 				case IrIntrinsic.ReferenceIdentity: "Reference identity";
-				case IrIntrinsic.ReceiverCheck: "A receiver check";
 				default: "A result area intrinsic";
 			}) + " is not a C native");
 		switch intrinsic {
@@ -2274,12 +2284,6 @@ class IrVerifier {
 					if (!valid)
 						throw new InternalError('Reference identity requires class or interface references, got ${IrTypeIdentity.text(type)}');
 				}
-			case IrIntrinsic.ReceiverCheck:
-				if (count != 1 || !sameType(out, Void) || (!isReference(argumentType(0)) && !(switch argumentType(0) {
-					case EnumTag(_): true;
-					default: false;
-				})))
-					throw new InternalError("Invalid receiver check");
 			case IrIntrinsic.FrameBytes:
 				if (count != 1 || !sameType(argumentType(0), I32) || !sameType(out, RawPtr))
 					throw new InternalError("Invalid frame bytes intrinsic");

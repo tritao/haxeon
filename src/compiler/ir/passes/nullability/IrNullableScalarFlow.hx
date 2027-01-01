@@ -16,7 +16,6 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
@@ -1583,10 +1582,8 @@ class IrBodyNullableScalars {
 			split = IrNullableScalarFlow.splitsResult(shape),
 			area = split && pass.results == ResultArea;
 		if (body.opcode(row) == IrOpcode.MethodCall) {
-			var checked = IrValueId.of(next++);
-			builder.defineValue(checked, "$nullable-receiver-check", body.typeId(Void));
 			builder.operandId(substituted(body.operand(row, 0)));
-			builder.row(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
+			builder.row(IrOpcode.NullCheck, IrValueId.of(-1), 0, where);
 		}
 		var result = IrValueId.of(-1);
 		if (area) {

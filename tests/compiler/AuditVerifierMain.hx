@@ -10,7 +10,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrVerifier;
@@ -404,7 +403,6 @@ class AuditVerifierMain {
 	 */
 	static function verifyIntrinsicDeclarations():Void {
 		for (expected in [
-			{name: IrReceiverCheck.NAME, intrinsic: IrIntrinsic.ReceiverCheck},
 			{name: IrReferenceIdentity.NAME, intrinsic: IrIntrinsic.ReferenceIdentity},
 			{name: IrScalarWordBits.PACK, intrinsic: IrIntrinsic.ScalarWordPack},
 			{name: IrScalarWordBits.UNPACK, intrinsic: IrIntrinsic.ScalarWordUnpack},
@@ -438,7 +436,7 @@ class AuditVerifierMain {
 		}
 		IrVerifier.verify(program(builder -> {
 			var value = builder.argument("value", reference), pointer = builder.argument("pointer", RawPtr);
-			builder.call(IrReceiverCheck.NAME, [value], Void);
+			builder.nullCheck(value);
 			builder.call(IrReferenceIdentity.NAME, [value, value], Bool);
 			var word = builder.call(IrScalarWordBits.PACK, [pointer], I64);
 			builder.call(IrScalarWordBits.UNPACK, [word], RawPtr);
@@ -468,7 +466,8 @@ class AuditVerifierMain {
 		},
 			expected: "Reference identity requires class or interface references"},
 			{build: (builder: IrBuilder) -> {
-			builder.call(IrReceiverCheck.NAME, [builder.constInt(1)], Void);
+			builder.nullCheck(builder.constInt(1));
+			builder.constVoid();
 		},
 			expected: "Invalid receiver check"},
 			{build: (builder: IrBuilder) -> {

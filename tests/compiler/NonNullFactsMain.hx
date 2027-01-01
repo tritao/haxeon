@@ -6,7 +6,6 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.analysis.IrNonNullFields;
@@ -22,7 +21,7 @@ class NonNullFactsMain {
 			throw message;
 
 	static function check(b:IrBuilder, receiver:IrValue):{block:Int, index:Int} {
-		b.call(IrReceiverCheck.NAME, [receiver], Void);
+		b.nullCheck(receiver);
 		return {block: b.currentBlock().id, index: b.instructionCount() - 1};
 	}
 
@@ -423,7 +422,7 @@ class NonNullFactsMain {
 				yes = sb.createBlock(),
 				no = sb.createBlock();
 			if (checkFirst)
-				sb.call(compiler.ir.IrReceiverCheck.NAME, [s], Void);
+				sb.nullCheck(s);
 			var eq = sb.call("__string_equal", [s, sb.constString(literal)], Bool);
 			sb.branch(eq, yes, no);
 			sb.select(yes);

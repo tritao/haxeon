@@ -6,7 +6,6 @@ import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
@@ -88,10 +87,9 @@ class IrBodyCallExpansion {
 		rows.truncate(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (checkReceiver) {
-			var checked = body.newValue("$receiver-check", body.typeId(Void));
 			body.beginRow();
 			body.pushOperand(body.resolve(body.operand(call, 0)));
-			rows.push(body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where));
+			rows.push(body.endRow(IrOpcode.NullCheck, IrValueId.of(-1), 0, where));
 		}
 		bindArgumentValues(body, call, callee, values, rows, where, true);
 		var terminator = callee.terminatorRow(0), row = callee.firstRow(0);
@@ -136,10 +134,9 @@ class IrBodyCallExpansion {
 		rows.truncate(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (checkReceiver) {
-			var checked = body.newValue("$receiver-check", voidType);
 			body.beginRow();
 			body.pushOperand(body.operand(call, 0));
-			rows.push(body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where));
+			rows.push(body.endRow(IrOpcode.NullCheck, IrValueId.of(-1), 0, where));
 		}
 		bindArgumentValues(body, call, callee, values, rows, where, true);
 		// Every definition first, so phis and back edges can refer to values defined later in block order.

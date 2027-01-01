@@ -666,7 +666,7 @@ class IrBodyLicm {
 		return switch body.opcode(row) {
 			case IrOpcode.Call:
 				var symbol = body.symbol(row);
-				!symbol.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY)
+				!symbol.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY)
 					&& !IrEffectQueries.isInlineScalarMath(symbol.name);
 			case IrOpcode.CNativeCall | IrOpcode.MethodCall | IrOpcode.CallClosure:
 				true;
@@ -1248,7 +1248,7 @@ class IrBodyLicm {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum,
@@ -1292,7 +1292,7 @@ class IrBodyLicm {
 				return false;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)

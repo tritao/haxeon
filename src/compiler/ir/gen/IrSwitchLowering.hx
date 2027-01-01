@@ -229,7 +229,7 @@ class IrSwitchLowering {
 					var loweredTarget = gen.lowerType(storageType);
 					if (field != null && compiler.types.typing.StructureProperties.callsGetter(field)) {
 						var receiver = gen.abiBoundaryCast(builder, value, gen.lowerType(objectType));
-						builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [receiver], Void);
+						builder.nullCheck(receiver);
 						var callee = builder.call(compiler.core.StdlibNames.DYNAMIC_ACCESS_FIELD,
 							[builder.toDyn(receiver), builder.constString("get_" + name)], Dyn);
 						var result = builder.callClosure(callee, [], Dyn);

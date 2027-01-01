@@ -154,7 +154,8 @@ class CBootConstants {
 				IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight,
 				IrOpcode.UnsignedShiftRight, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.UnsignedLess,
 				IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod, IrOpcode.UnsignedToFloat,
-				IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NewObject,
+				IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck,
+				IrOpcode.NewObject,
 				IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex,
 				IrOpcode.EnumField, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch, IrOpcode.Return,
 				IrOpcode.Unreachable: true;

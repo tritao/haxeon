@@ -804,6 +804,10 @@ class IrBuilder {
 	public function exactTypeTest(object:IrValue, type:IrType):IrValue
 		return binary(IrOpcode.ExactTypeTest, Bool, object, typeValue(type));
 
+	/** Traps with a null access if `value` is null; otherwise a no-op (`NullCheck`). */
+	public function nullCheck(value:IrValue):Void
+		writable().store(IrOpcode.NullCheck, [value], 0, here());
+
 	public function safeCast(value:IrValue, type:IrType):IrValue {
 		// `Void` is the unit type: a value read as one, such as an erased `T` at `Void`, is the unit value.
 		if (type.match(Void))

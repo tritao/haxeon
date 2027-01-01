@@ -10,7 +10,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -1418,8 +1417,7 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 		};
 
 	static inline function isReceiverCheck(body:IrBody, row:Int):Bool
-		return body.opcode(row) == IrOpcode.Call && body.aux(row) == IrReceiverCheck.symbol()
-			&& !body.output(row).exists() && body.operandCount(row) > 0;
+		return body.opcode(row) == IrOpcode.NullCheck && body.operandCount(row) > 0;
 
 	static function isNullCompare(body:IrBody, row:Int, valRaw:Int):Bool {
 		if (body.opcode(row) != IrOpcode.Equal || body.operandCount(row) != 2)

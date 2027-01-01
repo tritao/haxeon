@@ -347,6 +347,17 @@ class IrInterpreter {
 						(value is InterpObject) && cast(value, InterpObject).type == target;
 					default: false;
 				};
+			case IrOpcode.NullCheck:
+				switch inputType(0) {
+					case EnumTag(_):
+						var tag:Int = input(0);
+						if (tag == 0)
+							throw new Exception("Null access");
+					default:
+						if (input(0) == null)
+							throw new Exception("Null access");
+				}
+				null;
 			case IrOpcode.MakeEnum:
 				switch outType {
 					case EnumTag(_): body.auxInt(row, 1) + 1;
@@ -386,17 +397,6 @@ class IrInterpreter {
 				return area.get(input(1));
 			case IrIntrinsic.ReferenceIdentity:
 				return input(0) == input(1);
-			case IrIntrinsic.ReceiverCheck:
-				switch inputType(0) {
-					case EnumTag(_):
-						var tag:Int = input(0);
-						if (tag == 0)
-							throw new Exception("Null access");
-					default:
-						if (input(0) == null)
-							throw new Exception("Null access");
-				}
-				return null;
 			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack
 				if (count == 1 && IrScalarWordBits.valid(intrinsic, inputType(0), outType)):
 				return switch [inputType(0), outType] {

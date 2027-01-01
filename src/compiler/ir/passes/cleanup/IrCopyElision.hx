@@ -4,7 +4,6 @@ import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrTypeIds;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrValueId;
 import compiler.ir.Ir;
@@ -123,7 +122,6 @@ class IrBodyCopyElision {
 	final between = new IrValueMarks();
 
 	/** The symbol ids of the helpers that may run between a copy and its call, looked up the first time they are needed. */
-	var checkSymbol = -1;
 
 	var identitySymbol = -1;
 
@@ -311,10 +309,8 @@ class IrBodyCopyElision {
 
 	/** Only pure computation may sit between the copy and the call, or the callee could see a later state of the source. */
 	function nothingRunsBetween(body:IrBody, block:Int, from:Int, to:Int):Bool {
-		if (checkSymbol < 0) {
-			checkSymbol = IrReceiverCheck.symbol();
+		if (identitySymbol < 0)
 			identitySymbol = IrReferenceIdentity.symbol();
-		}
 		var fresh = between;
 		fresh.clear();
 		var row = body.firstRow(block), position = 0;
@@ -324,7 +320,8 @@ class IrBodyCopyElision {
 				fresh.add(body.output(row));
 			if (at >= from && at < to)
 				switch opcode {
-					case IrOpcode.Call if (body.aux(row) == checkSymbol || body.aux(row) == identitySymbol):
+					case IrOpcode.NullCheck:
+					case IrOpcode.Call if (body.aux(row) == identitySymbol):
 					case IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure, IrOpcode.CNativeCall,
 						IrOpcode.ArraySet, IrOpcode.GlobalSet, IrOpcode.MemoryStore, IrOpcode.IteratorNext,
 						IrOpcode.BeginTry, IrOpcode.EndTry,

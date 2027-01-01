@@ -1390,7 +1390,7 @@ class IrBodyLowering {
 			&& isCheckableNonNullTarget(gen, target);
 		if (gen.sameIrType(source.type, target)) {
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [source], Void);
+				builder.nullCheck(source);
 			return source;
 		}
 		// A structure, class or interface instance seen as a structure is the same object, retyped (STRUCTURE_VALUES.md).
@@ -1404,19 +1404,19 @@ class IrBodyLowering {
 			var casted = provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
 				: IrTypeLowering.checkedCast(builder, source, target);
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [casted], Void);
+				builder.nullCheck(casted);
 			return casted;
 		}
 		if (gen.isUpcast(source.type, target)) {
 			var upcasted = builder.upcast(source, target);
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [upcasted], Void);
+				builder.nullCheck(upcasted);
 			return upcasted;
 		}
 		if (IrTypeLowering.referenceCastType(source.type) && IrTypeLowering.referenceCastType(target)) {
 			var casted = IrTypeLowering.checkedCast(builder, builder.toDyn(source), target);
 			if (needsNonNullCheck)
-				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [casted], Void);
+				builder.nullCheck(casted);
 			return casted;
 		}
 		if (source.type.match(I64) && target.match(I32))

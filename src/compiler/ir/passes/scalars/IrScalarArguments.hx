@@ -14,7 +14,6 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProviders;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
@@ -2263,10 +2262,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			inline function emit(opcode:IrOpcode, output:IrValueId, aux:Int):Void
 				body.linkBefore(block, row, body.endRow(opcode, output, aux, where));
 			if (plan.check) {
-				var checked = fresh("$hl:receiver-check", Void);
 				body.beginRow();
 				body.pushOperand(arguments[0]);
-				emit(IrOpcode.Call, checked, IrReceiverCheck.symbol());
+				emit(IrOpcode.NullCheck, IrValueId.of(-1), 0);
 			}
 			// The target's signature, not its body, which may be another worker's to rewrite while this stage runs in parallel.
 			var target = plan.variant == Place ? pinnedOf(plan.name) : candidateOf(plan.name),

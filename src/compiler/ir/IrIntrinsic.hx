@@ -12,9 +12,6 @@ import compiler.ir.passes.values.IrValueLaneReference;
 enum abstract IrIntrinsic(Int) to Int {
 	var NotIntrinsic = 0;
 
-	/** `(reference or enum tag) -> Void`: fails as a null access when its receiver is null (`IrReceiverCheck`). */
-	var ReceiverCheck = 1;
-
 	/** `(reference, reference) -> Bool`: whether two references are the same object (`IrReferenceIdentity`). */
 	var ReferenceIdentity = 2;
 
@@ -54,7 +51,6 @@ enum abstract IrIntrinsic(Int) to Int {
 	/** The intrinsic whose linkage name is `name`, else `NotIntrinsic`: `IrSymbol` asks once per name. */
 	public static function of(name:String):IrIntrinsic
 		return switch name {
-			case IrReceiverCheck.NAME: ReceiverCheck;
 			case IrReferenceIdentity.NAME: ReferenceIdentity;
 			case IrScalarWordBits.PACK: ScalarWordPack;
 			case IrScalarWordBits.UNPACK: ScalarWordUnpack;

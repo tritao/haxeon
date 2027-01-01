@@ -158,7 +158,7 @@ class CFunctionAnalysis {
 	 * 3. Every returned value `v` does not escape inside `F`: every use of `v` in a reachable block is strictly
 	 *    `Return(v)`, operand 0 of `ArrayGet`/`ArraySet`/`ArraySize`, operand 0 of a non-escaping in-place array
 	 *    call (`__array_push_*`, `__array_pop_*`, `__array_resize_*`, `__array_reverse_*`), or operand 0 of an
-	 *    unused `$receiver:check` call (`IrSymbol.FLAG_RECEIVER_CHECK`). In particular, `v` is never stored into a
+	 *    `NullCheck` row. In particular, `v` is never stored into a
 	 *    field, another array element, a global, a closure, cast/boxed, merged through a `Phi`, or passed to any
 	 *    other call.
 	 *
@@ -197,22 +197,16 @@ class CFunctionAnalysis {
 	static function returnsFreshArray(body:IrBody, knownFresh:SymbolMap<Bool>, reachable:Array<Bool>):Bool {
 		markReachable(body, reachable);
 		var freshValues:Map<Int, Bool> = [];
-		var hasReceiverCheck = false;
 		eachReachableRow(body, reachable, (_, row) -> {
 			if (body.opcode(row) != IrOpcode.Call)
 				return;
 			var sym = body.symbol(row);
-			if ((sym.flags & IrSymbol.FLAG_RECEIVER_CHECK) != 0)
-				hasReceiverCheck = true;
 			var outVal = body.output(row);
 			if (!outVal.exists())
 				return;
 			if ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0 || knownFresh.exists(sym.symbolId()))
 				freshValues.set(outVal, true);
 		});
-		var uses:Array<Int> = [];
-		if (hasReceiverCheck)
-			countUses(body, uses);
 		var hasReturn = false;
 		var allReturnsFresh = true;
 		var escaped:Map<Int, Bool> = [];
@@ -237,7 +231,7 @@ class CFunctionAnalysis {
 				var operand = body.operand(row, i);
 				if (!freshValues.exists(operand))
 					continue;
-				if (i == 0 && isNonEscapingArrayUse(body, row, uses))
+				if (i == 0 && isNonEscapingArrayUse(body, row))
 					continue;
 				escaped.set(operand, true);
 			}
@@ -250,17 +244,13 @@ class CFunctionAnalysis {
 		return true;
 	}
 
-	static function isNonEscapingArrayUse(body:IrBody, row:Int, uses:Array<Int>):Bool {
+	static function isNonEscapingArrayUse(body:IrBody, row:Int):Bool {
 		var op = body.opcode(row);
-		if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.ArraySize)
+		if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.ArraySize
+			|| op == IrOpcode.NullCheck)
 			return true;
 		if (op == IrOpcode.Call) {
-			var sym = body.symbol(row);
-			if ((sym.flags & IrSymbol.FLAG_RECEIVER_CHECK) != 0) {
-				var out = body.output(row);
-				return !out.exists() || (out < uses.length && uses[out] == 0);
-			}
-			var name = sym.name;
+			var name = body.symbol(row).name;
 			if (name.startsWith("__array_push_") || name.startsWith("__array_pop_")
 				|| name.startsWith("__array_resize_") || name.startsWith("__array_reverse_"))
 				return true;

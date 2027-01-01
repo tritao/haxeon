@@ -534,7 +534,7 @@ class WasmGcModuleBuilder {
 	/** Whether the Wasm GC lowering carries out `intrinsic` itself: the checks and the word and lane transports, not frame storage. */
 	static function isGcIntrinsic(intrinsic:IrIntrinsic):Bool
 		return switch intrinsic {
-			case IrIntrinsic.ReceiverCheck, IrIntrinsic.ReferenceIdentity, IrIntrinsic.ScalarWordPack,
+			case IrIntrinsic.ReferenceIdentity, IrIntrinsic.ScalarWordPack,
 				IrIntrinsic.ScalarWordUnpack,
 				IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack,
 				IrIntrinsic.WasmScalarReturn, IrIntrinsic.WasmScalarRethrow: true;
@@ -565,7 +565,7 @@ class WasmGcModuleBuilder {
 				| IrOpcode.ToDyn
 				| IrOpcode.SafeCast
 				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId
-				| IrOpcode.ExactTypeTest:
+				| IrOpcode.ExactTypeTest | IrOpcode.NullCheck:
 				true;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);

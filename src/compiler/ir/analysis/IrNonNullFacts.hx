@@ -178,13 +178,13 @@ class IrNonNullFacts {
 	/** The receiver `row` dereferences or checks, or a value that does not exist. */
 	public static function checkedRow(body:IrBody, row:Int):IrValueId
 		return switch body.opcode(row) {
+			case IrOpcode.NullCheck:
+				body.operandCount(row) == 1 ? body.operand(row, 0) : IrValueId.of(-1);
 			case IrOpcode.Call:
 				var count = body.operandCount(row);
 				if (count == 0)
 					return IrValueId.of(-1);
-				var flags = body.symbol(row).flags;
-				if ((flags & IrSymbol.FLAG_READS_ARRAY) != 0
-					|| (count == 1 && (flags & IrSymbol.FLAG_RECEIVER_CHECK) != 0))
+				if ((body.symbol(row).flags & IrSymbol.FLAG_READS_ARRAY) != 0)
 					body.operand(row, 0);
 				else
 					IrValueId.of(-1);

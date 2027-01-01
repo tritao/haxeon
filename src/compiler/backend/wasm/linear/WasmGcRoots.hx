@@ -226,10 +226,10 @@ class WasmGcRoots {
 		return quiet;
 	}
 
-	/** Whether `row` calls what cannot collect: a function of `quiet`, or a receiver check, which only raises. */
+	/** Whether `row` calls what cannot collect: a function of `quiet`. */
 	static function isQuietCall(body:IrBody, row:Int, quiet:Null<SymbolMap<Bool>>):Bool
 		return quiet != null && body.opcode(row) == IrOpcode.Call
-			&& (quiet.exists(body.symbol(row).symbolId()) || body.symbol(row).intrinsic() == IrIntrinsic.ReceiverCheck);
+			&& quiet.exists(body.symbol(row).symbolId());
 
 	/** Inline-record reads allocate an owning view; live copies must remain rooted there. */
 	static function allocatingFields(program:Null<IrProgram>):Map<String, Bool> {

@@ -248,7 +248,7 @@ class IrEffectQueries {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySize,
@@ -285,7 +285,7 @@ class IrEffectQueries {
 			?callees:IrCalleeEffects):Bool {
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY
 				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
 				|| isPureScalarMathCall(body, row, sym.name)
 				|| readsValueArray(sym)
@@ -326,7 +326,7 @@ class IrEffectQueries {
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.StaticDataAddress, IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
-				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.ArraySize,
+				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.ArraySize,
 				IrOpcode.EnumIndex, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow,
 				IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				IrHeldEffect.Keeps;
@@ -346,8 +346,7 @@ class IrEffectQueries {
 					&& isPlainWord(body.valueType(body.operand(row, 2))) ? IrHeldEffect.Keeps : IrHeldEffect.Collects;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_STRING_EQUAL)
+				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
 					|| isBytesHeld(body, row) || isBytesAccess(sym.name) || isPureScalarMathCall(body, row, sym.name))
 					IrHeldEffect.Keeps;
 				else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY) || keepsValueArrayElements(sym)

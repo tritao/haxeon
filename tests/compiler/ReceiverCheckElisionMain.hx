@@ -4,7 +4,6 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrVerifier;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
@@ -21,9 +20,9 @@ class ReceiverCheckElisionMain {
 	static function expect(value:Bool, message:String):Void {
 		if (!value) throw message;
 	}
-	static function check(b:IrBuilder, receiver:IrValue):IrValue return b.call(IrReceiverCheck.NAME, [receiver], Void);
+	static function check(b:IrBuilder, receiver:IrValue):Void b.nullCheck(receiver);
 	static function checks(fn:IrFunction):Int
-		return IrRows.count(fn, IrOpcode.Call, (body, row) -> body.symbol(row).name == IrReceiverCheck.NAME);
+		return IrRows.count(fn, IrOpcode.NullCheck, (_, _) -> true);
 	static function program(fn:IrFunction):IrProgram {
 		var result = new IrProgram(fn.name);
 		result.functions = [fn];
@@ -127,23 +126,6 @@ class ReceiverCheckElisionMain {
 		threw = false;
 		try new IrInterpreter(p).run("main", [null, false]) catch (_:Dynamic) threw = true;
 		expect(threw, "zero iterations still check the receiver");
-
-		b = new IrBuilder();
-		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
-		var checked = check(b, receiver);
-		check(b, receiver);
-		b.returnValue(b.constInt(42));
-		var binding:IrDebugBinding = {
-			identity: "checked",
-			name: "checked",
-			value: checked,
-			anchor: compiler.core.SourceAnchor.file("test.hx"),
-			scopeStart: 0,
-			scopeEnd: 1
-		};
-		fn = b.finish("main", I32, Ordinary, [binding]);
-		optimized = elideChecks(fn);
-		expect(checks(optimized) == 1, "a debug-referenced check remains defined");
 
 		// A handler is entered from anywhere in its try region, before the check there may have run: no fact reaches it. The
 		// protected body's own successors still see the check.

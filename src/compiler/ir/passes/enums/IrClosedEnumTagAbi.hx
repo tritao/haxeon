@@ -3,7 +3,6 @@ package compiler.ir.passes.enums;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -716,15 +715,14 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			if (type >= 0 && changesId(type, current))
 				body.setValueType(id, body.typeId(physical(IrTypeIds.type(type))));
 		}
-		var i32 = body.typeId(I32), receiverCheck = IrReceiverCheck.symbol();
+		var i32 = body.typeId(I32);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row);
 				switch body.opcode(row) {
 					// A tag checked here is a constant case's, never null: any other keeps its enum open (`IrTagEscapeRecord.checksTag`).
-					case IrOpcode.Call
-						if (body.aux(row) == receiverCheck && body.valueTypeId(body.operand(row, 0)) == i32):
+					case IrOpcode.NullCheck if (body.valueTypeId(body.operand(row, 0)) == i32):
 						body.removeRow(block, row);
 					case IrOpcode.MakeEnum if (body.operandCount(row) == 0 && isClosed(body.symbol(row).name, current)):
 						body.setOperation(row, IrOpcode.ConstInt, body.auxInt(row, 1) + 1);
@@ -908,7 +906,7 @@ class IrTagEscapeRecord {
 	 * take, so such a tag keeps its enum open; a constant case's tag is never null.
 	 */
 	static function checksTag(body:IrBody, row:Int):Bool {
-		if (body.aux(row) != IrReceiverCheck.symbol())
+		if (body.opcode(row) != IrOpcode.NullCheck)
 			return false;
 		var value = body.operand(row, 0);
 		if (!body.valueType(value).match(EnumTag(_)))

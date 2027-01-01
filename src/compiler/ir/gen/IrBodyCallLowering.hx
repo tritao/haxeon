@@ -129,7 +129,7 @@ class IrBodyCallLowering {
 			} else if (name == "$receiver.checked" && argsCount == 1) {
 				var checked = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 				if (!builder.isTerminated())
-					builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [checked], Void);
+					builder.nullCheck(checked);
 				handledCall = checked;
 			} else if (name == "$rawptr.isNull" && argsCount == 1) {
 				handledCall = builder.equal(IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder,

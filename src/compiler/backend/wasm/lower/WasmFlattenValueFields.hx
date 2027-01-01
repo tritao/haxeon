@@ -287,10 +287,8 @@ class WasmFlattenValueFields {
 				cursor.emit(IrOpcode.Call, body.output(row), IrSymbol.of(requestMethod(body, place, target)).id,
 					arguments);
 				body.removeRow(block, row);
-			case IrOpcode.Call
-				if (body.symbol(row).id == IrReceiverCheck.symbol() && aliases.exists(body.operand(row, 0))):
+			case IrOpcode.NullCheck if (aliases.exists(body.operand(row, 0))):
 				// A struct is never null, and its holder is checked where the place is read: a copy would be made only to test it.
-				cursor.emit(IrOpcode.ConstVoid, body.output(row), 0, []);
 				body.removeRow(block, row);
 			case IrOpcode.Call
 				if (body.operandCount(row) > 0

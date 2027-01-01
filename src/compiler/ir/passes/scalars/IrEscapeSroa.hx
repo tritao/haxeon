@@ -947,7 +947,6 @@ class IrBodyEscapeSroa {
 			IrPassScratch.filledInts(candUses, candValues.length, 0);
 
 		// Pass 2: classify every operand use of every candidate in one linear scan.
-		var receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -997,7 +996,7 @@ class IrBodyEscapeSroa {
 								if (opIdx != 0
 									|| (count >= 2 && lookupCandidate(body.resolve(body.operand(row, 1))) == idx))
 									candStates[idx] = STATE_ESCAPED;
-							case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
+							case IrOpcode.NullCheck if (count == 1 && opIdx == 0):
 								candHasReceiverCheck[idx] = true;
 							case IrOpcode.Equal if (isNullComparison(body, row, opIdx)):
 							case IrOpcode.Upcast, IrOpcode.ExactCast if (count == 1 && opIdx == 0
@@ -1052,7 +1051,7 @@ class IrBodyEscapeSroa {
 									? constIntValue(body, body.resolve(body.operand(row, 1))) < 0
 									: !inBoundsConstIndex(body, row, candArrayLens[idx])))
 									candStates[idx] = STATE_ESCAPED;
-							case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
+							case IrOpcode.NullCheck if (count == 1 && opIdx == 0):
 								candHasReceiverCheck[idx] = true;
 							case IrOpcode.Call if (block == candBlocks[idx] && count == 2 && opIdx == 0
 								&& isArrayPushSymbol(body.aux(row))
@@ -1218,7 +1217,6 @@ class IrBodyEscapeSroa {
 						nullPhiValid[p] = false;
 			}
 		}
-		var receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -1232,7 +1230,7 @@ class IrBodyEscapeSroa {
 							nullPhiHasEqualNull[p] = true;
 						} else if (opcode == IrOpcode.FieldGet && opIdx == 0 && !nullPhiObjType[p].isEmpty()) {
 							nullPhiHasFieldGet[p] = true;
-						} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && count == 1
+						} else if (opcode == IrOpcode.NullCheck && count == 1
 							&& opIdx == 0 && !nullPhiObjType[p].isEmpty()) {
 							nullPhiHasCheck[p] = true;
 						} else {
@@ -1264,8 +1262,7 @@ class IrBodyEscapeSroa {
 	function verifyObjectPhi(p:Int):Bool {
 		var body = requireBody(),
 			phiRow = nullPhiRows[p],
-			phiVal = IrValueId.of(nullPhiValues[p]),
-			receiverCheck = IrReceiverCheck.symbol();
+			phiVal = IrValueId.of(nullPhiValues[p]);
 		if (!collectFields(nullPhiObjType[p]))
 			return false;
 		if (nullPhiHasCheck[p] && !usedValuesReady) {
@@ -1303,7 +1300,7 @@ class IrBodyEscapeSroa {
 						&& (graph == null || !graph.contains(id) || !graph.isReachable(id)
 						|| !dominates(nonNullBlockId, id)))
 						return false;
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+				} else if (opcode == IrOpcode.NullCheck && body.operandCount(row) == 1
 					&& body.resolve(body.operand(row, 0)) == phiVal) {
 					var out = body.output(row);
 					if (out.exists() && usedValues.has(out))
@@ -1325,7 +1322,7 @@ class IrBodyEscapeSroa {
 	 * `allowedWeb` (`findObjectPhiWebs`), when not -1.
 	 */
 	function isSingleBlockExceptPhi(c:Int, allowedPhiRow:Int, allowedWeb:Int = -1):Bool {
-		var body = requireBody(), home = candBlocks[c], receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody(), home = candBlocks[c];
 		if (preserveBindings) {
 			for (index in 0...body.bindingCount())
 				if (lookupCandidate(body.resolve(body.bindingValue(index))) == c)
@@ -1350,7 +1347,7 @@ class IrBodyEscapeSroa {
 						case IrOpcode.FieldGet if (opIdx == 0 && fieldIndex(body.aux(row)) >= 0):
 						case IrOpcode.FieldSet if (opIdx == 0 && fieldIndex(body.aux(row)) >= 0
 							&& !(count >= 2 && lookupCandidate(body.resolve(body.operand(row, 1))) == c)):
-						case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1 && opIdx == 0):
+						case IrOpcode.NullCheck if (count == 1 && opIdx == 0):
 							if (!usedValuesReady) {
 								markUsedValues();
 								usedValuesReady = true;
@@ -1433,7 +1430,7 @@ class IrBodyEscapeSroa {
 	function foldNullCheckPhis():Int {
 		if (findNullCheckPhis() == 0)
 			return 0;
-		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody();
 		var trueVal = -1, falseVal = -1, entryAfter = -1;
 		var entryRow = body.firstRow(0);
 		while (entryRow >= 0 && body.opcode(entryRow) == IrOpcode.Phi) {
@@ -1537,7 +1534,7 @@ class IrBodyEscapeSroa {
 					var row = body.firstRow(block);
 					while (row >= 0) {
 						var next = body.nextRow(row);
-						if (body.opcode(row) == IrOpcode.Call && body.aux(row) == receiverCheck
+						if (body.opcode(row) == IrOpcode.NullCheck
 							&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == phiVal)
 							body.removeRow(block, row);
 						row = next;
@@ -1684,7 +1681,7 @@ class IrBodyEscapeSroa {
 
 	/** Whether web `web` folds (`findObjectPhiWebs`), with `fields` collected for its class. */
 	function verifyObjectPhiWeb(web:Int):Bool {
-		var body = requireBody(), type = objWebTypes[web], receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody(), type = objWebTypes[web];
 		if (preserveBindings)
 			for (index in 0...body.bindingCount())
 				if (objWebOf(body.resolve(body.bindingValue(index))) == web)
@@ -1712,7 +1709,7 @@ class IrBodyEscapeSroa {
 					switch opcode {
 						case IrOpcode.Phi if (objWebOf(body.output(row)) == web):
 						case IrOpcode.FieldGet if (opIdx == 0 && fieldIndex(body.aux(row)) >= 0):
-						case IrOpcode.Call if (body.aux(row) == receiverCheck && count == 1):
+						case IrOpcode.NullCheck if (count == 1):
 							if (!usedValuesReady) {
 								markUsedValues();
 								usedValuesReady = true;
@@ -1758,7 +1755,7 @@ class IrBodyEscapeSroa {
 	}
 
 	function foldObjectPhiWeb(web:Int):Void {
-		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody();
 		collectFields(objWebTypes[web]);
 		var fieldCount = fields.length, slots = 0;
 		IrPassScratch.filledBools(fieldRead, fieldCount, false);
@@ -1831,7 +1828,7 @@ class IrBodyEscapeSroa {
 							IrValueId.of(objFieldPhis[objPhiSlots[objMemberOf(object)] * fieldCount + field]));
 						body.removeRow(block, row);
 					}
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+				} else if (opcode == IrOpcode.NullCheck && body.operandCount(row) == 1
 					&& objWebOf(body.resolve(body.operand(row, 0))) == web) {
 					body.removeRow(block, row);
 				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
@@ -2335,7 +2332,7 @@ class IrBodyEscapeSroa {
 	 * pass: unused `$receiver:check` output and dominance for multi-block uses.
 	 */
 	function verifySurvivingArray(candIdx:Int, array:IrValueId, home:Int, mode:Int):Bool {
-		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody();
 		var element = switch body.valueType(array) {
 			case Array(e): e;
 			default: return false;
@@ -2366,7 +2363,7 @@ class IrBodyEscapeSroa {
 					if (opcode == IrOpcode.ArrayGet
 						&& !trackRead(readIndices, constIntValue(body, body.resolve(body.operand(row, 1)))))
 						return false;
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+				} else if (opcode == IrOpcode.NullCheck && body.operandCount(row) == 1
 					&& body.resolve(body.operand(row, 0)) == array) {
 					var out = body.output(row);
 					if (out.exists() && usedValues.has(out))
@@ -2410,7 +2407,7 @@ class IrBodyEscapeSroa {
 							return false;
 						blockChecked = true;
 					}
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+				} else if (opcode == IrOpcode.NullCheck && body.operandCount(row) == 1
 					&& body.resolve(body.operand(row, 0)) == array) {
 					var out = body.output(row);
 					if (out.exists() && usedValues.has(out))
@@ -2443,7 +2440,7 @@ class IrBodyEscapeSroa {
 	function verifySurvivingObject(candIdx:Int, object:IrValueId, home:Int, mode:Int):Bool {
 		if (!collectFields(candTypes[candIdx]))
 			return false;
-		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody();
 		if (candHasReceiverCheck[candIdx] && !usedValuesReady) {
 			markUsedValues();
 			usedValuesReady = true;
@@ -2477,7 +2474,7 @@ class IrBodyEscapeSroa {
 							blockChecked = true;
 						}
 					}
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck && body.operandCount(row) == 1
+				} else if (opcode == IrOpcode.NullCheck && body.operandCount(row) == 1
 					&& isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					var out = body.output(row);
 					if (out.exists() && usedValues.has(out))
@@ -2849,7 +2846,7 @@ class IrBodyEscapeSroa {
 
 	/** Single-block fast path for `NewObject` SRoA: no CFG graph or phis needed. */
 	function replaceObjectSingleBlock(candIdx:Int, object:IrValueId, home:Int, allocation:Int):Void {
-		var body = requireBody(), fieldCount = fields.length, receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody(), fieldCount = fields.length;
 		IrPassScratch.filledBools(fieldRead, fieldCount, false);
 		var scan = body.nextRow(allocation);
 		while (scan >= 0) {
@@ -2882,7 +2879,7 @@ class IrBodyEscapeSroa {
 				body.alias(body.output(row),
 					IrValueId.of(known >= 0 ? known : zeroFor(field, fields[field], objectName, provenance)));
 				body.removeRow(home, row);
-			} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
+			} else if (opcode == IrOpcode.NullCheck
 				&& body.operandCount(row) == 1 && isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
@@ -2905,8 +2902,7 @@ class IrBodyEscapeSroa {
 		var body = requireBody(),
 			graph = prepareGraph(),
 			homeId = body.blockId(home),
-			fieldCount = fields.length,
-			receiverCheck = IrReceiverCheck.symbol();
+			fieldCount = fields.length;
 		IrPassScratch.filledBools(fieldRead, fieldCount, false);
 		writerFields.truncate(0);
 		writerBlocks.truncate(0);
@@ -3033,7 +3029,7 @@ class IrBodyEscapeSroa {
 							IrValueId.of(known >= 0 ? known : zeroFor(field, fields[field], objectName, provenance)));
 					}
 					body.removeRow(block, row);
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
+				} else if (opcode == IrOpcode.NullCheck
 					&& body.operandCount(row) == 1 && isObjectAlias(candIdx, body.resolve(body.operand(row, 0)))) {
 					body.removeRow(block, row);
 				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
@@ -3095,7 +3091,7 @@ class IrBodyEscapeSroa {
 
 	/** Single-block fast path for fixed-size `__array_alloc_*` SRoA (with optional fixed-count pushes). */
 	function replaceArraySingleBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int):Void {
-		var body = requireBody(), receiverCheck = IrReceiverCheck.symbol();
+		var body = requireBody();
 		var element = switch body.valueType(array) {
 			case Array(e): e;
 			default: throw new InternalError("Escape SRoA expected Array type for array candidate");
@@ -3149,7 +3145,7 @@ class IrBodyEscapeSroa {
 					body.alias(out, IrValueId.of(sizeVal));
 				}
 				body.removeRow(home, row);
-			} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
+			} else if (opcode == IrOpcode.NullCheck
 				&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == array) {
 				body.removeRow(home, row);
 			} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2
@@ -3167,8 +3163,7 @@ class IrBodyEscapeSroa {
 	function replaceArrayMultiBlock(array:IrValueId, home:Int, allocation:Int, initLen:Int, finalLen:Int):Bool {
 		var body = requireBody(),
 			graph = prepareGraph(),
-			homeId = body.blockId(home),
-			receiverCheck = IrReceiverCheck.symbol();
+			homeId = body.blockId(home);
 		var element = switch body.valueType(array) {
 			case Array(e): e;
 			default: return false;
@@ -3320,7 +3315,7 @@ class IrBodyEscapeSroa {
 						body.alias(out, IrValueId.of(sizeVal));
 					}
 					body.removeRow(block, row);
-				} else if (opcode == IrOpcode.Call && body.aux(row) == receiverCheck
+				} else if (opcode == IrOpcode.NullCheck
 					&& body.operandCount(row) == 1 && body.resolve(body.operand(row, 0)) == array) {
 					body.removeRow(block, row);
 				} else if (opcode == IrOpcode.Equal && body.operandCount(row) == 2

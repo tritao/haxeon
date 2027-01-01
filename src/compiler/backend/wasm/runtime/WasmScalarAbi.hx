@@ -513,7 +513,7 @@ class WasmScalarAbi {
 		return switch body.opcode(row) {
 			case IrOpcode.ToDyn if (planningBoundaries && (body.operand(row, 0):Int) == id): true;
 			// A null check reads only whether the closure is there, as a checked cast to a function type does (ADR 0041).
-			case IrOpcode.Call if (body.aux(row) == compiler.ir.IrReceiverCheck.symbol()): true;
+			case IrOpcode.NullCheck: true;
 			case IrOpcode.Call:
 				var sym = body.symbol(row),
 					name = sym.name,
@@ -651,8 +651,7 @@ class WasmScalarAbi {
 
 	/** Whether `row` is the null check of a struct, which is never null: it reads no place, and `rewriteBody` drops it. */
 	function checksValue(body:IrBody, row:Int):Bool
-		return body.opcode(row) == IrOpcode.Call
-			&& body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.ReceiverCheck
+		return body.opcode(row) == IrOpcode.NullCheck
 			&& values.isValue(body.valueType(body.operand(row, 0)));
 
 	/** The receiver may be scalarized when no reference to its place escapes the method. */

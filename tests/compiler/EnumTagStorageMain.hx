@@ -261,8 +261,7 @@ class EnumTagStorageMain {
 			Function([Array(EnumTag(SymbolTable.intern("Mode")))], EnumTag(SymbolTable.intern("Mode")))))
 			throw "Tag codec lost identity";
 		var nullCheck = program(), checkBody = new IrBuilder();
-		checkBody.call(compiler.ir.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag(SymbolTable.intern("Mode")))],
-			Void);
+		checkBody.nullCheck(checkBody.constNull(EnumTag(SymbolTable.intern("Mode"))));
 		checkBody.returnValue(checkBody.constInt(42));
 		nullCheck.functions.push(checkBody.finish("nullCheck", I32, Ordinary));
 		IrVerifier.verify(nullCheck);
@@ -282,7 +281,7 @@ class EnumTagStorageMain {
 			methods: [],
 			fields: []
 		});
-		referenceBody.call(compiler.ir.IrReceiverCheck.NAME, [referenceBody.newObject("Reference")], Void);
+		referenceBody.nullCheck(referenceBody.newObject("Reference"));
 		referenceBody.returnValue(referenceBody.constInt(42));
 		referenceCheck.functions.push(referenceBody.finish("referenceCheck", I32, Ordinary));
 		IrVerifier.verify(referenceCheck);

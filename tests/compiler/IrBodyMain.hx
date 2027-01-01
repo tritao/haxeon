@@ -398,6 +398,7 @@ class IrBodyMain {
 			(rows, at) -> rows.makeEnum(value("none", Enum(SymbolTable.intern("Shape"))), "Shape", 0, [], at),
 			(rows, at) -> rows.unary(IrOpcode.EnumIndex, value("index", I32), e, at),
 			(rows, at) -> rows.enumField(value("radius", F64), e, 1, 0, at),
+			(rows, at) -> rows.store(IrOpcode.NullCheck, [o], 0, at),
 		];
 		var terminators:Array<RowWriter> = [
 			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),
@@ -514,6 +515,9 @@ class IrBodyMain {
 
 	static function call(out:IrValue, name:String, arguments:Array<IrValue>):RowWriter
 		return (rows, at) -> rows.call(IrOpcode.Call, out, null, arguments, symbol(name), at);
+
+	static function nullCheck(receiver:IrValue):RowWriter
+		return (rows, at) -> rows.store(IrOpcode.NullCheck, [receiver], 0, at);
 
 	static function fieldGet(out:IrValue, object:IrValue, field:String):RowWriter
 		return (rows, at) -> rows.unaryAux(IrOpcode.FieldGet, out, object, symbol(field), at);
@@ -1000,12 +1004,10 @@ class IrBodyMain {
 			}
 		]), (body, _) -> compiler.ir.passes.scalars.IrResultAreaPromotion.runBody(body)).body.instructionCount() == 2,
 			"a promoted result area leaves only its constants");
-		var receiver = value("receiver", Obj(SymbolTable.intern("Point"))),
-			firstCheck = value("firstCheck", Void),
-			secondCheck = value("secondCheck", Void);
+		var receiver = value("receiver", Obj(SymbolTable.intern("Point")));
 		expect(editsSoundly("receiver check elision", built("Main.checks", [condition, x, receiver], I32, [
-			{id: 0, rows: [call(firstCheck, compiler.ir.IrReceiverCheck.NAME, [receiver]), jump(1)]},
-			{id: 1, rows: [call(secondCheck, compiler.ir.IrReceiverCheck.NAME, [receiver]), returns(x)]}
+			{id: 0, rows: [nullCheck(receiver), jump(1)]},
+			{id: 1, rows: [nullCheck(receiver), returns(x)]}
 		]), (body, scratch) -> compiler.ir.passes.cleanup.IrReceiverCheckElision.runBody(body,
 			scratch)).body.instructionCount() == 1,
 			"the second receiver check goes");

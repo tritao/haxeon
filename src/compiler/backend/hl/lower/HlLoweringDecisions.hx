@@ -40,9 +40,6 @@ typedef DirectCNative = {
 
 /** What a call lowers to in both HashLink backends (`HlLoweringDecisions.classifyCall`). */
 enum HlCallKind {
-	/** `IrReceiverCheck`: a null check of the receiver, unless proved non-null. */
-	ReceiverCheck;
-
 	/** `__string_equal`: true for the same String object without the runtime's call, else the runtime's comparison. */
 	StringEqual;
 
@@ -175,7 +172,6 @@ class HlLoweringDecisions {
 	/** What a call of function `name`, which names `intrinsic` (`IrSymbol.intrinsic`), lowers to. */
 	public static function classifyCall(name:String, intrinsic:IrIntrinsic):HlCallKind
 		return switch intrinsic {
-			case IrIntrinsic.ReceiverCheck: ReceiverCheck;
 			case IrIntrinsic.ReferenceIdentity: ReferenceIdentity;
 			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack: WordBits;
 			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: LaneReference;

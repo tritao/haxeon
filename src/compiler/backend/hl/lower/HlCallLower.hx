@@ -53,11 +53,6 @@ class HlCallLower {
 			return;
 		}
 		switch kind {
-			case ReceiverCheck:
-				// A previous successful dereference or check may already have proved this SSA receiver non-null.
-				if (!nonNull.has(row))
-					instructions.emit(HlOp.NullCheck,
-						HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));
 			case StringEqual:
 				HlIntrinsicLower.lowerStringEqual(lower, row, output, functionName, registers, registerTypes,
 					instructions, nonNull);

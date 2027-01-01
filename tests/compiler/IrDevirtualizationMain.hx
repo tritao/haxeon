@@ -5,7 +5,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrVerifier;
 import compiler.ir.inspect.IrInterpreter;
@@ -140,7 +139,7 @@ class IrDevirtualizationMain {
 		var entryName = IrInterfaceDispatch.entryName("IGet", "get");
 		b = new IrBuilder();
 		var recv = b.argument("receiver", Virtual(SymbolTable.intern("IGet")));
-		b.call(IrReceiverCheck.NAME, [recv], Void);
+		b.nullCheck(recv);
 		b.returnValue(b.constInt(999));
 		var ifaceEntry = b.finish(entryName, I32, Ordinary);
 
@@ -191,14 +190,12 @@ class IrDevirtualizationMain {
 				switch body.opcode(row) {
 					case IrOpcode.MethodCall:
 						methodCalls++;
+					case IrOpcode.NullCheck:
+						receiverChecks++;
 					case IrOpcode.Call:
 						var name = body.symbol(row).name;
-						if (name == IrReceiverCheck.NAME)
-							receiverChecks++;
-						else {
-							directCalls++;
-							callTargets.push(name);
-						}
+						directCalls++;
+						callTargets.push(name);
 					default:
 				}
 				row = body.nextRow(row);

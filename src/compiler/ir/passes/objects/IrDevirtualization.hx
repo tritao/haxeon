@@ -22,7 +22,6 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -109,7 +108,6 @@ class IrDevirtualization extends IrFunctionPass {
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
 	final statsEnabled:Bool;
-	final receiverCheckSymbol:Int;
 	final program:Null<IrProgram>;
 
 	var functions:Null<IrFunctionIndex> = null;
@@ -129,7 +127,6 @@ class IrDevirtualization extends IrFunctionPass {
 		this.memos = memos;
 		this.parallelTransform = parallelTransform;
 		this.statsEnabled = statsEnabled;
-		this.receiverCheckSymbol = IrReceiverCheck.symbol();
 		this.program = program;
 	}
 
@@ -357,7 +354,6 @@ class IrDevirtualization extends IrFunctionPass {
 				isMethodRecv);
 		}
 
-		var voidType = -1;
 		var dynType = -1;
 		for (i in 0...count) {
 			var block = devirt.blocks[i];
@@ -370,12 +366,9 @@ class IrDevirtualization extends IrFunctionPass {
 				recv = exact.materializeRecord(recv);
 			var needsCheck = !nonNullFromDef && !(origMethod && proven != null && proven.has(row));
 			if (needsCheck) {
-				if (voidType < 0)
-					voidType = edited.typeId(Void);
-				var checked = edited.newValue("$receiver-check", voidType);
 				edited.beginRow();
 				edited.pushOperand(recv);
-				var checkRow = edited.endRow(IrOpcode.Call, checked, receiverCheckSymbol, edited.position(row));
+				var checkRow = edited.endRow(IrOpcode.NullCheck, IrValueId.of(-1), 0, edited.position(row));
 				edited.linkBefore(block, row, checkRow);
 				if (statsEnabled)
 					checksInserted++;

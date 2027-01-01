@@ -1050,6 +1050,8 @@ class CFunctionLower {
 			case IrOpcode.ExactTypeTest:
 				var object = v(body.operand(row, 0));
 				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
+			case IrOpcode.NullCheck:
+				nullCheck(row, body.operand(row, 0));
 			case IrOpcode.MethodCall:
 				lowerMethodCall(row);
 			case IrOpcode.CNativeCall:
@@ -1676,8 +1678,6 @@ class CFunctionLower {
 	function lowerCall(row:Int):Void {
 		var name = body.symbol(row).name, output = body.output(row), base = fastPathBase(name);
 		switch HlLoweringDecisions.classifyCall(base, body.symbol(row).intrinsic()) {
-			case ReceiverCheck:
-				nullCheck(row, body.operand(row, 0));
 			case StringHash:
 				// The hash the String keeps, else the runtime's, which computes and keeps it.
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));

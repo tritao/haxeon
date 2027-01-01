@@ -287,8 +287,7 @@ class IrOpportunityCensus {
 				if (depth > 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.InstanceClosure))
 					count(10);
 				switch opcode {
-					case IrOpcode.Call if (body.symbol(row).intrinsic() == IrIntrinsic.ReceiverCheck
-						&& body.operandCount(row) == 1):
+					case IrOpcode.NullCheck if (body.operandCount(row) == 1):
 						switch definedBy(operand(0)) {
 							case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure,
 								IrOpcode.InstanceClosure:

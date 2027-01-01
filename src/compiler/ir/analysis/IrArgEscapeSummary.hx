@@ -3,7 +3,6 @@ package compiler.ir.analysis;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
@@ -35,14 +34,14 @@ class IrArgEscapeSummary {
 				candidates |= 1 << index;
 		if (candidates == 0)
 			return 0;
-		var escaped = 0, receiverCheck = IrReceiverCheck.symbol();
+		var escaped = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row), count = body.operandCount(row);
 				for (index in 0...count) {
 					var root = rootOf(body, body.operand(row, index));
-					if (body.definingRow(root) >= 0 || !escapes(body, row, opcode, index, count, receiverCheck))
+					if (body.definingRow(root) >= 0 || !escapes(body, row, opcode, index, count))
 						continue;
 					var parameter = parameterIndex(body, root);
 					if (parameter >= 0 && parameter < MAX_ARGUMENTS)
@@ -118,15 +117,15 @@ class IrArgEscapeSummary {
 				candidates |= 1 << index;
 		if (candidates == 0)
 			return 0;
-		var written = 0, receiverCheck = IrReceiverCheck.symbol();
+		var written = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var opcode = body.opcode(row), count = body.operandCount(row);
 				for (index in 0...count) {
 					var root = rootOf(body, body.operand(row, index));
-					if (body.definingRow(root) >= 0 || readsOnly(body, row, opcode, index, count, receiverCheck)
-						|| (passing && passesOn(body, row, opcode, receiverCheck)))
+					if (body.definingRow(root) >= 0 || readsOnly(body, row, opcode, index, count)
+						|| (passing && passesOn(opcode)))
 						continue;
 					var parameter = parameterIndex(body, root);
 					if (parameter >= 0 && parameter < MAX_ARGUMENTS)
@@ -142,18 +141,17 @@ class IrArgEscapeSummary {
 	 * Whether `row` (of `opcode`) passes its operands on to a function it names: a direct call, whose callee a caller can look up and
 	 * copy, unlike a method, closure or native call. Its operands are read only when the callee only reads them.
 	 */
-	public static inline function passesOn(body:IrBody, row:Int, opcode:IrOpcode, receiverCheck:Int):Bool
-		return opcode == IrOpcode.Call && body.aux(row) != receiverCheck;
+	public static inline function passesOn(opcode:IrOpcode):Bool
+		return opcode == IrOpcode.Call;
 
 	/** Whether operand `index` of `row` (of `opcode`, with `count` operands) only reads the value it reads (`readOnlyArgMask`). */
-	public static function readsOnly(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int,
-			receiverCheck:Int):Bool {
+	public static function readsOnly(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int):Bool {
 		return switch opcode {
 			case IrOpcode.FieldGet, IrOpcode.ArraySize: index == 0;
 			case IrOpcode.ArrayGet: index == 0 && count == 2 && constantIndex(body, row) >= 0;
 			case IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.Upcast, IrOpcode.ExactCast: count == 1;
 			case IrOpcode.Equal: count == 2 && isNull(body, body.operand(row, 1 - index));
-			case IrOpcode.Call if (body.aux(row) == receiverCheck): count == 1;
+			case IrOpcode.NullCheck: count == 1;
 			default: false;
 		}
 	}
@@ -181,7 +179,6 @@ class IrArgEscapeSummary {
 
 	/** Whether every use of `allocation` other than the indicated call or return stays local. */
 	public static function staysLocalBut(body:IrBody, allocation:IrValueId, except:Int):Bool {
-		var receiverCheck = IrReceiverCheck.symbol();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -189,7 +186,7 @@ class IrArgEscapeSummary {
 					var opcode = body.opcode(row), count = body.operandCount(row);
 					for (index in 0...count)
 						if (rootOf(body, body.operand(row, index)) == allocation
-							&& escapes(body, row, opcode, index, count, receiverCheck))
+							&& escapes(body, row, opcode, index, count))
 							return false;
 				}
 				row = body.nextRow(row);
@@ -230,15 +227,14 @@ class IrArgEscapeSummary {
 	}
 
 	/** Whether operand `index` of `row` (of `opcode`, with `count` operands) lets the value it reads escape. */
-	public static function escapes(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int,
-			receiverCheck:Int):Bool {
+	public static function escapes(body:IrBody, row:Int, opcode:IrOpcode, index:Int, count:Int):Bool {
 		return switch opcode {
 			case IrOpcode.FieldGet, IrOpcode.FieldSet: index != 0;
 			case IrOpcode.ArrayGet, IrOpcode.ArraySet: index != 0 || count < 2 || constantIndex(body, row) < 0;
 			case IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.ArraySize: index != 0 || count != 1;
 			case IrOpcode.Upcast, IrOpcode.ExactCast: count != 1;
 			case IrOpcode.Equal: count != 2 || !isNull(body, body.operand(row, 1 - index));
-			case IrOpcode.Call if (body.aux(row) == receiverCheck): count != 1;
+			case IrOpcode.NullCheck: count != 1;
 			default: true;
 		}
 	}

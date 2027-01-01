@@ -309,7 +309,7 @@ class LoadStoreMain {
 		fieldCase("other field", (b, o, a) -> b.fieldSet(a, "m", b.constInt(8)), 1);
 		fieldCase("call", (b, o, a) -> b.call("mutate", [o], Void), 2);
 		fieldCase("receiver check preserves loaded fields",
-			(b, o, a) -> b.call(compiler.ir.IrReceiverCheck.NAME, [a], Void), 1);
+			(b, o, a) -> b.nullCheck(a), 1);
 		fieldCase("native call", (b, o, a) -> b.cNativeCall("mutate", [o], Void), 2);
 		fieldCase("closure", (b, o, a) -> b.callClosure(b.argument("closure", Function([], Void)), [], Void), 2);
 		fieldCase("method",

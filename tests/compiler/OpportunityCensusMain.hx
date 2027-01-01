@@ -189,8 +189,8 @@ class OpportunityCensusMain {
 		expect(flowRow.counts[12] == 1, "count the jump through an empty jump block");
 		b = new IrBuilder();
 		var fresh = b.newObject("Box"), unknown = b.argument("unknown", Obj(SymbolTable.intern("Box")));
-		b.call(compiler.ir.IrReceiverCheck.NAME, [fresh], Void);
-		b.call(compiler.ir.IrReceiverCheck.NAME, [unknown], Void);
+		b.nullCheck(fresh);
+		b.nullCheck(unknown);
 		b.safeCast(fresh, Obj(SymbolTable.intern("Box")));
 		b.safeCast(fresh, Dyn);
 		b.returnValue(b.constInt(42));

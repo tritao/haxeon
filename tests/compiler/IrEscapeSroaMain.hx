@@ -6,7 +6,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrVerifier;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
@@ -153,7 +152,7 @@ class IrEscapeSroaMain {
 		var a = b.argument("a", I32), c = b.argument("c", I32);
 		var obj = b.newObject("Pair");
 		// Receiver check on fresh object should also be eliminated.
-		b.call(IrReceiverCheck.NAME, [obj], Void);
+		b.nullCheck(obj);
 		b.fieldSet(obj, "x", a);
 		// Read default-initialized field y (0) before writing it.
 		var defaultY = b.fieldGet(obj, "y", I32);
@@ -509,7 +508,7 @@ class IrEscapeSroaMain {
 		var b = new IrBuilder();
 		var a = b.argument("a", I32), c = b.argument("c", I32);
 		var arr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
-		b.call(IrReceiverCheck.NAME, [arr], Void);
+		b.nullCheck(arr);
 		var def1 = b.arrayGet(arr, b.constInt(1), I32);
 		b.arraySet(arr, b.constInt(0), a);
 		b.arraySet(arr, b.constInt(2), c);
@@ -974,7 +973,7 @@ class IrEscapeSroaMain {
 		var p3 = b3.phi(Obj(SymbolTable.intern("Pair")), [{block: t3.id, value: o3}, {block: f3.id, value: n3}]);
 		b3.branch(b3.equal(p3, b3.constNull(Obj(SymbolTable.intern("Pair")))), nullBlk, useBlk);
 		b3.select(useBlk);
-		b3.call(IrReceiverCheck.NAME, [p3], Void);
+		b3.nullCheck(p3);
 		b3.returnValue(b3.fieldGet(p3, "x", I32));
 		b3.select(nullBlk);
 		b3.returnValue(b3.constInt(-1));
@@ -1040,7 +1039,7 @@ class IrEscapeSroaMain {
 		var counted = b.phi(I32, counts), current = b.phi(Obj(SymbolTable.intern("Pair")), pairs);
 		b.branch(b.less(counted, n), body, exit);
 		b.select(body);
-		b.call(IrReceiverCheck.NAME, [current], Void);
+		b.nullCheck(current);
 		var step = b.add(counted, b.constInt(1));
 		var next = pairOf(b, b.add(b.fieldGet(current, "x", I32), b.fieldGet(current, "y", I32)), step);
 		counts.push({block: body.id, value: step});

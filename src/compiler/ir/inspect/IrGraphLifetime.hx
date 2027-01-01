@@ -249,9 +249,8 @@ class IrGraphLifetime {
 							case IrOpcode.FieldSet if (node >= 0 && body.operand(row, 0) == node
 								&& body.operand(row, 1) == item.value):
 							case IrOpcode.FieldSet if (i == 0 && scalar(body, body.operand(row, 1))):
-							case IrOpcode.Equal if (IrArgEscapeSummary.readsOnly(body, row, op, i, count,
-								IrReceiverCheck.symbol())):
-							case IrOpcode.Call if (body.aux(row) == IrReceiverCheck.symbol() && count == 1):
+							case IrOpcode.Equal if (IrArgEscapeSummary.readsOnly(body, row, op, i, count)):
+							case IrOpcode.NullCheck if (count == 1):
 							case IrOpcode.ArraySet, IrOpcode.Call if (elementIndex(body, row) >= 0):
 								var value = body.operand(row, elementIndex(body, row));
 								var source = body.definingRow(value);
