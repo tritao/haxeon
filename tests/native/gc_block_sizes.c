@@ -76,7 +76,7 @@ int main(void) {
  if(finalized!=COUNT+1) return 6;
  for(int i=0;i<COUNT;i++) hl_remove_root(&roots[i]);
  hl_remove_root(&invalid_holder);
- for(int size=8;size<=256;size+=8) check_starts(size,65536/size+1);
+ for(int size=8;size<=512;size+=8) check_starts(size,65536/size+1);
  check_starts(513,128);
  check_starts(8193,8);
  check_starts(1114112,1);
