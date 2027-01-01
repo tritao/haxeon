@@ -69,8 +69,8 @@ class BackendBoundary {
 	/** What it reaches besides, through the workspace: nothing, and nothing of the driver in particular. Keep it empty. */
 	static final WEB_LSP_DEBT:Array<String> = [];
 
-	/** The sources that may name `DynamicJson`: itself, and the debug adapter until it too reads typed JSON. */
-	static final DYNAMIC_JSON_ALLOWED = ["src/compiler/core/DynamicJson.hx", "src/editor/debug/"];
+	/** The only source that may name `DynamicJson` is `DynamicJson` itself. */
+	static final DYNAMIC_JSON_ALLOWED = ["src/compiler/core/DynamicJson.hx"];
 
 	public static function check():Void {
 		var buildModules:Array<String> = [], paths = ["src/editor/lsp/LspMain.hx"];

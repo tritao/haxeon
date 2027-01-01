@@ -2,6 +2,9 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.SemanticTokenEncoder;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
 /** One code point of a text under test, with its lengths, which the expected positions are added up from. */
 typedef Piece = {
@@ -189,20 +192,39 @@ class SourceUtf8PositionsMain {
 		return {line: line, character: character};
 	}
 
+	static function positionJson(position:{line:Int, character:Int}):JsonValue
+		return JsonValue.Object(JsonObject.of([
+			new JsonField("line", JsonValue.Integer(position.line)),
+			new JsonField("character", JsonValue.Integer(position.character))
+		]));
+
+	static function rangeChange(startLine:Int, startCharacter:Int, endLine:Int, endCharacter:Int, text:String,
+			?rangeLength:Int):JsonValue {
+		var range = JsonValue.Object(JsonObject.of([
+			new JsonField("start", positionJson({line: startLine, character: startCharacter})),
+			new JsonField("end", positionJson({line: endLine, character: endCharacter}))
+		]));
+		var fields:Array<JsonField> = [new JsonField("range", range)];
+		if (rangeLength != null)
+			fields.push(new JsonField("rangeLength", JsonValue.Integer(rangeLength)));
+		fields.push(new JsonField("text", JsonValue.Text(text)));
+		return JsonValue.Object(JsonObject.of(fields));
+	}
+
+	static function fullChange(text:String):JsonValue
+		return JsonValue.Object(JsonObject.of([new JsonField("text", JsonValue.Text(text))]));
+
 	/** The change that replaces pieces `from` to `to` with `inserted`. */
-	static function change(pieces:Array<Piece>, from:Int, to:Int, inserted:Array<Piece>):Dynamic {
+	static function change(pieces:Array<Piece>, from:Int, to:Int, inserted:Array<Piece>):JsonValue {
 		var units = 0;
 		for (index in from...to)
 			units += pieces[index].units;
-		return {
-			range: {start: positionOf(pieces, from), end: positionOf(pieces, to)},
-			rangeLength: units,
-			text: join(inserted)
-		};
+		var start = positionOf(pieces, from), end = positionOf(pieces, to);
+		return rangeChange(start.line, start.character, end.line, end.character, join(inserted), units);
 	}
 
 	/** `document` with `changes`, as its next version. */
-	static function edit(document:LspDocument, changes:Array<Dynamic>):LspDocument {
+	static function edit(document:LspDocument, changes:Array<JsonValue>):LspDocument {
 		var next = document.edited(document.version + 1, changes);
 		if (next == null)
 			throw "the edit was taken for an old version";
@@ -239,7 +261,8 @@ class SourceUtf8PositionsMain {
 					expect(edit(document, [first, second, removal]).source, join(appended.slice(last)),
 						'batch removal $from..$to',
 						pieces);
-					expect(edit(document, [{text: join(pieces)}, first]).source, join(changed), 'replaced $from..$to',
+					expect(edit(document, [fullChange(join(pieces)), first]).source, join(changed),
+						'replaced $from..$to',
 						pieces);
 				}
 			}
@@ -256,7 +279,7 @@ class SourceUtf8PositionsMain {
 		if (source.byteOffsetAt(4999, 16) != last + 16 || source.lspPosition(last + 3).line != 4999)
 			throw "long source positions are wrong";
 		var edited = edit(new LspDocument("file:///Long.hx", "/Long.hx", 1, text, source),
-			[{range: {start: {line: 4999, character: 0}, end: {line: 4999, character: 16}}, text: "é"}]);
+			[rangeChange(4999, 0, 4999, 16, "é")]);
 		if (edited.source != source.slice(0, last) + "é\r\n" || edited.snapshot.isAscii)
 			throw "long source edit is wrong";
 	}
@@ -274,8 +297,7 @@ class SourceUtf8PositionsMain {
 			"released stringOffsetForByteOffset", []);
 		expect('${source.byteOffsetForStringOffset(0)} ${source.lspPosition(4).character}', "0 1", "released positions",
 			[]);
-		var edited = edit(document,
-			[{range: {start: {line: 1, character: 0}, end: {line: 1, character: 1}}, text: "C"}]);
+		var edited = edit(document, [rangeChange(1, 0, 1, 1, "C")]);
 		expect(edited.source, "ab\nCd", "edit of a released snapshot", []);
 	}
 
