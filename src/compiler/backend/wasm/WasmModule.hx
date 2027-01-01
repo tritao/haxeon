@@ -1,6 +1,7 @@
 package compiler.backend.wasm;
 
 import compiler.backend.wasm.WasmTypes.WasmCompositeType;
+import compiler.backend.wasm.WasmTypes.WasmFieldType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmSubtype;
@@ -314,6 +315,109 @@ class WasmModule {
 			throw new InternalError('Wasm function index $index is not a defined function');
 		functions[index - imports.length] = fn;
 	}
+
+	/**
+	 * Numbers types as Wasm GC compares them: two are one when their groups are written alike and they are at the same place in
+	 * them. A group refers only to earlier groups, by their numbers, and to itself, by place.
+	 */
+	public function canonicalTypeIds():Array<Int> {
+		flatten();
+		var canonical:Array<Int> = [], groups:Map<String, Int> = [], count = 0;
+		for (group in types) {
+			var members = switch group {
+				case Single(type): [type];
+				case RecGroup(members): members;
+			};
+			var start = canonical.length,
+				end = start + members.length,
+				key = new StringBuilder();
+			function reference(type:Int):Void
+				key.append(type >= start && type < end ? '@${type - start};' : '${canonical[type]};');
+			for (member in members)
+				appendTypeKey(key, member, reference);
+			var text = key.toString(),
+				first = groups.get(text);
+			if (first == null) {
+				first = count;
+				count += members.length;
+				groups.set(text, first);
+			}
+			for (place in 0...members.length)
+				canonical.push(first + place);
+		}
+		return canonical;
+	}
+
+	/** Whether `actual` is `expected` or declares it as a supertype, directly or transitively. Pass `seen` to guard invalid cycles. */
+	public function isTypeSubtype(actual:Int, expected:Int, ?seen:Array<Int>):Bool {
+		if (actual == expected)
+			return true;
+		if (seen != null) {
+			if (seen.indexOf(actual) >= 0)
+				return false;
+			seen.push(actual);
+		}
+		for (supertype in knownTypeAt(actual).supertypes)
+			if (isTypeSubtype(supertype, expected, seen))
+				return true;
+		return false;
+	}
+
+	/** Visits `type` and each of its transitive supertypes in depth-first order. Requires `ensureFlattened()`. */
+	public function visitTypeAncestors(type:Int, visit:(Int) -> Void):Void {
+		var pending = [type];
+		while (pending.length > 0) {
+			var current = pending[pending.length - 1];
+			pending.truncate(pending.length - 1);
+			visit(current);
+			for (supertype in knownTypeAt(current).supertypes)
+				pending.push(supertype);
+		}
+	}
+
+	static function appendTypeKey(key:StringBuilder, type:WasmSubtype, reference:(Int) -> Void):Void {
+		key.append(type.finalType ? "f" : "o");
+		for (supertype in type.supertypes)
+			reference(supertype);
+		switch type.composite {
+			case Func(signature):
+				key.append("F");
+				for (parameter in signature.parameters)
+					appendValueTypeKey(key, parameter, reference);
+				key.append("R");
+				for (result in signature.results)
+					appendValueTypeKey(key, result, reference);
+			case Struct(fields):
+				key.append("S");
+				for (member in fields)
+					appendFieldTypeKey(key, member, reference);
+			case Array(member):
+				key.append("A");
+				appendFieldTypeKey(key, member, reference);
+		}
+		key.append("|");
+	}
+
+	static function appendFieldTypeKey(key:StringBuilder, field:WasmFieldType, reference:(Int) -> Void):Void {
+		key.append(field.mutable ? "m" : "c");
+		switch field.type {
+			case Value(type):
+				appendValueTypeKey(key, type, reference);
+			case I8:
+				key.append("b");
+			case I16:
+				key.append("h");
+		}
+	}
+
+	static function appendValueTypeKey(key:StringBuilder, type:WasmValueType, typeRef:(Int) -> Void):Void
+		switch type {
+			case Ref({nullable: nullable, heap: Type(index)}):
+				key.append(nullable ? "?" : "!");
+				typeRef(index);
+			default:
+				key.append(valueTypeKey(type));
+		}
 
 	static function functionTypeKey(type:WasmFunctionType):String {
 		var key = new StringBuilder();

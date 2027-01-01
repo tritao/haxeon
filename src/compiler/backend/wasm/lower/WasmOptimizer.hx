@@ -314,19 +314,9 @@ class WasmOptimizer {
 
 	static function isReferenceSubtype(known:WasmRefType, target:WasmRefType, module:WasmModule):Bool
 		return (!known.nullable || target.nullable) && switch [known.heap, target.heap] {
-			case [Type(type), Type(expected)]: extendsType(type, expected, module);
+			case [Type(type), Type(expected)]: module.isTypeSubtype(type, expected);
 			case [heap, expected]: WasmValidator.isHeapSubtype(heap, expected, module);
 		};
-
-	/** Whether `type` is `expected` or declares it a supertype, itself or through another. */
-	static function extendsType(type:Int, expected:Int, module:WasmModule):Bool {
-		if (type == expected)
-			return true;
-		for (supertype in module.knownTypeAt(type).supertypes)
-			if (extendsType(supertype, expected, module))
-				return true;
-		return false;
-	}
 
 	/** Each instruction body's bytes, encoded on every worker thread, or null where one thread writes them in turn. */
 	static function encodeBodies(functions:Array<WasmFunction>,
