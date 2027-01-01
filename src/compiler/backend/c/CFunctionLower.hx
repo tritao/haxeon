@@ -570,7 +570,7 @@ class CFunctionLower {
 	 */
 	function computeCachedArrays(arguments:Array<IrValueId>):Void
 		CFunctionAnalysis.computeCachedArrays(body, reachable, hasTry, arguments, types, module, usage, valueTypes,
-			arrayBounds, currentBlock, cachedArrays);
+			arrayBounds, currentBlock, cachedArrays, module.freshArrayReturns);
 
 	/** The blocks control reaches from the entry, through branches and traps: as for `HlLower`, the others are not written. */
 	inline function markReachable():Void

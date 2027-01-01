@@ -116,6 +116,7 @@ typedef CEmitState = {
 	final settled:CSettledNames;
 	final indexes:CNameIndexes;
 	final bootKeys:Map<String, String>;
+	final freshReturnKeys:Map<String, String>;
 	final functions:Map<String, CFunctionRecord>;
 	final groups:Map<String, CGroupRecord>;
 	final functionPaths:Array<String>;

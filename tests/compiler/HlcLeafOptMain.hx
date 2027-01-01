@@ -145,6 +145,52 @@ class Main {
 	}
 
 	static var kept:Null<Box> = null;
+	static var escapedTable:Array<Float> = [];
+
+	static function makeTable(n:Int):Array<Float> {
+		var out = new Array<Float>();
+		var i = 0;
+		while (i < n) {
+			out.push(i + 1.0);
+			i++;
+		}
+		return out;
+	}
+
+	static function useFreshTable(n:Int, grow:() -> Void):Float {
+		var table = makeTable(n);
+		var sum = 0.0;
+		var i = 0;
+		while (i < table.length) {
+			sum += table[i];
+			grow();
+			i++;
+		}
+		return sum;
+	}
+
+	static function makeEscapingTable(n:Int):Array<Float> {
+		var out = new Array<Float>();
+		var i = 0;
+		while (i < n) {
+			out.push(i + 1.0);
+			i++;
+		}
+		escapedTable = out;
+		return out;
+	}
+
+	static function useEscapingTable(n:Int, grow:() -> Void):Float {
+		var table = makeEscapingTable(n);
+		var sum = 0.0;
+		var i = 0;
+		while (i < table.length) {
+			sum += table[i];
+			grow();
+			i++;
+		}
+		return sum;
+	}
 
 	static function main():Int {
 		var arr = [1, 2, 3];
@@ -156,6 +202,12 @@ class Main {
 			})
 			+ arrayReadAfterMethodResize(arr, r)
 			+ pureArrayLoop([1.0, 4.0, 9.0]).toInt()
+			+ useFreshTable(3, () -> {
+				escapedTable.push(1.0);
+			}).toInt()
+			+ useEscapingTable(3, () -> {
+				escapedTable.push(2.0);
+			}).toInt()
 			+ coldAllocation(1) + twoAllocations(2) + loopAllocation(3);
 	}
 }
@@ -247,6 +299,12 @@ class Main {
 		var pureLoopFn = extractFunction(mainC, "pureArrayLoop");
 		expect(pureLoopFn.contains("ad0 = hl_aptr("),
 			'pureArrayLoop should hoist array data pointer:\n$pureLoopFn');
+		var freshFn = extractFunction(mainC, "useFreshTable");
+		expect(freshFn.contains("ad2 = hl_aptr(") && freshFn.contains("as2 = v2->size;"),
+			'useFreshTable should hoist fresh-returned array data/size across closure call:\n$freshFn');
+		var escapingFn = extractFunction(mainC, "useEscapingTable");
+		expect(!escapingFn.contains("ad2") && !escapingFn.contains("as2"),
+			'useEscapingTable must not hoist escaping-returned array across closure call:\n$escapingFn');
 	}
 
 	/** The thread info is fetched in the prologue only when two allocations or a loop can share it. */

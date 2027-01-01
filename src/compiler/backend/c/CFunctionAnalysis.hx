@@ -5,11 +5,14 @@ import compiler.backend.hl.HlType;
 import compiler.backend.hl.lower.HlArrayBounds;
 import compiler.backend.hl.lower.HlLoweringDecisions.ValueArrayAccessSymbols;
 import compiler.backend.hl.lower.HlScalarValueLocals;
+import compiler.core.Symbol.SymbolMap;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyGraph;
+import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 
@@ -144,6 +147,128 @@ class CFunctionAnalysis {
 	}
 
 	/**
+	 * Computes the interprocedural set of functions proven to return a fresh, non-escaping `varray` on every
+	 * reachable return path.
+	 *
+	 * A function `F` qualifies iff:
+	 * 1. `F.result` is `IrType.Array(_)`.
+	 * 2. `F` has at least one `Return(v)` in a reachable block, and every reachable `Return(v)` returns a value
+	 *    defined by a direct call to `__array_alloc_*` (`IrSymbol.FLAG_ALLOCATES_ARRAY`) or to another proven
+	 *    fresh-array-returning function.
+	 * 3. Every returned value `v` does not escape inside `F`: every use of `v` in a reachable block is strictly
+	 *    `Return(v)`, operand 0 of `ArrayGet`/`ArraySet`/`ArraySize`, operand 0 of a non-escaping in-place array
+	 *    call (`__array_push_*`, `__array_pop_*`, `__array_resize_*`, `__array_reverse_*`), or operand 0 of an
+	 *    unused `$receiver:check` call (`IrSymbol.FLAG_RECEIVER_CHECK`). In particular, `v` is never stored into a
+	 *    field, another array element, a global, a closure, cast/boxed, merged through a `Phi`, or passed to any
+	 *    other call.
+	 *
+	 * Iterates up to 4 passes to propagate through shallow helper wrappers without risking cycles.
+	 */
+	public static function computeFreshArrayReturns(functions:Array<IrFunction>,
+			bodies:Array<IrBody>):SymbolMap<Bool> {
+		var result:SymbolMap<Bool> = new SymbolMap();
+		var reachable:Array<Bool> = [];
+		var candidateCount = 0;
+		for (fn in functions)
+			if (fn.result.match(Array(_)))
+				candidateCount++;
+		if (candidateCount == 0)
+			return result;
+		for (_ in 0...4) {
+			var changed = false;
+			for (index in 0...functions.length) {
+				var fn = functions[index];
+				if (!fn.result.match(Array(_)))
+					continue;
+				var id = fn.symbol.symbolId();
+				if (result.exists(id))
+					continue;
+				if (returnsFreshArray(bodies[index], result, reachable)) {
+					result.set(id, true);
+					changed = true;
+				}
+			}
+			if (!changed)
+				break;
+		}
+		return result;
+	}
+
+	static function returnsFreshArray(body:IrBody, knownFresh:SymbolMap<Bool>, reachable:Array<Bool>):Bool {
+		markReachable(body, reachable);
+		var freshValues:Map<Int, Bool> = [];
+		var hasReceiverCheck = false;
+		eachReachableRow(body, reachable, (_, row) -> {
+			if (body.opcode(row) != IrOpcode.Call)
+				return;
+			var sym = body.symbol(row);
+			if ((sym.flags & IrSymbol.FLAG_RECEIVER_CHECK) != 0)
+				hasReceiverCheck = true;
+			var outVal = body.output(row);
+			if (!outVal.exists())
+				return;
+			if ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0 || knownFresh.exists(sym.symbolId()))
+				freshValues.set(outVal, true);
+		});
+		var uses:Array<Int> = [];
+		if (hasReceiverCheck)
+			countUses(body, uses);
+		var hasReturn = false;
+		var allReturnsFresh = true;
+		var escaped:Map<Int, Bool> = [];
+		var returned:Array<Int> = [];
+		eachReachableRow(body, reachable, (_, row) -> {
+			var op = body.opcode(row);
+			var count = body.operandCount(row);
+			if (op == IrOpcode.Return) {
+				hasReturn = true;
+				if (count != 1) {
+					allReturnsFresh = false;
+					return;
+				}
+				var retVal = body.operand(row, 0);
+				if (!freshValues.exists(retVal))
+					allReturnsFresh = false;
+				else
+					returned.push(retVal);
+				return;
+			}
+			for (i in 0...count) {
+				var operand = body.operand(row, i);
+				if (!freshValues.exists(operand))
+					continue;
+				if (i == 0 && isNonEscapingArrayUse(body, row, uses))
+					continue;
+				escaped.set(operand, true);
+			}
+		});
+		if (!hasReturn || !allReturnsFresh)
+			return false;
+		for (retVal in returned)
+			if (escaped.exists(retVal))
+				return false;
+		return true;
+	}
+
+	static function isNonEscapingArrayUse(body:IrBody, row:Int, uses:Array<Int>):Bool {
+		var op = body.opcode(row);
+		if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.ArraySize)
+			return true;
+		if (op == IrOpcode.Call) {
+			var sym = body.symbol(row);
+			if ((sym.flags & IrSymbol.FLAG_RECEIVER_CHECK) != 0) {
+				var out = body.output(row);
+				return !out.exists() || (out < uses.length && uses[out] == 0);
+			}
+			var name = sym.name;
+			if (name.startsWith("__array_push_") || name.startsWith("__array_pop_")
+				|| name.startsWith("__array_resize_") || name.startsWith("__array_reverse_"))
+				return true;
+		}
+		return false;
+	}
+
+	/**
 	 * Finds `varray` values whose `data` pointer and `size` cannot change after definition.
 	 * Skips functions with `BeginTry` to avoid `volatile`/`setjmp` interactions.
 	 *
@@ -156,7 +281,8 @@ class CFunctionAnalysis {
 	public static function computeCachedArrays(body:IrBody, reachable:Array<Bool>, hasTry:Bool,
 			arguments:Array<IrValueId>, types:CTypes, module:CModule, usage:HlcUsage, valueTypes:Array<Int>,
 			arrayBounds:HlArrayBounds, currentBlock:Int,
-			cachedArrays:Map<Int, {elemType:String, needData:Bool, needSize:Bool}>):Void {
+			cachedArrays:Map<Int, {elemType:String, needData:Bool, needSize:Bool}>,
+			?freshArrayReturns:SymbolMap<Bool>):Void {
 		cachedArrays.clear();
 		if (hasTry)
 			return;
@@ -175,10 +301,13 @@ class CFunctionAnalysis {
 				pureCallsOnly = false;
 			if (op == IrOpcode.Call) {
 				var outVal = body.output(row);
-				if (outVal.exists() && types.kind(valueType(module, body, valueTypes, outVal)) == HlType.Array
-					&& body.symbol(row).name.startsWith("__array_alloc_")) {
-					freshAlloc.set(outVal, true);
-					candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
+				if (outVal.exists() && types.kind(valueType(module, body, valueTypes, outVal)) == HlType.Array) {
+					var sym = body.symbol(row);
+					if ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0
+						|| (freshArrayReturns != null && freshArrayReturns.exists(sym.symbolId()))) {
+						freshAlloc.set(outVal, true);
+						candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
+					}
 				}
 			}
 			var outVal = body.output(row);

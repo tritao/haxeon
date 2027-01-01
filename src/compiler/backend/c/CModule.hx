@@ -200,6 +200,12 @@ class CModule {
 	/** The statics that hold one constant for every read (`CBootConstants`), by global name; set before any function is lowered. */
 	var bootConstants:Map<String, CBootConstants.CBootConstant> = [];
 
+	/** Functions proven to return a fresh, non-escaping array (`CFunctionAnalysis.computeFreshArrayReturns`). */
+	var freshArrayReturns:SymbolMap<Bool> = new SymbolMap();
+
+	public inline function returnsFreshArray(id:SymbolId):Bool
+		return freshArrayReturns.exists(id);
+
 	public function bootConstant(name:String):Null<CBootConstants.CBootConstant>
 		return bootConstants.get(name);
 
@@ -714,6 +720,7 @@ class CModule {
 		functions.sort((a, b) -> (slots.get(a.symbol.symbolId()) ?? 0) - (slots.get(b.symbol.symbolId()) ?? 0));
 		var bodies = [for (fn in functions) fn.encodedBody()], functionSlots = [for (fn in functions) slotOf(fn.name)];
 		bootConstants = CBootConstants.of(program, bodies);
+		freshArrayReturns = CFunctionAnalysis.computeFreshArrayReturns(functions, bodies);
 		var declarationBytes = unitCache == null
 			? null : CanonicalIrCodec.encodeWalkTables(program.natives, program.cNatives, program.objects,
 			program.interfaces, program.enums, program.staticFields);
@@ -735,12 +742,16 @@ class CModule {
 			? null : new CUnitCache(this, declarationBytes,
 			previous != null && previous.settled == settled ? previous.indexes : null);
 		var bootKeys:Map<String, String> = [for (name => value in bootConstants) name => CBootConstants.key(value)];
+		var freshReturnKeys:Map<String, String> = [
+			for (fn in functions) if (freshArrayReturns.exists(fn.symbol.symbolId())) fn.name => "1"
+		];
 		var slotsSame = previous != null && CEmitTables.sameSlots(previous.slots, slotTables);
 		var globals = previous == null || globalSymbols == null
 			? null : CModuleReuse.movedGlobals(this, previous, globalSymbols);
 		var fingerprintsKept = previous != null && cache != null && globals != null && slotsSame
 			&& CUnitCache.sameFingerprint(previous.environment, cache.environment())
-			&& CModuleReuse.sameMap(previous.bootKeys, bootKeys);
+			&& CModuleReuse.sameMap(previous.bootKeys, bootKeys)
+			&& CModuleReuse.sameMap(previous.freshReturnKeys, freshReturnKeys);
 		var inputs:HlcEmitInputs = {
 			functions: functions,
 			bodies: bodies,
@@ -847,6 +858,7 @@ class CModule {
 					settled: settled,
 					indexes: cache.indexes,
 					bootKeys: bootKeys,
+					freshReturnKeys: freshReturnKeys,
 					functions: [for (index in 0...functions.length) functions[index].name => records[index]],
 					groups: nextGroups,
 					functionPaths: functionPaths,

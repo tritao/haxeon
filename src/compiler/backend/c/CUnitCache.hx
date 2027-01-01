@@ -38,7 +38,7 @@ typedef HlcCachedUnit = {
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
 class CUnitCache {
-	public static inline final FORMAT = "hlc-unit-v8";
+	public static inline final FORMAT = "hlc-unit-v9";
 
 	final module:CModule;
 	var envFirst = 0;
@@ -219,9 +219,12 @@ class CUnitCache {
 							}
 						}
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-						var targetSlot = module.slots.get(body.symbol(row).symbolId());
+						var symId = body.symbol(row).symbolId();
+						var targetSlot = module.slots.get(symId);
 						if (targetSlot != null)
 							digestSlotRef(targetSlot, d);
+						if (body.opcode(row) == IrOpcode.Call)
+							d.int(module.returnsFreshArray(symId) ? 1 : 0);
 					default:
 				}
 				row = body.nextRow(row);
