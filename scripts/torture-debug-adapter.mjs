@@ -657,6 +657,51 @@ class Reload {
 }
 `;
 
+// Three revisions of a file whose functions a patch moves without changing them. Each marked line names a function:
+// `above` stays where it is in the second and moves up in the third, `stable` moves down and back, and `changed` is patched
+// by the second and only moved by the third.
+const SHIFT_FIRST = `function value():Int {
+	return above(20) + changed() + stable(5);
+}
+
+function above(x:Int):Int {
+	return x; // @above
+}
+
+function changed():Int {
+	return 1; // @changed
+}
+
+function stable(x:Int):Int {
+	var doubled = x * 2;
+	return doubled; // @stable
+}
+`;
+const SHIFT_SECOND = SHIFT_FIRST.replace("return 1;", "return 2;").replace("function stable", "// one\n// two\n// three\nfunction stable");
+const SHIFT_THIRD = SHIFT_FIRST.replace("return 1;", "return 2;")
+	.replace("return above(20)", "return 100 + above(20)")
+	.replace("function changed", "// one\n// two\nfunction changed")
+	// Two blank lines go with the two added, so \`stable\` is back on the line it was loaded at.
+	.replace("}\n\nfunction above", "}\nfunction above")
+	.replace("}\n\nfunction stable", "}\nfunction stable");
+
+const SHIFT_SOURCE = RELOAD_SOURCE.replace("class Reload {", "class Shift {")
+	.replace(/\t\tvar before = [\s\S]*println\('\$before -> \$after'\); \/\/ @end\n/, `\t\tvar results = [loaded.callInt(function_)];
+\t\tvar revision = initial.revision;
+\t\tfor (round in 0...2) {
+\t\t\tcompiler.update("Value.hx", HostFiles.readText(path));
+\t\t\tvar changed = compiler.compile("Main");
+\t\t\tloaded.apply(new Patch(revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes,
+\t\t\t\tchanged.changedFunctions)).unwrap();
+\t\t\trevision = changed.revision;
+\t\t\tcheckpoint("patched"); // @patched
+\t\t\tresults.push(loaded.callInt(function_));
+\t\t}
+\t\tloaded.dispose();
+\t\tLoadedModule.retryRetirements();
+\t\tprintln(results.join(" -> "));
+`);
+
 // ----------------------------------------------------------------------------------------------------------------- sections
 
 /** Breakpoints set, replaced and cleared over and over, before running and at stops: only those in force are hit. */
@@ -1097,6 +1142,42 @@ async function hotReload({ root, reloadProbe: p }) {
 	return "edited while stopped, patched on resume; renamed and added locals, and an added function's, read in the new code";
 }
 
+/** Functions a reload moves without changing are where the file has them: breakpoints, stack frames and locals. */
+async function hotReloadShift({ root, shiftProbe: p }) {
+	const value = path.join(p.directory, "src", "Value.hx");
+	const lineIn = (source, mark) => source.split("\n").findIndex((line) => line.includes(`// @${mark}`)) + 1;
+	fs.writeFileSync(value, SHIFT_FIRST);
+	const adapter = new Adapter(root);
+	await adapter.launch(p.directory, [path.join(REPO_ROOT, "stdlib"), value]);
+	await adapter.breakpoints(p.file, [p.lines.loaded, p.lines.patched]);
+	await adapter.ok("configurationDone", {});
+	let { threadId } = await adapter.stop({ file: p.name, line: p.lines.loaded });
+	fs.writeFileSync(value, SHIFT_SECOND);
+	for (const [revision, source] of [[2, SHIFT_SECOND], [3, SHIFT_THIRD]]) {
+		await adapter.ok("continue", { threadId });
+		({ threadId } = await adapter.stop({ file: p.name, line: p.lines.patched }));
+		// \`value\` calls them in this order.
+		const marks = ["above", "changed", "stable"];
+		await adapter.breakpoints(value, marks.map((mark) => lineIn(source, mark)));
+		for (const mark of marks) {
+			await adapter.ok("continue", { threadId });
+			let frame;
+			({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: lineIn(source, mark), name: mark }));
+			check(frame.source.presentationHint !== "deemphasize", `${mark} at revision ${revision} is stale: ${JSON.stringify(frame)}`);
+			if (mark === "stable") equal(await adapter.locals(frame), { x: "5", doubled: "10" }, `locals at revision ${revision}`);
+		}
+		await adapter.breakpoints(value, []);
+		if (revision === 2) fs.writeFileSync(value, SHIFT_THIRD);
+	}
+	await adapter.ok("continue", { threadId });
+	await adapter.event("terminated");
+	equal((await adapter.event("exited")).body.exitCode, 0, `exit code\n${adapter.output()}`);
+	check(adapter.output().includes("31 -> 32 -> 132"), `Program output: ${adapter.output()}`);
+	adapter.sampleRss();
+	await adapter.close({ projects: [p.directory] });
+	return "unchanged functions a patch moved, back and forth, and one patched before: breakpoints, frames and locals follow";
+}
+
 /** A session stopped at a breakpoint of the spinning program. */
 async function stoppedSession(root, p) {
 	const adapter = new Adapter(root);
@@ -1284,6 +1365,7 @@ const SECTIONS = [
 	["evaluate", "Adversarial evaluate and requests", evaluate],
 	["threads", "Multi-thread contention", threads],
 	["hotReload", "Hot reload while stopped", hotReload],
+	["hotReloadShift", "Functions a reload moves", hotReloadShift],
 	["targetKill", "Killed program", targetKill],
 	["clientGone", "Vanished client", clientGone],
 	["adapterKill", "Killed adapter", adapterKill],
@@ -1303,6 +1385,7 @@ async function main() {
 			threadsProbe: probe(root, "Threads", THREADS_SOURCE),
 			// The probe builds the compiler, whose sources are built as the compiler's own build does.
 			reloadProbe: probe(root, "Reload", RELOAD_SOURCE, { sourceRoots: ["src", path.join(REPO_ROOT, "src")], nullSafety: "off" }),
+			shiftProbe: probe(root, "Shift", SHIFT_SOURCE, { sourceRoots: ["src", path.join(REPO_ROOT, "src")], nullSafety: "off" }),
 		};
 		const selected = SECTIONS.filter(([key]) => !options.only || options.only.includes(key));
 		check(selected.length > 0, `No section named ${options.only}; there are ${SECTIONS.map(([key]) => key)}`);

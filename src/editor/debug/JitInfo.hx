@@ -111,7 +111,7 @@ class JitInfo {
 			return false;
 		var version = input.readUInt8() - "0".code;
 		protocolVersion = version;
-		if (version <= 0 || version > 4)
+		if (version <= 0 || version > 5)
 			return false;
 		flags = input.readInt32();
 		is64 = hasFlag(Is64);
@@ -171,7 +171,10 @@ class JitInfo {
 		return true;
 	}
 
-	/** The types and debug files hot reloads added to the module, which HLD4 sends before its functions. **/
+	/**
+		The types and debug files hot reloads added to the module, which HLD4 sends before its functions, and from HLD5 the
+		functions they moved to other lines.
+	 **/
 	function readAddedTables(targetModule:Module):Bool {
 		if (protocolVersion < 4) return true;
 		skipRecordLength();
@@ -181,7 +184,25 @@ class JitInfo {
 		var loadedFiles = input.readInt32(), fileCount = input.readInt32();
 		if (fileCount < 0) return false;
 		var files = [for (_ in 0...fileCount) readText()];
-		return targetModule.addPatchedTypes(loadedTypes, types) && targetModule.addPatchedFiles(loadedFiles, files);
+		if (!targetModule.addPatchedTypes(loadedTypes, types) || !targetModule.addPatchedFiles(loadedFiles, files))
+			return false;
+		if (protocolVersion < 5) return true;
+		var movedCount = input.readInt32();
+		if (movedCount < 0) return false;
+		var moved:Array<Module.MovedFunction> = [];
+		for (_ in 0...movedCount) {
+			var ifun = input.readInt32(), nops = input.readInt32();
+			if (nops < 0) return false;
+			var debug = [];
+			for (_ in 0...nops) {
+				var file = input.readInt32(), line = input.readInt32();
+				if (file < 0 || file >= targetModule.code.debugFiles.length) return false;
+				debug.push(file);
+				debug.push(line);
+			}
+			moved.push({ifun: ifun, debug: debug});
+		}
+		return targetModule.moveFunctions(moved);
 	}
 
 	/**
@@ -349,11 +370,6 @@ class JitInfo {
 			if (!readAddedTables(targetModule) || !readRefreshBase(targetModule, next)
 				|| !readPatchRegions(next, targetModule)) return false;
 			parsed.push(next);
-			if (next.codeRanges.length > 0) {
-				next.codeStart = next.codeRanges[0].start;
-				next.codeEnd = next.codeRanges[0].end;
-				for (range in next.codeRanges) if (range.end.isAbove(next.codeEnd)) next.codeEnd = range.end;
-			}
 		}
 		for (next in parsed) replaceModule(next);
 		return true;

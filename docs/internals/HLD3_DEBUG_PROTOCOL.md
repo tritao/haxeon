@@ -1,9 +1,9 @@
 # HLD3 patch mapping extension
 
-HLD3 extends HashLink's HLD2 debugger handshake. The runtime sends its fourth
-revision, with the handshake marker `HLD4` and what a patch changed of the
-module's code (below); the debug adapter still reads `HLD3`, which is the same
-without it. It is the only protocol the runtime speaks: the debugger keeps its connection to hear of modules loaded,
+HLD3 extends HashLink's HLD2 debugger handshake. The runtime sends its fifth
+revision, with the handshake marker `HLD5`, what a patch changed of the module's
+code (HLD4) and the lines it moved (HLD5), both below; the debug adapter still
+reads `HLD3` and `HLD4`, which are the same without them. It is the only protocol the runtime speaks: the debugger keeps its connection to hear of modules loaded,
 patched and retired, and the runtime waits for each acknowledgement, so a
 debugger that only spoke HLD2 would leave it waiting.
 
@@ -22,7 +22,11 @@ module's ordinary function records it appends:
   parent type or -1 and fields, each a name and a type index; for a virtual its
   fields; for a reference, null or packed type its parameter; for an abstract its
   name); then the number of debug files loaded and added, and each added path.
-  A text is its `Int32` byte length and UTF-8 bytes;
+  A text is its `Int32` byte length and UTF-8 bytes.
+  (HLD5) The record then lists the functions, still run as loaded, that patches
+  moved to other lines without changing their code: their number, then for each
+  its function index, its opcode count and each opcode's debug file and line. A
+  function moved before and no longer listed is back at its loaded lines;
 - the base JIT pointer, byte size, function count, and function records. MAP3
   records add the stable function ID before the existing HLD2 function data;
 - the number of patch JIT regions as an `Int32`;

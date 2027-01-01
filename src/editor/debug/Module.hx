@@ -64,6 +64,12 @@ typedef PatchedFunction = {
 	final assignNames:Array<String>;
 }
 
+/** A function a hot reload moved to other lines without changing its code: by opcode, a debug file and line. **/
+typedef MovedFunction = {
+	final ifun:Int;
+	final debug:Array<Int>;
+}
+
 /** A type a hot reload added, by the indices of the types it names. **/
 enum PatchedType {
 	PFunction(args:Array<Int>, result:Int, method:Bool);
@@ -97,7 +103,13 @@ class Module {
 	// would make quadratic to load.
 	final identityOfFunction:Map<Int, FunctionIdentity> = [];
 	final functionOfStableId:Map<Int, Int> = [];
+	/** By function, as its code was compiled: `spanAt` gives where hot reloads have put them since. **/
 	final opcodeSourceSpans:Map<Int, Map<Int, OpcodeSourceSpan>> = [];
+	/** The lines, as its `debug`, the code of a function a hot reload moved was compiled at. **/
+	final compiledLines:Map<Int, Array<Int>> = [];
+	/** The hashes of the compiled sources, and by path that of the last one a hot reload brought. **/
+	final knownHashes:Map<Int, Bool> = [];
+	final publishedHashes:Map<String, Int> = [];
 	final sourceSnapshots:Map<Int, std.bytes.Bytes> = [];
 	/** By the index the bytecode gives a function: its place in `code.functions`, natives after them. **/
 	public final functionsIndexes:Map<Int, Int> = [];
@@ -193,6 +205,10 @@ class Module {
 		var mappings:Map<Int, OpcodeSourceSpan> = [];
 		for (opcode in 0...spans.length) {
 			var span = spans[opcode];
+			if (span.sourceHash != 0 && !knownHashes.exists(span.sourceHash)) {
+				knownHashes.set(span.sourceHash, true);
+				publishedHashes.set(span.file, span.sourceHash);
+			}
 			mappings.set(opcode, {
 				sourcePath: span.file,
 				line: span.line,
@@ -206,6 +222,31 @@ class Module {
 			});
 		}
 		opcodeSourceSpans.set(ifun, mappings);
+	}
+
+	/**
+		The source of the opcode as the program now has it. A function a hot reload left as it was is as the last source of its
+		file it brought says, at the lines it moved to.
+	 **/
+	function spanAt(ifun:Int, opcode:Int):Null<OpcodeSourceSpan> {
+		var mappings = opcodeSourceSpans.get(ifun), span = mappings == null ? null : mappings.get(opcode);
+		if (span == null) return null;
+		var compiled = compiledLines.get(ifun), line = (opcode << 1) + 1;
+		var moved = compiled == null ? 0 : code.functions[ifun].debug[line] - compiled[line];
+		// With no new source of a moved function's file, there is none to compare the file with.
+		var hash = publishedHashes.get(span.sourcePath) ?? (moved == 0 ? span.sourceHash : 0);
+		if (moved == 0 && hash == span.sourceHash) return span;
+		return {
+			sourcePath: span.sourcePath,
+			start: span.start,
+			end: span.end,
+			line: span.line + moved,
+			column: span.column,
+			endLine: span.endLine + moved,
+			endColumn: span.endColumn,
+			sourceHash: hash,
+			flags: span.flags
+		};
 	}
 
 	public function addSourceSnapshot(sourceHash:Int, content:std.bytes.Bytes):Bool {
@@ -408,11 +449,17 @@ class Module {
 		var ifun = patched.ifun;
 		if (ifun < 0 || ifun > code.functions.length) return false;
 		var added = ifun == code.functions.length;
+		var movedOnly = false;
 		if (!added) {
 			var start = patchedStarts.get(ifun), current = code.functions[ifun];
-			if (start != null && start == patched.codeStart && sameLines(current.debug, patched.code.debug))
-				return true;
+			if (start != null && start == patched.codeStart) {
+				if (sameLines(current.debug, patched.code.debug))
+					return true;
+				movedOnly = true;
+				if (!compiledLines.exists(ifun)) compiledLines.set(ifun, current.debug);
+			}
 		}
+		if (!movedOnly) compiledLines.remove(ifun);
 		var fn = patched.code;
 		for (i in 0...fn.assigns.length)
 			fn.assigns[i].varName = internString(patched.assignNames[i]);
@@ -442,12 +489,51 @@ class Module {
 			}
 		} else {
 			code.functions[ifun] = fn;
-			for (functions in functionsByFile)
-				for (entry in functions.copy())
-					if (entry.ifun == ifun) functions.remove(entry);
+			unindexFunction(ifun);
 		}
 		indexFunction(ifun);
 		return true;
+	}
+
+	/**
+		Takes the lines the program now has the functions at that hot reloads moved without changing them. One moved before and
+		not listed is back where it was compiled. False when a function or its opcode count is not the module's.
+	 **/
+	public function moveFunctions(moved:Array<MovedFunction>):Bool {
+		var listed = [for (entry in moved) entry.ifun => true];
+		for (ifun => compiled in compiledLines)
+			if (!patchedStarts.exists(ifun) && !listed.exists(ifun))
+				moved.push({ifun: ifun, debug: compiled});
+		for (entry in moved) {
+			var ifun = entry.ifun, loaded = loadedFunction(ifun);
+			if (loaded == null || entry.debug.length != loaded.debug.length) return false;
+			var current = code.functions[ifun];
+			// a patched function comes with its code, lines included
+			if (patchedStarts.exists(ifun) || sameLines(current.debug, entry.debug)) continue;
+			code.functions[ifun] = {
+				t: loaded.t,
+				findex: loaded.findex,
+				regs: loaded.regs,
+				ops: loaded.ops,
+				debug: entry.debug,
+				assigns: loaded.assigns
+			};
+			if (sameLines(loaded.debug, entry.debug))
+				compiledLines.remove(ifun);
+			else
+				compiledLines.set(ifun, loaded.debug);
+			unindexFunction(ifun);
+			indexFunction(ifun);
+			patchCount++;
+		}
+		return true;
+	}
+
+	/** Takes the function out of the files' lists, to be indexed again. **/
+	function unindexFunction(ifun:Int):Void {
+		for (functions in functionsByFile)
+			for (entry in functions.copy())
+				if (entry.ifun == ifun) functions.remove(entry);
 	}
 
 	static function sameLines(a:Array<Int>, b:Array<Int>):Bool {
@@ -576,6 +662,7 @@ class Module {
 					endColumn = readUnsignedIndex(input),
 					sourceHash = input.readInt32(),
 					flags = readUnsignedIndex(input);
+				knownHashes.set(sourceHash, true);
 				var validRange = start == -1 && end == -1 || start >= 0 && end >= start;
 				if (opcode >= code.functions[ifun].ops.length || file >= files.length || mappings.exists(opcode)
 					|| line < 1 || column < 1 || endLine < line || endColumn < 1
@@ -926,9 +1013,8 @@ class Module {
 	}
 
 	function sameBreakpointSpan(ifun:Int, first:Int, other:Int):Bool {
-		var mappings = opcodeSourceSpans.get(ifun);
-		if (mappings == null) return true;
-		var a = mappings.get(first), b = mappings.get(other);
+		if (!opcodeSourceSpans.exists(ifun)) return true;
+		var a = spanAt(ifun, first), b = spanAt(ifun, other);
 		if (a == null) return b == null;
 		return b != null && a.sourcePath == b.sourcePath && a.start == b.start && a.end == b.end
 			&& a.line == b.line && a.column == b.column && a.endLine == b.endLine && a.endColumn == b.endColumn;
@@ -973,7 +1059,7 @@ class Module {
 	}
 
 	function sourceSpanRank(ifun:Int, opcode:Int, line:Int, column:Int):Int {
-		var mappings = opcodeSourceSpans.get(ifun), span = mappings == null ? null : mappings.get(opcode);
+		var span = spanAt(ifun, opcode);
 		if (span == null) return 0x70000000;
 		var generated = (span.flags & 1) == 0 ? 0 : 0x10000000;
 		if (line < span.line || line > span.endLine) return generated + 0x08000000;
@@ -995,7 +1081,7 @@ class Module {
 		var at = fpos < 0 ? 0 : fpos;
 		var fid = f.debug[at << 1];
 		var fline = f.debug[(at << 1) + 1];
-		var spans = opcodeSourceSpans.get(fidx), span = spans == null ? null : spans.get(fpos);
+		var span = spanAt(fidx, fpos);
 		return span == null ? {
 			file: code.debugFiles[fid],
 			line: fline,

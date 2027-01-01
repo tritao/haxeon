@@ -72,7 +72,7 @@ class ModuleMappings:
 def skip_record(reader: Reader, what: str) -> None:
     size = reader.i32()
     if size <= 0:
-        raise ProtocolError(f"invalid HLD4 {what}")
+        raise ProtocolError(f"invalid HLD5 {what}")
     reader.read(size)
 
 
@@ -157,7 +157,7 @@ def read_patch_regions(reader: Reader, pointer_size: int) -> ModuleMappings:
 
 
 def read_handshake(reader: Reader) -> tuple[int, list[ModuleMappings]]:
-    reader.expect(b"HLD4", "the debugger handshake")
+    reader.expect(b"HLD5", "the debugger handshake")
     flags = reader.i32()
     pointer_size = 8 if flags & 1 else 4
     _hl_version = reader.i32()
