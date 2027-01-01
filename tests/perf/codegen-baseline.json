@@ -39,7 +39,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in numeric; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_numeric_hl_call_ops": {
-			"value": 53,
+			"value": 48,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in numeric; guards inlining and devirtualization."
 		},
@@ -181,7 +181,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in dispatch; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_dispatch_hl_call_ops": {
-			"value": 59,
+			"value": 55,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in dispatch; guards inlining and devirtualization."
 		},
@@ -252,7 +252,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in closures; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_closures_hl_call_ops": {
-			"value": 45,
+			"value": 41,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in closures; guards inlining and devirtualization."
 		},
@@ -325,7 +325,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in collections; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_collections_hl_call_ops": {
-			"value": 116,
+			"value": 107,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in collections; guards inlining and devirtualization."
 		},
@@ -361,7 +361,7 @@
 			"why": "Median local HashLink JIT runtime in ms for collections (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_total_hl_bytes": {
-			"value": 56943,
+			"value": 55665,
 			"tolerance": 0.02,
 			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard)."
 		},

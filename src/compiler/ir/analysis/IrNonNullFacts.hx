@@ -100,7 +100,7 @@ class IrNonNullFacts {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (checkedRow(body, row).exists() || isStringEqualCall(body, row)) {
+				if (checkedRow(body, row).exists() || isNonThrowingNullChecked(body, row)) {
 					any = true;
 					break;
 				}
@@ -114,9 +114,12 @@ class IrNonNullFacts {
 		return scratch.provenRows;
 	}
 
-	static inline function isStringEqualCall(body:IrBody, row:Int):Bool
-		return body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2
-			&& (body.symbol(row).flags & IrSymbol.FLAG_STRING_EQUAL) != 0;
+	static inline function isNonThrowingNullChecked(body:IrBody, row:Int):Bool {
+		var op = body.opcode(row);
+		return op == IrOpcode.StringLength || op == IrOpcode.StringByteAt
+			|| (op == IrOpcode.Call && body.operandCount(row) == 2
+			&& (body.symbol(row).flags & IrSymbol.FLAG_STRING_EQUAL) != 0);
+	}
 
 	/** Safe casts whose input is already non-null. Observing a cast does not establish a fact for later rows. */
 	public static function provenCastInputs(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch):IrValueMarks {
@@ -256,17 +259,22 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			: IrNonNullFacts.checkedRow(body, row);
 
 	/**
-	 * Whether `row`'s null checks are proven redundant under `facts`: its checked receiver (or cast input), or for a
-	 * `__string_equal` call, both string operands. Unlike `checkedRow`, `__string_equal` never establishes non-nullness
-	 * in `transfer` because it accepts null operands without throwing.
+	 * Whether `row`'s null checks are proven redundant under `facts`: its checked receiver (or cast input), a
+	 * `StringLength`/`StringByteAt` string operand, or for a `__string_equal` call, both string operands. Unlike
+	 * `checkedRow`, these never establish non-nullness in `transfer` because they accept null operands without throwing.
 	 */
 	inline function rowProven(row:Int, casts:Bool, facts:Array<Int>, hasStringEqual:Bool):Bool {
 		var checked = query(row, casts);
 		if (checked.exists())
 			return has(facts, checked);
-		if (!casts && hasStringEqual && body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2
-			&& (body.symbol(row).flags & IrSymbol.FLAG_STRING_EQUAL) != 0)
-			return has(facts, body.operand(row, 0)) && has(facts, body.operand(row, 1));
+		if (!casts) {
+			var op = body.opcode(row);
+			if (op == IrOpcode.StringLength || op == IrOpcode.StringByteAt)
+				return has(facts, body.operand(row, 0));
+			if (hasStringEqual && op == IrOpcode.Call && body.operandCount(row) == 2
+				&& (body.symbol(row).flags & IrSymbol.FLAG_STRING_EQUAL) != 0)
+				return has(facts, body.operand(row, 0)) && has(facts, body.operand(row, 1));
+		}
 		return false;
 	}
 
