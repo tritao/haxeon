@@ -97,7 +97,7 @@ class WasmGcDynamicArrays {
 		var acceptsRefIndex = needsAcceptsRef ? reserveShared(module, plan, functions, ACCEPTS_REF, [Dyn, TypeRef],
 			Bool) : -1;
 		var retypeRefIndex = needsRetypeRef ? reserveShared(module, plan, functions, RETYPE_REF, [Array(Dyn), TypeRef],
-			Void) : -1;
+			Array(Dyn)) : -1;
 		// Only non-anyref storage (primitives and ManagedBytes) needs per-element retype functions; all reference
 		// element types share `anyref` storage and validate/retype in place via `__haxeon_array_retype_ref`.
 		for (element in elements) {
@@ -105,16 +105,11 @@ class WasmGcDynamicArrays {
 			if (id == plan.runtimeTypeIds.id(Dyn) || (!checksCasts && !adopted.exists(id)))
 				continue;
 			if (!plan.usesSharedAnyStorage(element))
-				shared(retypeName(element, plan), [Array(Dyn), TypeRef], helper -> {
-					helper.retypeTo(element, 0, 1);
-					-1;
-				}, Void);
+				shared(retypeName(element, plan), [Array(Dyn), TypeRef], helper -> helper.retypeTo(element, 0, 1),
+					Array(Dyn));
 			if (adopted.exists(id)) {
 				shared(adoptableName(element, plan), [Array(Dyn)], helper -> helper.adoptableAs(element, 0), Bool);
-				shared(adoptName(element, plan), [Array(Dyn)], helper -> {
-					helper.adoptAs(element, 0);
-					-1;
-				}, Void);
+				shared(adoptName(element, plan), [Array(Dyn)], helper -> helper.adoptAs(element, 0), Array(Dyn));
 			}
 		}
 		if (acceptsRefIndex >= 0)
@@ -122,10 +117,7 @@ class WasmGcDynamicArrays {
 				[Dyn, TypeRef], helper -> helper.acceptsRef(0, 1), Bool);
 		if (retypeRefIndex >= 0)
 			defineShared(module, plan, program, representation, functions, retypeRefIndex, RETYPE_REF,
-				[Array(Dyn), TypeRef], helper -> {
-					helper.retypeRef(0, 1);
-					-1;
-				}, Void);
+				[Array(Dyn), TypeRef], helper -> helper.retypeRef(0, 1), Array(Dyn));
 		for (native in operations)
 			functions.set(native.name, new WasmGcDynamicArrays(module, plan, program, representation,
 				native.arguments.length, functions).emit(module, native));
@@ -250,16 +242,21 @@ class WasmGcDynamicArrays {
 	}
 
 	/** Gives `array`, which `adoptableAs` accepted for `element`, that element type if its storage is dynamic. */
-	function adoptAs(element:IrType, array:Int):Void {
-		var current = elementType(array),
+	function adoptAs(element:IrType, array:Int):Int {
+		push(WasmGcValueArrays.resolveForward(plan, array));
+		var result = allocateLocal(plan.valueType(Array(Dyn))),
+			current = elementType(array),
 			retypeFn = plan.usesSharedAnyStorage(element) ? RETYPE_REF : retypeName(element, plan);
+		push([LocalGet(array), LocalSet(result)]);
 		push([LocalGet(current), I32Const(typeId(Dyn)), I32Eq, If(null)]);
 		push([
 			LocalGet(array),
 			I32Const(typeId(element)),
 			Call(WasmModuleSupport.requiredFunctionIndex(functions, retypeFn)),
+			LocalSet(result),
 			End
 		]);
+		return result;
 	}
 
 	/** Nominal scalar enums always use lane bridges, never the ordinary primitive boxing arms. */
@@ -294,11 +291,15 @@ class WasmGcDynamicArrays {
 	}
 
 	function emit(module:WasmModule, native:IrNative):Int {
+		var onlyAnyWrapper = native.name == "__array_alloc_typed_ref"
+			&& plan.arrayAnyWrapperTypeIndex >= 0
+			&& !elements.any(e -> !plan.usesSharedAnyStorage(e));
 		var result = (switch (native.result) {
 			case Void: true;
 			default: false;
-		}) ? -1 : allocateLocal(plan.valueType(native.result));
-		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)
+		}) ? -1 : allocateLocal(onlyAnyWrapper ? Ref({nullable: true, heap: Type(plan.arrayAnyWrapperTypeIndex)})
+			: plan.valueType(native.result));
+		if (plan.arrayAnyWrapperTypeIndex >= 0
 			&& WasmArraySemantics.needsDynamicArrayForwardResolution(native.name)) {
 			push(WasmGcValueArrays.resolveForward(plan, 0));
 			if (native.name == "__array_concat_any")
@@ -343,8 +344,13 @@ class WasmGcDynamicArrays {
 		if (result >= 0)
 			body.push(LocalGet(result));
 		body.push(Return);
-		return module.addFunction(new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result),
-			locals, body));
+		var fnType = plan.wasmFunctionType(native.arguments, native.result);
+		if (onlyAnyWrapper)
+			fnType = {
+				parameters: fnType.parameters,
+				results: [Ref({nullable: true, heap: Type(plan.arrayAnyWrapperTypeIndex)})]
+			};
+		return module.addFunction(new WasmFunction(native.name, fnType, locals, body));
 	}
 
 	// Emission helpers.
@@ -374,9 +380,14 @@ class WasmGcDynamicArrays {
 	function loadField(array:Int, field:Int):Array<WasmInstruction>
 		return [LocalGet(array), StructGet(wrapper(), field)];
 
-	function loadStorage(array:Int, element:IrType):Array<WasmInstruction>
-		return loadField(array,
-			WasmGcTypePlan.arrayDataFieldIndex()).concat([RefCast(plan.arrayStorageReference(element))]);
+	function loadStorage(array:Int, element:IrType):Array<WasmInstruction> {
+		var typedWrapper = plan.arrayWrapperType(element);
+		return [
+			LocalGet(array),
+			RefCast({nullable: false, heap: Type(typedWrapper)}),
+			StructGet(typedWrapper, WasmGcTypePlan.arrayDataFieldIndex())
+		];
+	}
 
 	function elementType(array:Int):Int {
 		var local = allocateLocal(I32);
@@ -487,15 +498,37 @@ class WasmGcDynamicArrays {
 
 	/** Lowers a runtime operation inline, or calls the module function that implements it, such as Std.string. */
 	function lower(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
-			argumentLocals:Array<Int>):Void
-		switch representation.lowerRuntimeCall(name, output, arguments, outputLocal, argumentLocals) {
+			argumentLocals:Array<Int>):Void {
+		var actualLocals = argumentLocals;
+		if (name.startsWith("__array_") && !isOperation(name)) {
+			var copied:Null<Array<Int>> = null;
+			for (i in 0...arguments.length) {
+				switch arguments[i].type {
+					case Array(element) if (!plan.isBaseWrapperArrayElement(element)):
+						var typedWrapper = plan.arrayWrapperType(element),
+							typedLocal = allocateLocal(Ref({nullable: false, heap: Type(typedWrapper)}));
+						push([
+							LocalGet(argumentLocals[i]),
+							RefCast({nullable: false, heap: Type(typedWrapper)}),
+							LocalSet(typedLocal)
+						]);
+						if (copied == null)
+							copied = argumentLocals.copy();
+						copied[i] = typedLocal;
+					default:
+				}
+			}
+			if (copied != null)
+				actualLocals = copied;
+		}
+		switch representation.lowerRuntimeCall(name, output, arguments, outputLocal, actualLocals) {
 			case Handled(instructions):
 				push(instructions);
 			case UseDefault:
 				var index = functions.get(name);
 				if (index == null)
 					throw new InternalError('Wasm GC dynamic array helper has no lowering or function for "$name"');
-				for (local in argumentLocals)
+				for (local in actualLocals)
 					body.push(LocalGet(local));
 				body.push(Call(index));
 				if ((switch (output.type) {
@@ -504,6 +537,7 @@ class WasmGcDynamicArrays {
 				}))
 					body.push(LocalSet(outputLocal));
 		}
+	}
 
 	function concrete(operation:String, element:IrType):String
 		return '__array_${operation}_${WasmGcRepresentation.arrayNativeSuffix(element)}';
@@ -1199,7 +1233,8 @@ class WasmGcDynamicArrays {
 	 * validate every element via `__haxeon_array_accepts_ref`, adopt nested array elements when needed, then set the
 	 * wrapper's element type field without allocating or copying backing storage.
 	 */
-	function retypeRef(array:Int, target:Int):Void {
+	function retypeRef(array:Int, target:Int):Int {
+		push(WasmGcValueArrays.resolveForward(plan, array));
 		var length = allocateLocal(I32),
 			index = allocateLocal(I32),
 			valueLocal = allocateLocal(plan.valueType(Dyn)),
@@ -1256,9 +1291,12 @@ class WasmGcDynamicArrays {
 					RefIsNull,
 					I32Eqz,
 					If(null),
+					LocalGet(source),
+					LocalGet(index),
 					LocalGet(valueLocal),
 					RefCast({nullable: false, heap: Type(wrapper())}),
 					Call(adopt),
+					ArraySet(dynamicStorage),
 					End
 				]);
 			});
@@ -1269,6 +1307,7 @@ class WasmGcDynamicArrays {
 			LocalGet(target),
 			StructSet(wrapper(), WasmGcTypePlan.arrayElementTypeFieldIndex())
 		]);
+		return array;
 	}
 
 	// Natives.
@@ -1277,12 +1316,17 @@ class WasmGcDynamicArrays {
 		var capacity = allocateLocal(I32);
 		push([LocalGet(length), I32Const(8), I32Add, LocalSet(capacity)]);
 		dispatchGroupedWithDefault(elementTypeLocal, storageKey, plan.usesSharedAnyStorage, Dyn, element -> {
+			var typedWrapper = plan.arrayWrapperType(element);
 			push([
 				LocalGet(length),
-				LocalGet(capacity),
-				ArrayNewDefault(plan.arrayStorageType(element)),
 				LocalGet(elementTypeLocal),
-				StructNew(wrapper()),
+				LocalGet(capacity),
+				ArrayNewDefault(plan.arrayStorageType(element))
+			]);
+			if (plan.hasArrayForwardField(element))
+				push([RefNull(Type(wrapper()))]);
+			push([
+				StructNew(typedWrapper),
 				LocalSet(result)
 			]);
 		});
@@ -1303,7 +1347,7 @@ class WasmGcDynamicArrays {
 			push([LocalGet(isRecord), If(null), LocalGet(array), Return, End, End]);
 		}
 		push([LocalGet(current), I32Const(typeId(Dyn)), I32Eq, If(null)]);
-		retype(array, target);
+		retype(array, target, result);
 		body.push(Else);
 		raiseMismatch(current, target);
 		push([End, End, End]);
@@ -1313,20 +1357,22 @@ class WasmGcDynamicArrays {
 	 * Give dynamic storage its first concrete element type (`hx_array_retype`). Every element
 	 * is validated before the array changes, then converted into new storage of the same capacity.
 	 */
-	function retype(array:Int, target:Int):Void
+	function retype(array:Int, target:Int, result:Int):Void
 		dispatchGroupedWithDefault(target, element -> "" + typeId(element), plan.usesSharedAnyStorage, Dyn,
 			element -> push([
 				LocalGet(array),
 				LocalGet(target),
 				Call(WasmModuleSupport.requiredFunctionIndex(functions,
-					plan.usesSharedAnyStorage(element) ? RETYPE_REF : retypeName(element, plan)))
+					plan.usesSharedAnyStorage(element) ? RETYPE_REF : retypeName(element, plan))),
+				LocalSet(result)
 			]), Dyn);
 
 	static function retypeName(element:IrType, plan:WasmGcTypePlan):String
 		return "__haxeon_array_retype_" + plan.runtimeTypeIds.id(element);
 
 	/** Retype dynamic storage `array` to `element`, whose runtime type id `target` holds. */
-	function retypeTo(element:IrType, array:Int, target:Int):Void {
+	function retypeTo(element:IrType, array:Int, target:Int):Int {
+		push(WasmGcValueArrays.resolveForward(plan, array));
 		var length = allocateLocal(I32),
 			index = allocateLocal(I32),
 			valueLocal = allocateLocal(plan.valueType(Dyn)),
@@ -1334,7 +1380,10 @@ class WasmGcDynamicArrays {
 			source = allocateLocal(storageReference(Dyn)),
 			dynamicStorage = plan.arrayStorageType(Dyn),
 			storageType = plan.arrayStorageType(element),
-			converted = allocateLocal(storageReference(element));
+			typedWrapper = plan.arrayWrapperType(element),
+			anyWrapper = plan.arrayAnyWrapperTypeIndex,
+			converted = allocateLocal(storageReference(element)),
+			newWrapper = allocateLocal(Ref({nullable: false, heap: Type(typedWrapper)}));
 		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(length)]));
 		push(loadStorage(array, Dyn).concat([LocalSet(source)]));
 		function eachValue(each:() -> Void):Void
@@ -1377,13 +1426,20 @@ class WasmGcDynamicArrays {
 			push([LocalGet(converted), LocalGet(index), LocalGet(encoded), ArraySet(storageType)]);
 		});
 		push([
-			LocalGet(array),
+			LocalGet(length),
+			LocalGet(target),
 			LocalGet(converted),
-			StructSet(wrapper(), WasmGcTypePlan.arrayDataFieldIndex()),
+			StructNew(typedWrapper),
+			LocalSet(newWrapper),
+			LocalGet(array),
+			RefCast({nullable: false, heap: Type(anyWrapper)}),
+			LocalGet(newWrapper),
+			StructSet(anyWrapper, WasmGcTypePlan.arrayForwardFieldIndex()),
 			LocalGet(array),
 			LocalGet(target),
 			StructSet(wrapper(), WasmGcTypePlan.arrayElementTypeFieldIndex())
 		]);
+		return newWrapper;
 	}
 
 	function checkIndex(array:Int, index:Int):Void {
@@ -1575,8 +1631,9 @@ class WasmGcDynamicArrays {
 			LocalGet(length),
 			ArrayCopy(storageType, storageType),
 			LocalGet(array),
+			RefCast({nullable: false, heap: Type(plan.arrayWrapperType(element))}),
 			LocalGet(grown),
-			StructSet(wrapper(), WasmGcTypePlan.arrayDataFieldIndex()),
+			StructSet(plan.arrayWrapperType(element), WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalGet(grown),
 			LocalSet(storage),
 			End,

@@ -120,8 +120,11 @@ class WasmGcTypePlan {
 
 	public var byteArrayTypeIndex(default, null):Int = -1;
 
-	/** The one wrapper every `Array` shares, or -1 for a program without arrays. */
+	/** The abstract base wrapper every `Array` subtypes (`len`, `elem_type`), or -1 for a program without arrays. */
 	public var arrayWrapperTypeIndex(default, null):Int = -1;
+
+	/** The concrete wrapper for shared `anyref` storage (which also holds `forward` for retyped `Array<Dynamic>`), or -1. */
+	public var arrayAnyWrapperTypeIndex(default, null):Int = -1;
 
 	/** Lane-array types are reserved only when a program contains an inline value-array allocator. */
 	public var valueArrayWrapperTypeIndex(default, null):Int = -1;
@@ -391,9 +394,50 @@ class WasmGcTypePlan {
 		return field + ENUM_HEADER_FIELDS;
 	}
 
-	/** Every Haxe array shares one wrapper, so `Array<T>` and `Array<Dynamic>` views alias one object. */
+	/** Whether `Array<element>` may alias arrays of arbitrary concrete storage classes via `$ArrayBase`. */
+	public static function isDynamicArrayElement(element:IrType):Bool
+		return switch element {
+			case Dyn, SharedRef, Nullable(_), Structure(_): true;
+			default: false;
+		};
+
+	/** Whether `Array<element>` uses the abstract `$ArrayBase` wrapper (dynamic views, erased slots, or value-array candidates). */
+	public function isBaseWrapperArrayElement(element:IrType):Bool {
+		if (isDynamicArrayElement(element))
+			return true;
+		if (valueArrayWrapperTypeIndex < 0)
+			return false;
+		return switch element {
+			case Obj(nameSym):
+				var decl = objectDeclarations.get(nameSym);
+				decl != null && decl.isValue;
+			case Enum(nameSym):
+				var decl = enumDeclarations.get(nameSym);
+				decl != null && decl.inlineStorage != null;
+			default: false;
+		};
+	}
+
+	/** Concrete typed wrapper `$ArrayWrapper<S>` for typed arrays, or abstract `$ArrayBase` for dynamic/value-array views. */
 	public function arrayType(element:IrType):Int
+		return isBaseWrapperArrayElement(element) ? arrayWrapperTypeIndex : arrayPlan(element).wrapperTypeIndex;
+
+	/** Concrete typed wrapper `$ArrayWrapper<S>` for `element`'s storage class (including `$ArrayWrapper<anyref>` for `Dyn`). */
+	public function arrayWrapperType(element:IrType):Int
 		return arrayPlan(element).wrapperTypeIndex;
+
+	/** Whether this module can ever set `array.forward` (via `__array_check_cast` or `__value_array_retype`). */
+	public function canForwardArrays():Bool {
+		if (arrayAnyWrapperTypeIndex < 0)
+			return false;
+		if (usedNatives == null)
+			return true;
+		return usedNatives.exists("__array_check_cast") || usedNatives.exists("__value_array_retype");
+	}
+
+	/** Whether `$ArrayWrapper<S>` for `element` carries the nullable `$forward` field used when retyping `Array<Dynamic>`. */
+	public function hasArrayForwardField(element:IrType):Bool
+		return usesSharedAnyStorage(element) && canForwardArrays();
 
 	public function arrayStorageType(element:IrType):Int
 		return arrayPlan(element).storageTypeIndex;
@@ -402,19 +446,24 @@ class WasmGcTypePlan {
 	public function arrayElementTypes():Array<IrType>
 		return arrayElements.copy();
 
-	/** Reference to element-typed storage; the wrapper's data field holds it as an abstract `arrayref`. */
+	/** Reference to element-typed storage; each concrete wrapper's data field holds it directly. */
 	public function arrayStorageReference(element:IrType):WasmRefType
 		return {nullable: false, heap: Type(arrayStorageType(element))};
 
 	public static inline function arrayLengthFieldIndex():Int
 		return 0;
 
-	public static inline function arrayDataFieldIndex():Int
-		return 1;
-
 	/** Runtime type id of the storage element type, the counterpart of HashLink's `varray.at`. */
 	public static inline function arrayElementTypeFieldIndex():Int
+		return 1;
+
+	/** Backing storage array field on every concrete `$ArrayWrapper<S>` and `$ValueArrayWrapper`. */
+	public static inline function arrayDataFieldIndex():Int
 		return 2;
+
+	/** Forwarding pointer on `$ArrayWrapper<anyref>` when a `Dyn` array is retyped to another storage class or value array. */
+	public static inline function arrayForwardFieldIndex():Int
+		return 3;
 
 	public function iteratorType(element:IrType):Int
 		return requireIntIndex(iteratorTypeIndices, canonicalTypeId(element), 'Unknown Wasm GC iterator type');
@@ -982,6 +1031,7 @@ class WasmGcTypePlan {
 		for (element in iteratorElements)
 			iteratorTypeIndices.set(canonicalTypeId(element), reserveType());
 		var storageByKey:Map<String, Int> = [];
+		var wrapperByStorage:Map<Int, Int> = [];
 		for (element in arrayElements) {
 			var key = canonicalTypeId(element),
 				storageKey = arrayElementStorageKey(element, wrapperTypeIndex),
@@ -990,7 +1040,14 @@ class WasmGcTypePlan {
 				storageTypeIndex = reserveType();
 				storageByKey.set(storageKey, storageTypeIndex);
 			}
-			arrayTypes.set(key, {storageTypeIndex: storageTypeIndex, wrapperTypeIndex: wrapperTypeIndex});
+			var typedWrapper = wrapperByStorage.get(storageTypeIndex);
+			if (typedWrapper == null) {
+				typedWrapper = reserveType();
+				wrapperByStorage.set(storageTypeIndex, typedWrapper);
+			}
+			if (usesSharedAnyStorage(element))
+				arrayAnyWrapperTypeIndex = typedWrapper;
+			arrayTypes.set(key, {storageTypeIndex: storageTypeIndex, wrapperTypeIndex: typedWrapper});
 		}
 		var needsValueArrays = false;
 		for (native in program.natives) if (native.symbol == "__value_array_alloc") needsValueArrays = true;
@@ -1143,6 +1200,7 @@ class WasmGcTypePlan {
 
 	function defineGenericTypes():Void {
 		var definedStorage:Map<Int, Bool> = [];
+		var definedWrapper:Map<Int, Bool> = [];
 		for (element in arrayElements) {
 			var plan = arrayPlan(element);
 			if (!definedStorage.exists(plan.storageTypeIndex)) {
@@ -1151,17 +1209,33 @@ class WasmGcTypePlan {
 			}
 		}
 		if (arrayElements.length != 0) {
-			var wrapper = arrayPlan(arrayElements[0]).wrapperTypeIndex,
-				base:Array<WasmFieldType> = [
-					{type: Value(I32), mutable: true},
-					{type: Value(Ref({nullable: false, heap: WasmHeapType.Array})), mutable: true},
-					{type: Value(I32), mutable: true}
-				];
-			setType(wrapper, valueArrayWrapperTypeIndex < 0, [], Struct(base));
+			var base:Array<WasmFieldType> = [
+				{type: Value(I32), mutable: true},
+				{type: Value(I32), mutable: true}
+			];
+			setType(arrayWrapperTypeIndex, false, [], Struct(base));
+			for (element in arrayElements) {
+				var plan = arrayPlan(element);
+				if (!definedWrapper.exists(plan.wrapperTypeIndex)) {
+					definedWrapper.set(plan.wrapperTypeIndex, true);
+					var fields:Array<WasmFieldType> = base.concat([
+						{type: Value(Ref({nullable: false, heap: Type(plan.storageTypeIndex)})), mutable: true}
+					]);
+					if (hasArrayForwardField(element))
+						fields.push({
+							type: Value(Ref({nullable: true, heap: Type(arrayWrapperTypeIndex)})),
+							mutable: true
+						});
+					setType(plan.wrapperTypeIndex, true, [arrayWrapperTypeIndex], Struct(fields));
+				}
+			}
 			if (valueArrayWrapperTypeIndex >= 0) {
 				// The inherited data field holds the scalar lane, or the reference lane when there are no scalar words.
 				// The extra lane is nullable so a one-lane value does not allocate a second backing array.
-				setType(valueArrayWrapperTypeIndex, true, [wrapper], Struct(base.concat([
+				var valueBase:Array<WasmFieldType> = base.concat([
+					{type: Value(Ref({nullable: false, heap: WasmHeapType.Array})), mutable: true}
+				]);
+				setType(valueArrayWrapperTypeIndex, true, [arrayWrapperTypeIndex], Struct(valueBase.concat([
 					{
 						type: Value(Ref({nullable: true, heap: WasmHeapType.Array})),
 						mutable: true
@@ -1197,7 +1271,7 @@ class WasmGcTypePlan {
 						mutable: true
 					},
 					{
-						type: Value(Ref({nullable: true, heap: Type(wrapper)})),
+						type: Value(Ref({nullable: true, heap: Type(arrayWrapperTypeIndex)})),
 						mutable: true
 					}
 				])));

@@ -86,30 +86,25 @@ class WasmGcValueArrays {
 	static function wordBitsI64(wrapper:Int):Array<WasmInstruction>
 		return field(wrapper, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD).concat([I64ExtendI32U]);
 
-	/** Resolve only forwarding headers; ordinary arrays and direct inline wrappers are left unchanged. */
+	/** Resolve forwarding pointers stored on `$ArrayWrapper<anyref>` when a `Dyn` array was retyped. */
 	public static function resolveForward(plan:WasmGcTypePlan, array:Int):Array<WasmInstruction> {
-		var wrapper = plan.valueArrayWrapperTypeIndex,
-			base = plan.arrayType(plan.arrayElementTypes()[0]),
-			marker = plan.valueArrayForwardLaneTypeIndex;
+		if (!plan.canForwardArrays())
+			return [];
+		var anyWrapper = plan.arrayAnyWrapperTypeIndex;
+		var forwardField = WasmGcTypePlan.arrayForwardFieldIndex();
 		return [
 			LocalGet(array),
+			RefTest({nullable: false, heap: Type(anyWrapper)}),
+			If(null),
+			LocalGet(array),
+			RefCast({nullable: false, heap: Type(anyWrapper)}),
+			StructGet(anyWrapper, forwardField),
 			RefIsNull,
 			I32Eqz,
-			LocalGet(array),
-			RefTest({nullable: false, heap: Type(wrapper)}),
-			I32Eqz,
-			I32And,
 			If(null),
 			LocalGet(array),
-			StructGet(base, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefTest({nullable: false, heap: Type(marker)}),
-			If(null),
-			LocalGet(array),
-			StructGet(base, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(marker)}),
-			I32Const(0),
-			ArrayGet(marker),
-			RefCast({nullable: false, heap: Type(wrapper)}),
+			RefCast({nullable: false, heap: Type(anyWrapper)}),
+			StructGet(anyWrapper, forwardField),
 			LocalSet(array),
 			End,
 			End
@@ -118,7 +113,7 @@ class WasmGcValueArrays {
 
 	/** Length is the only mutable wrapper field read without going through the value-array runtime. */
 	public static function syncForwardLength(plan:WasmGcTypePlan):Array<WasmInstruction> {
-		var w = plan.valueArrayWrapperTypeIndex, base = plan.arrayType(plan.arrayElementTypes()[0]);
+		var w = plan.valueArrayWrapperTypeIndex, base = plan.arrayWrapperTypeIndex;
 		return field(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD).concat([RefIsNull, I32Eqz, If(null)])
 			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD))
 			.concat([RefCast({nullable: false, heap: Type(base)})])
@@ -132,50 +127,54 @@ class WasmGcValueArrays {
 		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_RETYPE_ARITY
 			|| allocator < 0) throw new InternalError("Invalid Wasm GC value-array retype");
 		var w = plan.valueArrayWrapperTypeIndex,
-			base = plan.arrayType(plan.arrayElementTypes()[0]),
+			base = plan.arrayWrapperTypeIndex,
+			anyWrapper = plan.arrayAnyWrapperTypeIndex,
 			marker = plan.valueArrayForwardLaneTypeIndex,
 			storage = plan.arrayStorageType(Dyn),
 			index = 9,
 			length = 10,
 			candidate = 11,
-			forward = 12,
 			item = 13,
 			resolved = 14,
 			sourceType = 15,
 			readKind = 16,
 			acceptSignature = module.typeIndex(plan.wasmFunctionType([Dyn], Bool)),
 			writeSignature = module.typeIndex(plan.wasmFunctionType([Array(Dyn), I32, Dyn, Bool], Void));
-		var enumStorage:Array<{id:Int, storage:Int}> = [];
+		var enumStorage:Array<{id:Int, wrapper:Int, storage:Int}> = [];
 		for (element in plan.arrayElementTypes()) switch element {
 			case Enum(nameSym):
 				var name = nameSym.name();
 				for (declaration in plan.program.enums) if (declaration.name == name
 					&& declaration.inlineStorage != null)
-					enumStorage.push({id: plan.runtimeTypeIds.id(element), storage: plan.arrayStorageType(element)});
+					enumStorage.push({
+						id: plan.runtimeTypeIds.id(element),
+						wrapper: plan.arrayWrapperType(element),
+						storage: plan.arrayStorageType(element)
+					});
 			default:
 		}
-		function backing(storageType:Int, read:Bool):Array<WasmInstruction> {
-			var instructions = fieldAt(base, WasmGcTypePlan.arrayDataFieldIndex(), 0);
+		function backing(wrapperType:Int, storageType:Int, read:Bool):Array<WasmInstruction> {
+			var instructions = fieldAt(wrapperType, WasmGcTypePlan.arrayDataFieldIndex(), 0);
 			return read ? instructions.concat([
-				RefCast({nullable: false, heap: Type(storageType)}),
 				LocalGet(index),
 				ArrayGet(storageType),
 				LocalSet(item)
-			]) : instructions.concat([
-				RefTest({nullable: false, heap: Type(storageType)}),
+			]) : [
+				LocalGet(0),
+				RefTest({nullable: false, heap: Type(wrapperType)}),
 				I32Eqz,
 				If(null)
-			])
-				.concat(fail(ElementTypeMismatch)).concat([End]);
+			].concat(fail(ElementTypeMismatch)).concat([End]);
 		}
 		function sourceElement(read:Bool):Array<WasmInstruction> {
-			var instructions = backing(storage, read);
+			var instructions = backing(plan.arrayWrapperType(Dyn), storage, read);
 			for (offset in 0...enumStorage.length) {
 				var entry = enumStorage[offset];
 				if (entry.storage == storage)
 					continue;
 				instructions = [LocalGet(readKind), I32Const(offset + 1), I32Eq, If(null)]
-					.concat(backing(entry.storage, read)).concat([Else]).concat(instructions).concat([End]);
+					.concat(backing(entry.wrapper, entry.storage, read)).concat([Else]).concat(instructions)
+					.concat([End]);
 			}
 			return instructions;
 		}
@@ -277,23 +276,14 @@ class WasmGcValueArrays {
 			I32ShrU,
 			CallIndirect(writeSignature)
 		])).concat([
-			I32Const(1),
-			ArrayNewDefault(marker),
-			LocalSet(forward),
-			LocalGet(forward),
-			RefCast({nullable: false, heap: Type(marker)}),
-			I32Const(0),
-			LocalGet(candidate),
-			RefCast({nullable: false, heap: Type(w)}),
-			ArraySet(marker),
 			LocalGet(candidate),
 			RefCast({nullable: false, heap: Type(w)}),
 			LocalGet(0),
 			StructSet(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD),
 			LocalGet(0),
-			LocalGet(forward),
-			RefCast({nullable: false, heap: Type(marker)}),
-			StructSet(base, WasmGcTypePlan.arrayDataFieldIndex()),
+			RefCast({nullable: false, heap: Type(anyWrapper)}),
+			LocalGet(candidate),
+			StructSet(anyWrapper, WasmGcTypePlan.arrayForwardFieldIndex()),
 			LocalGet(0),
 			LocalGet(1),
 			StructSet(base, WasmGcTypePlan.arrayElementTypeFieldIndex()),
@@ -729,9 +719,9 @@ class WasmGcValueArrays {
 				End,
 				End,
 				LocalGet(0),
+				LocalGet(1),
 				LocalGet(data),
 				RefCast({nullable: false, heap: Array}),
-				LocalGet(1),
 				LocalGet(references),
 				LocalGet(2),
 				LocalGet(3),
@@ -741,7 +731,7 @@ class WasmGcValueArrays {
 				RefNull(Type(plan.closureTypeIndex)),
 				RefNull(Type(plan.closureTypeIndex)),
 				LocalGet(6),
-				RefNull(Type(plan.arrayType(plan.arrayElementTypes()[0]))),
+				RefNull(Type(plan.arrayWrapperTypeIndex)),
 				StructNew(plan.valueArrayWrapperTypeIndex),
 				Return
 			]);

@@ -271,6 +271,25 @@ class WasmOptimizer {
 				case RefCast(type): isReferenceSubtype(type, target, module);
 				default: false;
 			};
+		/** Whether `body[at]` produces a value whose runtime type is already known to satisfy `target`, looking through wider local copies. */
+		function knownTarget(at:Int, target:WasmRefType):Bool {
+			var cursor = at;
+			for (_ in 0...4) {
+				if (cursor < 0)
+					return false;
+				if (leaves(cursor, target))
+					return true;
+				switch body[cursor] {
+					case LocalTee(_):
+						cursor--;
+					case LocalGet(local) if (cursor >= 2 && writes(body[cursor - 1], local)):
+						cursor -= 2;
+					default:
+						return false;
+				}
+			}
+			return false;
+		}
 		for (index in 0...body.length)
 			switch body[index] {
 				case RefNull(Type(type)) if (!module.knownTypeAt(type).composite.match(Func(_))):
@@ -278,19 +297,16 @@ class WasmOptimizer {
 				case RefCast(target) if (index > 0 && leaves(index - 1, target)):
 					body[index] = Nop;
 				case RefTest(target) if (index > 0):
-					// A test takes any reference, so unlike a cast it may look past a local of a wider type to what was just
-					// stored in it: the value is still read where it was, and the test's answer is known.
+					// A test takes any reference, so unlike a cast it may look past locals of a wider type to what was just
+					// stored in them: the value is still read where it was, and the test's answer is known.
 					switch body[index - 1] {
-						case LocalGet(local):
-							var stored = index > 2 && body[index - 2].match(LocalSet(_) | LocalTee(_));
-							if (leaves(index - 1, target)
-								|| (stored && writes(body[index - 2], local) && leaves(index - 3, target))) {
+						case LocalGet(_):
+							if (knownTarget(index - 1, target)) {
 								body[index - 1] = Nop;
 								body[index] = I32Const(1);
 							}
 						case LocalTee(local):
-							if (index > 1 && (castHolds(localType(local), target, module) || leaves(index - 2, target)))
-								{
+							if (knownTarget(index - 1, target)) {
 								body[index - 1] = LocalSet(local);
 								body[index] = I32Const(1);
 							}

@@ -39,16 +39,16 @@ class WasmGcAggregates {
 			if (name != "__array_alloc_" + suffix)
 				throw new InternalError('Wasm GC array allocator "$name" does not match its $element result type');
 			var length = argumentLocals[0];
-			return [
+			var alloc:Array<WasmInstruction> = [
 				LocalGet(length),
+				I32Const(plan.runtimeTypeIds.id(element)),
 				LocalGet(length),
 				I32Const(8),
 				I32Add,
-				ArrayNewDefault(plan.arrayStorageType(element)),
-				I32Const(plan.runtimeTypeIds.id(element)),
-				StructNew(plan.arrayType(element)),
-				LocalSet(outputLocal)
+				ArrayNewDefault(plan.arrayStorageType(element))
 			];
+			return alloc.concat(newArrayWrapper(element, plan.arrayWrapperType(element)))
+				.concat([LocalSet(outputLocal)]);
 		}
 		if (name.startsWith("__array_copy_")) {
 			if (arguments.length != 1 || argumentLocals.length != 1)
@@ -495,6 +495,7 @@ class WasmGcAggregates {
 	function arraySlice(element:IrType, arrayLocal:Int, startArgument:Int, endArgument:Int,
 			destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
 			length = representation.allocateLocal(I32),
 			start = representation.allocateLocal(I32),
@@ -532,35 +533,47 @@ class WasmGcAggregates {
 			LocalSet(storage),
 			LocalGet(storage),
 			I32Const(0),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
+			LocalGet(arrayLocal)
+		]);
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalGet(start),
 			LocalGet(resultLength),
 			ArrayCopy(storageType, storageType),
 			LocalGet(resultLength),
-			LocalGet(storage),
 			I32Const(plan.runtimeTypeIds.id(element)),
-			StructNew(wrapperType),
-			LocalSet(destination)
+			LocalGet(storage)
 		]);
+		body = body.concat(newArrayWrapper(element, dataWrapper));
+		body.push(LocalSet(destination));
 		return body;
 	}
 
+	function dataWrapperCast(element:IrType):Array<WasmInstruction>
+		return plan.isBaseWrapperArrayElement(element)
+			? [RefCast({nullable: false, heap: Type(plan.arrayWrapperType(element))})] : [];
+
+	function newArrayWrapper(element:IrType, wrapperType:Int):Array<WasmInstruction> {
+		var result:Array<WasmInstruction> = [];
+		if (plan.hasArrayForwardField(element))
+			result.push(RefNull(None));
+		result.push(StructNew(wrapperType));
+		return result;
+	}
+
 	/** Constructs a fresh mutable primitive array initialized from passive data segment `dataIndex`. */
-	public function arrayFromData(element:IrType, length:Int, dataIndex:Int, destination:Int):WasmLoweringResult
-		return [
+	public function arrayFromData(element:IrType, length:Int, dataIndex:Int, destination:Int):WasmLoweringResult {
+		var body:Array<WasmInstruction> = [
 			I32Const(length),
+			I32Const(plan.runtimeTypeIds.id(element)),
 			I32Const(0),
 			I32Const(length),
-			ArrayNewData(plan.arrayStorageType(element), dataIndex),
-			I32Const(plan.runtimeTypeIds.id(element)),
-			StructNew(plan.arrayType(element)),
-			LocalSet(destination)
+			ArrayNewData(plan.arrayStorageType(element), dataIndex)
 		];
+		return body.concat(newArrayWrapper(element, plan.arrayWrapperType(element)))
+			.concat([LocalSet(destination)]);
+	}
 
 	function arrayCopy(element:IrType, arrayLocal:Int, destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
@@ -578,6 +591,7 @@ class WasmGcAggregates {
 
 	function arrayConcat(element:IrType, leftLocal:Int, rightLocal:Int, destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
 			leftLength = representation.allocateLocal(I32),
 			rightLength = representation.allocateLocal(I32),
@@ -602,37 +616,34 @@ class WasmGcAggregates {
 				LocalSet(storage),
 				LocalGet(storage),
 				I32Const(0),
-				LocalGet(leftLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({
-					nullable: false,
-					heap: Type(storageType)
-				}),
-				I32Const(0),
-				LocalGet(leftLength),
-				ArrayCopy(storageType, storageType),
-				LocalGet(storage),
-				LocalGet(leftLength),
-				LocalGet(rightLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({
-					nullable: false,
-					heap: Type(storageType)
-				}),
-				I32Const(0),
-				LocalGet(rightLength),
-				ArrayCopy(storageType, storageType),
-				LocalGet(totalLength),
-				LocalGet(storage),
-				I32Const(plan.runtimeTypeIds.id(element)),
-				StructNew(wrapperType),
-				LocalSet(destination)
+				LocalGet(leftLocal)
 			];
-		return body;
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
+			I32Const(0),
+			LocalGet(leftLength),
+			ArrayCopy(storageType, storageType),
+			LocalGet(storage),
+			LocalGet(leftLength),
+			LocalGet(rightLocal)
+		]);
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
+			I32Const(0),
+			LocalGet(rightLength),
+			ArrayCopy(storageType, storageType),
+			LocalGet(totalLength),
+			I32Const(plan.runtimeTypeIds.id(element)),
+			LocalGet(storage)
+		]);
+		return body.concat(newArrayWrapper(element, dataWrapper)).concat([LocalSet(destination)]);
 	}
 
 	function arrayPop(element:IrType, arrayLocal:Int, destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
 			length = representation.allocateLocal(I32),
 			newLength = representation.allocateLocal(I32),
@@ -651,9 +662,11 @@ class WasmGcAggregates {
 		body = body.concat(representation.bytes.trapInstructions(EmptyPop));
 		body = body.concat([
 			End,
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(storageType)}),
+			LocalGet(arrayLocal)
+		]);
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalSet(storage),
 			LocalGet(length),
 			I32Const(1),
@@ -679,6 +692,7 @@ class WasmGcAggregates {
 
 	function arrayResize(element:IrType, arrayLocal:Int, requestedLength:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
 			length = representation.allocateLocal(I32),
 			capacity = representation.allocateLocal(I32),
@@ -695,12 +709,11 @@ class WasmGcAggregates {
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
 			LocalSet(length),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
+			LocalGet(arrayLocal)
+		]);
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalSet(storage),
 			LocalGet(storage),
 			ArrayLen,
@@ -781,9 +794,12 @@ class WasmGcAggregates {
 			I32Const(0),
 			LocalGet(length),
 			ArrayCopy(storageType, storageType),
-			LocalGet(arrayLocal),
+			LocalGet(arrayLocal)
+		]);
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
 			LocalGet(newStorage),
-			StructSet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
+			StructSet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			End
 		]);
 		body = body.concat([
@@ -797,8 +813,9 @@ class WasmGcAggregates {
 	function arraySplice(element:IrType, resultElement:IrType, arrayLocal:Int, startArgument:Int, countArgument:Int,
 			destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
-			resultWrapperType = plan.arrayType(resultElement),
+			resultDataWrapper = plan.arrayWrapperType(resultElement),
 			resultStorageType = plan.arrayStorageType(resultElement),
 			length = representation.allocateLocal(I32),
 			start = representation.allocateLocal(I32),
@@ -811,7 +828,7 @@ class WasmGcAggregates {
 				heap: Type(storageType)
 			})),
 			removedStorage = representation.allocateLocal(Ref({nullable: false, heap: Type(resultStorageType)})),
-			removedArray = representation.allocateLocal(Ref({nullable: false, heap: Type(resultWrapperType)})),
+			removedArray = representation.allocateLocal(Ref({nullable: false, heap: Type(resultDataWrapper)})),
 			body:Array<WasmInstruction> = [
 				LocalGet(arrayLocal),
 				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
@@ -845,20 +862,21 @@ class WasmGcAggregates {
 			LocalGet(count),
 			I32Sub,
 			LocalSet(newLength),
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
+			LocalGet(arrayLocal)
+		]);
+		body = body.concat(dataWrapperCast(element));
+		body = body.concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalSet(storage),
 			LocalGet(count),
 			ArrayNewDefault(resultStorageType),
 			LocalSet(removedStorage),
 			LocalGet(count),
-			LocalGet(removedStorage),
 			I32Const(plan.runtimeTypeIds.id(resultElement)),
-			StructNew(resultWrapperType),
+			LocalGet(removedStorage)
+		]);
+		body = body.concat(newArrayWrapper(resultElement, resultDataWrapper));
+		body = body.concat([
 			LocalSet(removedArray),
 			LocalGet(removedStorage),
 			I32Const(0),
@@ -911,14 +929,15 @@ class WasmGcAggregates {
 
 	function arrayRemoveAt(element:IrType, arrayLocal:Int, index:Int):Array<WasmInstruction> {
 		var wrapper = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
 			storage = representation.allocateLocal(Ref({nullable: false, heap: Type(storageType)})),
 			newLength = representation.allocateLocal(I32),
 			body = representation.bytes.checkedIndex(index, arrayLocal, wrapper);
+		body = body.concat([LocalGet(arrayLocal)]);
+		body = body.concat(dataWrapperCast(element));
 		body = body.concat([
-			LocalGet(arrayLocal),
-			StructGet(wrapper, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(storageType)}),
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalSet(storage),
 			LocalGet(arrayLocal),
 			StructGet(wrapper, WasmGcTypePlan.arrayLengthFieldIndex()),
@@ -983,13 +1002,13 @@ class WasmGcAggregates {
 			proven:Bool):WasmLoweringResult {
 		var element = WasmGcRepresentation.requireArrayElement(array.type),
 			wrapperType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element);
+			dataWrapper = plan.arrayWrapperType(element);
 		var body:Array<WasmInstruction> = proven ? [] : representation.bytes.checkedIndex(indexLocal, arrayLocal,
 			wrapperType);
+		body.push(LocalGet(arrayLocal));
+		body = body.concat(dataWrapperCast(element));
 		body = body.concat([
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(storageType)}),
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalGet(indexLocal),
 			plan.arrayElementGet(element)
 		]).concat(plan.arrayElementCast(element)).concat([
@@ -1003,13 +1022,12 @@ class WasmGcAggregates {
 			valueLocal:Int, proven:Bool):WasmLoweringResult {
 		var element = WasmGcRepresentation.requireArrayElement(array.type),
 			wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element);
 		var check:Array<WasmInstruction> = proven ? [] : representation.bytes.checkedIndex(indexLocal, arrayLocal,
 			wrapperType);
-		return check.concat([
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(storageType)}),
+		return check.concat([LocalGet(arrayLocal)]).concat(dataWrapperCast(element)).concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalGet(indexLocal),
 			LocalGet(valueLocal),
 			ArraySet(storageType)
@@ -1022,15 +1040,25 @@ class WasmGcAggregates {
 	 */
 	function arrayAppend(element:IrType, arrayLocal:Int, lengthLocal:Int, valueLocal:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
+			dataWrapper = plan.arrayWrapperType(element),
 			storageType = plan.arrayStorageType(element),
 			storageLocal = arrayStorageLocal(element),
 			capacity = arrayCapacity(),
-			storage:Array<WasmInstruction> = [
+			castPrefix:Array<WasmInstruction> = [],
+			holderLocal = arrayLocal;
+		if (plan.isBaseWrapperArrayElement(element)) {
+			holderLocal = representation.allocateLocal(Ref({nullable: false, heap: Type(dataWrapper)}));
+			castPrefix = [
 				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({nullable: false, heap: Type(storageType)})
+				RefCast({nullable: false, heap: Type(dataWrapper)}),
+				LocalSet(holderLocal)
 			];
-		return storage.concat([
+		}
+		var storage:Array<WasmInstruction> = [
+			LocalGet(holderLocal),
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex())
+		];
+		return castPrefix.concat(storage).concat([
 			ArrayLen,
 			LocalGet(lengthLocal),
 			I32LeU,
@@ -1054,9 +1082,9 @@ class WasmGcAggregates {
 			I32Const(0),
 			LocalGet(lengthLocal),
 			ArrayCopy(storageType, storageType),
-			LocalGet(arrayLocal),
+			LocalGet(holderLocal),
 			LocalGet(storageLocal),
-			StructSet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
+			StructSet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			End
 		]).concat(storage).concat([
 			LocalGet(lengthLocal),
@@ -1091,6 +1119,17 @@ class WasmGcAggregates {
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult {
 		var element = WasmGcRepresentation.requireArrayElement(array.type),
 			wrapperType = plan.arrayType(element);
+		if (plan.isBaseWrapperArrayElement(element) && plan.canForwardArrays()) {
+			var resolved = representation.allocateLocal(Ref({nullable: true, heap: Type(wrapperType)}));
+			return [
+				LocalGet(arrayLocal),
+				LocalSet(resolved)
+			].concat(WasmGcValueArrays.resolveForward(plan, resolved)).concat([
+				LocalGet(resolved),
+				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
+				LocalSet(destination)
+			]);
+		}
 		return [
 			LocalGet(arrayLocal),
 			StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
@@ -1166,7 +1205,7 @@ class WasmGcAggregates {
 		var element = WasmGcRepresentation.requireIteratorElement(iterator.type),
 			iteratorType = plan.iteratorType(element),
 			arrayType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element);
+			dataWrapper = plan.arrayWrapperType(element);
 		var body:Array<WasmInstruction> = [
 			LocalGet(iteratorLocal),
 			StructGet(iteratorType, WasmGcTypePlan.iteratorPositionFieldIndex()),
@@ -1187,16 +1226,12 @@ class WasmGcAggregates {
 			LocalGet(iteratorLocal),
 			StructGet(iteratorType, WasmGcTypePlan.iteratorPositionFieldIndex()),
 			Call(readAny)
-		] : [
-			StructGet(arrayType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({
-				nullable: false,
-				heap: Type(storageType)
-			}),
+		] : dataWrapperCast(element).concat([
+			StructGet(dataWrapper, WasmGcTypePlan.arrayDataFieldIndex()),
 			LocalGet(iteratorLocal),
 			StructGet(iteratorType, WasmGcTypePlan.iteratorPositionFieldIndex()),
 			plan.arrayElementGet(element)
-		].concat(plan.arrayElementCast(element)));
+		]).concat(plan.arrayElementCast(element)));
 		body = body.concat([
 			LocalSet(destination),
 			LocalGet(iteratorLocal),

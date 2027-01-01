@@ -1228,7 +1228,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			body.push(I32Const(0));
 		else {
 			body.push(LocalGet(valueLocal));
-			body.push(RefTest({nullable: false, heap: Type(plan.arrayType(elements[0]))}));
+			body.push(RefTest({nullable: false, heap: Type(plan.arrayWrapperTypeIndex)}));
 		}
 		body.push(LocalSet(outputLocal));
 		body.push(End);

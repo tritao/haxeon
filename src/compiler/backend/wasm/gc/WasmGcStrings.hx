@@ -299,7 +299,7 @@ class WasmGcStrings {
 		var arrayString = gc.functions.get(StdlibNames.VALUE_TEXT_OF_ARRAY),
 			elements = plan.arrayElementTypes();
 		if (arrayString != null && elements.length > 0) {
-			var arrayType = plan.arrayType(elements[0]);
+			var arrayType = plan.arrayWrapperTypeIndex;
 			body = body.concat([
 				LocalGet(valueLocal),
 				RefTest({nullable: false, heap: Type(arrayType)}),
