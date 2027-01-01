@@ -1,12 +1,9 @@
 import EditorCommands;
 import LspClient;
-import LspModels.HoverInfo;
-import LspModels.LspPositionCodec;
 import LspModels.OutputLine;
-import LspModels.SemanticTokenCodec;
-import PlaygroundFile;
-import PlaygroundFile.PanelTab;
 import PlaygroundBridge;
+import PlaygroundFile.PanelTab;
+import PlaygroundLspHandlers;
 import PlaygroundNavigation;
 import PlaygroundPopups;
 import PlaygroundPreview;
@@ -24,6 +21,7 @@ import std.time.Instant;
  * Top-level reactive coordinator tying together `PlaygroundWorkspace`, `PlaygroundPopups`,
  * LSP transport polling, and WebAssembly execution for the Haxeon web playground.
  */
+@:allow(PlaygroundLspHandlers)
 class PlaygroundState implements Observable {
 	public static inline final WORKSPACE_URI = "file:///workspace";
 
@@ -547,40 +545,12 @@ class PlaygroundState implements Observable {
 		requestFrame();
 	}
 
-	public function requestHoverAt(offset:Int, x:Float, y:Float):Void {
-		if (!lspReady || popups.completionOpen || popups.optionsOpen || popups.pointerDown
-			|| workspace.selectionStart != workspace.selectionEnd) {
-			popups.hover = null;
-			return;
-		}
-		final file = workspace.activeFile();
-		final doc = file.document;
-		if (offset < 0 || offset >= doc.codepointCount) {
-			popups.hover = null;
-			return;
-		}
-		if (popups.pendingHoverOffset == offset && popups.hover != null)
-			return;
-		popups.pendingHoverOffset = offset;
-		popups.pendingHoverX = x;
-		popups.pendingHoverY = y;
-		popups.activeHoverRequestId = lsp.requestTextPosition("textDocument/hover", file.uri(), doc, offset, file.path);
-	}
+	public function requestHoverAt(offset:Int, x:Float, y:Float):Void
+		PlaygroundLspHandlers.requestHoverAt(this, offset, x, y);
 
 	/** DartPad-style live cursor docs lookup via LSP hover. */
-	public function requestCursorDocs():Void {
-		if (!lspReady)
-			return;
-		final file = workspace.activeFile();
-		final doc = file.document;
-		final caret = workspace.selectionEnd.max(0).min(doc.codepointCount);
-		if (lastDocsFile == file.path && lastDocsOffset == caret)
-			return;
-		lastDocsFile = file.path;
-		lastDocsOffset = caret;
-		cursorDocsSymbol = PlaygroundPopups.extractWordAround(doc, caret);
-		activeDocsRequestId = lsp.requestTextPosition("textDocument/hover", file.uri(), doc, caret, file.path);
-	}
+	public function requestCursorDocs():Void
+		PlaygroundLspHandlers.requestCursorDocs(this);
 
 	public function requestSignatureHelp():Void {
 		if (!lspReady)
@@ -605,57 +575,11 @@ class PlaygroundState implements Observable {
 			file.path);
 	}
 
-	public function requestDocumentHighlights():Void {
-		if (!lspReady)
-			return;
-		final file = workspace.activeFile();
-		final doc = file.document;
-		final caret = workspace.selectionEnd.max(0).min(doc.codepointCount);
-		final word = PlaygroundPopups.extractWordAround(doc, caret);
-		if (word.isEmpty() || PlaygroundPopups.isKeyword(word)) {
-			if (file.highlights.length > 0) {
-				file.highlights = [];
-				file.highlightsRevision = -1;
-				presentationRevision++;
-			}
-			return;
-		}
-		activeHighlightRequestId = lsp.requestTextPosition("textDocument/documentHighlight", file.uri(), doc, caret,
-			file.path);
-	}
+	public function requestDocumentHighlights():Void
+		PlaygroundLspHandlers.requestDocumentHighlights(this);
 
-	public function requestCodeActions(?startOffset:Int, ?endOffset:Int):Void {
-		if (!lspReady || workspace.activeFile().readOnly)
-			return;
-		final file = workspace.activeFile();
-		final doc = file.document;
-		var s = startOffset ?? workspace.selectionStart.min(workspace.selectionEnd);
-		var e = endOffset ?? workspace.selectionStart.max(workspace.selectionEnd);
-		if (startOffset == null && s == e) {
-			final curLine = doc.paragraphIndexAtOffset(s.max(0).min(doc.codepointCount));
-			final para = doc.paragraphRangeAtIndex(curLine);
-			var foundStart = -1;
-			var foundEnd = -1;
-			for (d in file.diagnostics) {
-				if (d.line == curLine) {
-					if (foundStart < 0 || d.start < foundStart)
-						foundStart = d.start;
-					if (d.end > foundEnd)
-						foundEnd = d.end;
-				}
-			}
-			if (foundStart >= 0) {
-				s = foundStart;
-				e = foundEnd;
-			} else {
-				s = para.start;
-				e = para.end;
-			}
-		}
-		closeCompletions();
-		popups.hover = null;
-		popups.activeCodeActionRequestId = lsp.requestCodeActions(file.uri(), doc, s, e, file.path);
-	}
+	public function requestCodeActions(?startOffset:Int, ?endOffset:Int):Void
+		PlaygroundLspHandlers.requestCodeActions(this, startOffset, endOffset);
 
 	public function requestQuickFixForProblem(fileIndex:Int, startOffset:Int, endOffset:Int):Void {
 		if (fileIndex >= 0 && fileIndex < workspace.files.length && fileIndex != workspace.activeFileIndex)
@@ -685,21 +609,8 @@ class PlaygroundState implements Observable {
 			file.document, caret, file.path);
 	}
 
-	public function commitRename():Void {
-		if (!popups.renameOpen || !lspReady)
-			return;
-		final nextName = popups.renameDraft.trim();
-		final orig = popups.renameSymbol;
-		if (nextName.isEmpty() || nextName == orig) {
-			popups.cancelRename();
-			return;
-		}
-		final file = workspace.findFileByPath(popups.renameTargetFile) ?? workspace.activeFile();
-		final offset = popups.renameTargetOffset;
-		popups.cancelRename();
-		popups.activeRenameRequestId = lsp.requestRename(file.uri(), file.document, offset, nextName, file.path);
-		requestFrame();
-	}
+	public function commitRename():Void
+		PlaygroundLspHandlers.commitRename(this);
 
 	public function requestInlayHints():Void {
 		if (!lspReady || !inlayHintsEnabled)
@@ -708,71 +619,17 @@ class PlaygroundState implements Observable {
 		activeInlayHintsRequestId = lsp.requestInlayHints(file.uri(), file.document, file.path);
 	}
 
-	public function requestDocumentSymbols():Void {
-		if (!lspReady) {
-			popups.toastText = "LSP is still starting…";
-			requestFrame();
-			return;
-		}
-		popups.dismissAll();
-		nav.beginOutline();
-		final file = workspace.activeFile();
-		nav.activeSymbolsRequestId = lsp.requestDocumentSymbols(file.uri(), file.path);
-		requestFrame();
-	}
+	public function requestDocumentSymbols():Void
+		PlaygroundLspHandlers.requestDocumentSymbols(this);
 
-	public function acceptOutlineSymbol(index:Int):Void {
-		if (!nav.outlineOpen || index < 0 || index >= nav.outlineItems.length)
-			return;
-		final sym = nav.outlineItems[index];
-		nav.closeOutline();
-		final active = workspace.activeFile();
-		active.unfoldContainingLine(active.document
-			.paragraphIndexAtOffset(sym.start.max(0).min(active.document.codepointCount)));
-		workspace.setSelection(sym.start, sym.end > sym.start ? sym.end : sym.start, true);
-		presentationRevision++;
-		requestCursorDocs();
-		requestFrame();
-	}
+	public function acceptOutlineSymbol(index:Int):Void
+		PlaygroundLspHandlers.acceptOutlineSymbol(this, index);
 
-	public function requestReferences():Void {
-		if (!lspReady) {
-			popups.toastText = "LSP is still starting…";
-			requestFrame();
-			return;
-		}
-		final file = workspace.activeFile();
-		final doc = file.document;
-		final caret = workspace.selectionEnd.max(0).min(doc.codepointCount);
-		final sym = PlaygroundPopups.extractWordAround(doc, caret);
-		nav.beginReferences(!sym.isEmpty() ? sym : "symbol");
-		activeTab = Refs;
-		if (embedMode)
-			outputCollapsed = false;
-		nav.activeReferencesRequestId = lsp.requestReferences(file.uri(), doc, caret, file.path);
-		requestFrame();
-	}
+	public function requestReferences():Void
+		PlaygroundLspHandlers.requestReferences(this);
 
-	public function jumpToReference(index:Int):Void {
-		if (index < 0 || index >= nav.references.length)
-			return;
-		final ref = nav.references[index];
-		if (ref.fileIndex >= 0 && ref.fileIndex < workspace.files.length) {
-			if (ref.fileIndex != workspace.activeFileIndex)
-				switchFile(ref.fileIndex);
-			final active = workspace.activeFile();
-			final doc = active.document;
-			final s = ref.start.max(0).min(doc.codepointCount);
-			final e = ref.end.max(s).min(doc.codepointCount);
-			active.unfoldContainingLine(doc.paragraphIndexAtOffset(s));
-			workspace.setSelection(s, e, true);
-			dismissPopups();
-			requestCursorDocs();
-			requestFrame();
-			return;
-		}
-		navigateToLocation(ref.uri, ref.line, ref.column);
-	}
+	public function jumpToReference(index:Int):Void
+		PlaygroundLspHandlers.jumpToReference(this, index);
 
 	public function requestCodeLenses():Void {
 		if (!lspReady)
@@ -895,62 +752,8 @@ class PlaygroundState implements Observable {
 		requestFrame();
 	}
 
-	public function acceptCompletion(index:Int):Void {
-		if (!popups.completionOpen || index < 0 || index >= popups.completionItems.length)
-			return;
-		final item = popups.completionItems[index];
-		final active = workspace.activeFile();
-		if (active.readOnly)
-			return;
-		final doc = active.document;
-		final docLen = doc.codepointCount;
-		active.recordUndoBeforeEdit(workspace.selectionStart, workspace.selectionEnd);
-
-		final mainStart = popups.completionPrefixStart.max(0).min(docLen);
-		final wordEnd = PlaygroundPopups.findWordEnd(doc, mainStart);
-		final mainEnd = workspace.selectionEnd.max(wordEnd).min(docLen);
-		final insert = PlaygroundPopups.stripSnippetPlaceholders(item.insertText);
-
-		final edits:Array<{start:Int, end:Int, newText:String, isMain:Bool}> = [
-			{start: mainStart, end: mainEnd, newText: insert, isMain: true}
-		];
-		var nextPos = mainStart + insert.codePointCount();
-		var appliedAdditional = 0;
-		for (extra in item.additionalTextEdits) {
-			final es = extra.start.max(0).min(docLen);
-			final ee = extra.end.max(es).min(docLen);
-			// Skip edits that overlap the main replacement span to avoid corrupting the buffer.
-			if ((es < mainStart && ee > mainStart) || (es > mainStart && es < mainEnd))
-				continue;
-			edits.push({start: es, end: ee, newText: extra.newText, isMain: false});
-			appliedAdditional++;
-			if (ee <= mainStart)
-				nextPos += extra.newText.codePointCount() - (ee - es);
-		}
-
-		// Apply in reverse-offset order so earlier offsets remain valid; tie-break puts main before imports at same offset.
-		edits.sort((a, b) -> {
-			if (a.start != b.start)
-				return b.start - a.start;
-			if (a.end != b.end)
-				return b.end - a.end;
-			return (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0);
-		});
-		for (e in edits)
-			doc.replace(e.start, e.end, e.newText);
-
-		active.commitCurrentText();
-		nextPos = nextPos.max(0).min(doc.codepointCount);
-		workspace.setSelection(nextPos, nextPos, true);
-		popups.closeCompletions();
-		if (appliedAdditional > 0 && !item.importHint.isEmpty())
-			popups.toastText = 'Auto-imported ${item.importHint}';
-		presentationRevision++;
-		syncActiveDocumentChange();
-		if (activeTab == Docs)
-			requestCursorDocs();
-		requestFrame();
-	}
+	public function acceptCompletion(index:Int):Void
+		PlaygroundLspHandlers.acceptCompletion(this, index);
 
 	public function jumpToProblem(fileIndex:Int, offset:Int):Void {
 		if (fileIndex >= 0 && fileIndex < workspace.files.length && fileIndex != workspace.activeFileIndex)
@@ -1068,9 +871,7 @@ class PlaygroundState implements Observable {
 	function hasCompileBlockingDiagnostics():Bool {
 		if (workspace.errorCount() > 0)
 			return true;
-		if (warningsAsErrors && workspace.warningCount() > 0)
-			return true;
-		return false;
+		return warningsAsErrors && workspace.warningCount() > 0;
 	}
 
 	function markEditedForAutoRun():Void {
@@ -1125,98 +926,11 @@ class PlaygroundState implements Observable {
 	}
 
 	/** Handles one JSON message delivered from the JS host / Web Worker. */
-	public function handleBridgeMessage(raw:String):Void {
-		final parsed = PlaygroundBridge.parse(raw);
-		if (parsed == null)
-			return;
-		final kind = parsed.string("type") ?? "";
-		switch kind {
-			case "workerReady":
-				lspStatus = "Initializing LSP…";
-				syncWorkspaceFilesToWorker();
-				lsp.sendInitialize(WORKSPACE_URI);
-			case "compilerReady":
-				if (!autoRun)
-					requestIrIfNeeded();
-			case "workerReinitialized":
-				lspReady = false;
-				lspStatus = "Re-indexing LSP…";
-				lsp.sendInitialize(WORKSPACE_URI);
-			case "workerError":
-				lspStatus = "LSP unavailable";
-				// The error below must outlive the pending state.
-				endRun();
-				outputLines = [OutputLine(Stderr, parsed.string("message") ?? "Unknown worker error")];
-			case "lsp":
-				final payload = parsed.object("message");
-				if (payload != null)
-					handleLspMessage(payload);
-			case "stdlibFile":
-				openStdlibFile(parsed);
-			case "warmResult":
-				irLoading = false;
-				final ir = parsed.string("ir") ?? "";
-				if (!ir.isEmpty())
-					irText = ir;
-				final wb = parsed.int("wasmBytes") ?? 0;
-				if (wb > 0) {
-					wasmBytes = wb;
-					wasmGzipBytes = parsed.int("wasmGzipBytes") ?? 0;
-				}
-			case "runCancelled":
-				endRun();
-			case "runResult":
-				handleRunResult(parsed);
-			case "loadShared":
-				final shared = PlaygroundWorkspace.decodeSharedPayload(parsed);
-				if (shared != null) {
-					replaceWorkspaceFiles(shared.sampleId, shared.files);
-					popups.toastText = "Loaded shared snippet from URL";
-				}
-			case "configure":
-				final nextEmbed = parsed.bool("embed");
-				if (nextEmbed != null)
-					embedMode = nextEmbed;
-				final nextTitle = parsed.string("title");
-				if (nextTitle != null)
-					embedTitle = nextTitle;
-				final nextAutoRun = parsed.bool("autorun");
-				if (nextAutoRun != null)
-					autoRun = nextAutoRun;
-				final nextAutoRunEnabled = parsed.bool("autoRunEnabled");
-				if (nextAutoRunEnabled != null) {
-					autoRunEnabled = nextAutoRunEnabled;
-					if (!autoRunEnabled)
-						cancelAutoRunTimer();
-				}
-				final shared = PlaygroundWorkspace.decodeSharedPayload(parsed);
-				if (shared != null) {
-					replaceWorkspaceFiles(shared.sampleId, shared.files);
-				} else {
-					final nextSample = parsed.string("sample");
-					if (nextSample != null && !nextSample.isEmpty() && nextSample != workspace.sampleId)
-						replaceWorkspaceFiles(nextSample, Samples.byId(nextSample).files);
-				}
-				if (autoRun && lspReady && !running) {
-					autoRun = false;
-					triggerRun();
-				}
-			case "previewStatus":
-				preview.status = parsed.string("text") ?? "";
-			case "previewMode":
-				preview.setMode(this, parsed.bool("canvas") ?? false);
-			case "previewFrame":
-				preview.showFrame(parsed.int("slot") ?? 0, parsed.int("width") ?? 0, parsed.int("height") ?? 0);
-			case "previewCursor":
-				preview.setCursor(parsed.string("cursor") ?? "");
-			case "toast":
-				popups.toastText = parsed.string("text");
-			case "theme":
-				setTheme(parsed.string("theme") == "light");
-			case _:
-		}
-		requestFrame();
-	}
+	public function handleBridgeMessage(raw:String):Void
+		PlaygroundLspHandlers.handleBridgeMessage(this, raw);
+
+	public function navigateToInlayHint(hintIndex:Int):Bool
+		return PlaygroundLspHandlers.navigateToInlayHint(this, hintIndex);
 
 	function replaceWorkspaceFiles(nextSampleId:String, nextSampleFiles:Array<SampleFile>):Void {
 		dismissPopups();
@@ -1289,363 +1003,6 @@ class PlaygroundState implements Observable {
 		requestCodeLenses();
 		requestFoldingRanges();
 		markEditedForAutoRun();
-	}
-
-	function handleLspMessage(msg:JsonObject):Void {
-		final method = msg.string("method");
-		if (method != null) {
-			if (method == "textDocument/publishDiagnostics") {
-				final params = msg.object("params");
-				if (params != null)
-					applyDiagnostics(params);
-			}
-			return;
-		}
-		final reply = lsp.matchReply(msg);
-		if (reply == null)
-			return;
-		final id = reply.id;
-		final reqMethod = reply.method;
-		final reqFile = reply.filePath;
-		final result = reply.result;
-		if (result == null) {
-			if (reqMethod == "textDocument/definition")
-				handleMissingDefinition();
-			else if (reqMethod == "textDocument/hover" && id == activeDocsRequestId)
-				cursorDocs = builtinDocsFor(cursorDocsSymbol);
-			else if (reqMethod == "textDocument/prepareRename" && id == popups.activePrepareRenameRequestId)
-				popups.toastText = "Symbol at cursor cannot be renamed";
-			else if (reqMethod == "textDocument/codeAction" && id == popups.activeCodeActionRequestId)
-				popups.toastText = "No code actions at cursor";
-			else if (reqMethod == "textDocument/documentSymbol" && id == nav.activeSymbolsRequestId)
-				nav.applyOutline([]);
-			else if (reqMethod == "textDocument/references" && id == nav.activeReferencesRequestId)
-				nav.applyReferences([]);
-			else if (reqMethod == "textDocument/codeLens" && id == nav.activeCodeLensRequestId) {
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target != null) {
-					target.codeLenses = [];
-					target.codeLensesRevision = target.document.revision;
-				}
-			} else if (reqMethod == "textDocument/foldingRange" && id == activeFoldingRangesRequestId) {
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target != null) {
-					target.foldingRanges = [];
-					target.foldingRangesRevision = target.document.revision;
-					presentationRevision++;
-				}
-				onDiagnosticsSettled(id);
-			}
-			return;
-		}
-
-		switch reqMethod {
-			case "initialize":
-				final caps = result.asObject()?.object("capabilities");
-				final legend = caps?.object("semanticTokensProvider")?.object("legend")?.array("tokenTypes");
-				if (legend != null) {
-					semanticLegend = [];
-					for (entry in legend) {
-						final name = entry.asText();
-						if (name != null)
-							semanticLegend.push(name);
-					}
-				}
-				lspReady = true;
-				lspStatus = "LSP ready";
-				lsp.sendNotification("initialized", obj([]));
-				for (f in workspace.files)
-					lsp.sendDidOpen(f.uri(), f.version, f.document.text);
-				if (popups.pendingCompletionAfterReady)
-					requestCompletion();
-				requestSemanticTokens();
-				requestCodeLenses();
-				requestFoldingRanges();
-				if (inlayHintsEnabled)
-					requestInlayHints();
-				if (activeTab == Docs)
-					requestCursorDocs();
-				if (autoRun) {
-					autoRun = false;
-					triggerRun();
-				}
-			case "textDocument/semanticTokens/full":
-				if (id != activeSemanticRequestId)
-					return;
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target == null)
-					return;
-				final data = result.asObject()?.array("data");
-				if (data != null) {
-					target.semanticTokens = SemanticTokenCodec.decode(target.document, data, semanticLegend);
-					target.semanticRevision = target.document.revision;
-					presentationRevision++;
-				}
-			case "textDocument/hover":
-				final contents = result.asObject()?.field("contents");
-				final text = SemanticTokenCodec.extractMarkup(contents).trim();
-				if (id == popups.activeHoverRequestId) {
-					if (!text.isEmpty() && !popups.pointerDown
-						&& workspace.selectionStart == workspace.selectionEnd
-						&& !popups.completionOpen && !popups.optionsOpen) {
-						popups.hover = HoverInfo(popups.pendingHoverOffset, text,
-							popups.pendingHoverX, popups.pendingHoverY);
-					}
-					else {
-						popups.hover = null;
-					}
-				} else if (id == activeDocsRequestId) {
-					cursorDocs = !text.isEmpty() ? text : builtinDocsFor(cursorDocsSymbol);
-				}
-			case "textDocument/completion":
-				if (id != popups.activeCompletionRequestId)
-					return;
-				popups.applyCompletions(workspace.activeDocument(),
-					workspace.selectionStart, workspace.selectionEnd, result);
-			case "completionItem/resolve":
-				if (id != popups.activeCompletionResolveRequestId)
-					return;
-				popups.applyCompletionResolve(workspace.activeDocument(), result);
-			case "textDocument/signatureHelp":
-				if (id != popups.activeSignatureRequestId)
-					return;
-				popups.signatureHelp = LspClient.decodeSignatureHelp(result);
-			case "textDocument/formatting":
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target != null && workspace.applyFormattingEdits(target, result)
-					&& target == workspace.activeFile()) {
-					presentationRevision++;
-					syncActiveDocumentChange();
-					popups.toastText = 'Formatted ${target.path}';
-				}
-			case "textDocument/definition":
-				applyDefinition(result);
-			case "textDocument/documentHighlight":
-				if (id != activeHighlightRequestId)
-					return;
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target == null)
-					return;
-				target.highlights = LspClient.decodeDocumentHighlights(target.document, result);
-				target.highlightsRevision = target.document.revision;
-				presentationRevision++;
-			case "textDocument/codeAction":
-				if (id != popups.activeCodeActionRequestId)
-					return;
-				final parsed = LspClient.decodeCodeActions(uri -> workspace.findFileByUri(uri)?.document, result);
-				if (parsed.length == 0) {
-					popups.closeCodeActions();
-					popups.toastText = "No code actions available here";
-				} else {
-					popups.showCodeActions(parsed);
-				}
-			case "textDocument/prepareRename":
-				if (id != popups.activePrepareRenameRequestId)
-					return;
-				final resObj = result.asObject();
-				final target = workspace.findFileByPath(popups.renameTargetFile) ?? workspace.activeFile();
-				var sym = resObj?.string("placeholder") ?? "";
-				if (sym.isEmpty()) {
-					final rangeObj = resObj?.object("range") ?? resObj;
-					final decoded = SemanticTokenCodec.decodeRange(target.document, rangeObj);
-					if (decoded != null && decoded.end > decoded.start)
-						sym = target.document.sliceCodepoints(decoded.start, decoded.end);
-				}
-				if (sym.isEmpty())
-					popups.toastText = "Symbol at cursor cannot be renamed";
-				else
-					popups.openRename(sym);
-			case "textDocument/rename":
-				if (id != popups.activeRenameRequestId)
-					return;
-				final edits = LspClient.decodeWorkspaceEdit(uri -> workspace.findFileByUri(uri)?.document,
-					result.asObject());
-				final applied = applyWorkspaceEdits(edits);
-				popups.toastText = applied > 0
-					? 'Renamed symbol ($applied ${applied == 1 ? "edit" : "edits"})'
-					: "Rename produced no edits (name may collide)";
-			case "textDocument/inlayHint":
-				if (id != activeInlayHintsRequestId)
-					return;
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target == null)
-					return;
-				target.inlayHints = LspClient.decodeInlayHints(target.document, result);
-				target.inlayHintsRevision = target.document.revision;
-				presentationRevision++;
-			case "textDocument/documentSymbol":
-				if (id != nav.activeSymbolsRequestId)
-					return;
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target == null)
-					return;
-				nav.applyOutline(PlaygroundNavigation.decodeDocumentSymbols(target.document, result));
-			case "textDocument/references":
-				if (id != nav.activeReferencesRequestId)
-					return;
-				nav.applyReferences(PlaygroundNavigation.decodeReferences(workspace.files, result));
-			case "textDocument/codeLens":
-				if (id != nav.activeCodeLensRequestId)
-					return;
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target == null)
-					return;
-				target.codeLenses = PlaygroundNavigation.decodeCodeLenses(target.document, target.path, result);
-				target.codeLensesRevision = target.document.revision;
-			case "textDocument/foldingRange":
-				if (id != activeFoldingRangesRequestId)
-					return;
-				final target = reqFile != null ? workspace.findFileByPath(reqFile) : workspace.activeFile();
-				if (target == null)
-					return;
-				target.foldingRanges = LspClient.decodeFoldingRanges(result);
-				target.foldingRangesRevision = target.document.revision;
-				target.pruneCollapsedFolds();
-				presentationRevision++;
-				onDiagnosticsSettled(id);
-			case _:
-		}
-	}
-
-	function applyDiagnostics(params:JsonObject):Void {
-		final uri = params.string("uri") ?? "";
-		final target = workspace.findFileByUri(uri);
-		if (target == null)
-			return;
-		final hadProblems = workspace.totalDiagnosticCount() > 0;
-		target.diagnostics = LspClient.decodeDiagnostics(target.document, params.array("diagnostics"));
-		final hasProblems = workspace.totalDiagnosticCount() > 0;
-		if (hadProblems != hasProblems)
-			problemsCollapsed = null;
-		workspace.diagnosticsRevision++;
-		presentationRevision++;
-		onDiagnosticsSettled();
-	}
-
-	public function navigateToInlayHint(hintIndex:Int):Bool {
-		final file = workspace.activeFile();
-		if (hintIndex < 0 || hintIndex >= file.inlayHints.length)
-			return false;
-		final hint = file.inlayHints[hintIndex];
-		final uri = hint.targetUri;
-		if (uri == null || uri.isEmpty())
-			return false;
-		closeCompletions();
-		clearCtrlHover();
-		return navigateToLocation(uri, hint.targetLine, hint.targetCol);
-	}
-
-	function navigateToLocation(uri:String, line:Int, character:Int):Bool {
-		final idx = workspace.findFileIndexByUri(uri);
-		if (idx >= 0) {
-			final offset = LspPositionCodec.toOffset(workspace.files[idx].document, line, character);
-			jumpToProblem(idx, offset);
-			return true;
-		}
-		if (uri.startsWith("file:///stdlib/")) {
-			sendBridge(PlaygroundBridge.readFileMessage(uri, line, character));
-			return true;
-		}
-		return false;
-	}
-
-	function applyDefinition(result:JsonValue):Void {
-		final loc = LspClient.decodeDefinitionLocation(result);
-		if (loc == null) {
-			handleMissingDefinition();
-			return;
-		}
-		final idx = workspace.findFileIndexByUri(loc.uri);
-		if (idx >= 0) {
-			final range = SemanticTokenCodec.decodeRange(workspace.files[idx].document, loc.rangeObj);
-			if (range != null)
-				jumpToProblem(idx, range.start);
-			return;
-		}
-		final startObj = loc.rangeObj?.object("start");
-		if (navigateToLocation(loc.uri, startObj?.int("line") ?? 0, startObj?.int("character") ?? 0))
-			return;
-		handleMissingDefinition();
-	}
-
-	function handleMissingDefinition():Void {
-		final sym = PlaygroundPopups.extractWordAround(workspace.activeDocument(), workspace.selectionEnd);
-		cursorDocsSymbol = sym;
-		activeTab = Docs;
-		final builtin = builtinDocsFor(sym);
-		if (!builtin.isEmpty()) {
-			cursorDocs = builtin;
-			popups.toastText = '$sym is a compiler builtin — see Docs';
-		} else {
-			lastDocsOffset = -1;
-			requestCursorDocs();
-			popups.toastText = !sym.isEmpty() ? 'No source file for "$sym" — see Docs' : "No definition at cursor";
-		}
-		requestFrame();
-	}
-
-	function openStdlibFile(msg:JsonObject):Void {
-		final uri = msg.string("uri") ?? "";
-		final path = msg.string("path") ?? "";
-		final text = msg.string("text") ?? "";
-		if (uri.isEmpty() || path.isEmpty())
-			return;
-		final idx = workspace.openReadOnlyFile(uri, path, text);
-		final offset = LspPositionCodec.toOffset(workspace.files[idx].document,
-			msg.int("line") ?? 0, msg.int("character") ?? 0);
-		jumpToProblem(idx, offset);
-		popups.toastText = 'Opened stdlib/$path (read-only)';
-	}
-
-	function handleRunResult(msg:JsonObject):Void {
-		final msgSeq = msg.int("runSeq") ?? 0;
-		if (msgSeq > 0 && msgSeq != runSeq)
-			return;
-		final isAuto = msg.bool("auto") ?? autoRunInFlight;
-		endRun();
-		final outcome = PlaygroundBridge.runOutcome(msg);
-		if (!outcome.ir.isEmpty())
-			irText = outcome.ir;
-		if (outcome.wasmBytes > 0) {
-			wasmBytes = outcome.wasmBytes;
-			wasmGzipBytes = outcome.wasmGzipBytes;
-		}
-		if (isAuto && !outcome.ok && preview.active) {
-			// Don't clobber a live preview on a transient auto-run compile error.
-			runStatus = outcome.status;
-			return;
-		}
-		runStatus = outcome.status;
-		outputLines = outcome.lines;
-		if (outcome.preview) {
-			preview.active = true;
-			if (!isAuto || activeTab == Output)
-				activeTab = Preview;
-		} else if (outcome.ok) {
-			// The page dropped its frame with this result.
-			dropPreview();
-		} else if (activeTab == Preview) {
-			activeTab = Output;
-		}
-	}
-
-	static function builtinDocsFor(sym:String):String {
-		return switch sym {
-			case "println":
-				"prelude intrinsic function println(value:Any):Void\n\nFormats `value` (using Haxeon string interpolation formatting) and writes it to standard output followed by a newline.";
-			case "print":
-				"prelude intrinsic function print(value:Any):Void\n\nFormats `value` (using Haxeon string interpolation formatting) and writes it to standard output without a trailing newline.";
-			case "Int":
-				"builtin primitive Int (signed 32-bit integer)\n\nSupports `.abs()`, `.min()`, `.max()`, `.clamp()`, and `Int.parse(text, radix)` returning `Result<Int, ParseError>`.";
-			case "Float":
-				"builtin primitive Float (IEEE-754 64-bit float)\n\nSupports `.round()`, `.floor()`, `.ceil()`, `.sqrt()`, `.abs()`, `.toInt()`, and `Float.parse(text)` returning `Result<Float, ParseError>`.";
-			case "Bool":
-				"builtin primitive Bool (`true` | `false`)\n\nExhaustively matched in `switch` expressions and statements.";
-			case "Void":
-				"builtin type Void\n\nIndicates a function returns no value.";
-			default:
-				"";
-		};
 	}
 
 	function sendBridge(payload:JsonValue):Void

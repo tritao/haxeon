@@ -30,6 +30,7 @@ import haxeon.ui.widgets.layout.Divider;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Stack.StackChild;
 import haxeon.ui.widgets.overlays.Popup;
+import haxeon.ui.widgets.text.SelectionArea;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 
@@ -416,8 +417,7 @@ class EditorOverlays {
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.accent,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
-				wrap: TextWrap.WordCharacter),
-				selectable: true)));
+				wrap: TextWrap.WordCharacter))));
 		}
 		if (!parts.docs.isEmpty()) {
 			if (items.length > 0)
@@ -425,24 +425,25 @@ class EditorOverlays {
 			items.push(Keyed("hover-doc", Text(parts.docs,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.text,
-				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter),
-				selectable: true)));
+				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter))));
 		}
 		if (items.length == 0) {
 			items.push(Keyed("hover-fallback", Text(rawText,
 				LayoutStyle {width = LayoutAxis.fit(80.0, 340.0)},
 				palette.text,
 				TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0),
-				wrap: TextWrap.WordCharacter),
-				selectable: true)));
+				wrap: TextWrap.WordCharacter))));
 		}
-		return Column(items, LayoutStyle {
+		return SelectionArea(Column(items, LayoutStyle {
 			width = LayoutAxis.fit(120.0, 360.0),
 			height = LayoutAxis.fit(),
 			padding = Insets(10.0, 8.0, 10.0, 8.0),
 			childGap = 6.0,
 			background = palette.toolbarBg,
 			radius = CornerRadii.all(6.0)
+		}), LayoutStyle {
+			width = LayoutAxis.fit(120.0, 360.0),
+			height = LayoutAxis.fit()
 		});
 	}
 
