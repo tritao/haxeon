@@ -1,0 +1,111 @@
+name: Profiler overhead
+
+# benchmarks/profile-overhead: what turning each runtime's profiler on costs in time and memory, on a hosted runner. On
+# demand only: a shared runner's numbers are for trends and for the website, not for gating.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Measured runs of every target and mode
+        default: '7'
+      only:
+        description: Comma list of targets (empty for all, which are then all required)
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-overhead-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CCACHE_DISABLE: "1"
+  DOTNET_TRACE_VERSION: 11.0.756701
+
+jobs:
+  profile-overhead:
+    name: Profiler overhead
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUNS: ${{ inputs.runs || '7' }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-host
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: site/.nvmrc
+
+      - name: Native build
+        run: scripts/build-native.sh
+
+      - name: Haxeon ahead of time
+        run: scripts/haxeon dev aot
+
+      # Rust and Python come with the runner image; printing their versions fails the step if that ever changes.
+      - name: Toolchains
+        run: |
+          benchmarks/compile-speed/install-toolchains.sh go dotnet
+          .tools/dotnet/dotnet tool install --tool-path .tools/dotnet-trace dotnet-trace --version "$DOTNET_TRACE_VERSION"
+          rustc --version
+          python3 --version
+
+      # perf records the Rust and Haxeon AOT executables; the runner image forbids it by default.
+      - name: perf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.perf_event_paranoid=1
+          perf --version
+
+      - name: Measure every profiler off and on
+        run: |
+          set -o pipefail
+          lscpu -e
+          python3 -u benchmarks/profile-overhead/run.py --runs "$RUNS" ${ONLY:+--only "$ONLY"} \
+            --json out/profile-overhead.json | tee "$RUNNER_TEMP/profile-overhead.md"
+
+      # A target the runner lacks is skipped by run.py rather than failing, so require them all here.
+      - name: Require every target
+        if: ${{ !inputs.only }}
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          skipped = json.load(open("out/profile-overhead.json"))["skipped"]
+          if skipped:
+              sys.exit(f"skipped: {skipped}")
+          PY
+
+      - name: Data for the website
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [[ -f out/profile-overhead.json ]] || exit 0
+          python3 benchmarks/profile-overhead/to-site.py out/profile-overhead.json --out out/profile-overhead-site.json \
+            --label "GitHub-hosted runner (ubuntu-24.04)" --url "$RUN_URL"
+
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/profile-overhead.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: profile-overhead
+          path: |
+            out/profile-overhead.json
+            out/profile-overhead-site.json
+          if-no-files-found: ignore
