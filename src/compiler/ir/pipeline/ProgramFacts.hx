@@ -29,6 +29,57 @@ typedef ErasedArrays = {
 }
 
 /**
+ * First-class IR opcode lowering for a `@:hlNative("haxeon_runtime", ...)` declaration (`ProgramFacts.nativeLowering`),
+ * or a built-in `__math_*` intrinsic name (`IrNativeLowering.byIntrinsic`). Backed by `Int` for zero allocation.
+ */
+enum abstract IrNativeLowering(Int) from Int to Int {
+	var None = 0;
+	var StringLength = 1;
+	var StringByteAt = 2;
+	var FloatSqrt = 3;
+	var FloatAbs = 4;
+	var FloatFloor = 5;
+	var FloatCeil = 6;
+	var FloatTrunc = 7;
+	var FloatNearest = 8;
+
+	/** Maps a `haxeon_runtime` `@:hlNative` symbol and arity to its direct IR opcode lowering. */
+	public static function bySymbol(symbol:String, argCount:Int):IrNativeLowering {
+		if (argCount == 2)
+			return symbol == "__string_byte_at" ? StringByteAt : None;
+		if (argCount != 1)
+			return None;
+		// Note: `__f64_to_i64_bits`/`__i64_to_f64_bits`/`__f32_to_i32_bits`/`__i32_to_f32_bits` are intentionally
+		// omitted here until the HashLink JIT `OBitCast` `emit_ext:630` crash (hit by `FloatHashIrMain`) is fixed.
+		return switch symbol {
+			case "__string_utf8_length": StringLength;
+			case "__math_sqrt": FloatSqrt;
+			case "__math_abs": FloatAbs;
+			case "__math_ffloor": FloatFloor;
+			case "__math_fceil": FloatCeil;
+			case "__math_ftrunc": FloatTrunc;
+			case "__math_fnearest": FloatNearest;
+			default: None;
+		};
+	}
+
+	/** Maps a direct compiler-emitted `__math_*` intrinsic call name (when not declared in `typed.natives`) to its lowering. */
+	public static function byIntrinsic(name:String, argCount:Int):IrNativeLowering {
+		if (argCount != 1 || !name.startsWith("__math_"))
+			return None;
+		return switch name {
+			case "__math_sqrt": FloatSqrt;
+			case "__math_abs": FloatAbs;
+			case "__math_ffloor": FloatFloor;
+			case "__math_fceil": FloatCeil;
+			case "__math_ftrunc": FloatTrunc;
+			case "__math_fnearest": FloatNearest;
+			default: None;
+		};
+	}
+}
+
+/**
  * What the IR generator and the IR passes know about the whole typed program, derived from it once per build: enum layouts, which
  * classes are value classes, class bases, generic owners, equatable and observable hierarchies and interface contracts. Immutable
  * once built; `difference` compares two by their parts, and `inputState` renders all of it as one text, which `--check-reuse` holds
@@ -56,13 +107,13 @@ class ProgramFacts {
 	public var equatableTypeIds:SymbolMap<Bool> = new SymbolMap();
 	public var observableClasses:SymbolMap<Bool> = new SymbolMap();
 	public var observableStateOwners:SymbolMap<String> = new SymbolMap();
-	/** Maps `@:hlNative("haxeon_runtime", "__string_utf8_length" | "__string_byte_at")` declaration names to their opcode. */
-	public var stringNativeOpcodes:Map<String, Int> = [];
+	/** Maps `@:hlNative("haxeon_runtime", ...)` declaration names lowered directly to IR opcodes (`IrNativeLowering`). */
+	public var nativeLowerings:Map<String, Int> = [];
 
-	/** Returns `IrOpcode.StringLength` or `IrOpcode.StringByteAt` if `name` binds that `haxeon_runtime` string native, else -1. */
-	public inline function stringNativeOpcode(name:String):Int {
-		var op = stringNativeOpcodes.get(name);
-		return op == null ? -1 : op;
+	/** Returns the direct IR opcode lowering for declaration `name`, or `IrNativeLowering.None`. */
+	public inline function nativeLowering(name:String):IrNativeLowering {
+		var op = nativeLowerings.get(name);
+		return op == null ? IrNativeLowering.None : op;
 	}
 
 	/**
@@ -215,13 +266,11 @@ class ProgramFacts {
 		}
 		for (classDecl in typed.classes)
 			add(classDecl);
-		for (native in typed.natives)
-			if (native.library == "haxeon_runtime" && native.convention.match(HashLinkNative)) {
-				if (native.symbol == "__string_utf8_length" && native.arguments.length == 1)
-					facts.stringNativeOpcodes.set(native.name, compiler.ir.IrOpcode.StringLength);
-				else if (native.symbol == "__string_byte_at" && native.arguments.length == 2)
-					facts.stringNativeOpcodes.set(native.name, compiler.ir.IrOpcode.StringByteAt);
-			}
+		for (native in typed.natives) {
+			var lowering = nativeLoweringOf(native);
+			if (lowering != IrNativeLowering.None)
+				facts.nativeLowerings.set(native.name, lowering);
+		}
 		facts.genericOwnerAliases = typed.genericOwnerAliases;
 		facts.nativeAbiTarget = typed.nativeAbiTarget;
 		facts.allStructuresOpen = allStructuresOpen;
@@ -247,7 +296,7 @@ class ProgramFacts {
 			&& previous.classes == current.classes && previous.genericOwnerAliases == current.genericOwnerAliases
 			&& previous.natives == current.natives)
 			return true;
-		if (previous.natives != current.natives && !sameStringNatives(previous.natives, current.natives))
+		if (previous.natives != current.natives && !sameNativeLowerings(previous.natives, current.natives))
 			return false;
 		if (previous.enums.length != current.enums.length
 			|| previous.interfaces.length != current.interfaces.length
@@ -392,8 +441,8 @@ class ProgramFacts {
 		});
 		section("genericOwnerAliases", [for (key in genericOwnerAliases.keys()) key],
 			key -> text(genericOwnerAliases.get(key)));
-		section("stringNativeOpcodes", [for (key in stringNativeOpcodes.keys()) key],
-			key -> '${stringNativeOpcodes.get(key)}');
+		section("nativeLowerings", [for (key in nativeLowerings.keys()) key],
+			key -> '${nativeLowerings.get(key)}');
 		symbolSection("genericClasses", [for (id in genericClassIds.keys()) id], id -> flag(genericClassIds.get(id)));
 		symbolSection("genericOwnerOrigins", [for (id in genericOwnerOrigins.keys()) id],
 			id -> text(genericOwnerOrigins.get(id)));
@@ -448,8 +497,8 @@ class ProgramFacts {
 			return "classBases";
 		if (!sameTexts(genericOwnerAliases, other.genericOwnerAliases))
 			return "genericOwnerAliases";
-		if (!sameIntMaps(stringNativeOpcodes, other.stringNativeOpcodes))
-			return "stringNativeOpcodes";
+		if (!sameIntMaps(nativeLowerings, other.nativeLowerings))
+			return "nativeLowerings";
 		if (!sameSymbolFlags(genericClassIds, other.genericClassIds))
 			return "genericClasses";
 		if (!sameSymbolTexts(genericOwnerOrigins, other.genericOwnerOrigins))
@@ -882,29 +931,25 @@ class ProgramFacts {
 		return count < 1 ? 1 : count;
 	}
 
-	static function stringNativeOpcodeOf(native:compiler.types.TypedAst.TypedNative):Int {
-		if (native.library == "haxeon_runtime" && native.convention.match(HashLinkNative)) {
-			if (native.symbol == "__string_utf8_length" && native.arguments.length == 1)
-				return compiler.ir.IrOpcode.StringLength;
-			if (native.symbol == "__string_byte_at" && native.arguments.length == 2)
-				return compiler.ir.IrOpcode.StringByteAt;
-		}
-		return -1;
+	static function nativeLoweringOf(native:compiler.types.TypedAst.TypedNative):IrNativeLowering {
+		if (native.library != "haxeon_runtime" || !native.convention.match(HashLinkNative))
+			return IrNativeLowering.None;
+		return IrNativeLowering.bySymbol(native.symbol, native.arguments.length);
 	}
 
-	static function sameStringNatives(left:Array<compiler.types.TypedAst.TypedNative>,
+	static function sameNativeLowerings(left:Array<compiler.types.TypedAst.TypedNative>,
 			right:Array<compiler.types.TypedAst.TypedNative>):Bool {
 		var leftMap:Map<String, Int> = [];
 		for (native in left) {
-			var op = stringNativeOpcodeOf(native);
-			if (op >= 0)
-				leftMap.set(native.name, op);
+			var lowering = nativeLoweringOf(native);
+			if (lowering != IrNativeLowering.None)
+				leftMap.set(native.name, lowering);
 		}
 		var rightMap:Map<String, Int> = [];
 		for (native in right) {
-			var op = stringNativeOpcodeOf(native);
-			if (op >= 0)
-				rightMap.set(native.name, op);
+			var lowering = nativeLoweringOf(native);
+			if (lowering != IrNativeLowering.None)
+				rightMap.set(native.name, lowering);
 		}
 		return sameIntMaps(leftMap, rightMap);
 	}

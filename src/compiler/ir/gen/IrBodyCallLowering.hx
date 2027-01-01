@@ -8,6 +8,7 @@ import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode.IrFloatUnaryOp;
+import compiler.ir.pipeline.ProgramFacts.IrNativeLowering;
 import compiler.ir.IrSsaVariables.IrLocalTypes;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
@@ -312,26 +313,6 @@ class IrBodyCallLowering {
 			} else if (name == "__reference_equal" && argsCount == 2) {
 				var args = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
 				handledCall = builder.refEqual(args[0], args[1]);
-			} else if (argsCount == 1 && name.startsWith("__math_")) {
-				var floatOp:Int = switch name {
-					case "__math_sqrt": IrFloatUnaryOp.Sqrt;
-					case "__math_abs": IrFloatUnaryOp.Abs;
-					case "__math_ffloor": IrFloatUnaryOp.Floor;
-					case "__math_fceil": IrFloatUnaryOp.Ceil;
-					case "__math_ftrunc": IrFloatUnaryOp.Trunc;
-					default: -1;
-				};
-				if (floatOp >= 0) {
-					var outType = gen.lowerType(exprType);
-					if (outType.match(F64) || outType.match(F32)) {
-						var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
-						if (builder.isTerminated())
-							return arg;
-						handledCall = gen.sameIrType(arg.type, outType)
-							? builder.floatUnary(floatOp, arg)
-							: builder.call(name, [arg], outType);
-					}
-				}
 			}
 		} else if (argsCount == 1 && (firstChar == "s".code || firstChar == "r".code)
 			&& (name == StdlibNames.INT64_TO_INT || name == StdlibNames.INT64_TO_FLOAT
@@ -350,18 +331,14 @@ class IrBodyCallLowering {
 		}
 		if (handledCall != null)
 			return handledCall;
-		var stringOp = gen.facts.stringNativeOpcode(name);
-		if (stringOp == compiler.ir.IrOpcode.StringLength && argsCount == 1) {
-			var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
-			if (builder.isTerminated())
-				return arg;
-			return builder.stringLength(arg);
-		}
-		if (stringOp == compiler.ir.IrOpcode.StringByteAt && argsCount == 2) {
-			var args = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
-			if (builder.isTerminated())
-				return builder.constVoid();
-			return builder.stringByteAt(args[0], args[1]);
+		var lowering = gen.facts.nativeLowering(name);
+		if (lowering == IrNativeLowering.None && firstChar == "_".code)
+			lowering = IrNativeLowering.byIntrinsic(name, argsCount);
+		if (lowering != IrNativeLowering.None) {
+			var lowered = lowerNativeOpcode(gen, body, lowering, name, argsStart, argsCount, exprType, builder,
+				localTypes);
+			if (lowered != null)
+				return lowered;
 		}
 		var specPlace = (argsCount > 0 && compiler.semantic.GeneratedNames.isSpecialization(name)
 			&& IrBodyPlaceLowering.hasSpecialPlace(gen, body, body.poolAt(argsStart)))
@@ -380,6 +357,38 @@ class IrBodyCallLowering {
 			&& IrTypeLowering.directBaseMethod(gen, name, localTypes);
 		return builder.call(name, lowerOperands(gen, body, argsStart, argsCount, builder, localTypes, directBase),
 			gen.lowerType(exprType));
+	}
+
+	static function lowerNativeOpcode(gen:IrGenerator, body:TypedBody, lowering:IrNativeLowering, name:String,
+			argsStart:Int, argsCount:Int, exprType:CompilerType, builder:IrBuilder,
+			localTypes:IrLocalTypes):Null<IrValue> {
+		return switch lowering {
+			case None: null;
+			case StringLength if (argsCount == 1):
+				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				builder.isTerminated() ? arg : builder.stringLength(arg);
+			case StringByteAt if (argsCount == 2):
+				var args = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
+				builder.isTerminated() ? builder.constVoid() : builder.stringByteAt(args[0], args[1]);
+			case FloatSqrt | FloatAbs | FloatFloor | FloatCeil | FloatTrunc | FloatNearest if (argsCount == 1):
+				var outType = gen.lowerType(exprType);
+				if (!outType.match(F64) && !outType.match(F32))
+					return null;
+				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				if (builder.isTerminated())
+					return arg;
+				var floatOp:IrFloatUnaryOp = switch lowering {
+					case FloatSqrt: Sqrt;
+					case FloatAbs: Abs;
+					case FloatFloor: Floor;
+					case FloatCeil: Ceil;
+					case FloatTrunc: Trunc;
+					default: Nearest;
+				};
+				gen.sameIrType(arg.type, outType) ? builder.floatUnary(floatOp, arg)
+					: builder.call(name, [arg], outType);
+			default: null;
+		};
 	}
 
 	static function lowerCollectionCall(gen:IrGenerator, body:TypedBody, id:TypedExprId, exprType:CompilerType,
