@@ -429,10 +429,12 @@ class MultiEditRestartReplayMain {
 			expect(actual == expected, 'evicted/$step (cold): expected $expected, got $actual');
 			return HostFiles.readBytes(coldOut);
 		}
-		var session = new CompilerSession();
+		var session = new CompilerSession(), retyped = 0;
 		function build(step:String, expected:Int, pauses:Bool):Void {
 			var warm = request(warmOut, stores, options),
-				actual = runIr(CompilerDriver.compile(warm, _ -> {}, session));
+				result = CompilerDriver.compile(warm, _ -> {}, session),
+				actual = runIr(result);
+			retyped = result.metrics.retypedFunctions;
 			expect(actual == expected, 'evicted/$step (warm): expected $expected, got $actual');
 			expectSameBytes(buildCold(step, expected), HostFiles.readBytes(warmOut), 'evicted/$step');
 			session.deferQueryStore(warm);
@@ -448,8 +450,13 @@ class MultiEditRestartReplayMain {
 			}
 		}
 		build("cold", 167, true);
+		// A pause lets go of tables that only spare lookups (`DeclarationFacts.releaseLookups`) and moves names out of the heap:
+		// what the session typed is still reused.
+		build("idle-noop", 167, false);
+		expect(retyped == 0, 'evicted/idle-noop: a no-op after a pause typed $retyped functions');
 		HostFiles.writeText(mathPath, INITIAL_MATH_OPS.replace("helper(x) + 1", "helper(x) + 15"));
 		build("body", 181, true);
+		expect(retyped == 1, 'evicted/body: a body edit after a pause typed $retyped functions');
 		// An edit between pauses leaves its bodies packed beside the evicted ones.
 		HostFiles.writeText(mathPath, INITIAL_MATH_OPS.replace("helper(x) + 1", "helper(x) + 135"));
 		build("body-unpaused", 301, false);

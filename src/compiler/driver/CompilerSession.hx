@@ -871,6 +871,7 @@ class CompilerSession {
 			} catch (error:Exception)
 				ErrorStream.write("IR bodies stay in memory: " + error.message + "\n");
 		functions.forgetWritten();
+		current.state.declarationFacts.releaseLookups();
 		if (unwritten == null && store != null) {
 			final active = current;
 			coldBytes += ColdArena.during(store, () -> packCold(active));

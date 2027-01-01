@@ -469,6 +469,20 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			throughAt[id] = throughs.push(through);
 	}
 
+	/**
+	 * Drops the tables that only spare a lookup by name (`idBySymbol`, `memberId`), which the next builds fill again as they ask:
+	 * for a server that waits (`CompilerSession.saveAndEvictDeferred`). The facts and their numbers stay.
+	 */
+	public function releaseLookups():Void {
+		symbolRows = [];
+		aspectRows = [];
+		symbolRowCount = 0;
+		memberSymbolRows = [];
+		memberRows = [];
+		memberRowCount = 0;
+		memberIds = [for (_ in 0...ASPECT_COUNT) []];
+	}
+
 	override function releaseScratch():Void {
 		super.releaseScratch();
 		for (column in [named, older, aspects, throughAt, printChangedAt, stateChangedAt])
@@ -1452,4 +1466,12 @@ private class FactNames extends NameIndex {
 
 	function text(number:Int):String
 		return texts[number];
+
+	/** Moves the slots and the names' characters out of the heap (`ColdArena`), when a waiting server does so. */
+	override function keepCold():Void {
+		super.keepCold();
+		if (compiler.core.ColdArena.active() != null)
+			for (name in texts)
+				compiler.core.ColdArena.keepText(name);
+	}
 }
