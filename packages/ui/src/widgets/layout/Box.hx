@@ -10,6 +10,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
@@ -30,16 +31,18 @@ typedef BoxOptions = {
 
 /**
  * A filled rectangle, empty or around one child: a divider, a status dot, a highlight, a card. Style rules select it by its
- * `styleId`, which is how it gets a border or a shadow.
+ * `styleId` or `classes`, which is how it gets a border or a shadow.
  */
 struct Box implements View implements Equatable {
 	/** The style type of its node, "box". */
 	public static final Kind = StyleType("box");
 
 	static final SlotKey = Key("box");
+	static final NoClasses:Array<StyleClass> = [];
 
 	final child:Null<Child>;
 	final styleId:Null<String>;
+	final classes:Array<StyleClass>;
 	final hitTest:Bool;
 
 	/** The box, with the size, fill, corners and place given. */
@@ -47,9 +50,10 @@ struct Box implements View implements Equatable {
 
 	/** A `width` by `height` box filled with `background`, its corners rounded by `radius`, around `child` if there is one. */
 	public function new(width:LayoutAxis, height:LayoutAxis, background:Color, radius:Float = 0.0, ?child:View,
-			?options:BoxOptions, ?styleId:String) {
+			?options:BoxOptions, ?styleId:String, ?classes:Array<StyleClass>) {
 		this.child = child == null ? null : Child(child);
 		this.styleId = styleId;
+		this.classes = classes == null || classes.length == 0 ? NoClasses : classes.copy();
 		hitTest = options?.hitTest ?? true;
 		var box = LayoutStyle {width, height, background};
 		if (radius != 0.0) box.radius = CornerRadii.all(radius);
@@ -67,8 +71,9 @@ struct Box implements View implements Equatable {
 
 	public function build(context:BuildContext):ViewRoot {
 		var node = child == null
-			? context.styledLocal(context.rootId("box"), LayoutVisualKind.Box, StyleIdentity(Kind, styleId), style)
-			: LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child.view);
+			? context.styledLocal(context.rootId("box"), LayoutVisualKind.Box,
+			StyleIdentity(Kind, styleId, classes), style)
+			: LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child.view, classes);
 		node.hitTestSelf = hitTest;
 		return node;
 	}

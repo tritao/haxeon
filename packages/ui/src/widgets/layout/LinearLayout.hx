@@ -6,6 +6,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.Keyed;
@@ -15,13 +16,13 @@ internal class LinearLayout {
 	static final ContentKey = Key("content");
 
 	public static function build(context:BuildContext, slot:Key, type:StyleType, styleId:Null<String>,
-			style:LayoutStyle, children:Array<Keyed>, ?reserved:NodeId):RenderNode {
+			style:LayoutStyle, children:Array<Keyed>, ?reserved:NodeId, ?classes:Array<StyleClass>):RenderNode {
 		var previousSlot = context.slot;
 		context.slot = previousSlot.child(slot);
 		defer context.slot = previousSlot;
 		var id = reserved ?? context.rootId(type.name);
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			StyleIdentity(type, styleId), style);
+			StyleIdentity(type, styleId, classes), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;
@@ -30,13 +31,13 @@ internal class LinearLayout {
 	}
 
 	public static function buildSingleChild(context:BuildContext, slot:Key, type:StyleType, styleId:Null<String>,
-			style:LayoutStyle, child:View):RenderNode {
+			style:LayoutStyle, child:View, ?classes:Array<StyleClass>):RenderNode {
 		var previousSlot = context.slot;
 		context.slot = previousSlot.child(slot);
 		defer context.slot = previousSlot;
 		var id = context.rootId(type.name);
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			StyleIdentity(type, styleId), style);
+			StyleIdentity(type, styleId, classes), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;
