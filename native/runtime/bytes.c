@@ -24,13 +24,33 @@ static hx_bytes *hx_bytes_alloc( void ) {
 	return bytes;
 }
 
-hx_bytes *hx_bytes_make( int length ) {
+// A new Bytes of `length` bytes, its data allocated with `flags`.
+static HL_INLINE hx_bytes *hx_bytes_new( int length, int flags ) {
 	if( length < 0 ) hl_error_kind(HL_ERROR_INVALID_LENGTH, "Negative byte length");
 	// the data first: the object is then the last allocation, and its stores need no barrier
-	vbyte *data = length == 0 ? NULL : (vbyte *)hl_gc_alloc_gen(&hlt_bytes,length,MEM_KIND_NOPTR | MEM_ZERO);
+	vbyte *data = length == 0 ? NULL : (vbyte *)hl_gc_alloc_gen(&hlt_bytes,length,flags);
 	hx_bytes *bytes = hx_bytes_alloc();
 	bytes->data = data;
 	bytes->length = length;
+	return bytes;
+}
+
+hx_bytes *hx_bytes_make( int length ) {
+	return hx_bytes_new(length,MEM_KIND_NOPTR | MEM_ZERO);
+}
+
+/* From this size (the collector's page) data stays zeroed although it is about to be overwritten: only for a zeroed block this
+   large does the collector ask for its memory at once (gc_zero_block), where filling one it did not would fault on every page,
+   which costs more than the zeroing. A block of 1 MiB or more has a new mapping and is then not even filled. */
+#define HX_BYTES_PREFAULTED (1 << 16)
+
+hx_bytes *hx_bytes_make_uninitialized( int length ) {
+	return hx_bytes_new(length,length >= HX_BYTES_PREFAULTED ? MEM_KIND_NOPTR | MEM_ZERO : MEM_KIND_NOPTR);
+}
+
+hx_bytes *hx_bytes_copy( const void *src, int length ) {
+	hx_bytes *bytes = hx_bytes_make_uninitialized(length);
+	if( length > 0 ) memcpy(bytes->data,src,(size_t)length);
 	return bytes;
 }
 
@@ -99,7 +119,7 @@ DEFINE_PRIM(_VOID,__bytes_set_utf8,_ABSTRACT(hx_bytes) _I32 _STRING);
 
 HL_PRIM hx_bytes *HL_NAME(__bytes_of_string)( vstring *value ) {
 	int length = hx_string_units(value);
-	hx_bytes *bytes = hx_bytes_make(length);
+	hx_bytes *bytes = hx_bytes_make_uninitialized(length);
 	if( length > 0 ) memcpy(bytes->data, hx_string_data(value), (size_t)length);
 	return bytes;
 }
@@ -119,7 +139,7 @@ HL_PRIM hx_bytes *HL_NAME(structUtf8Copy)( vstring *value ) {
 	if( value == NULL ) hl_error("Cannot pack a NULL HXI UTF-8 array element");
 	int length = hx_string_units(value);
 	if( length < 0 || length >= 0x7FFFFFFF ) hl_error("HXI UTF-8 array element is too large");
-	hx_bytes *bytes = hx_bytes_make(length + 1);
+	hx_bytes *bytes = hx_bytes_make_uninitialized(length + 1);
 	if( length > 0 ) memcpy(bytes->data, hx_string_data(value), (size_t)length);
 	bytes->data[length] = 0;
 	return bytes;
@@ -325,7 +345,7 @@ void hx_bytes_owned_utf8_set( hx_bytes *bytes, int offset, const char *value, in
 
 HL_PRIM hx_bytes *HL_NAME(__bytes_sub)( hx_bytes *bytes, int position, int length ) {
 	hx_bytes_bounds(bytes, position, length);
-	hx_bytes *result = hx_bytes_make(length);
+	hx_bytes *result = hx_bytes_make_uninitialized(length);
 	if( length > 0 ) memcpy(result->data, bytes->data + position, (size_t)length);
 	return result;
 }
@@ -334,7 +354,7 @@ DEFINE_PRIM(_ABSTRACT(hx_bytes),__bytes_sub,_ABSTRACT(hx_bytes) _I32 _I32);
 HL_PRIM hx_bytes *HL_NAME(structSlice)( hx_bytes *bytes, int offset, int length ) {
 	hx_bytes_bounds(bytes,offset,length);
 	hx_bytes_owned_utf8_check_range(bytes,offset,length);
-	hx_bytes *result = hx_bytes_make(length);
+	hx_bytes *result = hx_bytes_make_uninitialized(length);
 	if( length > 0 ) memcpy(result->data,bytes->data + offset,(size_t)length);
 	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
 		hx_bytes_owned_utf8 entry = bytes->owned_utf8[index];
@@ -384,9 +404,7 @@ HL_PRIM hx_bytes *HL_NAME(structCopyPointer)( hx_bytes *bytes, int pointer_offse
 	}
 	if( length > 268435456 ) hl_error("HXI borrowed buffer exceeds the safety limit");
 	if( pointer == NULL && length != 0 ) hl_error("HXI borrowed buffer contains NULL with a non-zero length");
-	hx_bytes *result = hx_bytes_make((int)length);
-	if( length != 0 ) memcpy(result->data,pointer,(size_t)length);
-	return result;
+	return hx_bytes_copy(pointer,(int)length);
 }
 DEFINE_PRIM(_ABSTRACT(hx_bytes),structCopyPointer,_ABSTRACT(hx_bytes) _I32 _I32 _I32);
 HL_PRIM int HL_NAME(__bytes_compare)( hx_bytes *left, hx_bytes *right ) {

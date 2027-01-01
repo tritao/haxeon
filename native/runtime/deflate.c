@@ -22,10 +22,7 @@ HL_PRIM hx_bytes *HL_NAME(__deflate_compress)(hx_bytes *input) {
 		free(tmp);
 		hl_error("Deflate compression failed");
 	}
-	hx_bytes *output = hx_bytes_make((int)written);
-	if (written > 0) {
-		memcpy(output->data, tmp, (size_t)written);
-	}
+	hx_bytes *output = hx_bytes_copy(tmp, (int)written);
 	free(tmp);
 	return output;
 }
@@ -55,10 +52,7 @@ HL_PRIM hx_bytes *HL_NAME(__deflate_decompress)(hx_bytes *input, int max_output_
 			scratch, HX_DEFLATE_SCRATCH_SIZE);
 		free(scratch);
 		if (decoded >= 0) {
-			hx_bytes *output = hx_bytes_make((int)decoded);
-			if (decoded > 0) {
-				memcpy(output->data, out_ptr, (size_t)decoded);
-			}
+			hx_bytes *output = hx_bytes_copy(out_ptr, (int)decoded);
 			free(buf);
 			return output;
 		}

@@ -205,7 +205,7 @@ HL_PRIM hx_bytes *HL_NAME(call_managed_bytes)( hl_runtime_module *runtime, int s
 	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime managed-bytes call (status %d, stable ID %d)",status,stable_id);
 	if( source == NULL ) return NULL;
-	hx_bytes *result = hx_bytes_make(source->length);
+	hx_bytes *result = hx_bytes_make_uninitialized(source->length);
 	if( source->length > 0 ) memcpy(result->data,source->data,(size_t)source->length);
 	return result;
 }

@@ -41,9 +41,7 @@ static HX_NOINLINE void hx_blake3_state_digest(const vbyte *state, uint8_t out[B
 }
 
 static hx_bytes *hx_blake3_bytes(const uint8_t digest[BLAKE3_OUT_LEN]) {
-	hx_bytes *output = hx_bytes_make(BLAKE3_OUT_LEN);
-	memcpy(output->data, digest, BLAKE3_OUT_LEN);
-	return output;
+	return hx_bytes_copy(digest, BLAKE3_OUT_LEN);
 }
 
 HL_PRIM hx_bytes *HL_NAME(__blake3)(hx_bytes *input) {

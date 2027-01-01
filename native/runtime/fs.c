@@ -97,8 +97,7 @@ HL_PRIM hx_bytes *HL_NAME(__fs_read)( hx_fs_root *root, vstring *path ) {
 	HX_FS_PATH_END(native);
 	if( !read ) return NULL;
 	/* Bytes keep their data in the collector's memory, freed with them: a copy. */
-	hx_bytes *result = hx_bytes_make(length);
-	if( length > 0 ) memcpy(result->data,data,(size_t)length);
+	hx_bytes *result = hx_bytes_copy(data,length);
 	free(data);
 	return result;
 }

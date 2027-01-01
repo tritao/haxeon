@@ -345,7 +345,8 @@ HL_PRIM hx_bytes *HL_NAME(__net_resolve)( vstring *name ) {
 	int count = 0;
 	for( struct addrinfo *entry = found; entry != NULL; entry = entry->ai_next )
 		if( entry->ai_family == AF_INET || entry->ai_family == AF_INET6 ) count++;
-	hx_bytes *result = hx_bytes_make(count * HX_NET_ADDRESS);
+	// every record is written whole below
+	hx_bytes *result = hx_bytes_make_uninitialized(count * HX_NET_ADDRESS);
 	int at = 0;
 	for( struct addrinfo *entry = found; entry != NULL; entry = entry->ai_next )
 		if( hx_net_write_address(entry->ai_addr,result->data + at) ) at += HX_NET_ADDRESS;

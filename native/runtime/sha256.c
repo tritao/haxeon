@@ -234,7 +234,7 @@ static HX_NOINLINE void hx_sha256_digest_fast(const unsigned char *input, size_t
 /* hx_sha256_digest_fast is not inlined: its scratch space must not be in the frame that allocates the digest (runtime.h). */
 HL_PRIM hx_bytes *HL_NAME(__sha256)(hx_bytes *input) {
 	if (input == NULL) hl_error("SHA-256 input cannot be null");
-	hx_bytes *output = hx_bytes_make(32);
+	hx_bytes *output = hx_bytes_make_uninitialized(32);
 	hx_sha256_digest_fast(input->data, (size_t)input->length, output->data);
 	return output;
 }

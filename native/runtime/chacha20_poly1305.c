@@ -17,7 +17,7 @@ HL_PRIM hx_bytes *HL_NAME(__chacha20_poly1305_seal)(
 		return NULL;
 	const uint8_t *aad_data = aad != NULL ? aad->data : NULL;
 	size_t aad_len = aad != NULL && aad->length > 0 ? (size_t)aad->length : 0u;
-	hx_bytes *output = hx_bytes_make(plaintext->length + 16);
+	hx_bytes *output = hx_bytes_make_uninitialized(plaintext->length + 16);
 	hx_chacha20_poly1305_seal(
 		key->data,
 		nonce->data,
@@ -45,7 +45,7 @@ HL_PRIM hx_bytes *HL_NAME(__chacha20_poly1305_open)(
 	const uint8_t *aad_data = aad != NULL ? aad->data : NULL;
 	size_t aad_len = aad != NULL && aad->length > 0 ? (size_t)aad->length : 0u;
 	int pt_len = ciphertext->length - 16;
-	hx_bytes *output = hx_bytes_make(pt_len);
+	hx_bytes *output = hx_bytes_make_uninitialized(pt_len);
 	int ok = hx_chacha20_poly1305_open(
 		key->data,
 		nonce->data,

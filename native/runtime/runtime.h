@@ -190,6 +190,14 @@ static inline void hx_bytes_unpin( vbyte *data ) {
 /* A new Bytes of `length` zero bytes (bytes.c). */
 HX_INTERNAL hx_bytes *hx_bytes_make( int length );
 
+/* A new Bytes of `length` bytes of any content: the caller writes every one of them before the Bytes can be seen (bytes.c). */
+HX_INTERNAL hx_bytes *hx_bytes_make_uninitialized( int length );
+
+/* A new Bytes with a copy of the `length` bytes at `src`, which is read after the allocation: for memory the collector does not
+   move or free. A source inside a collected object is read from that object after `hx_bytes_make_uninitialized` instead
+   (bytes.c). */
+HX_INTERNAL hx_bytes *hx_bytes_copy( const void *src, int length );
+
 /* A Bytes over `length` bytes at `data`, which it does not own: nothing frees them (bytes.c). */
 HX_INTERNAL hx_bytes *hx_bytes_wrap( vbyte *data, int length );
 
