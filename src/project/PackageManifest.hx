@@ -2,7 +2,6 @@ package project;
 
 import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonValues;
 import compiler.core.Paths;
@@ -1904,13 +1903,6 @@ class PackageManifest {
 		return resolveWorkspacePaths(expandShorthand(decode(path, content), path), path, findWorkspaceContext(path));
 
 	/**
-	 * `decodeResolvedTable` as untyped objects, for the language server's lint (`editor.lsp.LspLint`) alone: other code reads
-	 * the typed table.
-	 */
-	public static function decodeResolved(path:String, content:String):Dynamic
-		return DynamicJson.of(JsonValue.Object(decodeResolvedTable(path, content)));
-
-	/**
 	 * The manifest table `raw` with its short forms written out: a top-level `name` as `package.name`, and an array of
 	 * `dependencies` as a table that takes each from the workspace.
 	 */
@@ -1967,10 +1959,6 @@ class PackageManifest {
 			default: null;
 		};
 	}
-
-	/** `dependencyDirectoryOf` of an entry of `decodeResolved`, for `editor.lsp.LspLint` alone. */
-	public static function dependencyDirectory(raw:Dynamic, name:String, manifestPath:String):Null<String>
-		return dependencyDirectoryOf(DynamicJson.valueOf(raw), name, manifestPath);
 
 	/**
 	 * The manifest table `raw` of the file at `path` with the settings it inherits from its workspace's `[defaults]`, for a

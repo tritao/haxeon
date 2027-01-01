@@ -56,9 +56,12 @@ class LanguageServiceProtocol {
 		} catch (_:Exception)
 			return failure(null, DiagnosticCode.EDITOR_REQUEST, "Invalid JSON request");
 		var id:Dynamic = DynamicAccess.field(request, "id"),
-			method:Null<String> = DynamicAccess.field(request, "method");
-		if (method == null)
+			rawMethod:Dynamic = DynamicAccess.field(request, "method");
+		if (rawMethod == null)
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method is required");
+		if (!(rawMethod is String))
+			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method must be a string");
+		var method:String = cast rawMethod;
 		if (method == "cancel") {
 			var target = DynamicAccess.field(request, "requestId"),
 				cancelled = JsonText.writer().beginObject().name("cancelled").bool(cancel(target)).endObject();

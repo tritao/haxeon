@@ -26,6 +26,36 @@ class JsonText {
 	public static function number(value:Float):String
 		return writer().float(value).toString();
 
+	/**
+	 * Writes `value` as the next value of `out`, which `writer` made: as `DynamicJson` writes what it parses, where
+	 * `std.json.Json.print` keeps the fraction of a whole `Number`.
+	 */
+	public static function write(out:JsonWriter, value:JsonValue):Void
+		switch value {
+			case Null:
+				out.nil();
+			case Bool(flag):
+				out.bool(flag);
+			case Integer(whole):
+				out.int64(whole);
+			case Number(number):
+				out.float(number);
+			case Text(text):
+				out.string(text);
+			case List(items):
+				out.beginArray();
+				for (item in items)
+					write(out, item);
+				out.endArray();
+			case Object(fields):
+				out.beginObject();
+				for (field in fields) {
+					out.name(field.name);
+					write(out, field.value);
+				}
+				out.endObject();
+		}
+
 	/** The value `text` holds, or null when it is not JSON (or repeats a field name). */
 	public static function read(text:String):Null<JsonValue>
 		return switch Json.parse(text, 64) {

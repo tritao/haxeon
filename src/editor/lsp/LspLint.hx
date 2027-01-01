@@ -28,9 +28,9 @@ import lint.LintSuppressions;
 import lint.ModuleLint;
 import lint.ModuleLint.ModuleFinding;
 import project.PackageManifest;
+import std.json.JsonObject;
 import project.PackageManifest.LintManifest;
 import workspace.WorkspaceFiles;
-import runtime.DynamicAccess;
 
 /** One byte-offset text edit belonging to a lint quick fix. */
 typedef LintEdit = {
@@ -487,24 +487,27 @@ class LspLint {
 		if (key == null || visiting.indexOf(key) >= 0)
 			return [];
 		visiting.push(key);
-		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Dynamic = null;
+		var roots:Array<LintRoot> = [], directory = Paths.directory(key), raw:Null<JsonObject> = null;
 		try
-			raw = PackageManifest.decodeResolved(key, DiskFiles.readText(key))
+			raw = PackageManifest.decodeResolvedTable(key, DiskFiles.readText(key))
 		catch (_:Exception) {}
 		if (raw != null) {
-			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
-			var unscoped:Array<String> = (raw.unscopedSourceRoots is Array) ? cast raw.unscopedSourceRoots : [];
-			var rootPackage:Null<String> = (raw.rootPackage is String) && !(cast raw.rootPackage:String).isEmpty()
-				? cast raw.rootPackage : null;
-			for (sourceRoot in sourceRoots ?? ["src"]) {
+			var sourceRoots = raw.array("sourceRoots"),
+				unscoped = [for (item in raw.array("unscopedSourceRoots") ?? []) item.asText() ?? ""],
+				declaredPackage = raw.string("rootPackage"),
+				rootPackage = declaredPackage == null || declaredPackage.isEmpty() ? null : declaredPackage;
+			for (sourceRoot in sourceRoots == null ? ["src"] : [for (item in sourceRoots) {
+				var text = item.asText();
+				if (text != null)
+					text;
+			}]) {
 				var prefix = rootPackage != null && unscoped.indexOf(sourceRoot) < 0 ? rootPackage : null;
 				addRoot(roots, {path: Paths.join([directory, sourceRoot]), packagePrefix: prefix});
 			}
-			var dependencies:Dynamic = raw.dependencies;
+			var dependencies = raw.object("dependencies");
 			if (dependencies != null)
-				for (name in DynamicAccess.fields(dependencies)) {
-					var location = PackageManifest.dependencyDirectory(DynamicAccess.field(dependencies, name), name,
-						key);
+				for (field in dependencies) {
+					var location = PackageManifest.dependencyDirectoryOf(field.value, field.name, key);
 					if (location != null) {
 						var dependencyManifest = PackageManifest.find(Paths.isAbsolute(location)
 							? location : Paths.join([

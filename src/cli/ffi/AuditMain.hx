@@ -1,10 +1,11 @@
 package cli.ffi;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.ResponseFile;
 import compiler.ffi.clang.CDeclarationFilter;
 import compiler.ffi.hxi.HxiAudit;
+import compiler.ffi.hxi.HxiAudit.HxiAuditReport;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiParser;
@@ -95,7 +96,7 @@ class AuditMain {
 		var report = HxiAudit.audit(paths[0], targets, includes, profile, library, interfaceName, dependencies,
 			excludedHeaders, dependencyInterfaces, defines, filter);
 		if (format == "json")
-			println(DynamicJson.stringify(report, "  "));
+			println(reportJson(report));
 		else {
 			println('${report.identical ? "PASS" : "FAIL"}: ${report.header} across ${report.targets.join(", ")}');
 			for (issue in report.issues)
@@ -112,5 +113,23 @@ class AuditMain {
 			println('wrote canonical ABI -> $output');
 		}
 		return 0;
+	}
+
+	/** `report` as indented JSON, its fields in name order. */
+	static function reportJson(report:HxiAuditReport):String {
+		var out = JsonText.writer("  ").beginObject();
+		out.name("header").string(report.header);
+		out.name("identical").bool(report.identical);
+		out.name("issues").beginArray();
+		for (issue in report.issues) {
+			out.beginObject();
+			out.name("kind").string(issue.kind);
+			out.name("message").string(issue.message);
+			out.name("target").string(issue.target);
+			out.endObject();
+		}
+		out.endArray();
+		out.name("targets").strings(report.targets);
+		return out.endObject().toString();
 	}
 }

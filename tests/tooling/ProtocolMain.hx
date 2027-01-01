@@ -165,6 +165,11 @@ class ProtocolMain {
 		var malformed:Dynamic = DynamicJson.parse(protocol.handle("not-json"));
 		if (malformed.ok || malformed.error.code != "E0000")
 			throw "protocol malformed request was not rejected";
+		for (method in ["5", "true", "[]", "{}"]) {
+			var badMethod:Dynamic = DynamicJson.parse(protocol.handle('{"id":101,"method":$method}'));
+			if (badMethod.ok || badMethod.id != 101 || badMethod.error.code != "E0000")
+				throw 'protocol non-string method $method was not rejected';
+		}
 		var cancelledToken = new CancellationToken();
 		cancelledToken.cancel();
 		var cancelled:Dynamic =

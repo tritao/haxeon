@@ -8,7 +8,6 @@ import runtime.DynamicAccess;
 import runtime.ValueText;
 import std.json.JsonReader;
 import std.json.JsonToken;
-import std.json.JsonValue;
 import std.json.JsonWriter;
 
 #if !wasm
@@ -40,35 +39,6 @@ class DynamicJson {
 		write(out, value);
 		return out.toString();
 	}
-
-	/** The untyped value `value` is, as `parse` gives it for the same JSON, for code that still reads untyped values. */
-	public static function of(value:JsonValue):Dynamic
-		switch value {
-			case Null:
-				return null;
-			case Bool(flag):
-				return flag;
-			case Integer(whole):
-				if (whole >= -2147483648 && whole <= 2147483647)
-					return whole.toInt();
-				return whole.toFloat();
-			case Number(number):
-				return number;
-			case Text(text):
-				return text;
-			case List(items):
-				var result:Array<Dynamic> = [for (item in items) of(item)];
-				return result;
-			case Object(fields):
-				var object:Dynamic = jsonDynamicObject();
-				for (field in fields)
-					DynamicAccess.setField(object, field.name, of(field.value));
-				return object;
-		}
-
-	/** The typed value of the untyped `value`, which `parse` or `of` made. */
-	public static function valueOf(value:Dynamic):JsonValue
-		return JsonValues.parse(stringify(value));
 
 	/** Writes `value` as the next value of `out`, which `JsonText.writer` made: what is typed around it writes itself. */
 	public static function write(out:JsonWriter, value:Dynamic):Void

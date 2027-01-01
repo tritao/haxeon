@@ -1,14 +1,14 @@
 package project.sources;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;
-import runtime.DynamicAccess;
 import runtime.NumberText;
 import std.json.JsonField;
 import std.json.JsonObject;
@@ -151,86 +151,106 @@ class RegistryIndex {
 	public static function appendRelease(path:String, name:String, version:String, checksum:String,
 			compatibility:PackageCompatibility,
 			native:Null<NativeManifest>):Void {
-		var raw:Dynamic;
+		var raw:JsonValue;
 		if (HostFiles.exists(path)) {
 			try {
-				raw = DynamicJson.parse(HostFiles.readText(path));
+				raw = JsonValues.parse(HostFiles.readText(path));
 			} catch (error:Exception) {
 				throw new InternalError('Could not parse registry index $path: ${error}');
 			}
 		} else {
-			raw = {version: 1, packages: {}};
+			raw = object([field("version", JsonValue.Integer(1)), field("packages", object([]))]);
 		}
-		var rawPackages:Dynamic = DynamicAccess.field(raw, "packages");
-		if (rawPackages == null || !DynamicAccess.isObject(rawPackages) || (rawPackages is Array)
-			|| (rawPackages is String))
+		var root = raw.asObject(), rawPackages = root?.object("packages");
+		if (root == null || rawPackages == null)
 			throw new InternalError('$path "packages" must be an object');
-		var packageData:Dynamic = DynamicAccess.field(rawPackages, name);
-		if (packageData == null) {
-			packageData = {versions: []};
-			DynamicAccess.setField(rawPackages, name, packageData);
-		}
-		var rawVersions:Dynamic = DynamicAccess.field(packageData, "versions");
-		if (!(rawVersions is Array))
+		var packageData = JsonValues.present(rawPackages.field(name))
+			?? object([field("versions", JsonValue.List([]))]),
+			rawVersions = packageData.field("versions")?.asList(),
+			packageFields = packageData.asObject();
+		if (packageFields == null || rawVersions == null)
 			throw new InternalError('$path package "$name" requires a versions array');
-		for (existing in (cast rawVersions:Array<Dynamic>))
-			if (DynamicAccess.field(existing, "version") == version)
+		for (existing in rawVersions)
+			if (existing.field("version")?.asText() == version)
 				throw new InternalError('Registry release "$name@$version" is already published');
-		var release:Dynamic = {version: version, checksum: checksum, yanked: false};
-		if (compatibility.haxeon != null)
-			DynamicAccess.setField(release, "haxeon", compatibility.haxeon);
+		var release = [
+			field("version", JsonValue.Text(version)),
+			field("checksum", JsonValue.Text(checksum)),
+			field("yanked", JsonValue.Bool(false))
+		];
+		var haxeon = compatibility.haxeon, runtimeAbi = compatibility.runtimeAbi;
+		if (haxeon != null)
+			release.push(field("haxeon", JsonValue.Text(haxeon)));
 		if (compatibility.targets.length > 0)
-			DynamicAccess.setField(release, "targets", compatibility.targets);
-		if (compatibility.runtimeAbi != null)
-			DynamicAccess.setField(release, "runtimeAbi", compatibility.runtimeAbi);
+			release.push(field("targets", JsonValues.strings(compatibility.targets)));
+		if (runtimeAbi != null)
+			release.push(field("runtimeAbi", JsonValue.Text(runtimeAbi)));
 		if (native != null)
-			DynamicAccess.setField(release, "native", nativeMetadata(native));
-		(cast rawVersions:Array<Dynamic>).push(release);
-		var names = DynamicAccess.fields(rawPackages);
-		std.Comparison.sort(names);
-		for (packageName in names) {
-			var versions:Null<Array<Dynamic>> = DynamicAccess.field(DynamicAccess.field(rawPackages, packageName),
-				"versions");
-			if (versions == null)
-				continue;
-			versions.sort((left, right) -> compareVersions(cast DynamicAccess.field(left, "version"),
-				cast DynamicAccess.field(right, "version")));
-		}
+			release.push(field("native", nativeMetadata(native)));
+		rawVersions.push(object(release));
+		var packages = JsonValues.with(rawPackages, name, packageData);
+		for (entry in packages)
+			entry.value.field("versions")?.asList()?.sort((left,
+				right) -> compareVersions(releaseVersion(left), releaseVersion(right)));
 		var directory = Paths.directory(path);
 		if (directory != "" && directory != "." && !HostFiles.exists(directory))
 			HostFiles.createDirectory(directory);
-		HostFiles.writeText(path, DynamicJson.stringify(raw, "\t") + "\n");
+		var out = JsonText.writer("\t");
+		JsonText.write(out, JsonValue.Object(JsonValues.with(root, "packages", JsonValue.Object(packages))));
+		HostFiles.writeText(path, out.toString() + "\n");
 	}
 
-	static function nativeMetadata(native:NativeManifest):Dynamic {
-		var value:Dynamic = {targets: native.supportedTargets};
+	static function releaseVersion(release:JsonValue):String
+		return release.field("version")?.asText() ?? "";
+
+	static function field(name:String, value:JsonValue):JsonField
+		return new JsonField(name, value);
+
+	static function object(fields:Array<JsonField>):JsonValue
+		return JsonValue.Object(JsonObject.of(fields));
+
+	static function nativeMetadata(native:NativeManifest):JsonValue {
+		var value = [field("targets", JsonValues.strings(native.supportedTargets))];
 		if (native.sources.length > 0)
-			DynamicAccess.setField(value, "provider", "sources");
-		if (native.cmake != null) {
-			var cmake:Dynamic = {source: native.cmake.source, target: native.cmake.target};
-			if (native.cmake.library != null)
-				DynamicAccess.setField(cmake, "library", native.cmake.library);
-			else if (native.cmake.libraries.length > 0)
-				DynamicAccess.setField(cmake, "libraries", native.cmake.libraries);
-			DynamicAccess.setField(value, "cmake", cmake);
+			value.push(field("provider", JsonValue.Text("sources")));
+		var cmake = native.cmake, cargo = native.cargo, hxon = native.hxon;
+		if (cmake != null) {
+			var table = [
+				field("source", JsonValue.Text(cmake.source)),
+				field("target", JsonValue.Text(cmake.target))
+			];
+			addLibraries(table, cmake.library, cmake.libraries);
+			value.push(field("cmake", object(table)));
 		}
-		if (native.cargo != null) {
-			var cargo:Dynamic = {manifest: native.cargo.manifest, library: native.cargo.library};
-			if (native.cargo.cratePackage != null)
-				DynamicAccess.setField(cargo, "package", native.cargo.cratePackage);
-			if (native.cargo.features.length > 0)
-				DynamicAccess.setField(cargo, "features", native.cargo.features);
-			DynamicAccess.setField(value, "cargo", cargo);
+		if (cargo != null) {
+			var table = [
+				field("manifest", JsonValue.Text(cargo.manifest)),
+				field("library", JsonValue.Text(cargo.library))
+			];
+			var cratePackage = cargo.cratePackage;
+			if (cratePackage != null)
+				table.push(field("package", JsonValue.Text(cratePackage)));
+			if (cargo.features.length > 0)
+				table.push(field("features", JsonValues.strings(cargo.features)));
+			value.push(field("cargo", object(table)));
 		}
-		if (native.hxon != null) {
-			var hxon:Dynamic = {file: native.hxon.file, target: native.hxon.target};
-			if (native.hxon.library != null)
-				DynamicAccess.setField(hxon, "library", native.hxon.library);
-			else if (native.hxon.libraries.length > 0)
-				DynamicAccess.setField(hxon, "libraries", native.hxon.libraries);
-			DynamicAccess.setField(value, "hxon", hxon);
+		if (hxon != null) {
+			var table = [
+				field("file", JsonValue.Text(hxon.file)),
+				field("target", JsonValue.Text(hxon.target))
+			];
+			addLibraries(table, hxon.library, hxon.libraries);
+			value.push(field("hxon", object(table)));
 		}
-		return value;
+		return object(value);
+	}
+
+	/** The one `library` a native build names, or else its `libraries` when it lists any. */
+	static function addLibraries(table:Array<JsonField>, library:Null<String>, libraries:Array<String>):Void {
+		if (library != null)
+			table.push(field("library", JsonValue.Text(library)));
+		else if (libraries.length > 0)
+			table.push(field("libraries", JsonValues.strings(libraries)));
 	}
 
 	public static function isExactVersion(value:String):Bool

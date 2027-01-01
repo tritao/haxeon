@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
-	echo "SKIP: VS Code DAP integration requires x64 Linux"
+if [[ $(uname -s) != Linux || ! $(uname -m) =~ ^(x86_64|aarch64)$ ]]; then
+	echo "SKIP: VS Code DAP integration requires x86_64 or aarch64 Linux"
 	exit 0
 fi
 
