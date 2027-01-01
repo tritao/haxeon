@@ -1,7 +1,8 @@
 # Debugger scripts for Haxeon AOT builds
 
 They make gdb, lldb and Visual Studio print Haxe values in a program built ahead of time (`--target=hlc`), instead of the C
-structs that hold them (docs/adr/0026, decision 5). A checkout's native build and a release install them in the SDK's
+structs that hold them, and make gdb and lldb show the calls the Haxe compiler inlined as frames (docs/adr/0026, decisions 5
+and 4). A checkout's native build and a release install them in the SDK's
 `share/debug/`; here they are in `tools/debug/`.
 
 | File | Debugger |
@@ -10,7 +11,8 @@ structs that hold them (docs/adr/0026, decision 5). A checkout's native build an
 | `haxeon_lldb.py` | lldb, lldb-dap |
 | `haxeon.natvis` | Visual Studio, the VS Code C/C++ extension |
 
-`haxeon_values.py` decodes the runtime's values for both Python scripts and must stay beside them.
+`haxeon_values.py` decodes the runtime's values and `haxeon_inline.py` the image's table of inlined calls, for both Python
+scripts; they must stay beside them.
 
 ## Variables need a development build
 
@@ -26,6 +28,35 @@ Windows it gives the Visual Studio debugger (`cppvsdbg`) `haxeon.natvis`, so not
 
 The generated `#line` directives name a source relative to its source root, so a debugger started by hand is told the roots:
 `directory PATH` in gdb, `settings append target.source-map BUILD_DIRECTORY PATH` in lldb.
+
+## Inlined calls
+
+A backtrace has two kinds of inlined frames. Calls the C compiler inlined, the debugger shows itself, from the debug
+information. Calls the Haxe compiler inlined are the caller's code to the C compiler; the scripts add them from the table
+`image.c` puts in the executable, in release builds too.
+
+```
+(gdb) bt
+#0  Checks.check () at Checks.hx:5
+Checks.twice () at Checks.hx:10
+hx_Main_step () at Main.hx:8
+#1  0x... in hx_Main_attempt () at Main.hx:23
+```
+
+gdb prints the number on the first line of a frame only: `frame 0` is `hx_Main_step`, whose arguments and locals these
+lines share. `bt -no-filters` shows the C compiler's frames alone. In lldb, `haxeon-bt [COUNT]` is the backtrace with them:
+
+```
+(lldb) haxeon-bt
+  frame #0: Checks.check [inlined by Haxe] at Checks.hx:5
+  frame #0: Checks.twice [inlined by Haxe] at Checks.hx:10
+  frame #0: 0x... hx_Main_step at Main.hx:8
+```
+
+lldb's own `bt`, and lldb-dap's stack, leave them out. A breakpoint on a line of an inlined function binds in the copies
+the debugger picks, not necessarily all of them; break in the C function (`hx_Main_step`) or on the caller's line for the
+others. In gdb, where the C compiler also inlined into the function a call that was made from a line the Haxe compiler
+copied twice, the column of that call is not known and the first copy's frames show.
 
 ## gdb
 

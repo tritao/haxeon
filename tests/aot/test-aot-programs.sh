@@ -175,9 +175,11 @@ compile_arguments() {
 		fi
 		arguments+=(--target=hlc --build-mode="$build_mode" --output="$out_dir/$name/$name")
 	fi
-	# These check every frame of a stack. An AOT build keeps more of them than the HashLink build, whose IR inlines what the
-	# C compiler is left (ADR 0026), so both are compiled with nothing inlined, and the C compiler inlines all it likes.
-	case $name in nested-call-stack | uncaught-inlined-stack) arguments+=(--no-inline) ;; esac
+	# These check every frame of a stack. The HashLink VM shows none for a call the IR inlined, so its build inlines nothing; an
+	# AOT build restores those frames from its inline table (ADR 0026), and the ones the C compiler inlined from its own.
+	if [[ $target == hl ]]; then
+		case $name in nested-call-stack | uncaught-inlined-stack) arguments+=(--no-inline) ;; esac
+	fi
 	arguments+=("${sources[$index]}")
 }
 compile_programs() {

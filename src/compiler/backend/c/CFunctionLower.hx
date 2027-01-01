@@ -58,6 +58,12 @@ class CFunctionLower {
 	/** Whether the function last lowered reads value arrays inline, which `hlc.h`'s view helper serves. */
 	public var readsValueArrays(default, null) = false;
 
+	/** The inline chains of the function last lowered, or null when it has no inlined code (`CInlineSites`). */
+	public var inlineSites:Null<Array<CInlineSites.CInlineSite>> = null;
+
+	final frames = new CInlineSites();
+	final framesScratch = new CText();
+
 	/** The C string literal of each source path a `#line` named, kept across functions. */
 	final quotedPaths:SymbolMap<String> = new SymbolMap();
 
@@ -274,6 +280,7 @@ class CFunctionLower {
 	}
 
 	function lowerBody(source:IrBody, slot:Int):Void {
+		var textStart = out.length;
 		body = source;
 		temporaries = 0;
 		lastLine = -1;
@@ -294,6 +301,12 @@ class CFunctionLower {
 			nullValues.push(false);
 		}
 		markReachable();
+		var inlined = false;
+		eachRow((block, row) -> {
+			if (body.position(row).isInlined())
+				inlined = true;
+		});
+		frames.start(inlined, module.code.sources);
 		CFunctionAnalysis.countUses(body, uses);
 		scalarLocalTypes.truncate(0);
 		scalarLocals.reset(body, module.view, type -> {
@@ -405,6 +418,7 @@ class CFunctionLower {
 			if (reachable[block])
 				lowerBlock(block, traps);
 		write("}\n\n");
+		inlineSites = frames.finish(out, textStart, framesScratch);
 	}
 
 	inline function write(text:String):Void {
@@ -628,7 +642,10 @@ class CFunctionLower {
 		var sources = module.code.sources,
 			line = located ? sources.line(position.anchor()) + position.line() : 1,
 			path = located ? sources.path(position.anchor()) : "<generated>";
-		if (line <= 0 || (line == lastLine && path == lastPath))
+		if (line <= 0)
+			return;
+		frames.at(path, line, position);
+		if (line == lastLine && path == lastPath)
 			return;
 		lastLine = line;
 		lastPath = path;
@@ -655,6 +672,7 @@ class CFunctionLower {
 	function open():CText {
 		if (linesSinceDirective++ > 0 && directiveLine >= 0)
 			writeDirective();
+		frames.startLine(out.length);
 		return out.add("\t");
 	}
 

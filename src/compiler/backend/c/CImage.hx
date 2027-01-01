@@ -248,7 +248,7 @@ class CImage {
 	 * The module's `hl_code` as tables (`CStaticCode`); the slot table; and the layouts the C code assumes, which the runtime
 	 * checks against its own when asked to. What the text names is `named`, so its declarations are written before it is.
 	 */
-	public function write(buffer:CText):Void {
+	public function write(buffer:CText, inlineTable:Null<std.bytes.Bytes>):Void {
 		// Room for most of the text, so that the largest file's buffer does not double as often.
 		var reserved = 0;
 		for (name in code.functionNames)
@@ -262,6 +262,12 @@ class CImage {
 			+ '#else\n#define HLC_ONCE\n#endif\n\n');
 		new CStaticCode(module).write(buffer);
 		qualifiedNames(buffer);
+		if (inlineTable != null) {
+			// In a section of its own, which the debugger scripts read from an executable without symbols (`CInlineTable`).
+			buffer.add('#if defined(__APPLE__)\n__attribute__((section("__TEXT,__hlc_inline"), used))\n'
+				+ '#elif defined(__ELF__)\n__attribute__((section("hlc_inline"), used))\n#endif\n');
+			words(buffer, "hlc_inline_table", inlineTable);
+		}
 		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
 		buffer.add('const int hlc_entry = ${code.entryPoint};\n');
 		// Zero until the entry point has them filled, as each would be a relocation.

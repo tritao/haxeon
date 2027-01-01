@@ -1,8 +1,11 @@
-"""LLDB summaries and synthetic children for Haxeon AOT builds (tools/debug/README.md).
+"""LLDB summaries, synthetic children and inline frames for Haxeon AOT builds (tools/debug/README.md).
 
     command script import path/to/haxeon_lldb.py
 
 Importing it again replaces them. `frame variable -R value` shows the raw C value.
+
+`haxeon-bt` is `thread backtrace` with the calls the Haxe compiler inlined as frames (haxeon_inline.py), each before the frame
+of the function its code is in and numbered as that one.
 """
 
 import os
@@ -13,6 +16,7 @@ import lldb
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # The scripts may sit in an installed SDK, where nothing is to be written.
 _write_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+import haxeon_inline  # noqa: E402
 import haxeon_values  # noqa: E402
 
 sys.dont_write_bytecode = _write_bytecode
@@ -163,9 +167,68 @@ class SyntheticProvider:
         return self.valobj.CreateValueFromData(child.name, data, array)
 
 
+def inline_table(module, cache):
+    """The inline table of `module`, or None when it has none."""
+    key = module.GetFileSpec().fullpath
+    if key not in cache:
+        cache[key] = None
+        for name in haxeon_inline.SECTIONS:
+            section = module.FindSection(name)
+            if section and section.IsValid():
+                data = section.GetSectionData()
+                error = lldb.SBError()
+                raw = data.ReadRawData(error, 0, data.GetByteSize())
+                if error.Success():
+                    cache[key] = haxeon_inline.Table(bytes(raw))
+    return cache[key]
+
+
+def backtrace(thread, count=None):
+    """The lines of `haxeon-bt`: `thread`'s frames, the inlined calls of each before it."""
+    lines, cache = [], {}
+    for frame in thread:
+        if count is not None and frame.GetFrameID() >= count:
+            break
+        name = frame.GetFunctionName()
+        entry = frame.GetLineEntry()
+        found = None
+        if name and entry.IsValid():
+            table = inline_table(frame.GetModule(), cache)
+            if table is not None:
+                path = entry.GetFileSpec().fullpath
+                found = table.expand(name, path, entry.GetLine(), entry.GetColumn())
+        prefix = "  frame #%d: " % frame.GetFrameID()
+        if found is None:
+            where = " at %s:%d" % (entry.GetFileSpec().GetFilename(), entry.GetLine()) if entry.IsValid() else ""
+            inlined = " [inlined]" if frame.IsInlined() else ""
+            lines.append("%s0x%x %s%s%s" % (prefix, frame.GetPC(), name or "?", inlined, where))
+            continue
+        frames, (path, line) = found
+        for inlined_name, inlined_path, inlined_line in frames:
+            lines.append("%s%s [inlined by Haxe] at %s:%d" %
+                         (prefix, inlined_name, os.path.basename(inlined_path or "?"), inlined_line))
+        where = " at %s:%d" % (os.path.basename(path), line) if path else ""
+        lines.append("%s0x%x %s%s" % (prefix, frame.GetPC(), name, where))
+    return lines
+
+
+def haxeon_bt(debugger, command, exe_ctx, result, internal_dict):
+    """haxeon-bt [COUNT]: the selected thread's backtrace with the calls the Haxe compiler inlined."""
+    thread = exe_ctx.GetThread()
+    if not thread or not thread.IsValid():
+        result.SetError("no thread: the program is not stopped")
+        return
+    words = command.split()
+    if words and not words[0].isdigit():
+        result.SetError("usage: haxeon-bt [COUNT]")
+        return
+    result.AppendMessage("\n".join(backtrace(thread, int(words[0]) if words else None)))
+
+
 def __lldb_init_module(debugger, internal_dict):
     module = __name__
     debugger.HandleCommand('type summary add -w %s -x "%s" -F %s.summary' % (CATEGORY, TYPE_PATTERN, module))
     debugger.HandleCommand('type synthetic add -w %s -x "%s" -l %s.SyntheticProvider'
                            % (CATEGORY, TYPE_PATTERN, module))
     debugger.HandleCommand("type category enable %s" % CATEGORY)
+    debugger.HandleCommand("command script add --overwrite -f %s.haxeon_bt haxeon-bt" % module)

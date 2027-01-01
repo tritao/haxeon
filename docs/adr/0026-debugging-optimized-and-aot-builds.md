@@ -4,8 +4,7 @@ Date: 2026-12-05
 
 ## Status
 
-Accepted. Steps 0 to 4 are done (see Order). Of step 5, inline frames in Haxeon's own debug information, the HL part is
-done; the AOT module image's table, the stack traces and the debugger scripts' frame decorators remain.
+Accepted and implemented: steps 0 to 5 are done (see Order).
 
 ## Context
 
@@ -86,7 +85,7 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
    own, for debugging what ships: `--build-mode optimized-debug` (`haxeon build`, the compiler), `haxeon dev aot
    --optimized-debug`, and `OPTIMIZED_DEBUG` of `haxeon_add_c_executable`. It compiles ahead of time only, for a console
    project or an app of the host, into a tree of its own (`build/OS-optimized-debug/`), and keeps the executable's symbol
-   table and uncompressed DWARF. IR-inlined calls show no frame there until the AOT part of step 5.
+   table and uncompressed DWARF. IR-inlined calls show as frames in all three modes (4).
 7. **The extension launches AOT builds** through a native debug adapter with the scripts of 5 loaded: lldb-dap on Linux
    and macOS, the Visual Studio debugger (natvis) on Windows. A launch configuration names the backend; breakpoints,
    stepping and variables come from the native adapter, not from the HL debugger.
@@ -106,8 +105,9 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
 4. **The inlining split** (decision 3) in AOT builds, by the rule step 0 settles. Done, with the optimized-debug mode of 6.
 5. **Inline frames in Haxeon's debug information** (decision 4): the HL debug section and the HL debugger's frames
    first, then `--debug-port` keeps inlining (the inline-function scenario then stops in an inlined copy), then the AOT
-   table, the stack traces and the frame decorators. The first two are done: sections `5:1` and `5:2`, virtual frames,
-   breakpoints in every inlined copy, stepping by inline depth and the inlined functions' variables.
+   table, the stack traces and the frame decorators. Done: sections `5:1` and `5:2`, virtual frames, breakpoints in every
+   inlined copy, stepping by inline depth and the inlined functions' variables in the HL debugger; in AOT builds the table
+   in `image.c`, the frames in stack traces, gdb's frame filter and lldb's `haxeon-bt` (below).
 
 Each step lands alone, with its tests in the debug suites.
 
@@ -124,6 +124,22 @@ The frames are rebuilt from the code that runs, so what inlining removed is not 
 
 `--no-inline`, or `inline = false` in the manifest, builds every function as a function again. The inliner does not read
 `@:noInline`.
+
+## AOT inline frames
+
+The C compiler's records know nothing of an IR-inlined call, and its line table gives only a file and line, which two copies
+of one helper in one function share. The C of such lines is therefore written as a macro's argument after a number of spaces,
+which gives each chain a column, and `image.c`'s table maps a function, file, line and column to its chain
+(`docs/design/AOT_BACKEND.md`, "IR-inlined frames"). The stack traces, gdb and lldb read it; the code that runs is the same.
+
+Limits, against the HL debugger's frames:
+
+- Inlined frames have names and lines, not variables: an inlined function's locals are not declared in the C.
+- No function breakpoint on an inlined copy, and stepping does not treat it as a frame. lldb shows it in `haxeon-bt` only,
+  so not in lldb-dap's stack, which the extension uses.
+- A PDB records no column, so with MSVC a line inlined twice into one function reads as the first copy's. The Visual Studio
+  debugger shows none of these frames.
+- The HL VM's stack traces still leave IR-inlined calls out, so an AOT build's have more frames than the JIT's.
 
 ## Step 0 measurements
 

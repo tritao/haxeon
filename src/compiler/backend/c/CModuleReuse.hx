@@ -158,7 +158,7 @@ class CModuleReuse {
 	 */
 	static function keptImage(module:CModule, previous:Null<CEmitState>, tablesSame:Bool, settled:CSettledNames,
 			directory:Null<HlcDirectory>, usedTypes:Array<Int>, usedGlobals:Array<Int>, usedNatives:Array<Int>,
-			allocations:Array<Int>, paths:Array<String>):Null<CImageRecord> {
+			allocations:Array<Int>, paths:Array<String>, inlineTable:Null<std.bytes.Bytes>):Null<CImageRecord> {
 		var code = module.code, last = previous == null ? null : previous.image;
 		return previous != null && last != null && directory == null && tablesSame
 			&& CEmitTables.sameNatives(previous.code, code)
@@ -169,7 +169,14 @@ class CModuleReuse {
 			&& CEmitTables.sameInts(last.usedNatives, usedNatives)
 			&& CEmitTables.sameInts(last.allocationTypes, allocations)
 			&& CEmitTables.sameTexts(last.sourcePaths, paths)
+			&& sameTable(last.inlineTable, inlineTable)
 			? last : null;
+	}
+
+	static function sameTable(left:Null<std.bytes.Bytes>, right:Null<std.bytes.Bytes>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		return left.length == right.length && left.compare(right) == 0;
 	}
 
 	/**
@@ -239,6 +246,7 @@ class CModuleReuse {
 			units: last.units,
 			files: files,
 			sourcePaths: last.sourcePaths,
+			inlineSites: last.inlineSites,
 			readsValueArrays: last.readsValueArrays
 		};
 	}
@@ -249,6 +257,7 @@ class CModuleReuse {
 		return {
 			files: last.files,
 			sourcePaths: last.sourcePaths,
+			inlineSites: last.inlineSites,
 			readsValueArrays: last.readsValueArrays,
 			units: [for (position in 0...last.names.length) {
 				name: last.names[position], unit: last.units[position]

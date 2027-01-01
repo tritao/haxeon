@@ -65,6 +65,10 @@ class CText {
 	public function addText(other:CText):Void
 		buffer.addBytes(other.storage(), 0, other.length);
 
+	/** Forgets what was added after the first `length` bytes. */
+	public function truncate(length:Int):Void
+		buffer.truncate(length);
+
 	/** Makes room for `count` more bytes at once, for a text whose size is about known. */
 	public function reserve(count:Int):Void {
 		buffer.ensure(count);

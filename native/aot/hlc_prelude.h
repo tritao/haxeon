@@ -29,6 +29,13 @@
 #define HLC_NOMERGE_END _Pragma("clang attribute pop")
 #endif
 
+/*
+ * A C line of a Haxe line that was reached through different IR-inlined calls: all of the code of a macro's arguments has the
+ * column of the macro's name, and the generated C puts as many spaces before it as the chain's number, so a program counter's
+ * column says which chain its code is of (`compiler.backend.c.CInlineSites`).
+ */
+#define HLC_AT(...) __VA_ARGS__
+
 /* The VM's functions, hl_throw and the failed checks among them. */
 HLC_NOMERGE_BEGIN
 /*

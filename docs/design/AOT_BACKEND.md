@@ -213,7 +213,8 @@ places them. A function's definition is at its first row's line, so its prologue
 file has no line of the C file (a PDB lists a function's lines file by file, and Wine's DbgHelp and LLVM's PDB reader look in
 the first file only). Functions keep their Haxe names in C (`hx_Point_sum`), which is what perf shows.
 
-Haxe stack traces (`haxe.CallStack`, uncaught exceptions) are the JIT's, frame for frame (`native/aot/hlc_stack.c`): the
+Haxe stack traces (`haxe.CallStack`, uncaught exceptions) are named as the JIT names them (`native/aot/hlc_stack.c`), and
+show every Haxe call, those the IR inlined included (below), which the JIT's traces leave out: the
 generated functions are in a section of their own (`hlc_text`), so `capture_stack` (the platform unwinder, `backtrace`)
 keeps exactly the frames whose return address is in it, as the JIT keeps those in its code. `resolve_symbol` names a frame
 by the function's qualified name (`hlc_qualified_names` in `image.c`, read-only data by slot, which nothing decodes at start;
@@ -223,7 +224,7 @@ compiler never turns calls into jumps (`-fno-optimize-sibling-calls`): a jump le
 from. Whether it inlines generated functions into each other follows the build mode (`--build-mode`, on the request):
 
 - **development** compiles with `HLC_EXACT_FRAMES`: generated functions are `noinline`, so every frame is a real one, as
-  the JIT's are (the IR's inliner has already inlined what it decided to). The parity runner compiles in this mode.
+  the JIT's are; the calls the IR inlined are restored from the inline table below. The parity runner compiles in this mode.
 - **release** lets the C compiler inline. A return address can then lie in code inlined from other generated functions,
   and naming a stack restores their frames from the DWARF inline records (`.debug_info`: each
   `DW_TAG_inlined_subroutine` with its address ranges, abstract origin and call file and line): a physical frame becomes the chain of generated functions inlined at its call, innermost first, each named at the line
@@ -243,6 +244,22 @@ from. Whether it inlines generated functions into each other follows the build m
 
 The IR's inliner leaves a small call within one source file to the C compiler in release and optimized-debug builds, and
 inlines the rest itself (ADR 0026, decision 3).
+
+**IR-inlined frames** (ADR 0026, decision 4). The code of a call the IR inlined is the caller's C, so no DWARF or PDB record
+says it was a call. `image.c` records it in `hlc_inline_table`, one read-only blob in a section of its own (`hlc_inline`,
+`__TEXT,__hlc_inline` in Mach-O), which `CInlineTable` describes: for each function with inlined code, rows by Haxe line,
+file and C column, each naming a chain of inlined functions with the lines of their calls. The line table alone would not
+do, as two copies of one helper in one function have the same file and line; so each C line of a Haxe line reached through
+different calls is written as `HLC_AT(...)` (`hlc_prelude.h`, a macro that is its argument) after as many spaces as the
+chain's number. All of a macro argument's code has the macro's column, in GCC and clang, inline records' call columns
+included, so the line table's column (DWARF `DW_LNS_set_column`, `DW_AT_call_column`) tells the chains apart. Nothing is added
+to the code that runs. The stack traces read the table when a frame is named, and the gdb and lldb scripts (`tools/debug/`)
+from the executable, so a stripped release build has its frames too. A PDB has no columns, so with MSVC a line inlined twice
+into one function reads as the first copy's.
+
+The table of the compiler built ahead of time (a release build) is 7.5 MB of a 77 MB executable, near its `.debug_line`
+(8 MB): 256 thousand rows of 12 bytes, 165 thousand frames of 16 and 1.6 MB of names. It is not compressed, and is paged
+in only when a frame is named. `HLC_AT` adds 6 MB to 430 MB of generated C.
 
 **Names** (ADR 0026). An object struct's fields are named after the Haxe fields in every build mode (`CSourceNames`): a
 name that C, a macro of the headers or another field of the class has gets a suffix (`int_1`), and a field of the runtime's
@@ -332,6 +349,9 @@ debugger and hot reload are JIT features and stay so.
 
 Where the PDB is not beside the executable, DbgHelp finds no lines; whether a release ships it is decided under Shipping
 the compiler.
+
+A C file set without a table (none of its functions has inlined code) links against the empty one `hlc_stack.c` defines
+weakly.
 
 A function the C compiler inlined is a frame when its C name is a generated function's: image.c lists the generated
 functions by C name with their slots (`hlc_function_names`, sorted), which needs no exported symbols or `dlsym`. The line
@@ -533,6 +553,9 @@ publishes it beside the executable, where the release package takes it from.
 - `tests/aot/test-aot-programs.sh` compiles each program of `expected-exits.tsv` for `hl` and for `hlc`, runs both, and
   compares exit code, stdout and stderr; `tests/aot/skips.tsv` names what it leaves out, and why. The script prints pass, fail and
   unsupported counts (a compile that stops at an unsupported IR construct is reported as such, not as a failure).
+  The programs that compare every frame of a stack (`nested-call-stack`, `uncaught-inlined-stack`) compile their `hl` side
+  with `--no-inline`, and `hlc` with inlining, which must show the same frames. `tests/integration/test-aot-debug-inline.sh`
+  checks IR-inlined frames in the stack traces of every mode and in gdb and lldb.
   A few compiler processes compile all programs, and one build (`tests/aot/CMakeLists.txt`) makes all their executables. What a
   program does on HashLink is kept in `out/aot-reference`, by the content of all it comes from, for the runs in the other modes.
   `--aot-compiler` compiles with the compiler built ahead of time, left unpublished in `out/aot`

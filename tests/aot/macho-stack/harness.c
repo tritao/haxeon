@@ -47,8 +47,8 @@ int main( int argc, char **argv ) {
 		// A return address, just past the call.
 		void *address = (void*)((uintptr_t)strtoull(argv[i], NULL, 16) + slide + 4);
 		const char *path = NULL;
-		int line = 0;
-		if( !hlc_line_of(address, &path, &line) ) { printf("?\n"); continue; }
+		int line = 0, column = 0;
+		if( !hlc_line_of(address, &path, &line, &column) ) { printf("?\n"); continue; }
 		for(int scope = hlc_scope_at(address);scope >= 0;scope = HLC_SCOPE(scope)->parent) {
 			hlc_scope *s = HLC_SCOPE(scope);
 			printf("%s %s:%d", s->name ? s->name : "?", base_name(path), line);

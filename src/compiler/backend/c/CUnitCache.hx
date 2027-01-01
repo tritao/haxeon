@@ -2,6 +2,8 @@ package compiler.backend.c;
 
 import compiler.backend.c.CEmitMemo.CBodyDigest;
 import compiler.backend.c.CEmitState.CNameIndexes;
+import compiler.backend.c.CInlineSites.CInlineCall;
+import compiler.backend.c.CInlineSites.CInlineSite;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.lower.HlLoweringDecisions;
@@ -30,6 +32,7 @@ typedef HlcCachedUnit = {
 	final allocations:Array<String>;
 	final functions:Array<String>;
 	final sourcePaths:Array<String>;
+	final inlineSites:Null<Array<CInlineSite>>;
 }
 
 /**
@@ -165,14 +168,20 @@ class CUnitCache {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var pos = body.position(row);
-				if (pos.located()) {
-					var anchor = pos.anchor();
-					if (!seenAnchors.exists(anchor)) {
-						seenAnchors.set(anchor, true);
-						d.string(sources.path(anchor));
-						// The `#line`s count from the line the anchor starts on, which the body does not hold.
-						d.int(sources.line(anchor));
+				// An inlined row's calls too: the inline table counts them from their anchors as `#line` does.
+				while (true) {
+					if (pos.located()) {
+						var anchor = pos.anchor();
+						if (!seenAnchors.exists(anchor)) {
+							seenAnchors.set(anchor, true);
+							d.string(sources.path(anchor));
+							// The `#line`s count from the line the anchor starts on, which the body does not hold.
+							d.int(sources.line(anchor));
+						}
 					}
+					if (!pos.isInlined())
+						break;
+					pos = pos.inlinedAt();
 				}
 				switch body.opcode(row) {
 					case IrOpcode.ConstString:
@@ -234,8 +243,12 @@ class CUnitCache {
 		return StoredBackendUnits.fingerprintOf(d);
 	}
 
-	/** Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, and `#line` source paths. */
-	public function encode(cText:CText, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:SymbolMap<Bool>):Bytes {
+	/**
+	 * Encodes a lowered function's C text, `readsValueArrays` flag, settled-name `HlcUsage`, `#line` source paths and inline
+	 * sites.
+	 */
+	public function encode(cText:CText, readsValueArrays:Bool, usage:HlcUsage, sourcePaths:SymbolMap<Bool>,
+			inlineSites:Null<Array<CInlineSite>>):Bytes {
 		var out = new BytesWriter();
 		out.writeInt32(cText.length);
 		out.writeBytes(cText.storage(), 0, cText.length);
@@ -252,7 +265,55 @@ class CUnitCache {
 		out.writeInt32(paths.length);
 		for (path in paths)
 			writeString(out, path);
+		writeSites(out, inlineSites);
 		return out.toBytes();
+	}
+
+	static function writeSites(out:BytesWriter, sites:Null<Array<CInlineSite>>):Void {
+		if (sites == null) {
+			out.writeInt32(0);
+			return;
+		}
+		out.writeInt32(sites.length);
+		for (site in sites) {
+			writeString(out, site.file);
+			out.writeInt32(site.line);
+			out.writeInt32(site.column);
+			out.writeInt32(site.calls.length);
+			for (call in site.calls) {
+				writeString(out, call.name);
+				writeString(out, call.file);
+				out.writeInt32(call.line);
+			}
+		}
+	}
+
+	static function readSites(input:BytesReader):Null<Array<CInlineSite>> {
+		var count = input.readInt32();
+		if (count == 0)
+			return null;
+		return [for (_ in 0...count) {
+			var file = readString(input), line = input.readInt32(), column = input.readInt32();
+			var calls:Array<CInlineCall> = [for (_ in 0...input.readInt32()) {
+				var name = readString(input), callFile = readString(input);
+				{name: name, file: callFile, line: input.readInt32()};
+			}];
+			{
+				file: file,
+				line: line,
+				column: column,
+				calls: calls
+			};
+		}];
+	}
+
+	/** Whether two functions' inline sites are the same. */
+	public static function sameSites(left:Null<Array<CInlineSite>>, right:Null<Array<CInlineSite>>):Bool {
+		var a = new BytesWriter(), b = new BytesWriter();
+		writeSites(a, left);
+		writeSites(b, right);
+		var first = a.toBytes(), second = b.toBytes();
+		return first.length == second.length && first.compare(second) == 0;
 	}
 
 	/** Decodes a cached function unit's bytes. */
@@ -268,6 +329,7 @@ class CUnitCache {
 		var allocations = readNames(input);
 		var functions = readNames(input);
 		var sourcePaths = readNames(input);
+		var inlineSites = readSites(input);
 		return {
 			bytes: bytes,
 			textStart: textStart,
@@ -279,7 +341,8 @@ class CUnitCache {
 			natives: natives,
 			allocations: allocations,
 			functions: functions,
-			sourcePaths: sourcePaths
+			sourcePaths: sourcePaths,
+			inlineSites: inlineSites
 		};
 	}
 

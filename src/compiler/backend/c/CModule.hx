@@ -8,6 +8,8 @@ import compiler.backend.c.CEmitState.CFunctionRecord;
 import compiler.backend.c.CEmitState.CFunctionSource;
 import compiler.backend.c.CEmitState.CGroupRecord;
 import compiler.backend.c.CEmitState.CImageRecord;
+import compiler.backend.c.CEmitState.CFunctionSites;
+import compiler.backend.c.CInlineSites.CInlineSite;
 import compiler.backend.c.CEmitState.CSettledNames;
 import compiler.backend.c.CEmitState.CSlotTables;
 import compiler.backend.c.CTypes.HlcUsage;
@@ -78,6 +80,7 @@ private typedef HlcEmitWorker = {
 typedef HlcModuleGroupResult = {
 	final files:Array<{file:HlcFile, usage:HlcUsage}>;
 	final sourcePaths:SymbolMap<Bool>;
+	final inlineSites:Array<CFunctionSites>;
 	final readsValueArrays:Bool;
 	final units:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}>;
 	final bodies:Array<{name:String, digest:CEmitMemo.CBodyDigest}>;
@@ -186,6 +189,9 @@ class CModule {
 
 	/** The source paths the `#line` directives of every file name, as written. */
 	final sourcePaths:SymbolMap<Bool> = new SymbolMap();
+
+	/** The inline chains of the functions with IR-inlined code, by slot, which `image.c`'s table holds. */
+	final inlineSites:Map<Int, Array<CInlineSite>> = [];
 
 	/** Whether objects are allocated inline (`CompileOptions.inlineAllocation`), else by `hl_alloc_obj`. */
 	public final inlineAllocation:Bool;
@@ -813,6 +819,8 @@ class CModule {
 			}
 			for (path in result.sourcePaths.keys())
 				sourcePaths.set(path, true);
+			for (entry in result.inlineSites)
+				inlineSites.set(entry.slot, entry.sites);
 			if (result.readsValueArrays)
 				readsValueArrays = true;
 			for (unit in result.units)
@@ -935,14 +943,15 @@ class CModule {
 			allocations = sortedKeys(allocationTypes);
 		var paths = [for (pathId in sourcePaths.keys()) pathId.name()];
 		std.Comparison.sort(paths);
+		var inlineTable = CInlineTable.encode([for (slot in inlineSites.keys()) slot], cNames, inlineSites);
 		var kept = CModuleReuse.keptImage(this, previous, tablesSame, settled, directory, usedTypes, usedGlobals,
-			usedNatives, allocations, paths);
+			usedNatives, allocations, paths, inlineTable);
 		if (kept != null && !checkReuse)
 			return kept;
 		var image = new CImage(this), usage = image.named();
 		text.clear();
 		declarations(usage, text);
-		image.write(text);
+		image.write(text, inlineTable);
 		var file = HlcFile.of("image.c", text, directory, lastFile);
 		if (kept != null && !file.same(kept.file))
 			throw new InternalError("--check-reuse: kept HLC image.c differs from a fresh one");
@@ -953,7 +962,8 @@ class CModule {
 			usedGlobals: usedGlobals,
 			usedNatives: usedNatives,
 			allocationTypes: allocations,
-			sourcePaths: paths
+			sourcePaths: paths,
+			inlineTable: inlineTable
 		};
 	}
 
@@ -992,6 +1002,7 @@ class CModule {
 		}
 		buffer.clear();
 		var paths = new SymbolMap<Bool>(), reads = false, reusedCount = 0, loweredCount = 0;
+		var sites:Array<CFunctionSites> = [];
 		var units:Array<{name:String, unit:compiler.query.StoredBackendUnits.StoredBackendUnit}> = [];
 		var bodies:Array<{name:String, digest:CEmitMemo.CBodyDigest}> = [];
 		var position = 0;
@@ -1007,6 +1018,9 @@ class CModule {
 			fileUsage.functions.set(slot, true);
 			if (cache == null) {
 				lowerFunction(lower, body, slot, buffer, fileUsage, paths);
+				var lowered = lower.inlineSites;
+				if (lowered != null)
+					sites.push({slot: slot, sites: lowered});
 				if (lower.readsValueArrays)
 					reads = true;
 				loweredCount++;
@@ -1024,10 +1038,14 @@ class CModule {
 						lowerFunction(lower, body, slot, fresh, freshUsage, freshPaths);
 						if (!CUnitCache.hasText(decoded, fresh) || lower.readsValueArrays != decoded.readsValueArrays
 							|| !CUnitCache.sameUsage(freshUsage, replayed)
-							|| !CUnitCache.samePaths(freshPaths, decoded.sourcePaths))
+							|| !CUnitCache.samePaths(freshPaths, decoded.sourcePaths)
+							|| !CUnitCache.sameSites(lower.inlineSites, decoded.inlineSites))
 							throw new InternalError('--check-reuse: cached HLC unit for ${fn.name} differs from fresh lowering');
 					}
 					buffer.addBytes(decoded.bytes, decoded.textStart, decoded.textLength);
+					var cachedSites = decoded.inlineSites;
+					if (cachedSites != null)
+						sites.push({slot: slot, sites: cachedSites});
 					CUnitCache.mergeUsage(replayed, fileUsage);
 					for (path in decoded.sourcePaths)
 						paths.set(SymbolTable.intern(path), true);
@@ -1039,7 +1057,9 @@ class CModule {
 					var text = worker.unit, unitUsage = new HlcUsage(), unitPaths = new SymbolMap<Bool>();
 					text.clear();
 					lowerFunction(lower, body, slot, text, unitUsage, unitPaths);
-					var unitReads = lower.readsValueArrays;
+					var unitReads = lower.readsValueArrays, unitSites = lower.inlineSites;
+					if (unitSites != null)
+						sites.push({slot: slot, sites: unitSites});
 					buffer.addText(text);
 					CUnitCache.mergeUsage(unitUsage, fileUsage);
 					for (path in unitPaths.keys())
@@ -1049,7 +1069,7 @@ class CModule {
 					units.push({
 						name: fn.name,
 						unit: compiler.query.StoredBackendUnits.makeUnit(fn.name, fingerprint,
-							cache.encode(text, unitReads, unitUsage, unitPaths))
+							cache.encode(text, unitReads, unitUsage, unitPaths, unitSites))
 					});
 					loweredCount++;
 				}
@@ -1061,6 +1081,7 @@ class CModule {
 		return {
 			files: files,
 			sourcePaths: paths,
+			inlineSites: sites,
 			readsValueArrays: reads,
 			units: units,
 			bodies: bodies,
@@ -1071,6 +1092,7 @@ class CModule {
 				units: [for (unit in units) unit.unit],
 				files: files,
 				sourcePaths: paths,
+				inlineSites: sites,
 				readsValueArrays: reads
 			}
 		};
@@ -1111,6 +1133,7 @@ class CModule {
 				return kept;
 		}
 		var counts = new SymbolMap<Int>(), best = "", bestCount = 0;
+		var callAnchors:Array<Int> = [];
 		var anchors:Array<Int> = [], anchorPaths:Array<String> = [], lines:Array<Int> = [];
 		// Rows of one anchor mostly follow each other: each run is counted once, so its path is looked up once.
 		var anchor = -1, run = 0;
@@ -1144,10 +1167,23 @@ class CModule {
 					}
 					run++;
 				}
+				// The calls an inlined row went through are lines of the inline table, which move with their anchors.
+				var at = position;
+				while (recording && at.isInlined()) {
+					at = at.inlinedAt();
+					if (at.located() && !callAnchors.contains(at.anchor()))
+						callAnchors.push(at.anchor());
+				}
 				row = body.nextRow(row);
 			}
 		}
 		count();
+		for (call in callAnchors)
+			if (!anchors.contains(call)) {
+				anchors.push(call);
+				anchorPaths.push(sources.path(call));
+				lines.push(sources.line(call));
+			}
 		return {
 			anchors: anchors,
 			paths: anchorPaths,

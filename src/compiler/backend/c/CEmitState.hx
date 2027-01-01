@@ -1,5 +1,6 @@
 package compiler.backend.c;
 
+import compiler.backend.c.CInlineSites.CInlineSite;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
@@ -52,7 +53,14 @@ typedef CGroupRecord = {
 	final units:Array<StoredBackendUnit>;
 	final files:Array<{file:HlcFile, usage:HlcUsage}>;
 	final sourcePaths:SymbolMap<Bool>;
+	final inlineSites:Array<CFunctionSites>;
 	final readsValueArrays:Bool;
+}
+
+/** The inline chains of the function in `slot` (`CInlineSites`). */
+typedef CFunctionSites = {
+	final slot:Int;
+	final sites:Array<CInlineSite>;
 }
 
 /** The positions of the module's names, which replaying a stored unit's names looks up (`CUnitCache.replayUsage`). */
@@ -93,6 +101,9 @@ typedef CImageRecord = {
 	final usedNatives:Array<Int>;
 	final allocationTypes:Array<Int>;
 	final sourcePaths:Array<String>;
+
+	/** The inline frames' table `image.c` holds, or null for none. */
+	final inlineTable:Null<Bytes>;
 }
 
 /** What one build leaves for the next to compare its own tables with and take again (`CModule.emit`). */
