@@ -4165,7 +4165,7 @@ class Parser {
 		var b = activeBuilder;
 		if (match(TokenKind.Backslash))
 			return parseKeyPathLiteralCol(spanOf(previous()));
-		if (recovering && isExpressionTerminator(kindOf(current()))) {
+		if (recovering && (isExpressionTerminator(kindOf(current())) || declaresNext())) {
 			var span = new SourceSpan(spanOf(current()).file, startOf(current()), startOf(current()));
 			recordRecoveryDiagnostic(new compiler.core.Diagnostic(DiagnosticCode.SYNTAX_ERROR, "Expected expression",
 				span));
@@ -5674,6 +5674,9 @@ class Parser {
 				continue;
 			}
 			if (match(TokenKind.QuestionDot)) {
+				// `value?.` as it is typed, as `value.`.
+				if (missingMemberName())
+					break;
 				var opSpan = spanOf(previous()),
 					nameToken = consumeName(),
 					name = textOf(nameToken),
@@ -6208,20 +6211,29 @@ class Parser {
 	function recoveringAtEnd():Bool
 		return recovering && check(TokenKind.Eof);
 
+	/** Whether a declaration of a local follows, which no expression holds: where what is being typed has ended. */
+	function declaresNext():Bool
+		return check(TokenKind.Var) || check(TokenKind.Final);
+
 	function canInsert(kind:TokenKind):Bool
 		return switch kind {
-			case TokenKind.Semicolon: check(TokenKind.RightBrace) || check(TokenKind.Eof) || isTopLevelStart(current());
+			case TokenKind.Semicolon:
+				check(TokenKind.RightBrace) || check(TokenKind.Eof) || isTopLevelStart(current()) || declaresNext();
 			case TokenKind.RightParen:
 				check(TokenKind.LeftBrace)
 					|| check(TokenKind.Colon)
 					|| check(TokenKind.Semicolon)
 					|| check(TokenKind.Arrow)
+					|| check(TokenKind.RightBrace)
+					|| declaresNext()
 					|| check(TokenKind.Eof);
 			case TokenKind.RightBracket:
 				check(TokenKind.Assign)
 					|| check(TokenKind.Semicolon)
 					|| check(TokenKind.Comma)
 					|| check(TokenKind.RightParen)
+					|| check(TokenKind.RightBrace)
+					|| declaresNext()
 					|| check(TokenKind.Eof);
 			case TokenKind.Colon, TokenKind.LeftBrace:
 				check(TokenKind.Eof);

@@ -98,7 +98,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	}
 
 	/** The module declaring the method `name` of the built-in type `type`, or null for any other type. */
-	static function builtinMethodModule(type:CompilerType, name:String):Null<String>
+	public static function builtinMethodModule(type:CompilerType, name:String):Null<String>
 		return switch compiler.types.Monomorphs.resolve(type) {
 			case TArray(_): StdlibNames.ARRAY_METHODS;
 			case TString: BuiltinMethods.moduleGiving("String", name) ?? StdlibNames.STRING_METHODS;

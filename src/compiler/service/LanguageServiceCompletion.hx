@@ -67,7 +67,9 @@ class LanguageServiceCompletion {
 				return null;
 		}
 		var qualifier = LanguageService.memberQualifier(state.source, position);
-		if (qualifier == null || !isSimpleIdentifier(qualifier))
+		// Only a name alone is looked up by name: a member of a chain (`a.b.`) is not the local or field of that name.
+		if (qualifier == null || !isSimpleIdentifier(qualifier)
+			|| qualifier != LanguageService.memberQualifier(state.source, position, true))
 			return null;
 		var prefix = LanguageService.identifierPrefix(state.source, position);
 		var oldFile = lastGoodModel.declarations.fallbackSpan.file;
@@ -209,13 +211,18 @@ class LanguageServiceCompletion {
 			return completionResult(result);
 		state = service.ensureBodiesIndexed(state, token, position);
 		var prefix = LanguageService.identifierPrefix(state.source, position);
-		var qualifier = LanguageService.memberQualifier(state.source, position),
+		var qualifier = LanguageService.memberQualifier(state.source, position)
+			?? (dotBefore(service, state, position) < 0 ? null : ""),
 			model = service.modelOf(state),
 			semanticContext = model == null ? null : model.index.completionContext(position, qualifier);
 		var workspaceIndexIncomplete = false;
 		if (qualifier != null) {
 			var qualifiedModule:Null<ModuleState> = null;
-			var receiver = semanticContext == null ? null : semanticContext.receiver;
+			var receiver = typedReceiver(service, state, model, position);
+			if (receiver == null && semanticContext != null)
+				receiver = semanticContext.receiver;
+			if (receiver == null && model != null)
+				receiver = receiverNameBeforeDot(service, state, model, position, qualifier);
 			// A field the class inherits is read without `this` too, and its module's index does not hold it.
 			if (receiver == null && model != null && isSimpleIdentifier(qualifier))
 				receiver = inheritedFieldType(service, model, position, qualifier);
@@ -360,6 +367,144 @@ class LanguageServiceCompletion {
 		sortCompletion(result);
 		LanguageService.tagResults(result, state);
 		return completionResult(result, workspaceIndexIncomplete);
+	}
+
+	/** The token index of the `.` or `?.` the name being written at `position` follows, on its line or another, or -1. */
+	static function dotBefore(service:LanguageService, state:ModuleState, position:Int):Int {
+		var tokens = service.tokensOf(state),
+			nameStart = position - LanguageService.identifierPrefix(state.source, position).byteLength(),
+			low = 0,
+			high = tokens.length;
+		while (low < high) {
+			var middle = (low + high) >>> 1;
+			if (tokens.start(TokenId.ofRow(middle)) < nameStart)
+				low = middle + 1;
+			else
+				high = middle;
+		}
+		var dot = low - 1;
+		if (dot < 0 || tokens.end(TokenId.ofRow(dot)) > nameStart)
+			return -1;
+		return switch tokens.kind(TokenId.ofRow(dot)) {
+			case Dot | QuestionDot: dot;
+			default: -1;
+		};
+	}
+
+	/**
+	 * The type of the expression before the dot at `position` as the typer gave it: a call, an index, a member of a member, a
+	 * construction or a literal, which no name looks up. Null for a name alone (a local, a field, a type), when the model is
+	 * not of the current text, and when that expression did not type.
+	 */
+	static function typedReceiver(service:LanguageService, state:ModuleState,
+			model:Null<compiler.semantic.SemanticModel>, position:Int):Null<CompilerType> {
+		if (model == null || LanguageService.snapshotRevision(state) != state.revision)
+			return null;
+		var dot = dotBefore(service, state, position);
+		if (dot < 1)
+			return null;
+		var tokens = service.tokensOf(state), last = dot - 1, first = receiverStart(tokens, last);
+		// A name before a `.` is looked up by name, which also finds what a type's name stands for.
+		if (first < 0 || (first == last && tokens.kind(TokenId.ofRow(first)) == Identifier
+			&& tokens.kind(TokenId.ofRow(dot)) == Dot))
+			return null;
+		while (first <= last) {
+			var types = model.index.typesAcross(tokens.start(TokenId.ofRow(first)), tokens.end(TokenId.ofRow(last)));
+			if (types.length > 0)
+				return spanType(types);
+			// Parentheses that only group are no part of the span of what they hold.
+			if (tokens.kind(TokenId.ofRow(first)) != LeftParen || tokens.kind(TokenId.ofRow(last)) != RightParen)
+				break;
+			first++;
+			last--;
+		}
+		return null;
+	}
+
+	/**
+	 * The type of the name `qualifier` before the dot, looked up where it is written: an arrow function's scope ends with its
+	 * body, before the dot that is being typed after its parameter.
+	 */
+	static function receiverNameBeforeDot(service:LanguageService, state:ModuleState,
+			model:compiler.semantic.SemanticModel, position:Int, qualifier:String):Null<CompilerType> {
+		var dot = dotBefore(service, state, position);
+		return dot < 1 ? null : model.index.completionContext(service.tokensOf(state)
+			.end(TokenId.ofRow(dot - 1)), qualifier).receiver;
+	}
+
+	/**
+	 * The type of the expression the types of one span (`SemanticIndex.typesAcross`) are of. The outermost comes first: a
+	 * conversion, which is the source type of a generic's erased value, over what lowering wrote. The innermost is the
+	 * expression's own where both are nominal, as the outer one is then what takes it (a subclass passed as its base).
+	 */
+	static function spanType(types:Array<CompilerType>):CompilerType {
+		var outer:CompilerType = compiler.types.Monomorphs.follow(types[0]),
+			inner:CompilerType = compiler.types.Monomorphs.follow(types[types.length - 1]);
+		if (outer.match(TInstance(_, _, _)) && inner.match(TInstance(_, _, _)))
+			return inner;
+		for (type in types) {
+			var followed = compiler.types.Monomorphs.follow(type);
+			if (!followed.match(TDynamic))
+				return followed;
+		}
+		return outer;
+	}
+
+	/** The first token of the postfix expression whose last token is `last`, or -1 when it is none. */
+	static function receiverStart(tokens:TokenTable, last:Int):Int {
+		var at = last;
+		while (at >= 0) {
+			switch tokens.kind(TokenId.ofRow(at)) {
+				case RightParen | RightBracket:
+					var open = openingToken(tokens, at);
+					if (open <= 0)
+						return open;
+					switch tokens.kind(TokenId.ofRow(open - 1)) {
+						// A call or an index of what comes before.
+						case Identifier | RightParen | RightBracket | Greater:
+							at = open - 1;
+						default:
+							return open;
+					}
+				case Greater:
+					// The type arguments of a call or a construction.
+					var depth = 1;
+					while (depth > 0 && --at >= 0)
+						switch tokens.kind(TokenId.ofRow(at)) {
+							case Greater: depth++;
+							case Less: depth--;
+							default:
+						}
+					at--;
+				case Identifier | This | StringLiteral:
+					if (at == 0)
+						return at;
+					switch tokens.kind(TokenId.ofRow(at - 1)) {
+						case Dot | QuestionDot: at -= 2;
+						case New: return at - 1;
+						default: return at;
+					}
+				default:
+					return -1;
+			}
+		}
+		return -1;
+	}
+
+	/** The `(` or `[` that the token `close` closes, or -1. */
+	static function openingToken(tokens:TokenTable, close:Int):Int {
+		var depth = 0, at = close;
+		while (at >= 0) {
+			switch tokens.kind(TokenId.ofRow(at)) {
+				case RightParen | RightBracket: depth++;
+				case LeftParen | LeftBracket:
+					if (--depth == 0)
+						return at;
+				default:
+			}
+			at--;
+		}
+		return -1;
 	}
 
 	/** Whether the dot before `position` is one of an import's, or of a path naming a package or a module. */

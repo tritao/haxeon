@@ -152,8 +152,16 @@ class LanguageServiceNavigation {
 			callee--;
 		if (callee < 0)
 			return null;
-		var id = model.index.symbolIdAt(tokens.start(TokenId.ofRow(callee)) + 1),
-			callable = id == null ? null : service.apiCallable(id),
+		var id = model.index.symbolIdAt(tokens.start(TokenId.ofRow(callee)) + 1);
+		// A construction that does not type yet binds nothing: its class is the one the name stands for here.
+		if (id == null && callee > 0 && tokens.kind(TokenId.ofRow(callee - 1)) == New) {
+			var start = tokens.start(TokenId.ofRow(callee)),
+				written = state.source.slice(start, tokens.end(TokenId.ofRow(callee)));
+			for (symbol in service.compiler.semanticWorkspace.visibleSymbols(state))
+				if (id == null && symbol.name == written && symbol.kind == DeclarationKind.Class)
+					id = symbol.id;
+		}
+		var callable = id == null ? null : service.apiCallable(id),
 			described:Null<compiler.semantic.SemanticIndex.SemanticSignatureInfo> = callable == null ? null : {
 				label: ApiText.member(callable),
 				parameters: [for (argument in callable.arguments ?? []) ApiText.argument(argument)],

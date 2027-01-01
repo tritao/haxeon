@@ -449,6 +449,9 @@ class BodyTyper implements BodyTyping {
 	 */
 	var partialBody = false;
 
+	/** Set while a failed statement's callee or receiver is read by itself (`salvagedValue`). */
+	var readingCallee = false;
+
 	/** Types a body that failed again with `type`, as far as it types (`partialBody`). */
 	function typePartialFunction(type:() -> TypedFunction):TypedFunction {
 		partialBody = true;
@@ -1791,11 +1794,14 @@ class BodyTyper implements BodyTyping {
 				typeColumnarStatement(block, stmtId, scope, result)
 			catch (error:CompileError) {
 				var cycle = (error is DeclarationTypeTable.DeclarationCycle);
-				if (cycle || !continuesAfterFailure(block, stmtId))
+				// Typed for the editor, the block goes on past any statement: nothing is generated from what it left out.
+				if (cycle || (!session.currentContext.keepsPartial && !continuesAfterFailure(block, stmtId)))
 					throw failed == null || cycle ? error : new CompileError(failed[0],
 						failed.slice(1).concat(error.diagnostics));
 				session.rewind(mark);
 				b.truncateStmts(typedBefore);
+				if (session.currentContext.keepsPartial)
+					salvageFailedStatement(block, stmtId, scope, result);
 				declareFailedLocal(block, stmtId, scope);
 				if (failed == null)
 					failed = [];
@@ -1997,6 +2003,154 @@ class BodyTyper implements BodyTyping {
 	}
 
 	/**
+	 * Types what of the failed statement `id` of `body` types on its own, for the editor (`TypingContext.keepsPartial`): each of
+	 * its expressions, else the parts of one, and each block it holds, so a receiver, a lambda or a local written in it is
+	 * indexed although the statement is not typed.
+	 */
+	function salvageFailedStatement(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):Void {
+		// A statement of what reading a callee wrote: salvaging it could read that callee again, without end.
+		if (readingCallee)
+			return;
+		while (body.stmtKindAt(id) == SAnnotatedStatement)
+			id = body.stmtArg1At(id);
+		var span = body.stmtSpanAt(id), inner = scope;
+		// The loop's variables are read in its body although what it iterates did not type.
+		if (body.stmtKindAt(id) == SForIn) {
+			var meta = body.stmtArg1At(id), valueName = body.poolAt(meta + 1);
+			inner = Scope.open(scope);
+			salvageLoopVariable(body.strings[body.poolAt(meta)], body.extraSpanAt(body.poolAt(meta + 2)), span, inner);
+			if (valueName >= 0)
+				salvageLoopVariable(body.strings[valueName], body.extraSpanAt(body.poolAt(meta + 3)), span, inner);
+		}
+		body.forEachStmtChild(id, expression -> salvageExpression(body, expression, span, inner, result),
+			(start, count) -> salvageBlock(body, start, count, span, inner, result));
+	}
+
+	function salvageLoopVariable(name:String, declaredAt:SourceSpan, span:SourceSpan, scope:Scope):Void {
+		var binding = scope.define(name, TDynamic, declaredAt);
+		bindCell(binding, TDynamic);
+		activeBuilder.pushStmt(activeBuilder.emitDeclare(binding.local, TDynamic, span));
+	}
+
+	/** Keeps the expression `id` as a statement of its own when it types, else what of its parts does (`salvageFailedStatement`). */
+	function salvageExpression(body:AstBody, id:compiler.syntax.AstBody.AstExprId, statement:SourceSpan, scope:Scope,
+			result:Null<CompilerType>):Void {
+		switch body.exprKindAt(id) {
+			// Nothing to index, or nothing that is an expression by itself.
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KBoolLiteral | KNullLiteral
+				| KEmptyExpression | KErrorExpression | KBreakExpression | KContinueExpression | KDefaultArgument:
+				return;
+			case KNamedArgument | KSpread | KCapture | KExtractor | KAssignmentValue:
+			default:
+				var b = activeBuilder,
+					mark = session.checkpoint(),
+					typedBefore = b.stmtStack.length;
+				try {
+					var value = typeColumnarExpressionId(body, id, scope, null);
+					b.pushStmt(b.emitExpressionStmtId(value, body.exprSpanAt(id)));
+					return;
+				} catch (_:CompileError) {
+					session.rewind(mark);
+					b.truncateStmts(typedBefore);
+				}
+		}
+		// A call that does not type yet still names what it calls, for its signature help, hover and definition.
+		switch body.exprKindAt(id) {
+			case KCall | KMethodCall:
+				var callee = salvagedCallee(body, id, scope);
+				if (callee != null)
+					activeBuilder.pushStmt(callee);
+			default:
+		}
+		body.forEachExprChild(id, child -> salvageExpression(body, child, statement, scope, result),
+			(start, count) -> salvageBlock(body, start, count, statement, scope, result));
+	}
+
+	/** Types a block of a failed statement in a scope of its own, which the index keeps its locals in. */
+	function salvageBlock(body:AstBody, start:Int, count:Int, statement:SourceSpan, scope:Scope,
+			result:Null<CompilerType>):Void {
+		var b = activeBuilder, mark = b.markStmts(), checkpoint = session.checkpoint();
+		try
+			typeColumnarBlock(body, start, count, Scope.open(scope), result)
+		catch (_:CompileError) {
+			session.rewind(checkpoint);
+		}
+		var typedCount = b.stmtStack.length - mark,
+			typedStart = b.commitStmts(mark);
+		b.pushStmt(b.emitIfId(b.emitBoolLiteral(true, TBool, statement), typedStart, typedCount, 0, 0, statement));
+	}
+
+	/**
+	 * The type a failed declaration's initializer `id` gives its local whatever its arguments are, for the editor: what a call
+	 * returns or a construction makes. Null when that takes typing what failed.
+	 */
+	function salvagedInitializerType(body:AstBody, id:compiler.syntax.AstBody.AstExprId,
+			scope:Scope):Null<CompilerType> {
+		var expression = compiler.syntax.AstPredicates.unannotatedExpression(body.decodeExpression(id));
+		var known = try knownExpressionType(expression) catch (_:CompileError) null;
+		if (known != null)
+			return known;
+		var callee = salvagedCallee(body, id, scope);
+		if (callee == null)
+			return null;
+		return switch activeBuilder.exprTypeAt(activeBuilder.stmtArg0At(callee)) {
+			case TFunction(_, returned, _): returned;
+			default: null;
+		};
+	}
+
+	/**
+	 * The callee of the call `id` read as a value, which has the function type saying what the call returns, as a statement
+	 * the caller may keep; null when `id` is no call or its callee does not type by itself.
+	 */
+	function salvagedCallee(body:AstBody, id:compiler.syntax.AstBody.AstExprId,
+			scope:Scope):Null<compiler.types.TypedBody.TypedStmtId> {
+		switch compiler.syntax.AstPredicates.unannotatedExpression(body.decodeExpression(id)) {
+			case MethodCall(object, name, _, span):
+				return readsBuiltinMethod(object, name, span,
+					scope) ? null : salvagedValue(Member(object, name, span), span, scope);
+			case Call(name, _, span):
+				var split = name.splitOnceLast(".");
+				return split != null
+					&& readsBuiltinMethod(Variable(split.before, span), split.after, span,
+					scope) ? null : salvagedValue(Variable(name, span), span, scope);
+			default:
+				return null;
+		}
+	}
+
+	/** Whether `name` of `object` is a built-in type's method, which read as a value is a lambda the typer writes. */
+	function readsBuiltinMethod(object:AstExpression, name:String, span:SourceSpan, scope:Scope):Bool {
+		var receiver = salvagedValue(object, span, scope);
+		if (receiver == null)
+			return false;
+		var type = switch activeBuilder.exprTypeAt(activeBuilder.stmtArg0At(receiver)) {
+			case TNullable(element): element;
+			case other: other;
+		};
+		return compiler.types.typing.calls.FunctionValueCalls.builtinMethodModule(type, name) != null;
+	}
+
+	/** `value` typed by itself as a statement, not yet of any block, or null when it does not type so. */
+	function salvagedValue(value:AstExpression, span:SourceSpan,
+			scope:Scope):Null<compiler.types.TypedBody.TypedStmtId> {
+		var mark = session.checkpoint(), b = activeBuilder, typedBefore = b.stmtStack.length, outer = readingCallee;
+		readingCallee = true;
+		try {
+			var typed = typeBuiltStatement(Expression(value, span), scope, null);
+			readingCallee = outer;
+			return typed;
+		} catch (error:Exception) {
+			readingCallee = outer;
+			if (!(error is CompileError))
+				throw error;
+			session.rewind(mark);
+			b.truncateStmts(typedBefore);
+			return null;
+		}
+	}
+
+	/**
 	 * Declares the local the failed statement `id` of `body` declares, unless its typing got as far as declaring it: with its
 	 * declared type, or Dynamic when it has none or that type is itself the error, so the statements after it report no error
 	 * of their own about it.
@@ -2046,6 +2200,8 @@ class BodyTyper implements BodyTyping {
 			try
 				type = session.declarations.resolve(declared, span, context.typeSubstitutions)
 			catch (_:CompileError) {}
+			else if (context.keepsPartial && body.stmtKindAt(id) == SVarDeclaration)
+				type = salvagedInitializerType(body, body.stmtArg1At(id), scope) ?? type;
 		var binding = scope.define(name, type, declaredAt, initialized, null, false, null, temporary);
 		bindCell(binding, type);
 		// Typed for the editor, the local is declared where the statement was, for the index to see.

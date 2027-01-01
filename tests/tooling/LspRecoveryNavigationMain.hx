@@ -41,6 +41,7 @@ class LspRecoveryNavigationMain {
 		workspaceRenameRequiresResolved();
 		hoverOnToleratedUnresolvedTypes();
 		closedFileSourcePositions();
+		partialBodyEditing();
 		println("PASS: LSP recovery, navigation, hover, rename, and closed-file source positions");
 	}
 
@@ -786,4 +787,174 @@ class LspRecoveryNavigationMain {
 	}
 
 	/** `file:` URIs are percent-encoded, never form-encoded: a `+` in a path is a plus. */
+
+	static final PARTIAL_HEAD = "package app;\n"
+		+ "class Point { public var x:Int; public function new(x:Int) this.x = x; public function norm():Int return x; public function moved(d:Int):Point return new Point(x + d); }\n"
+		+ "class Box<T> { public var value:T; public function new(value:T) this.value = value; public function get():T return value; }\n"
+		+ "class Util { public static function points():Array<Point> return [new Point(1)]; public static function take(p:Point, n:Int):Int return n; }\n";
+
+	/**
+	 * A function body as it is being written: what its statements, around and inside the one that does not parse or type, give
+	 * completion, hover, definition and signature help. Each body is an edit of the open document; `|` is the cursor.
+	 */
+	static function partialBodyEditing():Void {
+		var service = new LanguageService("stdlib", null, true),
+			protocol = LspProtocol.over(service),
+			uri = "file:///workspace/app/Partial.hx",
+			version = 1;
+		request(protocol, '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}');
+		protocol.handle(DynamicJson.stringify({
+			jsonrpc: "2.0",
+			method: "textDocument/didOpen",
+			params: {
+				textDocument: {
+					uri: uri,
+					languageId: "haxe",
+					version: version,
+					text: PARTIAL_HEAD + "class Partial { static function run():Void {} }\n"
+				}
+			}
+		}));
+
+		function edit(body:String):{source:String, at:Int} {
+			var parts = (PARTIAL_HEAD + "class Partial { static function run():Void {\n" + body + "\n} }\n").split("|"),
+				source = parts[0] + parts[1];
+			version++;
+			protocol.handle(documentChangeMessage(uri, version, source));
+			return {source: source, at: parts[0].byteLength()};
+		}
+		function query(method:String, source:String, at:Int):Dynamic {
+			var position = new LspDocument(uri, "/workspace/app/Partial.hx", version,
+				source).position(ByteOffset.of(at)),
+				response = request(protocol, DynamicJson.stringify({
+					jsonrpc: "2.0",
+					id: 9000 + version,
+					method: 'textDocument/$method',
+					params: {textDocument: {uri: uri}, position: {line: position.line, character: position.character}}
+				}));
+			if (response.error != null)
+				throw '$method failed: ' + DynamicJson.stringify(response);
+			return response.result;
+		}
+		function labels(body:String):Array<String> {
+			var edited = edit(body),
+				result:Dynamic = query("completion", edited.source, edited.at);
+			return [for (item in cast(result.items, Array<Dynamic>))(item.label:String)];
+		}
+		function completes(name:String, body:String, expected:String):Void {
+			var found = labels(body);
+			// Only members follow a dot: a type of the program among them is the scope's list, the receiver lost.
+			if (found.indexOf(expected) < 0 || found.indexOf("Partial") >= 0)
+				throw '$name: completion after the dot did not give the members ("$expected"): ' + found.join(",");
+		}
+		var point = "var p = new Point(1);\n",
+			items = "var items = Util.points();\n";
+
+		// The receiver of a dot is the expression before it, whatever shape it has.
+		completes("local", point + "p.|", "norm");
+		completes("statements after the dot", point + "p.|\nvar q = p.x;", "norm");
+		completes("index", items + "items[0].|", "moved");
+		completes("call of an index", items + "items[0].moved(1).|", "norm");
+		completes("generic result", "var b = new Box(new Point(1));\nb.get().|", "norm");
+		completes("generic field", "var b = new Box(new Point(1));\nb.value.|", "norm");
+		completes("nested generic field", "var b = new Box(new Box(new Point(1)));\nvar value = 1;\nb.value.value.|",
+			"norm");
+		completes("map value", "var m = new Map<String, Point>();\nm.get(\"k\").|", "norm");
+		completes("construction", "new Point(1).|", "norm");
+		completes("parentheses", point + "(p.moved(1)).|", "norm");
+		completes("string literal", "\"abc\".|", "contains");
+		completes("dot on the next line", point + "p.moved(1)\n  .|", "norm");
+		completes("safe navigation", "var p:Null<Point> = null;\np?.|", "norm");
+		completes("argument of an unclosed call", items + "Util.take(items[0].|", "norm");
+		completes("unclosed call before a declaration", point + "Util.take(p.|\nvar z = 1;", "norm");
+		completes("unclosed block", point + "if (p.x > 0) {\np.|", "norm");
+		completes("interpolation", point + "var s = '${p.|}';", "norm");
+
+		// A member name half written does not type; what is before it still does.
+		completes("member prefix", point + "p.mo|", "moved");
+		completes("member prefix of an index", items + "items[0].mo|", "moved");
+		completes("member prefix of a call", point + "p.moved(1).mo|", "moved");
+		completes("member prefix in an argument", point + "Util.take(p.moved(1).mo|, 1);", "moved");
+
+		// Arrow functions, whose parameter's scope ends before the dot.
+		completes("arrow parameter", items + "var all = items.map(a -> a.|);", "norm");
+		completes("arrow parameter in an unclosed call", items + "items.filter(a -> a.|", "norm");
+
+		// An error elsewhere in the body, or in the header of the block the cursor is in.
+		// A built-in method that takes a lambda, whose call does not type.
+		completes("failed built-in call with a lambda", items + point + "var bad = items.map(a -> a.nope);\np.|",
+			"norm");
+		completes("after a type error", point + "var s:String = 1;\np.|", "norm");
+		completes("failed if condition", point + "if (p.nope) {\nvar m = p.moved(1);\nm.|\n}", "norm");
+		completes("failed else", point + "if (p.nope) {} else {\nvar m = p.moved(1);\nm.|\n}", "norm");
+		completes("failed while condition", point + "while (p.nope) {\nvar m = p.moved(1);\nm.|\n}", "norm");
+		completes("failed switch subject", point + "switch (p.nope) { default:\nvar m = p.moved(1);\nm.|\n}", "norm");
+		completes("failed iterable", point + "for (q in Util.nothing()) {\nvar m = p.moved(1);\nm.|\n}", "norm");
+		completes("failed arguments keep the local's type", point + "var k = p.moved(\"s\");\nk.|", "norm");
+		completes("failed construction keeps the local's type", "var p = new Point();\np.|", "norm");
+
+		// A failed condition reports its own error, not one for each name the block reads.
+		var edited = edit(point + "if (p.nope) {\nvar m = p.moved(1);\nm.norm();\n}\n|");
+		var messages = [for (diagnostic in service.diagnostics("/workspace/app/Partial.hx")) diagnostic.message];
+		if (messages.length != 1 || !messages[0].contains("nope"))
+			throw "a failed condition cascaded: " + messages.join(" / ");
+
+		// Hover and definition inside the statement that fails.
+		for (body in [
+			point + "Util.take(p.mov|ed(1), \"x\");",
+			point + "var s:String = p.mov|ed(1);",
+			point + "if (p.nope) { p.mov|ed(1); }",
+			point + "p.mov|ed(\"x\");",
+			point + "p.mov|ed(1, 2\nvar q = 1;",
+			items + "items[0].mov|ed(1);\nitems[0].\n",
+		]) {
+			edited = edit(body);
+			var definition:Dynamic = query("definition", edited.source, edited.at),
+				expected = new LspDocument(uri, "/workspace/app/Partial.hx", version,
+					edited.source).position(ByteOffset.of(byteOf(edited.source, "moved(d:Int)")));
+			if (definition == null || definition.range.start.line != expected.line
+				|| definition.range.start.character > expected.character
+				|| definition.range.end.character < expected.character)
+				throw 'definition was lost in "$body": ' + DynamicJson.stringify(definition);
+			var hover:Dynamic = query("hover", edited.source, edited.at);
+			if (hover == null || !DynamicJson.stringify(hover).contains("moved(d:Int):Point"))
+				throw 'hover was lost in "$body": ' + DynamicJson.stringify(hover);
+		}
+
+		// Signature help in a call that is not closed, or does not type yet.
+		for (entry in [
+			{body: point + "Util.take(p, |", label: "take(p:Point, n:Int)", active: 1},
+			{body: point + "p.moved(|", label: "moved(d:Int)", active: 0},
+			{body: point + "p.moved(|\nvar q = 1;", label: "moved(d:Int)", active: 0},
+			{body: items + "items[0].moved(|", label: "moved(d:Int)", active: 0},
+			{body: "var q = new Point(|", label: "new(x:Int)", active: 0}
+		]) {
+			edited = edit(entry.body);
+			var help:Dynamic = query("signatureHelp", edited.source, edited.at);
+			if (help == null || !(help.signatures[0].label:String).contains(entry.label)
+				|| help.activeParameter != entry.active)
+				throw 'signature help in "${entry.body}": ' + DynamicJson.stringify(help);
+		}
+		// The service's own queries, of a file that is already broken when it is first read.
+		var cold = new LanguageService("stdlib", null, true),
+			path = "/workspace/app/Partial.hx",
+			body = PARTIAL_HEAD
+				+ "class Partial { static function run():Void {\nvar items = Util.points();\nif (items.nope) {\nvar first = items[0].moved(1);\nfirst.norm();\n}\nitems[0].\n} }\n",
+			state = cold.update(path, body);
+		try cold.analyze(state.name) catch (_:compiler.core.Diagnostic.CompileError) {}
+		var members = [for (item in cold.complete(path, byteOfLast(body, "items[0].") + 9)) item.label];
+		if (members.indexOf("moved") < 0 || members.indexOf("Partial") >= 0)
+			throw "service completion after an index in a broken file: " + members.join(",");
+		var use = byteOf(body, "first.norm") + 1,
+			hover = cold.hover(path, use),
+			definition = cold.definition(path, use);
+		if (hover == null || !hover.contains("first:app.Point"))
+			throw "service hover lost a local under a failed condition: " + hover;
+		if (definition == null || definition.span.start > byteOf(body, "first = ")
+			|| definition.span.end < byteOf(body, "first = "))
+			throw "service definition lost a local under a failed condition";
+		if (cold.references(path, byteOf(body, "moved(1)") + 1).length < 2)
+			throw "service references lost a call under a failed condition";
+		println("PASS: completion, hover, definition and signature help inside a partially written function body");
+	}
 }
