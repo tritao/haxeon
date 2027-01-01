@@ -15,7 +15,6 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
-import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.runtime.RuntimeType;
@@ -443,13 +442,6 @@ class IrInterpreter {
 			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack:
 				return input(0);
 			default:
-		}
-		if (name == IrArrayFactory.NAME) {
-			var element = switch outType {
-				case Array(element): element;
-				default: throw new Exception("Invalid array factory result");
-			}, length = Math.trunc(input(0));
-			return new InterpArray([for (_ in 0...length) defaultValue(element)], length + 8, element);
 		}
 		var args = [for (index in 0...count) input(index)];
 		var fn = functions.get(name);

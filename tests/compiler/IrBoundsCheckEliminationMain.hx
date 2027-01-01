@@ -111,7 +111,7 @@ class IrBoundsCheckEliminationMain {
 	/** Helper that builds `[10, 20, 30, 40]` and calls `target` with extra int args. */
 	static function makeDriver(targetName:String, extraInts:Array<Int>):IrFunction {
 		var b = new IrBuilder();
-		var arr = b.call("__array_alloc_i32", [b.constInt(4)], Array(I32));
+		var arr = b.newArray(b.constInt(4), Array(I32));
 		b.arraySet(arr, b.constInt(0), b.constInt(10));
 		b.arraySet(arr, b.constInt(1), b.constInt(20));
 		b.arraySet(arr, b.constInt(2), b.constInt(30));
@@ -358,7 +358,7 @@ class IrBoundsCheckEliminationMain {
 
 	static function testConstIndexOnAlloc():Void {
 		var b = new IrBuilder();
-		var arr = b.call("__array_alloc_i32", [b.constInt(4)], Array(I32));
+		var arr = b.newArray(b.constInt(4), Array(I32));
 		b.arraySet(arr, b.constInt(0), b.constInt(11));
 		b.arraySet(arr, b.constInt(3), b.constInt(31));
 		var a = b.arrayGet(arr, b.constInt(0), I32);
@@ -668,7 +668,7 @@ class IrBoundsCheckEliminationMain {
 
 	static function testNoElimConstOutOfBoundsOnAlloc():Void {
 		var b = new IrBuilder();
-		var arr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		var arr = b.newArray(b.constInt(2), Array(I32));
 		b.returnValue(b.arrayGet(arr, b.constInt(2), I32));
 
 		var fn = runPass(b.finish("const_oob_alloc", I32, Ordinary));
@@ -1243,7 +1243,7 @@ class IrBoundsCheckEliminationMain {
 			var checks = countChecks(fn);
 			expect(bounded ? checks.unchecked == 1 && checks.checked == 0 : checks.checked == 1,
 				'inner loop from i + 1 (bounded=$bounded): ${checks.checked} checked, ${checks.unchecked} unchecked');
-			var driver = new IrBuilder(), values = driver.call("__array_alloc_i32", [driver.constInt(3)], Array(I32));
+			var driver = new IrBuilder(), values = driver.newArray(driver.constInt(3), Array(I32));
 			for (index in 0...3)
 				driver.arraySet(values, driver.constInt(index), driver.constInt(index + 1));
 			driver.returnValue(driver.call("pairs", [values, driver.constInt(3)], I32));
@@ -1314,7 +1314,7 @@ class IrBoundsCheckEliminationMain {
 
 		// Verify IR + execute in interpreter.
 		var drv = new IrBuilder();
-		var arr = drv.call("__array_alloc_ref", [drv.constInt(2)], Array(planetStruct));
+		var arr = drv.newArray(drv.constInt(2), Array(planetStruct));
 		var obj0 = drv.newObject("Planet");
 		drv.fieldSet(obj0, "x", drv.constInt(10));
 		var obj1 = drv.newObject("Planet");
@@ -1447,8 +1447,8 @@ class IrBoundsCheckEliminationMain {
 
 		// 1a. Valid N = 3 on 4-element arrays -> fast path.
 		var dValid = new IrBuilder();
-		var a1 = dValid.call("__array_alloc_i32", [dValid.constInt(4)], Array(I32));
-		var o1 = dValid.call("__array_alloc_i32", [dValid.constInt(4)], Array(I32));
+		var a1 = dValid.newArray(dValid.constInt(4), Array(I32));
+		var o1 = dValid.newArray(dValid.constInt(4), Array(I32));
 		for (k in 0...4) {
 			dValid.arraySet(a1, dValid.constInt(k), dValid.constInt((k + 1) * 10));
 			dValid.arraySet(o1, dValid.constInt(k), dValid.constInt(0));
@@ -1462,8 +1462,8 @@ class IrBoundsCheckEliminationMain {
 
 		// 1b. N > a.length with partial side-effects before OOB (must preserve partial writes AND throw OOB!).
 		var dOob = new IrBuilder();
-		var a2 = dOob.call("__array_alloc_i32", [dOob.constInt(2)], Array(I32));
-		var o2 = dOob.call("__array_alloc_i32", [dOob.constInt(4)], Array(I32));
+		var a2 = dOob.newArray(dOob.constInt(2), Array(I32));
+		var o2 = dOob.newArray(dOob.constInt(4), Array(I32));
 		dOob.arraySet(a2, dOob.constInt(0), dOob.constInt(10));
 		dOob.arraySet(a2, dOob.constInt(1), dOob.constInt(20));
 		for (k in 0...4)
@@ -1501,7 +1501,7 @@ class IrBoundsCheckEliminationMain {
 
 		// 1d. N > 0 with null array -> must throw null access (NOT out of bounds!).
 		var dNull = new IrBuilder();
-		var o3 = dNull.call("__array_alloc_i32", [dNull.constInt(4)], Array(I32));
+		var o3 = dNull.newArray(dNull.constInt(4), Array(I32));
 		dNull.returnValue(dNull.call("copy_sum_n", [dNull.constNull(Array(I32)), o3, dNull.constInt(2)], I32));
 		var nullProg = makeProgram([dNull.finish("main", I32, Ordinary), fn]);
 		IrVerifier.verify(nullProg);
@@ -1545,7 +1545,7 @@ class IrBoundsCheckEliminationMain {
 		expect(brkC.checked == 1 && brkC.unchecked == 1, 'early_break_n: expected 1/1, got $brkC');
 		// Run with arr length 2 and N = 10 -> must break at i == 2 without throwing and return 30!
 		var dBrk = new IrBuilder();
-		var ba = dBrk.call("__array_alloc_i32", [dBrk.constInt(2)], Array(I32));
+		var ba = dBrk.newArray(dBrk.constInt(2), Array(I32));
 		dBrk.arraySet(ba, dBrk.constInt(0), dBrk.constInt(10));
 		dBrk.arraySet(ba, dBrk.constInt(1), dBrk.constInt(20));
 		dBrk.returnValue(dBrk.call("early_break_n", [ba, dBrk.constInt(10)], I32));
@@ -1578,7 +1578,7 @@ class IrBoundsCheckEliminationMain {
 		var shrC = countChecks(shrRes.fn);
 		expect(shrC.checked == 1 && shrC.unchecked == 0, 'aliased_shrink_n: expected 1/0, got $shrC');
 		var dShr = new IrBuilder();
-		var sa = dShr.call("__array_alloc_i32", [dShr.constInt(4)], Array(I32));
+		var sa = dShr.newArray(dShr.constInt(4), Array(I32));
 		for (k in 0...4)
 			dShr.arraySet(sa, dShr.constInt(k), dShr.constInt(k));
 		dShr.returnValue(dShr.call("aliased_shrink_n", [sa, sa, dShr.constInt(4)], I32));
@@ -1634,8 +1634,8 @@ class IrBoundsCheckEliminationMain {
 		var nestC = countChecks(nestRes.fn);
 		expect(nestC.checked == 2 && nestC.unchecked == 2, 'nested_n: expected 2/2, got $nestC');
 		var dNest = new IrBuilder();
-		var du = dNest.call("__array_alloc_i32", [dNest.constInt(3)], Array(I32));
-		var dau = dNest.call("__array_alloc_i32", [dNest.constInt(3)], Array(I32));
+		var du = dNest.newArray(dNest.constInt(3), Array(I32));
+		var dau = dNest.newArray(dNest.constInt(3), Array(I32));
 		for (k in 0...3) {
 			dNest.arraySet(du, dNest.constInt(k), dNest.constInt(k + 1));
 			dNest.arraySet(dau, dNest.constInt(k), dNest.constInt(0));

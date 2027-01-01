@@ -7,6 +7,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrInstructions;
+import compiler.ir.IrOpcode.IrFloatUnaryOp;
 import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrSsaVariables.IrLocalTypes;
 import compiler.ir.IrTypeTools;
@@ -312,6 +313,26 @@ class IrBodyCallLowering {
 			} else if (name == "__reference_equal" && argsCount == 2) {
 				handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),
 					lowerOperands(gen, body, argsStart, argsCount, builder, localTypes), Bool);
+			} else if (argsCount == 1 && name.startsWith("__math_")) {
+				var floatOp:Int = switch name {
+					case "__math_sqrt": IrFloatUnaryOp.Sqrt;
+					case "__math_abs": IrFloatUnaryOp.Abs;
+					case "__math_ffloor": IrFloatUnaryOp.Floor;
+					case "__math_fceil": IrFloatUnaryOp.Ceil;
+					case "__math_ftrunc": IrFloatUnaryOp.Trunc;
+					default: -1;
+				};
+				if (floatOp >= 0) {
+					var outType = gen.lowerType(exprType);
+					if (outType.match(F64) || outType.match(F32)) {
+						var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+						if (builder.isTerminated())
+							return arg;
+						handledCall = gen.sameIrType(arg.type, outType)
+							? builder.floatUnary(floatOp, arg)
+							: builder.call(name, [arg], outType);
+					}
+				}
 			}
 		} else if (argsCount == 1 && (firstChar == "s".code || firstChar == "r".code)
 			&& (name == StdlibNames.INT64_TO_INT || name == StdlibNames.INT64_TO_FLOAT

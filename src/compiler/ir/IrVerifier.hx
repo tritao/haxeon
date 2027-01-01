@@ -2120,7 +2120,7 @@ class IrVerifier {
 			case IrOpcode.FieldGet:
 				placeResolved(fn, body, row);
 				var fieldName = body.symbol(row).name, objectType = requireObject(body, body.operand(row, 0), objects);
-				if (fieldName == IrReceiverCheck.CHECK_FIELD)
+				if (fieldName == IrSymbol.CHECK_FIELD)
 					expect(body, out, I32);
 				else {
 					var field = findField(objectType, fieldName, objects);
@@ -2344,16 +2344,6 @@ class IrVerifier {
 			return body.valueType(body.operand(row, index));
 		if (IrArrayFactory.isEmptyRequest(name))
 			throw new InternalError('The array factory left the empty array request "$name"');
-		if (name == IrArrayFactory.NAME) {
-			if (native)
-				throw new InternalError("Array factory is not a C native");
-			if (count != 1 || !sameType(argumentType(0), I32) || !(switch out {
-				case Array(_): true;
-				default: false;
-			}))
-				throw new InternalError("Invalid typed array factory signature");
-			return;
-		}
 		var intrinsic = body.symbol(row).intrinsic();
 		if (intrinsic != IrIntrinsic.NotIntrinsic) {
 			verifyIntrinsic(intrinsic, name, native, body, row, out, objects);

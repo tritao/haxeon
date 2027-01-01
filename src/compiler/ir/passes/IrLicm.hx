@@ -21,7 +21,6 @@ import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -379,7 +378,7 @@ class IrBodyLicm {
 	public var lastFieldGet = 0;
 
 	public function new() {
-		this.checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
+		this.checkFieldSymbol = IrSymbol.of(IrSymbol.CHECK_FIELD).id;
 	}
 
 	public function releaseLargeBuffers():Void {
@@ -1049,8 +1048,7 @@ class IrBodyLicm {
 					IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
 					IrOpcode.StaticDataAddress:
 					return true;
-				case IrOpcode.Call if (body.symbol(def)
-					.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_NON_NULL_RETURN)):
+				case IrOpcode.Call if (body.symbol(def).hasFlag(IrSymbol.FLAG_NON_NULL_RETURN)):
 					return true;
 				case IrOpcode.Upcast, IrOpcode.ExactCast:
 					current = body.operand(def, 0);
@@ -1295,8 +1293,7 @@ class IrBodyLicm {
 				return false;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
+				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name, false)

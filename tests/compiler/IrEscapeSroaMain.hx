@@ -507,7 +507,7 @@ class IrEscapeSroaMain {
 		// 1. Single-block fixed-size Array<Int> with ArraySize, default-zero read, receiver check, and writes.
 		var b = new IrBuilder();
 		var a = b.argument("a", I32), c = b.argument("c", I32);
-		var arr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		var arr = b.newArray(b.constInt(3), Array(I32));
 		b.nullCheck(arr);
 		var def1 = b.arrayGet(arr, b.constInt(1), I32);
 		b.arraySet(arr, b.constInt(0), a);
@@ -527,7 +527,7 @@ class IrEscapeSroaMain {
 		// 2. Multi-block diamond updating fixed-size Array<Int>.
 		var db = new IrBuilder();
 		var cond = db.argument("cond", Bool);
-		var darr = db.call("__array_alloc_i32", [db.constInt(2)], Array(I32));
+		var darr = db.newArray(db.constInt(2), Array(I32));
 		db.arraySet(darr, db.constInt(0), db.constInt(1));
 		db.arraySet(darr, db.constInt(1), db.constInt(2));
 		var left = db.createBlock(), right = db.createBlock(), merge = db.createBlock();
@@ -551,7 +551,7 @@ class IrEscapeSroaMain {
 		// 3. Narrow integer element storage (Array<I8>) normalizes stored values.
 		var nb = new IrBuilder();
 		var raw = nb.argument("raw", I32);
-		var i8arr = nb.call("__array_alloc_i8", [nb.constInt(2)], Array(I8));
+		var i8arr = nb.newArray(nb.constInt(2), Array(I8));
 		nb.arraySet(i8arr, nb.constInt(0), raw);
 		nb.returnValue(nb.arrayGet(i8arr, nb.constInt(0), I32));
 		var fnNarrow = nb.finish("arrNarrow", I32, Ordinary);
@@ -563,7 +563,7 @@ class IrEscapeSroaMain {
 
 		for (mask in [127, 255]) {
 			var mb = new IrBuilder(), input = mb.argument("x", I32);
-			var array = mb.call("__array_alloc_i8", [mb.constInt(2)], Array(I8));
+			var array = mb.newArray(mb.constInt(2), Array(I8));
 			mb.arraySet(array, mb.constInt(0), mb.bitAnd(mb.constInt(mask), input));
 			mb.returnValue(mb.arrayGet(array, mb.constInt(0), I32));
 			var result = runPass(mb.finish("arrMasked", I32, Ordinary), false);
@@ -574,7 +574,7 @@ class IrEscapeSroaMain {
 
 		// 4. Zero-length array with only ArraySize.
 		var zb = new IrBuilder();
-		var zarr = zb.call("__array_alloc_i32", [zb.constInt(0)], Array(I32));
+		var zarr = zb.newArray(zb.constInt(0), Array(I32));
 		zb.returnValue(zb.arraySize(zarr));
 		var fnZero = zb.finish("arrZero", I32, Ordinary);
 
@@ -587,7 +587,7 @@ class IrEscapeSroaMain {
 		var v = cb.argument("v", I32);
 		var pair = cb.newObject("Pair");
 		cb.fieldSet(pair, "x", v);
-		var objArr = cb.call("__array_alloc_ref", [cb.constInt(2)], Array(Obj(SymbolTable.intern("Pair"))));
+		var objArr = cb.newArray(cb.constInt(2), Array(Obj(SymbolTable.intern("Pair"))));
 		cb.arraySet(objArr, cb.constInt(0), pair);
 		var got = cb.arrayGet(objArr, cb.constInt(0), Obj(SymbolTable.intern("Pair")));
 		cb.returnValue(cb.fieldGet(got, "x", I32));
@@ -611,7 +611,7 @@ class IrEscapeSroaMain {
 		// Preserved / unsound array cases:
 		// a. Returned array.
 		b = new IrBuilder();
-		var retArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		var retArr = b.newArray(b.constInt(2), Array(I32));
 		b.returnValue(retArr);
 		var fRet = b.finish("arrEscRet", Array(I32), Ordinary);
 		expect(runPass(fRet, false) == fRet, "returned array must be preserved");
@@ -619,28 +619,28 @@ class IrEscapeSroaMain {
 		// b. Non-constant index.
 		b = new IrBuilder();
 		var dynIdx = b.argument("idx", I32);
-		var dynArr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		var dynArr = b.newArray(b.constInt(3), Array(I32));
 		b.returnValue(b.arrayGet(dynArr, dynIdx, I32));
 		var fDynIdx = b.finish("arrDynIdx", I32, Ordinary);
 		expect(runPass(fDynIdx, false) == fDynIdx, "array with dynamic index must be preserved");
 
 		// c. Out-of-bounds constant index (>= len).
 		b = new IrBuilder();
-		var oobArr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		var oobArr = b.newArray(b.constInt(3), Array(I32));
 		b.returnValue(b.arrayGet(oobArr, b.constInt(3), I32));
 		var fOob = b.finish("arrOob", I32, Ordinary);
 		expect(runPass(fOob, false) == fOob, "array with OOB index must be preserved");
 
 		// d. Negative constant index.
 		b = new IrBuilder();
-		var negIdxArr = b.call("__array_alloc_i32", [b.constInt(3)], Array(I32));
+		var negIdxArr = b.newArray(b.constInt(3), Array(I32));
 		b.returnValue(b.arrayGet(negIdxArr, b.constInt(-1), I32));
 		var fNegIdx = b.finish("arrNegIdx", I32, Ordinary);
 		expect(runPass(fNegIdx, false) == fNegIdx, "array with negative index must be preserved");
 
 		// e. The scalar budget counts distinct reads, independent of length.
 		b = new IrBuilder();
-		var bigArr = b.call("__array_alloc_i32", [b.constInt(9)], Array(I32));
+		var bigArr = b.newArray(b.constInt(9), Array(I32));
 		b.returnValue(b.arraySize(bigArr));
 		var fBig = b.finish("arrBig", I32, Ordinary);
 		var sizeOnly = runPass(fBig, false);
@@ -648,7 +648,7 @@ class IrEscapeSroaMain {
 		expect(new IrInterpreter(makeProgram([sizeOnly])).run("arrBig", []) == 9, "preserve logical length");
 
 		b = new IrBuilder();
-		var dense = b.call("__array_alloc_i32", [b.constInt(64)], Array(I32));
+		var dense = b.newArray(b.constInt(64), Array(I32));
 		var sum = b.constInt(0);
 		for (i in 0...9)
 			sum = b.add(sum, b.arrayGet(dense, b.constInt(i), I32));
@@ -657,14 +657,14 @@ class IrEscapeSroaMain {
 		expect(runPass(fDense, false) == fDense, "nine distinct reads exceed the scalar budget");
 
 		b = new IrBuilder();
-		var huge = b.call("__array_alloc_i32", [b.constInt(0x7fffffff)], Array(I32));
+		var huge = b.newArray(b.constInt(0x7fffffff), Array(I32));
 		b.returnValue(b.arraySize(huge));
 		var fHuge = b.finish("arrHuge", I32, Ordinary);
 		expect(runPass(fHuge, false) == fHuge, "oversized allocations must be preserved");
 
 		// f. Negative length.
 		b = new IrBuilder();
-		var negLenArr = b.call("__array_alloc_i32", [b.constInt(-1)], Array(I32));
+		var negLenArr = b.newArray(b.constInt(-1), Array(I32));
 		b.returnValue(b.arraySize(negLenArr));
 		var fNegLen = b.finish("arrNegLen", I32, Ordinary);
 		expect(runPass(fNegLen, false) == fNegLen, "array with negative length must be preserved");
@@ -672,7 +672,7 @@ class IrEscapeSroaMain {
 		// g. Dynamic length.
 		b = new IrBuilder();
 		var dynLen = b.argument("n", I32);
-		var dynLenArr = b.call("__array_alloc_i32", [dynLen], Array(I32));
+		var dynLenArr = b.newArray(dynLen, Array(I32));
 		b.returnValue(b.arraySize(dynLenArr));
 		var fDynLen = b.finish("arrDynLen", I32, Ordinary);
 		expect(runPass(fDynLen, false) == fDynLen, "array with dynamic length must be preserved");
@@ -680,7 +680,7 @@ class IrEscapeSroaMain {
 		// h. Length-mutating call (__array_push_i32) in a non-home branch block must be preserved.
 		b = new IrBuilder();
 		var pushCond = b.argument("cond", Bool);
-		var pushArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		var pushArr = b.newArray(b.constInt(2), Array(I32));
 		var pushThen = b.createBlock(), pushDone = b.createBlock();
 		b.branch(pushCond, pushThen, pushDone);
 		b.select(pushThen);
@@ -693,7 +693,7 @@ class IrEscapeSroaMain {
 
 		// i. Multi-block array across try/catch.
 		b = new IrBuilder();
-		var tryArr = b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		var tryArr = b.newArray(b.constInt(2), Array(I32));
 		b.arraySet(tryArr, b.constInt(0), b.constInt(1));
 		var handler = b.createBlock(), after = b.createBlock();
 		b.beginTry(handler, after);
@@ -747,7 +747,7 @@ class IrEscapeSroaMain {
 		expect(IrRows.count(outEnumNull, IrOpcode.Equal) == 0, "Equal(MakeEnum, ConstNull) should be folded");
 
 		var ab = new IrBuilder();
-		var arr = ab.call("__array_alloc_i32", [ab.constInt(1)], Array(I32));
+		var arr = ab.newArray(ab.constInt(1), Array(I32));
 		ab.arraySet(arr, ab.constInt(0), ab.argument("v", I32));
 		var arrIsNull = ab.equal(ab.constNull(Array(I32)), arr);
 		var at = ab.createBlock(), af = ab.createBlock();
@@ -805,7 +805,7 @@ class IrEscapeSroaMain {
 				expect(IrRows.count(out, IrOpcode.ArrayGet) == 0,
 					"straight-line iterator reads should use scalar slots");
 				expect(IrRows.count(out, IrOpcode.Call,
-					(body, row) -> (body.symbol(row).name).startsWith("__array_alloc_")) == 0,
+					(body, row) -> body.opcode(row) == IrOpcode.NewArray) == 0,
 					"temporary arrays should not allocate");
 				program.functions = [for (f in program.functions) f == fn ? out : f];
 				IrVerifier.verify(program);
@@ -819,7 +819,7 @@ class IrEscapeSroaMain {
 		// 1. Single-block [] + push + ArrayGet + ArraySize + push return value.
 		var b = new IrBuilder();
 		var a = b.argument("a", I32), c = b.argument("c", I32);
-		var arr = b.call("__array_alloc_i32", [b.constInt(0)], Array(I32));
+		var arr = b.newArray(b.constInt(0), Array(I32));
 		var len1 = b.call("__array_push_i32", [arr, a], I32);
 		var len2 = b.call("__array_push_i32", [arr, c], I32);
 		var sz = b.arraySize(arr);
@@ -836,7 +836,7 @@ class IrEscapeSroaMain {
 		// 2. Multi-block: home-block pushes + dominated branch reads and writes.
 		var mb = new IrBuilder();
 		var cond = mb.argument("cond", Bool);
-		var marr = mb.call("__array_alloc_i32", [mb.constInt(0)], Array(I32));
+		var marr = mb.newArray(mb.constInt(0), Array(I32));
 		mb.call("__array_push_i32", [marr, mb.constInt(10)], I32);
 		mb.call("__array_push_i32", [marr, mb.constInt(20)], I32);
 		var left = mb.createBlock(), right = mb.createBlock(), merge = mb.createBlock();
@@ -868,7 +868,7 @@ class IrEscapeSroaMain {
 
 		// Counterexample: reading index 0 before pushing into empty array must be preserved!
 		var oob = new IrBuilder();
-		var oarr = oob.call("__array_alloc_i32", [oob.constInt(0)], Array(I32));
+		var oarr = oob.newArray(oob.constInt(0), Array(I32));
 		var bad = oob.arrayGet(oarr, oob.constInt(0), I32);
 		oob.call("__array_push_i32", [oarr, oob.constInt(5)], I32);
 		oob.returnValue(bad);
@@ -877,7 +877,7 @@ class IrEscapeSroaMain {
 
 		// A push can create a high slot. Its value and the new length remain distinct.
 		var big = new IrBuilder();
-		var barr = big.call("__array_alloc_i32", [big.constInt(8)], Array(I32));
+		var barr = big.newArray(big.constInt(8), Array(I32));
 		big.call("__array_push_i32", [barr, big.constInt(9)], I32);
 		big.returnValue(big.add(big.arraySize(barr), big.arrayGet(barr, big.constInt(8), I32)));
 		var fnPushOver8 = big.finish("arrPushOver8", I32, Ordinary);
@@ -888,7 +888,7 @@ class IrEscapeSroaMain {
 
 	static function testSparseArray():Void {
 		var b = new IrBuilder(), cond = b.argument("cond", Bool);
-		var array = b.call("__array_alloc_i32", [b.constInt(64)], Array(I32));
+		var array = b.newArray(b.constInt(64), Array(I32));
 		b.arraySet(array, b.constInt(63), b.constInt(3));
 		b.arraySet(array, b.constInt(0), b.constInt(100));
 		var left = b.createBlock(), merge = b.createBlock();

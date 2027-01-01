@@ -1203,10 +1203,10 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			while (row >= 0) {
 				var opcode = body.opcode(row), output:Int = body.output(row);
 				if (output >= 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.MakeEnum
-					|| (opcode == IrOpcode.Call && body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+					|| (opcode == IrOpcode.NewArray
 					&& IrArgEscapeSummary.freshAllocation(body, IrValueId.of(output),
 					IrBodyEscapeSroa.MAX_SAFE_LENGTH).exists()))) {
-					if (opcode == IrOpcode.Call && arrayLength(body, row) > IrEscapeSroa.MAX_ARRAY_LEN)
+					if (opcode == IrOpcode.NewArray && arrayLength(body, row) > IrEscapeSroa.MAX_ARRAY_LEN)
 						sparseReads.set(output, []);
 					states[output] = FRESH;
 					homes[output] = block;
@@ -1228,7 +1228,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					if (root < 0 || root >= limit || states[root] == NONE || states[root] == REJECTED)
 						continue;
 					var def = body.definingRow(IrValueId.of(root)), isEnum = body.opcode(def) == IrOpcode.MakeEnum;
-					if (body.opcode(def) == IrOpcode.Call && (opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast
+					if (body.opcode(def) == IrOpcode.NewArray
+						&& (opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast
 						|| ((opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
 						&& !localAccessFits(body, row, root, def))))
 						states[root] = REJECTED;
@@ -1348,7 +1349,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	// Only fresh constant-length arrays get here. All calls using one must be read-only.
 	function arrayReadsFit(body:IrBody, root:IrValueId, slots:ReadSlots):Bool {
 		var def = body.definingRow(root);
-		if (body.opcode(def) != IrOpcode.Call)
+		if (body.opcode(def) != IrOpcode.NewArray)
 			return !slots.isArray;
 		if (!slots.isArray || body.valueTypeId(root) != slots.typeId)
 			return false;

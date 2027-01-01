@@ -18,19 +18,19 @@ import std.thread.Mutex;
  */
 @:lifetime(permanent)
 final class IrSymbol {
+	/** A pseudo-field lowered as a null check on the holder, with no actual storage slot. */
+	public static inline final CHECK_FIELD = "$wasm-gc:check-holder";
+
 	/** Symbol is `IrReferenceIdentity.NAME` (`$reference:same`). */
 	public static inline final FLAG_REFERENCE_IDENTITY = 2;
 
 	/** Symbol is a compiler-generated synthetic name starting with `$`. */
 	public static inline final FLAG_SYNTHETIC = 8;
 
-	/** Symbol allocates a fresh array (`IrReceiverCheck.allocatesArray`). */
-	public static inline final FLAG_ALLOCATES_ARRAY = 16;
-
 	/** Symbol is a runtime array storage helper (`IrArrayRuntimeNatives.isStorage`). */
 	public static inline final FLAG_ARRAY_STORAGE = 32;
 
-	/** Symbol is an array runtime helper that checks its array receiver (`IrReceiverCheck.readsArray`). */
+	/** Symbol is an array runtime helper that checks its array receiver (excludes allocations and casts). */
 	public static inline final FLAG_READS_ARRAY = 64;
 
 	/** Symbol is the helper that boxes an enum as `Dynamic`, which names the enum (`IrEnumDynamicDispatch.boxName`). */
@@ -140,14 +140,12 @@ final class IrSymbol {
 		var result = compiler.ir.passes.IrTargetLowering.isTargetName(name) ? FLAG_TARGET_LOWERING : 0;
 		if (name == "__string_equal")
 			return result | FLAG_STRING_EQUAL;
-		if (IrReceiverCheck.allocatesArray(name))
-			result |= FLAG_ALLOCATES_ARRAY | FLAG_NON_NULL_RETURN;
-		if (isNonNullRuntimeReturn(name))
+		var isArrayAlloc = len > 14 && name.startsWith("__array_alloc_");
+		if (isArrayAlloc || isNonNullRuntimeReturn(name))
 			result |= FLAG_NON_NULL_RETURN;
 		if (IrArrayRuntimeNatives.isStorage(name)) {
 			result |= FLAG_ARRAY_STORAGE;
-			if ((result & FLAG_ALLOCATES_ARRAY) == 0 && name != "__array_check_cast"
-				&& name.startsWith("__array_"))
+			if (!isArrayAlloc && name != "__array_check_cast" && name.startsWith("__array_"))
 				result |= FLAG_READS_ARRAY;
 		}
 		return result;

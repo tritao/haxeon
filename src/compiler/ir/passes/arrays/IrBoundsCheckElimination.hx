@@ -9,7 +9,6 @@ import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
@@ -281,9 +280,6 @@ class IrBodyBoundsCheckElimination {
 				} else if (op == IrOpcode.Branch) {
 					hasBranch = true;
 				} else if (op == IrOpcode.ArraySize || op == IrOpcode.NewArray) {
-					hasSizeOrAlloc = true;
-				} else if (op == IrOpcode.Call && !hasSizeOrAlloc && body.operandCount(row) >= 1
-					&& body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)) {
 					hasSizeOrAlloc = true;
 				}
 				row = body.nextRow(row);

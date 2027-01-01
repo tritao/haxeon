@@ -4,7 +4,6 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrArgEscapeSummary;
 
@@ -41,10 +40,10 @@ class IrGraphLifetime {
 	public function siteKind(fn:IrFunction, row:Int):Null<String> {
 		var body = fn.encodedBody();
 		return switch body.opcode(row) {
+			case IrOpcode.NewArray: "array";
 			case IrOpcode.Call:
 				var name = body.symbol(row).name;
-				if (IrReceiverCheck.allocatesArray(name)) "array";
-				else if (name == fn.name) null;
+				if (name == fn.name) null;
 				else builders.get(name);
 			case IrOpcode.Phi if (linkedNode(body, row) >= 0): "chain";
 			default: null;
@@ -155,7 +154,7 @@ class IrGraphLifetime {
 		if (def < 0)
 			return null;
 		var kind = switch body.opcode(def) {
-			case IrOpcode.Call if (IrReceiverCheck.allocatesArray(body.symbol(def).name)): "array";
+			case IrOpcode.NewArray: "array";
 			case IrOpcode.Phi if (linkedNode(body, def) >= 0): "chain";
 			default: return null;
 		};

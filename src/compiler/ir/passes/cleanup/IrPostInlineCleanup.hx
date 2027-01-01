@@ -288,9 +288,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var mayLicm = fn.mayContain(IrOpcode.Jump);
 		var mayGvn = IrGvn.mayHaveCandidates(fn);
 		var mayFold = fn.mayContain(IrOpcode.StructureGet) || fn.mayContain(IrOpcode.StructureSet);
-		var mayFloatUnary = fn.mayContain(IrOpcode.Call);
 		var maySelect = fn.mayContain(IrOpcode.Branch) && fn.mayContain(IrOpcode.Phi);
-		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold && !mayFloatUnary && !maySelect)
+		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold && !maySelect)
 			return fn;
 
 		var currentBody = fn.encodedBody();
@@ -310,20 +309,6 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			currentBody = thawed;
 			mutated = true;
 			maySroa = true;
-		}
-
-		// 0.5. Lower exact IEEE-754 unary math calls (__math_sqrt, __math_abs, ...) to FloatUnary so
-		//      SCCP/GVN/LICM fold, CSE, and hoist them uniformly across all targets.
-		if (mayFloatUnary && IrFloatUnaryLowering.hasCandidate(currentBody)) {
-			var s:IrPassScratch = localScratch != null
-				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
-			localScratch = s;
-			var thawed = edited != null ? edited : acquireEditable(currentBody, s);
-			if (IrFloatUnaryLowering.runBody(thawed) > 0) {
-				edited = thawed;
-				currentBody = thawed;
-				mutated = true;
-			}
 		}
 
 		// 1. Escape analysis + SRoA.

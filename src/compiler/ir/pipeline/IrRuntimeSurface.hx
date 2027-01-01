@@ -17,7 +17,6 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
-import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.reuse.IrWalkTables;
 import compiler.runtime.RuntimeType;
@@ -1092,7 +1091,7 @@ class IrRuntimeNeeds {
 			flags |= EXACT_TYPE_TEST;
 		if (name.startsWith(IrInstructions.SIZED_BOX_PREFIX))
 			flags |= SIZED_BOX;
-		if (name == IrArrayFactory.NAME || name.startsWith("__array_"))
+		if (name.startsWith("__array_"))
 			flags |= ARRAY;
 		if (name == "__array_alloc_typed_ref")
 			flags |= TYPED_REF_ARRAY;

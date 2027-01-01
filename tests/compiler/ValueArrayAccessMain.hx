@@ -241,7 +241,7 @@ class ValueArrayAccessMain {
 		var hasTypedAllocation = false;
 		for (fn in typedFrontend.functions)
 			if (fn.name == "Main.main")
-				if (IrRows.calls(fn, compiler.ir.passes.arrays.IrArrayFactory.NAME))
+				if (IrRows.count(fn, compiler.ir.IrOpcode.NewArray) > 0)
 					hasTypedAllocation = true;
 		if (!hasTypedAllocation)
 			throw "Checked frontend did not generate a typed array allocation";

@@ -83,7 +83,6 @@ class EnumEscapeReachMain {
 		checkSharedValueGraph();
 		checkUnknownArrayNative();
 		checkFactory();
-		checkInvalidFactory();
 		println("PASS: shared enum escape reach and typed array factory");
 	}
 
@@ -141,7 +140,7 @@ class EnumEscapeReachMain {
 	static function checkFactory():Void {
 		var program = new IrProgram("main"), builder = new IrBuilder();
 		program.enums = [{name: "Tag", cases: [{name: "Only", params: []}]}];
-		var array = builder.call(IrArrayFactory.NAME, [builder.constInt(3)], Array(EnumTag(SymbolTable.intern("Tag"))));
+		var array = builder.newArray(builder.constInt(3), Array(EnumTag(SymbolTable.intern("Tag"))));
 		// No erased allocation, descriptor or adjacent instruction protocol exists to match.
 		builder.constString("unrelated instruction");
 		var size = builder.freshValue("v", I32);
@@ -158,34 +157,15 @@ class EnumEscapeReachMain {
 			var body = fn.body;
 			for (row in body.rows())
 				switch body.opcode(row) {
-					case IrOpcode.Call if (body.symbol(row).name == "__array_alloc_i32"):
+					case IrOpcode.NewArray:
 						found = body.operandCount(row) == 1
 							&& compiler.ir.IrVerifier.sameType(body.valueType(body.output(row)), Array(I32));
-					case IrOpcode.Call if (body.symbol(row).name == IrArrayFactory.NAME):
-						throw "Logical factory survived allocation emission";
 					case IrOpcode.TypeValue, IrOpcode.ToDyn, IrOpcode.SafeCast:
 						throw "Closed tag allocation acquired a descriptor or erase/cast";
 					default:
 				}
 		}
 		if (!found)
-			throw "Closed tag factory did not emit the I32 allocator";
-	}
-
-	static function checkInvalidFactory():Void {
-		var invalid = new IrBuilder(), program = new IrProgram("main");
-		invalid.call(IrArrayFactory.NAME, [], Array(I32));
-		invalid.returnValue(invalid.constInt(0));
-		program.functions = [invalid.finish("main", I32, Ordinary)];
-		var rejected = false;
-		try
-			compiler.ir.IrVerifier.verify(program)
-		catch (error:Dynamic) {
-			if (ValueText.of(error) != "IR verification failed for main: Invalid typed array factory signature")
-				throw error;
-			rejected = true;
-		}
-		if (!rejected)
-			throw "Verifier accepted an invalid typed array factory";
+			throw "Closed tag allocation did not lower to Array(I32) NewArray";
 	}
 }

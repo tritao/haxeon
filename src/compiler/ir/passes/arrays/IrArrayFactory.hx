@@ -18,8 +18,6 @@ import compiler.ir.pipeline.IrProgramAssembler;
  * There is no erased temporary or reflective descriptor in a logical allocation.
  */
 class IrArrayFactory {
-	public static inline final NAME = "$array:allocate";
-
 	/**
 	 * Generated IR's empty `ReadOnlyArray` of its result's element, with no operand: one shared array per element, which the
 	 * factory names after storage selection (`EMPTY_PREFIX`), from the element as it is then. The generator names no
@@ -217,10 +215,9 @@ class IrArrayFactory {
 
 	/** A standalone backend can receive semantic IR without the frontend's lane pipeline. */
 	public static function physical(program:IrProgram):IrProgram {
-		var name = IrSymbol.of(NAME).id, pending = false;
+		var pending = false;
 		for (fn in program.functions) {
-			var body = fn.encodedBody();
-			if (requests(body, name) || hasEmptyRequests(body)) {
+			if (hasEmptyRequests(fn.encodedBody())) {
 				pending = true;
 				break;
 			}
@@ -256,59 +253,16 @@ class IrArrayFactory {
 			program.functions, stageMemos, builder, null, changes);
 	}
 
-	/** Whether `body` calls the factory, whose symbol id is `name`. */
-	public static function requests(body:IrBody, name:Int):Bool {
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call && body.aux(row) == name)
-					return true;
-				row = body.nextRow(row);
-			}
-		}
-		return false;
-	}
-
-	/** Replaces each factory call of `body` in place; whether one makes a typed reference array. */
-	public static function emit(body:IrBody, name:Int):Bool {
-		var typed = false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				var following = body.nextRow(row);
-				if (body.opcode(row) == IrOpcode.Call && body.aux(row) == name) {
-					if (body.operandCount(row) != 1)
-						throw new InternalError("Invalid array factory arguments");
-					var out = body.output(row);
-					var element = switch body.valueType(out) {
-						case Array(element): element;
-						default: throw new InternalError("Array factory must return an array");
-					};
-					switch element {
-						case EnumTag(_): throw new InternalError("Tag array factory was not consumed by lane selection");
-						default:
-							body.setOperation(row, IrOpcode.NewArray, 0);
-							if (!IrTypeTools.isDynamic(element) && IrArrayNatives.kindOf(element) == "ref")
-								typed = true;
-					}
-				}
-				row = following;
-			}
-		}
-		return typed;
-	}
 }
 
 /**
- * The array factory lowering per function (`IrFunctionPass`): a function that calls the factory has its calls made allocations,
- * and its empty array requests calls of their singleton helpers; it depends on the function alone. One that makes a typed
- * reference array asks for the array runtime (`TYPED`), and each helper it calls for itself (`EMPTY`), which `finish` adds
+ * The array factory lowering per function (`IrFunctionPass`): a function's empty array requests become calls of their
+ * singleton helpers; it depends on the function alone. Each helper it calls asks for itself (`EMPTY`), which `finish` adds
  * once. With lanes to check, every function lowered is checked against them, which it reads as a fact (`LANES`).
  */
 class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	public static inline final STAGE = "array-factory";
 
-	static inline final TYPED = 0;
 	static inline final EMPTY = 1;
 	static inline final LANES = 0;
 
@@ -317,7 +271,6 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	final lanes:Null<compiler.ir.IrVerifier.IrValueArrayLanes>;
 	final memos:Null<compiler.ir.reuse.IrStageMemos>;
 	final facts:Null<compiler.ir.reuse.IrStageFacts>;
-	final name = IrSymbol.of(IrArrayFactory.NAME).id;
 	var names:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
 	var typed = false;
 	final emptyHelpers:Map<String, IrType> = [];
@@ -388,19 +341,12 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		var body = fn.encodedBody(),
 			lowered = fn,
-			allocates = IrArrayFactory.requests(body, name),
 			unresolvedEmpties = IrArrayFactory.hasUnresolvedEmptyRequests(body);
-		if (allocates || unresolvedEmpties) {
+		if (unresolvedEmpties) {
 			var edited = body.forEditing(memos == null || reader.isRecording()
 				? compiler.ir.IrBodyBuilder.worker() : builder);
-			if (allocates && IrArrayFactory.emit(edited, name))
-				reader.request(TYPED, Void);
-			if (unresolvedEmpties)
-				IrArrayFactory.emitEmpty(edited,
-					(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
-			else
-				IrArrayFactory.collectLaneEmptyHelpers(edited,
-					(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
+			IrArrayFactory.emitEmpty(edited,
+				(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
 			lowered = IrFunction.ofOwnedBody(edited);
 		} else {
 			IrArrayFactory.collectLaneEmptyHelpers(body,
@@ -415,9 +361,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
-		if (kind == TYPED)
-			typed = true;
-		else if (kind == EMPTY && name != null) {
+		if (kind == EMPTY && name != null) {
 			emptyHelpers.set(name, type);
 			if (IrArrayFactory.isTypedEmptyHelper(name))
 				typed = true;

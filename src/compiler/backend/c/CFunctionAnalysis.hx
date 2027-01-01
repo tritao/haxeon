@@ -12,7 +12,6 @@ import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch.IrValueMarks;
-import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 
@@ -153,7 +152,7 @@ class CFunctionAnalysis {
 	 * A function `F` qualifies iff:
 	 * 1. `F.result` is `IrType.Array(_)`.
 	 * 2. `F` has at least one `Return(v)` in a reachable block, and every reachable `Return(v)` returns a value
-	 *    defined by a direct call to `__array_alloc_*` (`IrSymbol.FLAG_ALLOCATES_ARRAY`) or to another proven
+	 *    defined by `IrOpcode.NewArray` or by a direct call to another proven
 	 *    fresh-array-returning function.
 	 * 3. Every returned value `v` does not escape inside `F`: every use of `v` in a reachable block is strictly
 	 *    `Return(v)`, operand 0 of `ArrayGet`/`ArraySet`/`ArraySize`, operand 0 of a non-escaping in-place array
@@ -211,7 +210,7 @@ class CFunctionAnalysis {
 			var outVal = body.output(row);
 			if (!outVal.exists())
 				return;
-			if ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0 || knownFresh.exists(sym.symbolId()))
+			if (knownFresh.exists(sym.symbolId()))
 				freshValues.set(outVal, true);
 		});
 		var hasReturn = false;
@@ -296,12 +295,17 @@ class CFunctionAnalysis {
 			if (pureCallsOnly && op != IrOpcode.ArraySet
 				&& !compiler.ir.analysis.IrEffectQueries.keepsArrayLengths(body, row, false, false))
 				pureCallsOnly = false;
-			if (op == IrOpcode.Call) {
+			if (op == IrOpcode.NewArray) {
+				var outVal = body.output(row);
+				if (outVal.exists() && types.kind(valueType(module, body, valueTypes, outVal)) == HlType.Array) {
+					freshAlloc.set(outVal, true);
+					candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
+				}
+			} else if (op == IrOpcode.Call) {
 				var outVal = body.output(row);
 				if (outVal.exists() && types.kind(valueType(module, body, valueTypes, outVal)) == HlType.Array) {
 					var sym = body.symbol(row);
-					if ((sym.flags & IrSymbol.FLAG_ALLOCATES_ARRAY) != 0
-						|| (freshArrayReturns != null && freshArrayReturns.exists(sym.symbolId()))) {
+					if (freshArrayReturns != null && freshArrayReturns.exists(sym.symbolId())) {
 						freshAlloc.set(outVal, true);
 						candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
 					}

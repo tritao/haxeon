@@ -102,7 +102,7 @@ class OpportunityCensusMain {
 			program.functions.push(b.finish(name, Obj(SymbolTable.intern("Link")), Ordinary));
 		}
 
-		var b = new IrBuilder(), numbers = b.call("__array_alloc_i32", [b.constInt(0)], Array(I32));
+		var b = new IrBuilder(), numbers = b.newArray(b.constInt(0), Array(I32));
 		b.call("__array_push_i32", [numbers, b.constInt(42)], I32);
 		b.returnValue(numbers);
 		program.functions.push(b.finish("numbers", Array(I32), Ordinary));
@@ -114,7 +114,7 @@ class OpportunityCensusMain {
 		b.arraySize(data);
 		b.arrayGet(data, b.constInt(0), I32);
 		for (mode in ["local", "alias", "read"]) {
-			var array = b.call("__array_alloc_ref", [b.constInt(1)], Array(Obj(SymbolTable.intern("Link"))));
+			var array = b.newArray(b.constInt(1), Array(Obj(SymbolTable.intern("Link"))));
 			var view = b.safeCast(b.toDyn(array), Array(Obj(SymbolTable.intern("Link"))));
 			var element = b.newObject("Link");
 			if (mode == "alias")

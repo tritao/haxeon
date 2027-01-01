@@ -228,7 +228,8 @@ class IrOpportunityCensus {
 			};
 			forEachInstruction(body, block, row -> {
 				var opcode = body.opcode(row), output = body.output(row), graphLifetimes = lifetimes;
-				if (graphLifetimes != null && (opcode == IrOpcode.Call || opcode == IrOpcode.Phi)) {
+				if (graphLifetimes != null
+					&& (opcode == IrOpcode.Call || opcode == IrOpcode.Phi || opcode == IrOpcode.NewArray)) {
 					var kind = graphLifetimes.siteKind(fn, row);
 					if (kind != null) {
 						var siteKind:String = kind;
@@ -310,11 +311,6 @@ class IrOpportunityCensus {
 						if (depth > 0)
 							count(4);
 					case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit:
-						count(5);
-						if (localUses(body, output))
-							count(6);
-						allocations.push(allocationInfo(body, output, objects, allowInline));
-					case IrOpcode.Call if (body.symbol(row).name.startsWith("__array_alloc_")):
 						count(5);
 						if (localUses(body, output))
 							count(6);

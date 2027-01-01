@@ -8,7 +8,7 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
-import compiler.ir.IrReceiverCheck;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrVerifier;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
@@ -652,8 +652,8 @@ class IrGvnMain {
 	static function testNoEliminateCheckField():Void {
 		var b = new IrBuilder();
 		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
-		var c1 = b.fieldGet(box, IrReceiverCheck.CHECK_FIELD, I32);
-		var c2 = b.fieldGet(box, IrReceiverCheck.CHECK_FIELD, I32);
+		var c1 = b.fieldGet(box, IrSymbol.CHECK_FIELD, I32);
+		var c2 = b.fieldGet(box, IrSymbol.CHECK_FIELD, I32);
 		b.returnValue(b.add(c1, c2));
 
 		var fn = runPass(b.finish("no_check_field", I32, Ordinary));
@@ -662,7 +662,7 @@ class IrGvnMain {
 	}
 
 	static function testRuntimePurityAndPureEqual():Void {
-		// Pure runtime calls (__string_concat, __array_alloc_i32) and null-check Equal preserve both
+		// Pure runtime calls (__string_concat) and NewArray / null-check Equal preserve both
 		// ArraySize and FieldGet across blocks.
 		var b = new IrBuilder();
 		var arr = b.argument("arr", Array(I32));
@@ -676,7 +676,7 @@ class IrGvnMain {
 		var l1 = b.arraySize(arr);
 		var x1 = b.fieldGet(box, "x", I32);
 		b.call("__string_concat", [s, s], Bytes);
-		b.call("__array_alloc_i32", [b.constInt(2)], Array(I32));
+		b.newArray(b.constInt(2), Array(I32));
 		var _isNull = b.equal(box, b.constNull(Obj(SymbolTable.intern("Box"))));
 		b.branch(cond, thenB, elseB);
 

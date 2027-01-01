@@ -425,7 +425,7 @@ class IrValueArrayProgramRewrite {
 				// A call of an element helper needs no case: its array operand is an argument or an output, of a value array type.
 				if (opcode == IrOpcode.Call) {
 					var name = body.symbol(row).name;
-					if ((includeFactory && name == IrArrayFactory.NAME) || IrArrayFactory.isEmptyRequest(name))
+					if (IrArrayFactory.isEmptyRequest(name))
 						return true;
 				}
 				if (dynamicViewKind(body, row, arrayDyn, dyn) != 0)
@@ -686,7 +686,6 @@ class IrValueArrayProgramRewrite {
 			var ok = true,
 				dirty:Array<Int> = [],
 				lowered:Array<IrFunction> = [],
-				factoryId = IrSymbol.of(IrArrayFactory.NAME).id,
 				functions = program.functions,
 				prevIn = cache.functionsIn,
 				kept:compiler.ir.reuse.IrWarmRecords.IrValueArrayRewriteCache = cache;
@@ -733,13 +732,6 @@ class IrValueArrayProgramRewrite {
 						if (!fnHelpers.exists(req))
 							return false;
 					out = rewrittenSingle;
-				}
-				var body = out.encodedBody();
-				if (IrArrayFactory.requests(body, factoryId)) {
-					var edited = body.forEditing(builder);
-					if (IrArrayFactory.emit(edited, factoryId) && !kept.hasTypedRuntime)
-						return false;
-					out = IrFunction.ofOwnedBody(edited);
 				}
 				try {
 					kept.lanes.check(out);
@@ -1705,13 +1697,7 @@ class IrValueArrayProgramRewrite {
 					changed = true;
 				} else if (opcode == IrOpcode.Call) {
 					var name = body.symbol(row).name;
-					if ((name == IrArrayFactory.NAME || name == "__array_alloc_ref")
-						&& IrVerifier.sameType(body.valueType(body.output(row)), arrayType)) {
-						if (body.operandCount(row) != 1)
-							throw new InternalError("Invalid array factory arguments");
-						body.setAux(row, IrSymbol.of(allocator).id);
-						changed = true;
-					} else if (IrArrayFactory.isEmptyRequest(name)
+					if (IrArrayFactory.isEmptyRequest(name)
 						&& IrVerifier.sameType(body.valueType(body.output(row)), arrayType)) {
 						if (body.operandCount(row) != 0)
 							throw new InternalError("Invalid empty array request arguments");

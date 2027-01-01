@@ -664,9 +664,7 @@ class FreshArgumentClonesMain {
 		var body = fn.encodedBody(), count = 0;
 		for (row in body.rows())
 			switch body.opcode(row) {
-				case IrOpcode.NewObject, IrOpcode.MakeEnum:
-					count++;
-				case IrOpcode.Call if (body.symbol(row).hasFlag(compiler.ir.IrSymbol.FLAG_ALLOCATES_ARRAY)):
+				case IrOpcode.NewObject, IrOpcode.MakeEnum, IrOpcode.NewArray:
 					count++;
 				default:
 			}

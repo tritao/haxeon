@@ -225,7 +225,7 @@ class WasmGcAggregates {
 		}
 		var objectName = WasmGcRepresentation.requireObjectName(object.type),
 			typeIndex = plan.objectType(objectName);
-		if (fieldName == compiler.ir.IrReceiverCheck.CHECK_FIELD)
+		if (fieldName == compiler.ir.IrSymbol.CHECK_FIELD)
 			return [LocalGet(objectLocal), StructGet(typeIndex, 0), Drop];
 		var field:IrObjectField = plan.objectField(objectName, fieldName);
 		if (plan.usesBytePayload(objectName) && field.nativeLayout != null)

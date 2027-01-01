@@ -16,7 +16,6 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.PhiEdges;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
@@ -230,7 +229,7 @@ class WasmFlattenValueFields {
 				var object:Int = body.operand(row, 0);
 				if (!fresh.exists(object) && !aliases.exists(object))
 					cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
-						IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id, [body.operand(row, 0)]);
+						IrSymbol.of(IrSymbol.CHECK_FIELD).id, [body.operand(row, 0)]);
 				body.removeRow(block, row);
 			case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
 				var place = placeOf(aliases, body.operand(row, 0));
@@ -250,7 +249,7 @@ class WasmFlattenValueFields {
 				if (declared != null && values.isValue(declared.type)) {
 					if (!fresh.exists(owner))
 						cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
-							IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id, [owner]);
+							IrSymbol.of(IrSymbol.CHECK_FIELD).id, [owner]);
 					var snapshot:Array<{field:String, value:IrValueId}> = [];
 					for (slot in values.leaves(declared.type)) {
 						var loaded = cursor.value("$wasm-gc-copy-field", slot.type),

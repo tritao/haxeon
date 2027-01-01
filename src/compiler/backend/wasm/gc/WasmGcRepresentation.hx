@@ -488,7 +488,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = functionState().scalarLocals.get(owner);
 				if (candidate == null) null;
-				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD) [];
+				else if (name == compiler.ir.IrSymbol.CHECK_FIELD) [];
 				else [
 					LocalGet(scalarFieldLocal(candidate, name)),
 					LocalSet(scalarValueLocal(locals, out.id))

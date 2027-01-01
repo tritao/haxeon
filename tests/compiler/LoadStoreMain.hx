@@ -159,7 +159,7 @@ class LoadStoreMain {
 		fieldCase("__bytes_length preserves fields",
 			(b, o, a) -> b.call("__bytes_length", [b.argument("bs", ManagedBytes)], I32), 1);
 		fieldCase("__array_alloc_i32 preserves fields",
-			(b, o, a) -> b.call("__array_alloc_i32", [b.constInt(4)], Array(I32)), 1);
+			(b, o, a) -> b.newArray(b.constInt(4), Array(I32)), 1);
 		fieldCase("__array_push_i32 preserves fields",
 			(b, o, a) -> b.call("__array_push_i32", [b.argument("arr", Array(I32)), b.constInt(1)], I32), 1);
 

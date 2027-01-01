@@ -100,8 +100,7 @@ class IrLoopMemorySafety {
 					IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
 					IrOpcode.StaticDataAddress:
 					return true;
-				case IrOpcode.Call if (body.symbol(def)
-					.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_NON_NULL_RETURN)):
+				case IrOpcode.Call if (body.symbol(def).hasFlag(IrSymbol.FLAG_NON_NULL_RETURN)):
 					return true;
 				case IrOpcode.Upcast, IrOpcode.ExactCast:
 					current = body.operand(def, 0);

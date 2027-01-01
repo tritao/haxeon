@@ -114,8 +114,6 @@ enum abstract IrChangeImpact(Int) from Int to Int {
 						mask |= INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH;
 					case Call:
 						var sym = body.symbol(row).name;
-						if (sym == compiler.ir.passes.arrays.IrArrayFactory.NAME)
-							mask |= VALUE_ARRAYS;
 						if (compiler.semantic.GeneratedNames.isErasedOperation(sym)
 							|| sym.startsWith(compiler.ir.passes.objects.IrGenericOwnerErasure.TYPE_TEST_PREFIX))
 							mask |= GENERIC_OWNERS;

@@ -3,7 +3,6 @@ package compiler.ir.analysis;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
 
@@ -302,11 +301,6 @@ class IrArgEscapeSummary {
 				case IrOpcode.NewObject, IrOpcode.MakeEnum:
 					return current;
 				case IrOpcode.NewArray:
-					var length = body.definingRow(body.resolve(body.operand(def, 0)));
-					return (length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0
-						&& body.aux(length) <= maxArrayLength) ? current : IrValueId.of(-1);
-				case IrOpcode.Call if (body.operandCount(def) >= 1
-					&& IrSymbol.at(body.aux(def)).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					var length = body.definingRow(body.resolve(body.operand(def, 0)));
 					return (length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0
 						&& body.aux(length) <= maxArrayLength) ? current : IrValueId.of(-1);

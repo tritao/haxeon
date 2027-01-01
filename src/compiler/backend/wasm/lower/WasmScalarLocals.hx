@@ -45,7 +45,7 @@ class WasmScalarLocals {
 					var allowed = switch opcode {
 						case IrOpcode.FieldGet:
 							var name = body.symbol(row).name;
-							name == compiler.ir.IrReceiverCheck.CHECK_FIELD
+							name == compiler.ir.IrSymbol.CHECK_FIELD
 								|| hasField(physicalFields(rootType), name);
 						case IrOpcode.FieldSet:
 							index == 0 && (body.operand(row, 1):Int) != input

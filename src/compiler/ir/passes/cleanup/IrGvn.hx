@@ -12,7 +12,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrProgramIndex;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrEffectQueries;
@@ -413,7 +412,7 @@ class IrBodyGvn {
 	public var lastFieldGet = 0;
 
 	public function new() {
-		checkFieldSymbol = IrSymbol.of(IrReceiverCheck.CHECK_FIELD).id;
+		checkFieldSymbol = IrSymbol.of(IrSymbol.CHECK_FIELD).id;
 		buckets = [];
 		IrPassScratch.filledInts(buckets, INITIAL_BUCKETS, -1);
 		bucketMask = INITIAL_BUCKETS - 1;
@@ -1398,8 +1397,7 @@ class IrBodyGvn {
 				!IrEffectQueries.isPureEqual(body, row);
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				!(sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
+				!(sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)

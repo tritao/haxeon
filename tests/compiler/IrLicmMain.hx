@@ -139,7 +139,7 @@ class IrLicmMain {
 
 	static function makeArrayDriver(targetName:String, extraInts:Array<Int>):IrFunction {
 		var b = new IrBuilder();
-		var arr = b.call("__array_alloc_i32", [b.constInt(4)], Array(I32));
+		var arr = b.newArray(b.constInt(4), Array(I32));
 		b.arraySet(arr, b.constInt(0), b.constInt(10));
 		b.arraySet(arr, b.constInt(1), b.constInt(20));
 		b.arraySet(arr, b.constInt(2), b.constInt(30));
@@ -387,8 +387,8 @@ class IrLicmMain {
 
 	static function makeTwoArrayDriver(targetName:String):IrFunction {
 		var b = new IrBuilder();
-		var arr = b.call("__array_alloc_i32", [b.constInt(4)], Array(I32));
-		var other = b.call("__array_alloc_i32", [b.constInt(8)], Array(I32));
+		var arr = b.newArray(b.constInt(4), Array(I32));
+		var other = b.newArray(b.constInt(8), Array(I32));
 		b.returnValue(b.call(targetName, [arr, other], I32));
 		return b.finish("main", I32, Ordinary);
 	}
@@ -953,7 +953,7 @@ class IrLicmMain {
 			"ArraySize should be hoisted even with Equal(obj, null) in loop");
 
 		var driver = new IrBuilder();
-		var a = driver.call("__array_alloc_i32", [driver.constInt(4)], Array(I32));
+		var a = driver.newArray(driver.constInt(4), Array(I32));
 		driver.arraySet(a, driver.constInt(0), driver.constInt(10));
 		driver.arraySet(a, driver.constInt(1), driver.constInt(20));
 		driver.arraySet(a, driver.constInt(2), driver.constInt(30));
@@ -1020,7 +1020,7 @@ class IrLicmMain {
 		var driver = new IrBuilder();
 		var obj = driver.newObject("Box");
 		driver.fieldSet(obj, "x", driver.constInt(7));
-		var arr = driver.call("__array_alloc_i32", [driver.constInt(0)], Array(I32));
+		var arr = driver.newArray(driver.constInt(0), Array(I32));
 		driver.returnValue(driver.call("hoist_fget_push",
 			[obj, arr, driver.constString("a"), driver.constString("a"), driver.constInt(3)], I32));
 		// i=0: 7+1=8; i=1: 7+2=9; i=2: 7+3=10 -> total 27

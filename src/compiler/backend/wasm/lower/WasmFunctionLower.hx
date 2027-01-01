@@ -903,7 +903,7 @@ class WasmFunctionLower {
 	 */
 	function dereferencedValue(row:Int):Null<IrValue> {
 		var value:Null<IrValue> = switch ir.opcode(row) {
-			case IrOpcode.FieldGet if (ir.symbol(row).name != compiler.ir.IrReceiverCheck.CHECK_FIELD
+			case IrOpcode.FieldGet if (ir.symbol(row).name != compiler.ir.IrSymbol.CHECK_FIELD
 				&& !ir.symbol(row).name.startsWith(WasmScalarAbi.RESULT_FIELD_PREFIX)):
 				ir.value(ir.operand(row, 0));
 			case IrOpcode.FieldSet, IrOpcode.InstanceClosure, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize,
@@ -912,7 +912,7 @@ class WasmFunctionLower {
 			case IrOpcode.EnumIndex:
 				ir.valueType(ir.operand(row, 0)).match(EnumTag(_)) ? null : ir.value(ir.operand(row, 0));
 			case IrOpcode.Call if (ir.operandCount(row) > 0
-				&& compiler.ir.IrReceiverCheck.readsArray(ir.symbol(row).name)):
+				&& ir.symbol(row).hasFlag(compiler.ir.IrSymbol.FLAG_READS_ARRAY)):
 				ir.value(ir.operand(row, 0));
 			default: null;
 		};
@@ -1761,7 +1761,7 @@ class WasmFunctionLower {
 					context.representation.aggregates
 					.newObject(compiler.ir.IrTypeTools.valueObjectName(output.type),
 					requiredLocal(values, output.id)));
-			case IrOpcode.FieldGet if (ir.symbol(row).name == compiler.ir.IrReceiverCheck.CHECK_FIELD):
+			case IrOpcode.FieldGet if (ir.symbol(row).name == compiler.ir.IrSymbol.CHECK_FIELD):
 				var output = ir.value(ir.output(row)), object = ir.value(ir.operand(row, 0));
 				var check:Array<WasmInstruction> = [
 					LocalGet(requiredLocal(values, object.id)),

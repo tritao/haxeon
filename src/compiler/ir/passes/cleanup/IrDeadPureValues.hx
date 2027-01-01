@@ -3,9 +3,7 @@ package compiler.ir.passes.cleanup;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrValueId;
-import compiler.ir.passes.arrays.IrArrayFactory;
 
 /** Remove unused computations that cannot observe memory, allocate, call, or throw. */
 class IrDeadPureValues {
@@ -33,13 +31,10 @@ class IrDeadPureValues {
 	 */
 	public static function unobservableRow(body:IrBody, row:Int):Bool {
 		var opcode = body.opcode(row);
-		return opcode == IrOpcode.Call ? allocatesConstantLength(body, row) : unobservableOpcode(opcode);
+		return opcode == IrOpcode.NewArray ? allocatesConstantLength(body, row) : unobservableOpcode(opcode);
 	}
 
 	static function allocatesConstantLength(body:IrBody, row:Int):Bool {
-		var name = body.symbol(row).name;
-		if (name != IrArrayFactory.NAME && !IrReceiverCheck.allocatesArray(name))
-			return false;
 		var length = body.definingRow(body.operand(row, 0));
 		return length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0;
 	}

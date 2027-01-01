@@ -14,7 +14,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
 import compiler.ir.IrProgramIndex;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -134,7 +133,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		return fn.mayContain(IrOpcode.MakeEnum) && fn.mayContain(IrOpcode.Phi) && fn.mayContain(IrOpcode.EnumField);
 
 	static inline function mayHaveArrayCandidate(fn:IrFunction):Bool
-		return (fn.mayContain(IrOpcode.NewArray) || fn.mayContain(IrOpcode.Call)) && fn.mayContain(IrOpcode.ConstInt)
+		return fn.mayContain(IrOpcode.NewArray) && fn.mayContain(IrOpcode.ConstInt)
 			&& (fn.mayContain(IrOpcode.ArrayGet) || fn.mayContain(IrOpcode.ArraySet)
 			|| fn.mayContain(IrOpcode.ArraySize));
 
@@ -255,8 +254,7 @@ class IrEscapeSroa extends IrFunctionPass {
 						seen.set(name, true);
 						reader.read(factKind, name);
 					}
-				} else if (opcode == IrOpcode.Call && body.output(row).exists() && body.operandCount(row) >= 1
-					&& IrReceiverCheck.allocatesArray(body.symbol(row).name)) {
+				} else if (opcode == IrOpcode.NewArray && body.output(row).exists()) {
 					switch body.valueType(body.output(row)) {
 						case Array(Obj(nameSym)) if (!seen.exists(nameSym.name())): var name = nameSym.name();
 							seen.set(name, true);
@@ -838,7 +836,7 @@ class IrBodyEscapeSroa {
 		resetCandidateMap(body.valueLimit());
 
 		// Pass 1: discover all candidate allocations and handler opcodes in one linear scan.
-		var scanArrays = (body.mayContain(IrOpcode.NewArray) || body.mayContain(IrOpcode.Call))
+		var scanArrays = body.mayContain(IrOpcode.NewArray)
 			&& body.mayContain(IrOpcode.ConstInt)
 			&& (body.mayContain(IrOpcode.ArrayGet) || body.mayContain(IrOpcode.ArraySet)
 			|| body.mayContain(IrOpcode.ArraySize));
@@ -894,33 +892,6 @@ class IrBodyEscapeSroa {
 						candValueStamps[enumVal] = candStamp;
 						candIndexByValue[enumVal] = idx;
 					case IrOpcode.NewArray if (scanArrays && body.output(row).exists()):
-						var arrVal = body.output(row);
-						switch body.valueType(arrVal) {
-							case Array(element) if (supportedFieldType(element, objects)):
-								var len = constIntValue(body, body.resolve(body.operand(row, 0)));
-								if (len >= 0 && len <= MAX_SAFE_LENGTH) {
-									var idx = candValues.length;
-									candValues.push(arrVal);
-									candBlocks.push(block);
-									candRows.push(row);
-									candKinds.push(KIND_ARRAY);
-									candStates.push(STATE_SINGLE);
-									candSeenDef.push(false);
-									candHasReceiverCheck.push(false);
-									candHasCastAlias.push(false);
-									candHasArrayPush.push(false);
-									candEnumTags.push(-1);
-									candArrayLens.push(len);
-									candFinalArrayLens.push(len);
-									candTypes.push("");
-									candPhiBound.push(false);
-									candValueStamps[arrVal] = candStamp;
-									candIndexByValue[arrVal] = idx;
-								}
-							default:
-						}
-					case IrOpcode.Call if (scanArrays && body.output(row).exists() && body.operandCount(row) >= 1
-						&& isArrayAllocSymbol(body.aux(row))):
 						var arrVal = body.output(row);
 						switch body.valueType(arrVal) {
 							case Array(element) if (supportedFieldType(element, objects)):
@@ -2321,7 +2292,7 @@ class IrBodyEscapeSroa {
 				callAllocCache[i] = 0;
 		}
 		var name = IrSymbol.at(symId).name;
-		var kind = if (IrReceiverCheck.allocatesArray(name)) 2 else if (name.startsWith("__array_push_")) 3 else 1;
+		var kind = name.startsWith("__array_push_") ? 3 : 1;
 		callAllocCache[symId] = kind;
 		return kind;
 	}

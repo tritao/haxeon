@@ -34,7 +34,7 @@ import compiler.ir.reuse.IrFactReader;
  *   and so does one of an array of shared references (`IrType.SharedRef`) unless the target's reference storage is uniform
  *   (`TargetProfile.uniformReferenceStorage`), where it stays a reference array's access; a
  *   cast of a Dynamic to an array of other elements checks them (`__array_check_cast`); an array of other references is
- *   allocated typed (`IrArrayFactory.NAME`), and so is an empty array of them (`IrArrayFactory.EMPTY_TYPED`);
+ *   allocated typed (`NewArray`), and so is an empty array of them (`IrArrayFactory.EMPTY_TYPED`);
  * - natives that join several strings and print a number without boxing it (`nativeStringFastPaths`): a concatenation of N
  *   parts is made of concatenations of up to eight (`__string_concat<N>`), and the text of an Int, Int64, or Float
  *   (`__std_string` or `runtime.ValueText.of` of its box) `__string_from_int`, `__int64_to_string`, or `__string_from_f64`;
@@ -101,7 +101,7 @@ class IrTargetLowering extends IrFunctionPass {
 		if (name.startsWith(STRING_CONCAT))
 			return name != STRING_CONCAT;
 		return switch name {
-			case "__string_from_int", "__int64_to_string", "__string_from_f64", IrArrayFactory.NAME,
+			case "__string_from_int", "__int64_to_string", "__string_from_f64",
 				IrArrayFactory.EMPTY_TYPED: true;
 			default: false;
 		};

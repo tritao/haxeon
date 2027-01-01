@@ -745,7 +745,7 @@ class IrLoopBoundsVersioning {
 		var def = body.definingRow(arr);
 		if (def >= 0) {
 			if (body.opcode(def) == IrOpcode.Call
-				&& (body.symbol(def).flags & (IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_NON_NULL_RETURN)) != 0)
+				&& (body.symbol(def).flags & IrSymbol.FLAG_NON_NULL_RETURN) != 0)
 				return true;
 		}
 		return false;

@@ -287,8 +287,7 @@ class IrEffectQueries {
 			?callees:IrCalleeEffects):Bool {
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY
-				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_EQUAL)
+			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
 				|| isPureScalarMathCall(body, row, sym.name)
 				|| readsValueArray(sym)
 				|| isLengthPreservingRuntimeCall(sym.name, allowMap)
@@ -354,7 +353,7 @@ class IrEffectQueries {
 				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
 					|| isBytesHeld(body, row) || isBytesAccess(sym.name) || isPureScalarMathCall(body, row, sym.name))
 					IrHeldEffect.Keeps;
-				else if (sym.hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY) || keepsValueArrayElements(sym)
+				else if (keepsValueArrayElements(sym)
 					|| isLengthPreservingRuntimeCall(sym.name, false) || isFieldPreservingArrayCall(sym.name))
 					IrHeldEffect.Collects;
 				else

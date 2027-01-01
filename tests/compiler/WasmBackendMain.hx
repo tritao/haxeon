@@ -310,7 +310,7 @@ class WasmBackendMain {
 		for (fn in flatCopies.functions)
 			if (fn.name == Frontend.functionName("read"))
 				for (row in IrRows.of(fn, IrOpcode.FieldGet))
-					if (fn.body.symbol(row).name == compiler.ir.IrReceiverCheck.CHECK_FIELD)
+					if (fn.body.symbol(row).name == compiler.ir.IrSymbol.CHECK_FIELD)
 						holderChecks++;
 					else
 						fieldReads++;

@@ -670,13 +670,9 @@ class IrLoopBounds {
 		return row >= 0 && body.opcode(row) == IrOpcode.ArraySize && body.operand(row, 0) == array;
 	}
 
-	/** Whether `row` allocates a fresh array of known length operand 0 (`NewArray` or a lane/native allocator call). */
-	public static inline function isArrayAlloc(body:IrBody, row:Int):Bool {
-		var op = body.opcode(row);
-		return op == IrOpcode.NewArray
-			|| (op == IrOpcode.Call && body.operandCount(row) >= 1
-			&& body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY));
-	}
+	/** Whether `row` allocates a fresh array of known length operand 0 (`NewArray`). */
+	public static inline function isArrayAlloc(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.NewArray;
 
 	/**
 	 * Matches `Sub(ArraySize(array), ConstInt(k))` with `k >= minK` (and `0 <= k <= INT32_MAX`).
@@ -1397,7 +1393,7 @@ class IrLoopBounds {
 			return IrEffectQueries.keepsArrays(body, row, callees);
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_ALLOCATES_ARRAY)
+			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY)
 				|| tables.pureCalls.exists(sym.id) || IrEffectQueries.keepsValueArrayElements(sym);
 		}
 		return IrEffectQueries.keepsArraysNonCall(body, row);

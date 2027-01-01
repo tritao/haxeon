@@ -138,7 +138,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = localsMap.get(owner);
 				if (candidate == null) null;
-				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD) [];
+				else if (name == compiler.ir.IrSymbol.CHECK_FIELD) [];
 				else [
 					LocalGet(requiredScalarField(candidate.fields, name)),
 					LocalSet(requiredScalarValue(locals, out.id))
@@ -299,7 +299,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				throw new InternalError('Missing scalar Wasm call result $fieldName');
 			return [LocalGet(results[resultIndex]), LocalSet(destination)];
 		}
-		if (fieldName == compiler.ir.IrReceiverCheck.CHECK_FIELD)
+		if (fieldName == compiler.ir.IrSymbol.CHECK_FIELD)
 			return [LocalGet(objectLocal), I32Load(0), LocalSet(destination)];
 		var field = objectField(object, fieldName);
 		if (field.nativeLayout != null) {
