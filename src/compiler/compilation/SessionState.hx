@@ -163,14 +163,20 @@ class SessionState {
 	public var publishedAbi:Null<BackendAbiBaseline> = null;
 	public var compiledOnce = false;
 
-	/** Whether the build under way makes the whole program: the session's first, with no module restored from a query store. */
+	/**
+	 * Whether the build under way makes the whole program: the session's first, with no module restored from a query store.
+	 * For what a single restored module already needs: a build compares what it restored with the program as it now is, so
+	 * `SemanticAssembly` then tracks what reads each declaration even without a session. How much of the program the build
+	 * makes, which is what its memory follows, is `buildsMostOfProgram`.
+	 */
 	public function buildsFromNothing():Bool
 		return !compiledOnce && !storedModules.restoredAny();
 
 	/**
 	 * Whether the build under way makes most of the program: the session's first, with at most a minority of its modules
 	 * restored. A compilation unit cache gives nearly every build the standard library, which leaves the program's own modules
-	 * to make, and the memory of making them, as a build from nothing does (`PhaseCollections`).
+	 * to make, and the memory of making them, as a build from nothing does (`PhaseCollections`). For whether anything at all
+	 * was restored, it is `buildsFromNothing`.
 	 */
 	public function buildsMostOfProgram():Bool
 		return !compiledOnce && storedModules.restoredCount() * 2 < modules.size();

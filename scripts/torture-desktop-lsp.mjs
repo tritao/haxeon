@@ -101,6 +101,20 @@ function collectHxFiles(root, relative, into) {
 	}
 }
 
+/**
+ * The compile arguments that let the language server import its packages, as `build.CompilerSources.packageArguments` gives
+ * them to `haxeon lsp`: its `PACKAGES` table is read from the source, so that a package added there is not named here too.
+ */
+function compilerPackageArguments() {
+	const source = path.join(REPO_ROOT, "src/build/CompilerSources.hx");
+	const table = /\bPACKAGES\b[^=]*=\s*\[([\s\S]*?)\];/.exec(fs.readFileSync(source, "utf8"));
+	const entries = table ? [...table[1].matchAll(/\{\s*name:\s*"([^"]+)",\s*path:\s*"([^"]+)"\s*\}/g)] : [];
+	if (entries.length === 0) {
+		throw new Error(`No PACKAGES entries found in ${source}`);
+	}
+	return entries.flatMap(([, name, dir]) => [`--package-root=${name}=${dir}`, `--escaping-closures=${dir}`]);
+}
+
 function compileTempLspModule(hlBin, outputPath, verbose) {
 	const bootstrapCompiler = path.join(REPO_ROOT, "bootstrap/compiler.hl");
 	if (!fs.existsSync(hlBin)) {
@@ -111,7 +125,6 @@ function compileTempLspModule(hlBin, outputPath, verbose) {
 	}
 	const sourcesFile = `${outputPath}.sources.txt`;
 	const dirs = ["src", "stdlib"];
-	if (fs.existsSync(path.join(REPO_ROOT, "lib/portable"))) dirs.push("lib/portable");
 	const files = [];
 	for (const dir of dirs) collectHxFiles(REPO_ROOT, dir, files);
 	files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -123,8 +136,8 @@ function compileTempLspModule(hlBin, outputPath, verbose) {
 		"--entry=editor.lsp.LspMain",
 		"--root=src",
 		"--root=stdlib",
+		...compilerPackageArguments(),
 	];
-	if (fs.existsSync(path.join(REPO_ROOT, "lib/portable"))) flags.push("--root=lib/portable");
 	flags.push(`--sources-file=${sourcesFile}`, `--output=${outputPath}`);
 
 	const env = {

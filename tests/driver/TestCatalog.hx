@@ -182,6 +182,7 @@ class TestCatalog {
 		"StructureLambdaRemovalMain",
 		"CompilationUnitArtifactMain",
 		"CompilationUnitReuseMain",
+		"FirstBuildCompactionMain",
 		"UnitUnreachedEnumMain",
 		"MultiEditRestartReplayMain",
 		"IrFunctionDigestMain",
