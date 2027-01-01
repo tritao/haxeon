@@ -276,9 +276,8 @@ internal struct SelectionAreaParticipant implements Stateful<SelectionParticipan
 		}
 
 		node.cursor = CursorShape.Text;
-		node.semantics = Semantics(AccessibilityRole.Text, text.value.spokenText(),
-			selectionStart: hasSelection ? selStart : -1,
-			selectionEnd: hasSelection ? selEnd : -1);
+		node.semantics = Semantics(AccessibilityRole.Text, text.value.spokenText(), hasSelection ? rawText : null,
+			selectionStart: hasSelection ? selStart : -1, selectionEnd: hasSelection ? selEnd : -1);
 
 		return node;
 	}
