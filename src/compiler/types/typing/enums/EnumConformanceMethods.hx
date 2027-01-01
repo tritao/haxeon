@@ -76,6 +76,8 @@ class EnumConformanceMethods {
 	}
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
+		if (compiler.core.Maps.isEmpty(session.programOutput.requests.byKind().enumMethods))
+			return [];
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var pending =

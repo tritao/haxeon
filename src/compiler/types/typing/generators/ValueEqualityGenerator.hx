@@ -69,6 +69,8 @@ class ValueEqualityGenerator {
 			known -> session.helperNames.named(PREFIX, request(session, known, span)));
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
+		if (compiler.core.Maps.isEmpty(session.programOutput.requests.byKind().valueEqualities))
+			return [];
 		var generated:Map<String, TypedFunction> = [];
 		// Discover the full helper graph from source requests before typing any generated helper, so the nested helpers are
 		// requested even where the helper that compares them is kept as the last build made it.

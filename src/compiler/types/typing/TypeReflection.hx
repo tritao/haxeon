@@ -108,6 +108,8 @@ class TypeReflection {
 			&& session.hasSignature(name + ".new");
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
+		if (compiler.core.Maps.isEmpty(session.programOutput.requests.byKind().classCreators))
+			return [];
 		var generated:Map<String, TypedFunction> = [];
 		while (true) {
 			var requests = session.programOutput.requests.byKind().classCreators,

@@ -65,9 +65,13 @@ class JsonSchemaGenerator {
 	/** Makes the schema helpers requested and not in `generated` yet. */
 	public static function generate(session:TypingSession, typer:BodyTyper, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		var requested = session.programOutput.requests.byKind().jsonSchemas,
-			pending =
-				[for (key in requested.keys()) if (!generated.exists(WireCodecGenerator.SCHEMA_PREFIX + key)) key];
+		var requested = session.programOutput.requests.byKind().jsonSchemas;
+		if (compiler.core.Maps.isEmpty(requested))
+			return [];
+		var pending = [
+			for (key in requested.keys())
+				if (!generated.exists(WireCodecGenerator.SCHEMA_PREFIX + key)) key
+		];
 		if (pending.length == 0)
 			return [];
 		std.Comparison.sort(pending);

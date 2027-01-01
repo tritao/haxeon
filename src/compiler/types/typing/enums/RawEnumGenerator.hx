@@ -130,10 +130,12 @@ class RawEnumGenerator {
 	/** Drain only newly requested members when dependency completion makes another pass. */
 	public static function generate(session:TypingSession, typer:BodyTyper,
 			generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		var pending = [
-			for (name in session.programOutput.requests.byKind().rawEnums.keys())
-				if (!generated.exists(name)) name
-		];
+		var requests = session.programOutput.requests.byKind().rawEnums;
+		if (compiler.core.Maps.isEmpty(requests))
+			return [];
+		var pending = [for (name in requests.keys()) if (!generated.exists(name)) name];
+		if (pending.length == 0)
+			return [];
 		std.Comparison.sort(pending);
 		var result:Array<TypedFunction> = [],
 			b = new TypedBodyBuilder();

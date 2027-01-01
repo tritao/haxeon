@@ -49,6 +49,8 @@ class HashGenerator {
 			known -> session.helperNames.named(HASH_PREFIX, request(session, known, span)));
 
 	public static function generate(session:TypingSession):Array<TypedFunction> {
+		if (compiler.core.Maps.isEmpty(session.programOutput.requests.byKind().hashes))
+			return [];
 		var generated:Map<String, TypedFunction> = [];
 		var builder = new TypedBodyBuilder();
 		while (true) {

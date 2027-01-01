@@ -58,6 +58,8 @@ class EnumTextGenerator {
 	}
 
 	public static function generate(session:TypingSession):Array<TypedFunction> {
+		if (compiler.core.Maps.isEmpty(session.programOutput.requests.byKind().enumTexts))
+			return [];
 		var generated:Map<String, TypedFunction> = [],
 			b = new TypedBodyBuilder();
 		while (true) {

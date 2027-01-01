@@ -140,8 +140,12 @@ class FlagsGenerator {
 
 	public static function generate(session:TypingSession, typer:BodyTyper,
 			generated:Map<String, TypedFunction>):Array<TypedFunction> {
-		var pending =
-			[for (name in session.programOutput.requests.byKind().flags.keys()) if (!generated.exists(name)) name];
+		var requests = session.programOutput.requests.byKind().flags;
+		if (compiler.core.Maps.isEmpty(requests))
+			return [];
+		var pending = [for (name in requests.keys()) if (!generated.exists(name)) name];
+		if (pending.length == 0)
+			return [];
 		std.Comparison.sort(pending);
 		var functions:Array<TypedFunction> = [],
 			b = new TypedBodyBuilder();

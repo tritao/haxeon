@@ -1411,6 +1411,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				break;
 		}
 		function appendSorted(generated:Map<String, TypedFunction>):Void {
+			if (compiler.core.Maps.isEmpty(generated))
+				return;
 			var names = [for (name in generated.keys()) name];
 			std.Comparison.sort(names);
 			for (name in names) {
@@ -1422,22 +1424,24 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(flagMethods);
 		appendSorted(rawMethods);
 		appendSorted(codecs);
-		var adapterNames = [for (sym in enumAdapters.keys()) sym.name()];
-		std.Comparison.sort(adapterNames);
-		// An adapter the code typed again asked for again replaces the one carried from the previous program
-		// (`ProgramTyperReuse.takeFromPrevious`), so the program lists it once, where a fresh build lists it.
-		var position = typedClasses.length;
-		while (position-- > 0) {
-			var classSym = SymbolTable.known(typedClasses[position].name);
-			if (!classSym.isNone() && enumAdapters.exists(classSym))
-				typedClasses.splice(position, 1);
-		}
-		for (name in adapterNames) {
-			var adapter = enumAdapters.get(SymbolTable.intern(name));
-			if (adapter != null) {
-				typedClasses.push(adapter);
-				for (method in adapter.methods)
-					typedFunctions.push(method);
+		if (!enumAdapters.isEmpty()) {
+			var adapterNames = [for (sym in enumAdapters.keys()) sym.name()];
+			std.Comparison.sort(adapterNames);
+			// An adapter the code typed again asked for again replaces the one carried from the previous program
+			// (`ProgramTyperReuse.takeFromPrevious`), so the program lists it once, where a fresh build lists it.
+			var position = typedClasses.length;
+			while (position-- > 0) {
+				var classSym = SymbolTable.known(typedClasses[position].name);
+				if (!classSym.isNone() && enumAdapters.exists(classSym))
+					typedClasses.splice(position, 1);
+			}
+			for (name in adapterNames) {
+				var adapter = enumAdapters.get(SymbolTable.intern(name));
+				if (adapter != null) {
+					typedClasses.push(adapter);
+					for (method in adapter.methods)
+						typedFunctions.push(method);
+				}
 			}
 		}
 		appendSorted(enumMethods);
@@ -2158,6 +2162,8 @@ class ReachedBodies {
 				for (method in adapter.methods)
 					reachesOfFunction(method, note, create);
 			}
+		if (compiler.core.Maps.isEmpty(result))
+			return result;
 		// Threads give the names in any order; what is typed for them must not depend on it.
 		var names = [for (name in result.keys()) name];
 		std.Comparison.sort(names);

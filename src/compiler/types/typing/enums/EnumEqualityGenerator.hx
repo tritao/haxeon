@@ -114,6 +114,8 @@ class EnumEqualityGenerator {
 		return session.requestHelper(EnumEqualityHelper(name, {type: type, span: span}));
 
 	public static function generate(session:TypingSession, typer:BodyTyper):Array<TypedFunction> {
+		if (compiler.core.Maps.isEmpty(session.programOutput.requests.byKind().enumEqualities))
+			return [];
 		var generated:Map<String, TypedFunction> = [];
 		var builder = new TypedBodyBuilder();
 		while (true) {

@@ -447,16 +447,8 @@ class FrontendLoweringPhase {
 			publishOrder.reverse();
 		}
 		var preGenerated:Null<Array<Null<IrFunction>>> = null,
-			generatedFlags:Array<Bool> = [],
 			preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null,
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
-		generatedFlags.resize(publishOrder.length);
-		// One made for another function can have an owner already: a lazy restart claims all a module was stored with. Made again, it
-		// is noted as generated all the same, or the prune, which finds its name nowhere in the module's source, drops it.
-		for (pos in 0...publishOrder.length) {
-			var fn = publishOrder[pos];
-			generatedFlags[pos] = fn.origin != null || !owners.exists(fn.name);
-		}
 		if (lowerToIr && !canDemandLower && threads > 1 && publishOrder.length >= 512) {
 			var pending:Array<Int> = [];
 			for (pos in 0...publishOrder.length) {
@@ -500,7 +492,9 @@ class FrontendLoweringPhase {
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
 			var owner = owners.get(fn.name),
-				generated = generatedFlags[pos],
+				// One made for another function can have an owner already: a lazy restart claims all a module was stored with. Made again, it
+				// is noted as generated all the same, or the prune, which finds its name nowhere in the module's source, drops it.
+				generated = fn.origin != null || owner == null,
 				module = owner != null ? owner : resolveFunctionModule(build, fn, owners, typedByName, null,
 					typedNew.classes);
 			if (generated) {
