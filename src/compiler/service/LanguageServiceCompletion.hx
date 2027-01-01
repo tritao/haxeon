@@ -214,6 +214,7 @@ class LanguageServiceCompletion {
 			semanticContext = model == null ? null : model.index.completionContext(position, qualifier);
 		var workspaceIndexIncomplete = false;
 		if (qualifier != null) {
+			var qualifiedModule:Null<ModuleState> = null;
 			var hasReceiver = semanticContext != null && semanticContext.receiver != null;
 			if (hasReceiver && semanticContext != null && semanticContext.receiver != null)
 				addInstanceMembers(service, semanticContext.receiver, prefix, result, seen);
@@ -251,6 +252,15 @@ class LanguageServiceCompletion {
 							break;
 						}
 					var directModule = service.compiler.modules.get(owner);
+					// An imported module, or one of the package, is written by its short name.
+					if (directModule == null)
+						for (dependency in state.dependencies)
+							if (LanguageService.sourceName(dependency) == owner) {
+								directModule = service.compiler.modules.get(dependency);
+								owner = dependency;
+								break;
+							}
+					qualifiedModule = directModule;
 					if (directModule != null) {
 						var declarations = LanguageService.effectiveAst(directModule);
 						if (declarations != null)
@@ -259,6 +269,8 @@ class LanguageServiceCompletion {
 									|| ModuleCanonicalizer.typePath(directModule.name, declarations.packageName,
 									classDecl.name, classDecl.visibility) == owner)
 									addClassMembers(directModule, declarations, classDecl, true, prefix, result, seen);
+						if (declarations != null)
+							addModuleMembers(directModule, declarations, directModule == state, prefix, result, seen);
 					}
 					if (result.length == 0)
 						for (candidate in service.compiler.modules) {
@@ -272,7 +284,9 @@ class LanguageServiceCompletion {
 						}
 				}
 			}
-			if (result.length > 0) {
+			// Only the members of the qualifier follow its dot: what is in scope does not, whether or not it has members,
+			// unless the dot continues a path of packages.
+			if (result.length > 0 || (qualifiedModule == null && !continuesPath(service, state, position))) {
 				sortCompletion(result);
 				LanguageService.tagResults(result, state);
 				return completionResult(result);
@@ -342,6 +356,24 @@ class LanguageServiceCompletion {
 		sortCompletion(result);
 		LanguageService.tagResults(result, state);
 		return completionResult(result, workspaceIndexIncomplete);
+	}
+
+	/** Whether the dot before `position` is one of an import's, or of a path naming a package or a module. */
+	static function continuesPath(service:LanguageService, state:ModuleState, position:Int):Bool {
+		var source = state.source, start = position;
+		while (start > 0 && source.bytes.get(start - 1) != "\n".code)
+			start--;
+		var line = source.slice(start, position).trim();
+		if ((line.startsWith("import ") || line.startsWith("using ")) && !line.contains(";"))
+			return true;
+		var path = LanguageService.memberQualifier(source, position, true);
+		if (path == null || path.isEmpty())
+			return false;
+		var packagePrefix = path + ".";
+		for (module in service.compiler.modules)
+			if (module.name == path || module.name.startsWith(packagePrefix))
+				return true;
+		return false;
 	}
 
 	public static function resolveCompletion(service:LanguageService, path:String, identity:String, revision:Int,
@@ -571,6 +603,31 @@ class LanguageServiceCompletion {
 				&& (prefix.isEmpty() || method.name.startsWith(prefix)))
 				addMember(method.name, "method", LanguageService.methodDetail(state, ast, declaration.name, method),
 					prefix, result, seen);
+	}
+
+	/** The functions of a module and the types it declares beside the one of its name, which follow its name and a dot. */
+	static function addModuleMembers(state:ModuleState, ast:compiler.syntax.Ast.AstProgram, own:Bool, prefix:String,
+			result:Array<CompletionItem>, seen:Map<String, Bool>):Void {
+		var main = LanguageService.sourceName(state.name);
+		inline function type(name:String, kind:String):Void
+			if (LanguageService.sourceName(name) != main && (prefix.isEmpty() || name.startsWith(prefix)))
+				addMember(name, kind, '$kind $name', prefix, result, seen);
+		for (fn in ast.functions)
+			if ((own || fn.visibility.reachable(true)) && (prefix.isEmpty() || fn.name.startsWith(prefix)))
+				addMember(fn.name, "function", LanguageService.methodDetail(state, ast, null, fn), prefix, result, seen,
+					2, fn.name + "(");
+		for (field in ast.fields ?? [])
+			if ((own || field.visibility.reachable(true)) && (prefix.isEmpty() || field.name.startsWith(prefix)))
+				addMember(field.name, "field", '${field.name}:${LanguageService.typeName(field.type)}', prefix, result,
+					seen);
+		for (classDecl in ast.classes)
+			type(classDecl.name, classDecl.isStruct == true ? "struct" : "class");
+		for (enumDecl in ast.enums)
+			type(enumDecl.name, "enum");
+		for (interfaceDecl in ast.interfaces)
+			type(interfaceDecl.name, "interface");
+		for (alias in ast.aliases)
+			type(alias.name, "type");
 	}
 
 	/** Adds matching document declarations to completion without formatting details for non-matching names. */

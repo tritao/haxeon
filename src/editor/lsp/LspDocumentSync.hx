@@ -589,7 +589,7 @@ class LspDocumentSync {
 						}
 						try {
 							if (trackBackground && isOpenTarget(target))
-								protocol.analyzeDocument(local, target, token);
+								protocol.analyzeDocument(local, target, protocol.analysisRoots(target), token);
 							else
 								local.analyze(target, token);
 							dirtyDiagnosticTargets.remove(target);

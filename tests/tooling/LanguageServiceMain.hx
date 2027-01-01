@@ -1051,6 +1051,8 @@ class LanguageServiceMain {
 		nameResolutionSurvivesBodyIndexing();
 		deferredImportedBodies();
 		dependentsAnalyzedFirst();
+		memberCompletionAnswersOnlyMembers();
+		failureWithRootsIsCached();
 		reusedDeclarations();
 		println("PASS: compiler-backed language service snapshot works");
 	}
@@ -1232,6 +1234,52 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		for (name in ordered)
 			if (service.cachedAnalysisOutcome(name) == null)
 				throw 'the analysis of the dependent most downstream left $name to be analysed again';
+	}
+
+	/** After a dot completion answers the qualifier's members, a bare field's included, and nothing else in scope. */
+	static function memberCompletionAnswersOnlyMembers():Void {
+		var service = new LanguageService("stdlib"),
+			valid = "class Box { public function new() {} public function put():Void {} } "
+				+ "class Main { static function main():Void {} final box:Box = new Box(); function open():Void { } }";
+		service.update("Main.hx", valid);
+		service.analyze("Main");
+		function after(dotted:String):Array<String> {
+			var broken = valid.replace("{ } }", "{ " + dotted + " } }");
+			service.update("Main.hx", broken);
+			try
+				service.analyze("Main")
+			catch (_:CompileError) {}
+			var position = byteOf(broken, dotted) + dotted.byteLength();
+			return [for (item in service.complete("Main.hx", position)) item.label];
+		}
+		var field = after("box.");
+		if (field.indexOf("put") < 0 || field.indexOf("Main") >= 0)
+			throw 'a bare field did not complete with its members: $field';
+		service.update("Util.hx", "function size():Int return 1; class Extra {}");
+		valid = "import Util; " + valid;
+		var module = after("Util.");
+		if (module.indexOf("size") < 0 || module.indexOf("Extra") < 0 || module.indexOf("Main") >= 0)
+			throw 'a module did not complete with what it declares: $module';
+		var unknown = after("nothing.");
+		if (unknown.length != 0)
+			throw 'an unknown qualifier completed with what is in scope: $unknown';
+	}
+
+	/** A failed analysis with roots is kept for those roots alone, so a query of the same sources analyses once. */
+	static function failureWithRootsIsCached():Void {
+		var service = new LanguageService("stdlib", null, true);
+		service.update("Other.hx", "class Other {}");
+		service.update("Main.hx", "class Main { static function main():Void { var n:Int = \"x\"; } }");
+		try
+			service.analyzeOpenDocuments("Main", null, ["Other"])
+		catch (_:CompileError) {}
+		if (!service.cachedAnalysisOutcome("Main", ["Other"]).match(Failed(_)))
+			throw "a failed analysis with roots was not kept";
+		if (service.cachedAnalysisOutcome("Main") != null)
+			throw "a failure with roots was taken for the entry's own";
+		service.update("Main.hx", "class Main { static function main():Void {} }");
+		if (service.cachedAnalysisOutcome("Main", ["Other"]) != null)
+			throw "a failure outlived the sources it was of";
 	}
 
 	static function retypedCallerKeepsInferredReturns():Void {

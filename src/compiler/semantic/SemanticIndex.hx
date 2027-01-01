@@ -759,6 +759,8 @@ class SemanticIndex {
 				for (local in locals)
 					if (local.name == qualifier)
 						receiver = local.type;
+			if (receiver == null)
+				receiver = bareFieldType(position, qualifier);
 		}
 		var expected:Null<CompilerType> = null, expectedWidth = 0x3fffffff;
 		for (candidate in completionTypes)
@@ -770,6 +772,27 @@ class SemanticIndex {
 				}
 			}
 		return {locals: locals, receiver: receiver, expected: expected};
+	}
+
+	/** The type of the field `name` of the class whose function holds `position`, which is read there without `this`. */
+	function bareFieldType(position:Int, name:String):Null<CompilerType> {
+		var owner:Null<String> = null;
+		for (candidate in functionReceivers)
+			if (position >= candidate.span.start && position <= candidate.span.end)
+				switch candidate.type {
+					case TInstance(_, declaration, _): owner = declaration.name;
+					default:
+				}
+		if (owner == null)
+			return null;
+		var field = owner + "." + name;
+		// A method of that name is no value: its declared type is its result.
+		if (declaredFunctions.exists(field))
+			return null;
+		for (symbol in symbols)
+			if (symbol.name == field && symbol.kind == DeclarationKind.Member)
+				return declarationTypes.get(symbol.id);
+		return null;
 	}
 
 	/**

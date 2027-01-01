@@ -374,14 +374,22 @@ class LanguageService {
 
 	/**
 		The cached outcome of analysing `entryModule` in the active configuration at the compiler's current `inputRevision`,
-		or null when it has not been analysed since inputs last changed.
+		or null when it has not been analysed since inputs last changed. `roots`, those of `analyzeOpenDocuments`, also finds
+		the failure of an analysis with them: a failure with other roots beside the entry can be another's, so it is kept
+		apart from the entry's own.
 	 **/
-	public function cachedAnalysisOutcome(entryModule:String):Null<AnalysisOutcome> {
+	public function cachedAnalysisOutcome(entryModule:String, ?roots:Array<String>):Null<AnalysisOutcome> {
 		var entry = analysisOutcomes.get(configurationName());
 		if (entry == null || entry.revision != compiler.state.queries.inputRevision)
 			return null;
-		return entry.outcomes.get(entryModule);
+		var outcome = entry.outcomes.get(entryModule);
+		return outcome != null || roots == null || roots.length == 0
+			? outcome : entry.outcomes.get(outcomeKey(entryModule, roots));
 	}
+
+	/** Module names hold no space, so a key with roots is none of theirs. */
+	static function outcomeKey(entryModule:String, roots:Null<Array<String>>):String
+		return roots == null || roots.length == 0 ? entryModule : entryModule + " " + roots.join(" ");
 
 	function recordAnalysisOutcome(entryModule:String, outcome:AnalysisOutcome):Void {
 		var key = configurationName(),
@@ -933,8 +941,7 @@ class LanguageService {
 			// The entry's diagnostics are what its own failed analysis found: analysing it again at the same inputRevision
 			// fails the same way. The rest of its closure is not marked: a failure can stop before typing a module,
 			// which would keep errors of its own unreported.
-			if (roots == null || roots.length == 0)
-				recordAnalysisOutcome(entryModule, Failed(error.diagnostic.format()));
+			recordAnalysisOutcome(outcomeKey(entryModule, roots), Failed(error.diagnostic.format()));
 			if (error is KeptFailure) {
 				// The program was typed whole all the same: each module of it has its errors, and none needs its syntax recovered.
 				lastAnalysisBodyOnly = keptSemanticProgram(previousSemantic, previousDeclarationsRevision);
@@ -957,8 +964,8 @@ class LanguageService {
 			throw error;
 		} catch (error:Exception) {
 			var message = '$error';
-			if ((roots == null || roots.length == 0) && message == "Stack overflow")
-				recordAnalysisOutcome(entryModule, Failed(message));
+			if (message == "Stack overflow")
+				recordAnalysisOutcome(outcomeKey(entryModule, roots), Failed(message));
 			throw error;
 		}
 	}
@@ -1804,7 +1811,7 @@ class LanguageService {
 	}
 
 	/** `name(arguments):result` for the method `fn` of class `owner`, with the types typing gave its unannotated parts. */
-	static function methodDetail(state:ModuleState, ast:compiler.syntax.Ast.AstProgram, owner:String,
+	static function methodDetail(state:ModuleState, ast:compiler.syntax.Ast.AstProgram, owner:Null<String>,
 			fn:compiler.syntax.Ast.AstFunction):String {
 		var signature = inferredSignature(state, ast, owner, fn),
 			arguments = [for (index in 0...fn.arguments.length) {

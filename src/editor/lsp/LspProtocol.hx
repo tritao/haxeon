@@ -822,14 +822,15 @@ class LspProtocol {
 		lastForegroundAnalysisMs = 0;
 		var path = compilerPath(document),
 			module = ModulePath.fromFile(path),
-			local = localService();
+			local = localService(),
+			roots = analysisRoots(module);
 		var existing = local.compiler.modules.get(module),
 			dirty = documentSync.dirtyDiagnosticTargets.exists(module)
 				|| (existing != null && existing.hasDeferredWork());
 		if (!dirty) {
 			if (local.isCurrent(path))
 				return;
-			switch local.cachedAnalysisOutcome(module) {
+			switch local.cachedAnalysisOutcome(module, roots) {
 				case Succeeded:
 					return;
 				case Failed(message):
@@ -842,7 +843,7 @@ class LspProtocol {
 		if (documentSync.deferDiagnostics)
 			token.check();
 		try
-			analyzeDocument(local, module, token)
+			analyzeDocument(local, module, roots, token)
 		catch (cancelled:CancellationError)
 			throw cancelled
 		catch (error:CompileError) {
@@ -862,13 +863,11 @@ class LspProtocol {
 	/**
 	 * A pull client's analysis parses closed imports as headers, with the open files of this configuration as its other roots.
 	 * The roots follow what is open alone, never what has been parsed: analyses of one set of documents then reach one set of
-	 * modules, so each keeps the semantic program the last one built.
+	 * modules, so each keeps the semantic program the last one built. Null for an analysis of the entry's whole closure.
 	 */
-	function analyzeDocument(local:LanguageService, module:String, token:Null<CancellationToken>):Void {
-		if (!documentSync.supportsPullDiagnostics || !documentSync.deferDiagnostics) {
-			local.analyze(module, token);
-			return;
-		}
+	function analysisRoots(module:String):Null<Array<String>> {
+		if (!documentSync.supportsPullDiagnostics || !documentSync.deferDiagnostics)
+			return null;
 		var roots:Array<String> = [];
 		for (path in openDocumentPaths.keys()) {
 			var name = ModulePath.fromFile(project.compilerPath(path));
@@ -876,7 +875,15 @@ class LspProtocol {
 				roots.push(name);
 		}
 		std.Comparison.sort(roots);
-		local.analyzeOpenDocuments(module, token, roots.length == 0 ? null : roots);
+		return roots;
+	}
+
+	function analyzeDocument(local:LanguageService, module:String, roots:Null<Array<String>>,
+			token:Null<CancellationToken>):Void {
+		if (roots == null)
+			local.analyze(module, token);
+		else
+			local.analyzeOpenDocuments(module, token, roots.length == 0 ? null : roots);
 	}
 
 	/** Indexes up to `limit` workspace modules for the editor's own compiler, once it has answered (`answeredService`). */
