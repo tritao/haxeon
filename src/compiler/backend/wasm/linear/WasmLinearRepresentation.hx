@@ -234,7 +234,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return WasmModuleSupport.requireValueType(type);
 
 	public function zeroValue(type:IrType):Array<WasmInstruction>
-		return switch type {
+		return switch IrTypeTools.valueType(type) {
+			// A `UInt64` result is an i64.
 			case I64: [I64Const(0)];
 			case F32: [F32Const(0)];
 			case F64: [F64Const(0)];

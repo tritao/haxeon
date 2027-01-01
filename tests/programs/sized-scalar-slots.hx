@@ -46,6 +46,36 @@ class WideHolder extends Holder<String> {
 		return 4000000004;
 }
 
+// A struct's methods are called through a forwarder to a clone that takes its fields: the forwarder's result is held in the
+// compute type too, which shows where nothing inlines it away (`--no-inline`, an AOT build).
+struct Totals {
+	final first:Int;
+	final second:Int;
+
+	public function new(first:Int, second:Int) {
+		this.first = first;
+		this.second = second;
+	}
+
+	public function byte():UInt8
+		return cast(first + second);
+
+	public function difference():Int16
+		return cast(first - second);
+
+	public function wide():UInt64
+		return 5000000000;
+
+	public function single():Float32
+		return 1.5;
+
+	public function word(present:Bool):Null<UInt32>
+		return present ? 4000000006 : null;
+
+	public function tiny(present:Bool):Null<Int8>
+		return present ? -7 : null;
+}
+
 function main():Int {
 	var source = new Source(), dynamic:Dynamic = source;
 	if ('${[dynamic.big(), dynamic.small(), dynamic.short(-300)]}' != "[4000000000,-5,-300]")
@@ -74,5 +104,11 @@ function main():Int {
 		return 7;
 	if ('$structure'.utf8Bytes().indexOf("4000000001") < 0)
 		return 8;
+	var totals = new Totals(200, 100);
+	if (totals.byte() != 44 || totals.difference() != 100 || totals.wide() != 5000000000 || totals.single() != 1.5)
+		return 9;
+	var word = totals.word(true), tiny = totals.tiny(true);
+	if (word != 4000000006 || totals.word(false) != null || tiny != -7 || totals.tiny(false) != null)
+		return 10;
 	return 42;
 }

@@ -1532,7 +1532,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			builder.addArgument(id);
 		}
 		var result = IrValueId.of(count);
-		builder.defineValue(result, "result", source.result);
+		// A sized result is declared at its width and held in its compute type (`IrTypeTools.valueType`).
+		builder.defineValue(result, "result", IrTypeIds.id(IrTypeTools.valueType(IrTypeIds.type(source.result))));
 		builder.beginBlock(0);
 		for (index in 0...count)
 			builder.operandId(IrValueId.of(index));

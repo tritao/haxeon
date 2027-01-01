@@ -198,6 +198,7 @@ inline_cases=(
 	struct-managed-narrow
 	struct-managed-nullable-narrow
 	nullable-scalar-ieee-equality
+	sized-scalar-slots
 )
 if [[ -n $filter ]]; then
 	kept=()

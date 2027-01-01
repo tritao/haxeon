@@ -328,7 +328,7 @@ class WasmClosureAdapterSupport {
 	}
 
 	public static function zero(builder:IrBuilder, type:IrType):IrValue
-		return switch type {
+		return switch IrTypeTools.valueType(type) {
 			case I32: builder.constInt(0);
 			case I64: builder.constInt(0, I64);
 			case Bool: builder.constBool(false);

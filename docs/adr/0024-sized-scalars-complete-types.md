@@ -4,7 +4,9 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed; decision 5 amended (a value keeps its width; it held the compute type before), step 6 added for it. Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
+Accepted and implemented: steps 1 to 6 of [Order](#order), with the three slices of step 6, on HashLink, HL/C, wasm32 and
+Wasm GC. Decision 5 was amended (a value keeps its width; it held the compute type before), and step 6 added for it.
+Step 1 (`Float64` and `Int32` are `Float` and `Int`) is implemented: the parser reads either name, unqualified
 in a type, as the type it names, so nothing after it sees a second name. Step 2 is implemented: both Wasm backends
 keep a `Float32` in an f32 local and in 4 bytes of linear memory, and widen it only to box it or to pass it where a
 `Float` is expected. Step 3 is implemented (arithmetic, comparison, bitwise operators, `++`, compound assignment,
@@ -33,12 +35,17 @@ element of a sized array read through `Dynamic` and a class's sized field read t
 `Type.typeof` of a `UInt32` or `UInt64` box is `TObject`, as for an `Int64`. An enum payload may be a sized scalar: the
 IR keeps its width in the constructor's declaration and holds it in its compute type, as a result is held (HashLink's
 payload is register-wide, flavored unsigned for a `UInt32` or `UInt64`), so a payload matches, compares and prints as
-its value and reads through reflection as it. A field still records its width beside its compute type, where every
-other declaration has a width type; [DECLARED_WIDTHS](../design/DECLARED_WIDTHS.md) proposes one form. Step 5 is implemented: every sized scalar
+its value and reads through reflection as it. How the IR records a declared width is one form, a width type, for fields
+as for every other declaration ([DECLARED_WIDTHS](../design/DECLARED_WIDTHS.md), implemented). Step 5 is implemented: every sized scalar
 is an array kind of its own width on every target (decision 7), and an element reads back with its sign; a type
 parameter, a generic class's field and the standard library's generic methods hold one at its width; a map's keys and
 values may be sized scalars; and an array of them nests in arrays and maps and comes back from `Dynamic` checked
 against its own element type.
+
+Where the text below names Haxe 4 APIs, it predates the removal of the compatibility modules
+([ADR 0047](0047-std-namespace-and-haxe-compat.md)): there is no `Type.typeof` or `Std.downcast` for a program to call,
+so decision 5's `Type.typeof` answers have nothing to apply to, and decision 6's `haxe.Int32` is gone rather than moved.
+A sized type is named by `is`, but is not yet a value (`TypeValue<Int16>` is an error, E1016), unlike `Int` and `Float`.
 
 ## Context
 
