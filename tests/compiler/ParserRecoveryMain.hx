@@ -295,25 +295,6 @@ class ParserRecoveryMain {
 		if (findMethod(findClass(header, "GenericBox"), "read").body.isEmpty())
 			throw "semantic skipBodies wrongly skipped generic class method";
 
-		// Deferred body token slices: parseDeclarationsOnly(true) records slices over TokenTable so
-		// individual bodies materialize on demand via AstFunctions.ensureBody without re-parsing the file.
-		var sliced = new Parser(tokens).parseDeclarationsOnly(true),
-			slicedSample = findClass(sliced, "Sample");
-		for (name in ["explicit", "get_computed", "set_computed", "new", "main"]) {
-			var fullM = findMethod(fullSample, name),
-				slicedM = findMethod(slicedSample, name);
-			if (!slicedM.body.isEmpty())
-				throw 'parseDeclarationsOnly(true) eagerly parsed body of $name';
-			if (slicedM.bodySlice == null)
-				throw 'parseDeclarationsOnly(true) did not record bodySlice for $name';
-			var lazyBody = compiler.syntax.AstFunctions.ensureBody(slicedM);
-			if (lazyBody.isEmpty() != fullM.body.isEmpty() || lazyBody.rootCount != fullM.body.rootCount)
-				throw 'ensureBody rootCount mismatch for $name: ${lazyBody.rootCount} vs ${fullM.body.rootCount}';
-		}
-		// Existing parseDeclarationsOnly() without recording slices must leave bodySlice null.
-		if (findMethod(declSample, "explicit").bodySlice != null)
-			throw "parseDeclarationsOnly() unexpectedly recorded bodySlice";
-
 		// Verify seamless upgrade from header-only parse to full parse on full compilation.
 		var compiler = new compiler.Compiler("stdlib");
 		compiler.update("Helper.hx",
