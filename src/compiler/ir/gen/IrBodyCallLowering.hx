@@ -387,6 +387,13 @@ class IrBodyCallLowering {
 				};
 				gen.sameIrType(arg.type, outType) ? builder.floatUnary(floatOp, arg)
 					: builder.call(name, [arg], outType);
+			case BitCastF64ToI64 | BitCastI64ToF64 | BitCastF32ToI32 | BitCastI32ToF32 if (argsCount == 1):
+				var outType = gen.lowerType(exprType);
+				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				if (builder.isTerminated())
+					return arg;
+				compiler.ir.IrVerifier.isValidBitCast(arg.type, outType) ? builder.bitCast(arg, outType)
+					: builder.call(name, [arg], outType);
 			default: null;
 		};
 	}

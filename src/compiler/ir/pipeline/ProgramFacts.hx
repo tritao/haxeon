@@ -42,6 +42,10 @@ enum abstract IrNativeLowering(Int) from Int to Int {
 	var FloatCeil = 6;
 	var FloatTrunc = 7;
 	var FloatNearest = 8;
+	var BitCastF64ToI64 = 9;
+	var BitCastI64ToF64 = 10;
+	var BitCastF32ToI32 = 11;
+	var BitCastI32ToF32 = 12;
 
 	/** Maps a `haxeon_runtime` `@:hlNative` symbol and arity to its direct IR opcode lowering. */
 	public static function bySymbol(symbol:String, argCount:Int):IrNativeLowering {
@@ -49,8 +53,6 @@ enum abstract IrNativeLowering(Int) from Int to Int {
 			return symbol == "__string_byte_at" ? StringByteAt : None;
 		if (argCount != 1)
 			return None;
-		// Note: `__f64_to_i64_bits`/`__i64_to_f64_bits`/`__f32_to_i32_bits`/`__i32_to_f32_bits` are intentionally
-		// omitted here until the HashLink JIT `OBitCast` `emit_ext:630` crash (hit by `FloatHashIrMain`) is fixed.
 		return switch symbol {
 			case "__string_utf8_length": StringLength;
 			case "__math_sqrt": FloatSqrt;
@@ -59,6 +61,10 @@ enum abstract IrNativeLowering(Int) from Int to Int {
 			case "__math_fceil": FloatCeil;
 			case "__math_ftrunc": FloatTrunc;
 			case "__math_fnearest": FloatNearest;
+			case "__f64_to_i64_bits": BitCastF64ToI64;
+			case "__i64_to_f64_bits": BitCastI64ToF64;
+			case "__f32_to_i32_bits": BitCastF32ToI32;
+			case "__i32_to_f32_bits": BitCastI32ToF32;
 			default: None;
 		};
 	}
