@@ -297,8 +297,11 @@ class IrProgramAssembler {
 		return IrProgramDeclarations.classesByName(typed);
 
 	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
-			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject
-		return IrProgramDeclarations.classObject(generator, classDecl, classesByName, abiTarget);
+			classNamed:(String) -> Null<compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject
+		return IrProgramDeclarations.classObject(generator, classDecl, classNamed, abiTarget);
+
+	public static function classLookup(typed:TypedProgram):(String) -> Null<compiler.types.TypedAst.TypedClass>
+		return IrProgramDeclarations.classLookup(typed);
 
 	public static function closureObjectsFrom(generator:IrGenerator,
 			plan:compiler.types.TypedAst.TypedClosurePlan):Array<IrObject>

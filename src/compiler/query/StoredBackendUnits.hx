@@ -139,6 +139,15 @@ class StoredBackendUnits extends QueryKindBase {
 		}
 	}
 
+	/** `recordUnits` of one unit of the format held, whose other units are as they were. */
+	function recordUnit(unit:StoredBackendUnit):Void {
+		var previous = entries.get(unit.key);
+		if (previous == null || !sameUnit(previous, unit)) {
+			entries.set(unit.key, unit);
+			dirty = true;
+		}
+	}
+
 	override function changedSince(since:Int):Bool
 		return format != "" && (since == 0 || dirty);
 

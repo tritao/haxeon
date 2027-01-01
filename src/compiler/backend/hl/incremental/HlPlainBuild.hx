@@ -26,10 +26,10 @@ class HlPlainBuild {
 		if (program.reachedNatives != null) {
 			if (queries != null) {
 				var scratch = new IrTableUsesScratch();
-				var uses = queries.plainTableUses.collect(queries.database, trimmed.functions,
+				var revision = queries.plainTableUses.refresh(queries.database, trimmed.functions,
 					fn -> IrReachability.tableUsesWithScratch(fn, scratch), item -> item, checkReuse,
 					"plain table uses", run);
-				trimToUses(trimmed, uses, checkReuse, queries);
+				trimToUses(trimmed, revision, checkReuse, queries);
 			} else {
 				IrReachability.trimTablesFromProgram(trimmed);
 			}
@@ -43,16 +43,29 @@ class HlPlainBuild {
 		return queries == null ? trimmed : new HlSessionProgram(trimmed, queries);
 	}
 
-	/** Trims `program`'s tables to `uses`, taking those of the session's last build when the trim would read the same. */
-	static function trimToUses(program:IrProgram, uses:Array<String>, checkReuse:Bool, queries:HlFunctionQueries):Void {
-		var last = queries.trimmedTables;
-		var held = last != null && last.holdsFor(program, uses) ? last : null;
+	/**
+	 * Trims `program`'s tables to what its functions use (`plainTableUses`, whose set `revision` tells), taking those of the
+	 * session's last build when the trim would read the same. The uses are copied out of the summary only when the set is not the
+	 * last trim's, or to check (`checkReuse`).
+	 */
+	static function trimToUses(program:IrProgram, revision:Int, checkReuse:Bool, queries:HlFunctionQueries):Void {
+		var summary = queries.plainTableUses, last = queries.trimmedTables, uses:Null<Array<String>> = null;
+		if (last != null && revision != 0 && revision == last.usesRevision && !checkReuse) {
+			if (last.readsSame(program)) {
+				summary.readSet(queries.database);
+				last.applyTo(program);
+				return;
+			}
+		}
+		var named = summary.named(queries.database, checkReuse);
+		var held = last != null && last.holdsFor(program, named) ? last : null;
 		if (held != null && !checkReuse) {
+			held.usesRevision = revision;
 			held.applyTo(program);
 			return;
 		}
-		var tables = new HlTrimmedTables(program, uses);
-		IrReachability.trimTablesFromSummary(program, uses);
+		var tables = new HlTrimmedTables(program, named, revision);
+		IrReachability.trimTablesFromSummary(program, named);
 		if (held != null)
 			held.verify(program);
 		tables.made(program);

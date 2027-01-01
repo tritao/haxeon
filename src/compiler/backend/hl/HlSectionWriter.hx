@@ -2910,6 +2910,22 @@ class HlSectionCache {
 			new DeclarationLineage(), -1, new SymbolMap<Bool>(), 0);
 	}
 
+	/** The paths of the sections of the write this cache laid out, in file order, or null for one that laid out none. */
+	public function writtenPaths():Null<Array<String>> {
+		var last = layout;
+		return last == null ? null : last.paths;
+	}
+
+	/** The sections at `writtenPaths`, to read. */
+	public function writtenSections():Array<HlSectionEntry> {
+		var last = layout;
+		return last == null ? [] : last.sections;
+	}
+
+	/** What the sections were encoded with besides their content. */
+	public function writtenFormat():String
+		return format;
+
 	/** Exports the sections of this cache in process-independent form for persistence in the query store. */
 	public function exportStored():{format:String, sections:Map<String, HlStoredSection>} {
 		var result:Map<String, HlStoredSection> = [];
@@ -3077,7 +3093,7 @@ private class HlSectionLayout {
  * One section as written: its bytes and digest, with what its encoding read (`HlSectionWriter.readOwn`, `readNamed`) and the
  * hashes of the files its functions' lines are in.
  */
-private class HlSectionEntry {
+class HlSectionEntry {
 	public final ownedFunctions:Null<Array<HlFunction>>;
 	public final ownFingerprint:Null<HlSectionFingerprint>;
 	public final fingerprint:Null<HlSectionFingerprint>;

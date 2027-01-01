@@ -89,6 +89,20 @@ class IrContributionSummary<T> {
 			text:(T) -> String, checks:Bool, what:String,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun, ?memos:IrStageMemos,
 			?reader:() -> ((IrFunction) -> std.collections.ReadonlyArray<T>)):Array<T> {
+		refresh(database, functions, read, text, checks, what, run, memos, reader);
+		return named(database, checks);
+	}
+
+	/**
+	 * What `collect` does before it gives the items: brings every function's contribution up to date. Returns the revision of the
+	 * set of items some function names when that set is of an earlier revision, and so can be told by it from another one, or 0:
+	 * a caller that holds what it made of the items of that revision needs no copy of them (`named`).
+	 */
+	public function refresh(database:compiler.query.QueryDatabase, functions:Array<IrFunction>,
+			@:escaping read:(IrFunction) -> std.collections.ReadonlyArray<T>,
+			text:(T) -> String, checks:Bool, what:String,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun, ?memos:IrStageMemos,
+			?reader:() -> ((IrFunction) -> std.collections.ReadonlyArray<T>)):Int {
 		var summary = keys;
 		var prevKeys = lastKeys, prevVersions = lastVersions;
 		var count = functions.length, noted = visits;
@@ -138,7 +152,7 @@ class IrContributionSummary<T> {
 					}
 				}
 				lastRun = run == null ? 0 : run.number;
-				return named(database, checks);
+				return settledRevision(database);
 			}
 		}
 		summary.open(database);
@@ -163,14 +177,23 @@ class IrContributionSummary<T> {
 		lastKeys = keysNow;
 		lastVersions = versions;
 		lastRun = run == null ? 0 : run.number;
-		return named(database, checks);
+		return settledRevision(database);
 	}
+
+	function settledRevision(database:compiler.query.QueryDatabase):Int {
+		var at = keys.changedAt(database, 0);
+		return at < database.revision ? at : 0;
+	}
+
+	/** The read of the whole set of items, as `named` records it, for a caller that takes it by its revision (`refresh`). */
+	public function readSet(database:compiler.query.QueryDatabase):Void
+		database.record(keys, 0);
 
 	/**
 	 * The items some function names, in the order of their keys, in an array of the caller's own. While no item joined or left
 	 * them it is a copy of the last one, made without reading the summary's keys one by one.
 	 */
-	function named(database:compiler.query.QueryDatabase, checks:Bool):Array<T> {
+	public function named(database:compiler.query.QueryDatabase, checks:Bool):Array<T> {
 		var at = keys.changedAt(database, 0), held = lastItems;
 		if (held != null && at == lastItemsAt && at < database.revision) {
 			// The read of the whole set, as `keys` records it.

@@ -21,6 +21,9 @@ class HlTrimmedTables {
 	/** What the trim read, in lists of its own: a later stage or build may add to the program's. */
 	final uses:Array<String>;
 
+	/** The revision of the set `uses` is of (`IrContributionSummary.refresh`), or 0 when it cannot tell it. */
+	public var usesRevision:Int;
+
 	final present:Array<SymbolId>;
 	final natives:Array<IrNative>;
 	final cNatives:Array<IrCNative>;
@@ -35,8 +38,9 @@ class HlTrimmedTables {
 	var trimmedObjects:Array<IrObject> = [];
 
 	/** Notes what a trim of `program` to `uses` reads, before it runs; `made` then keeps what it gave. */
-	public function new(program:IrProgram, uses:Array<String>) {
+	public function new(program:IrProgram, uses:Array<String>, usesRevision:Int) {
 		this.uses = uses;
+		this.usesRevision = usesRevision;
 		present = [for (fn in program.functions) fn.symbol.symbolId()];
 		natives = program.natives.copy();
 		cNatives = program.cNatives.copy();
@@ -55,14 +59,21 @@ class HlTrimmedTables {
 
 	/** Whether trimming `program` to `uses` reads what this trim did. */
 	public function holdsFor(program:IrProgram, uses:Array<String>):Bool {
+		if (uses.length != this.uses.length)
+			return false;
+		for (index in 0...uses.length)
+			if (uses[index] != this.uses[index])
+				return false;
+		return readsSame(program);
+	}
+
+	/** Whether `program` has the functions and declarations this trim read besides its uses. */
+	public function readsSame(program:IrProgram):Bool {
 		var functions = program.functions;
-		if (functions.length != present.length || uses.length != this.uses.length)
+		if (functions.length != present.length)
 			return false;
 		for (index in 0...functions.length)
 			if (functions[index].symbol.symbolId() != present[index])
-				return false;
-		for (index in 0...uses.length)
-			if (uses[index] != this.uses[index])
 				return false;
 		return IrDeclarationEquality.sameObjects(objects, program.objects)
 			&& IrDeclarationEquality.sameStaticFields(staticFields, program.staticFields)

@@ -164,37 +164,27 @@ class LoweringFacts {
 				released.set(read, true);
 				pending.push(read);
 			}
-		for (slot in 0...generation.capacity()) {
-			var key = generation.keyOf(slot);
-			if (key < 0)
-				continue;
-			var made = generation.readsMade(slot);
-			if (made == 0)
-				continue;
-			// Asked for a memo that read an owner alone, as most read none.
-			var by:Null<OwnerReader> = null;
-			for (position in 0...made) {
-				var read = generation.readMade(slot, position);
-				if (QueryRead.kind(read) != owners.index)
-					continue;
-				var type = QueryRead.key(read);
-				if (by == null)
-					by = reader(key);
-				switch by {
-					case Remade:
-						release(type);
-					case Kept:
-						kept.set(type, true);
-					case MemberOf(owner):
-						var reads = ofMembers.get(owner);
-						if (reads == null) {
-							reads = [];
-							ofMembers.set(owner, reads);
-						}
-						reads.push(type);
-				}
+		// Asked once for a memo that read an owner, as most read none: its reads follow each other.
+		var readBy = -1, by:OwnerReader = Kept;
+		generation.eachReadOf(owners.index, (key, type) -> {
+			if (key != readBy) {
+				readBy = key;
+				by = reader(key);
 			}
-		}
+			switch by {
+				case Remade:
+					release(type);
+				case Kept:
+					kept.set(type, true);
+				case MemberOf(owner):
+					var reads = ofMembers.get(owner);
+					if (reads == null) {
+						reads = [];
+						ofMembers.set(owner, reads);
+					}
+					reads.push(type);
+			}
+		});
 		var result:Map<String, Bool> = [];
 		var head = 0;
 		while (head < pending.length) {

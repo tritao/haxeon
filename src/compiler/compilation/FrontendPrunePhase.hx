@@ -68,12 +68,17 @@ class FrontendPrunePhase {
 		dropUnaskedMembers(build, reached);
 		var count = ++context.state.lastBuild.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
+		var affected:Map<Int, Bool> = [], certificates = context.state.pruneCertificates;
+		for (name in build.semanticAssembly.invalidated.keys())
+			certificates.affectedBy(name, affected);
+		for (name in build.typedByName.keys())
+			certificates.affectedBy(name, affected);
 		var changed = modulesChangedForPrune(build),
 			derived:Null<Map<String, Array<String>>> = null;
 		for (name in names) {
 			checkCancelled(build.token);
 			var state = modules.get(name), settled = !changed.exists(name);
-			if (state == null || (settled && keepsPrune(build, state, count, reached)))
+			if (state == null || (settled && keepsPrune(build, state, count, reached, affected)))
 				continue;
 			if (derived == null)
 				derived = derivedByModule(build);
@@ -176,10 +181,12 @@ class FrontendPrunePhase {
 	/**
 	 * Reuse the last prune only while the generated functions, their origins and their specialized owners remain valid.
 	 * Specializations without a physical owner and shared helpers must still be program units. A helper retained only
-	 * for its origin requires a full prune. Each build needs the owners of the kept functions restored.
+	 * for its origin requires a full prune. Each build needs the owners of the kept functions restored. The functions of a
+	 * certified module (`PruneCertificates`) that this build neither typed nor invalidated, nor any of their origins
+	 * (`affected`), are as the last build checked them, but for those that depend on the program's units.
 	 */
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int,
-			reached:ProgramUnits.ProgramUnitsMark):Bool {
+			reached:ProgramUnits.ProgramUnitsMark, affected:Map<Int, Bool>):Bool {
 		var moduleId = build.context.state.inputs.moduleId(state.name),
 			record = build.context.state.modulePrunes.kept(moduleId);
 		// Only a build that lowers keeps a function for its pending IR (`pruneModule`); an analysis leaves it pending.
@@ -202,34 +209,22 @@ class FrontendPrunePhase {
 			}
 		var kept = record.kept;
 		if (kept != null) {
-			var typedByName = build.typedByName,
-				invalidated = build.semanticAssembly.invalidated,
-				currentSpecializedOwners = build.currentSpecializedOwners;
-			for (name in kept) {
-				var fn = state.units.typed(name);
-				if (fn == null)
-					return false;
-				var origin = fn.origin;
-				if (origin == null || invalidated.exists(name) || invalidated.exists(origin))
-					return false;
-				// Publication can replay the very same generated function. As in pruneModule, a function in
-				// this typing survives its origin being typed again, but never a move to another module.
-				var published = typedByName.get(name);
-				if (published == null) {
-					if (typedByName.exists(origin))
+			var certificates = build.context.state.pruneCertificates,
+				certificate = certificates.certificate(moduleId, kept, state.units.versionStamp());
+			if (certificate != null && !affected.exists(moduleId)) {
+				for (name in certificate.special)
+					if (!keptHolds(build, state, name, reached))
 						return false;
-				} else if (published != fn || build.semanticAssembly.owners.get(name) != state.name
-					|| !originDeclared(build, origin, build.semanticAssembly.owners))
-					return false;
-				var physicalOwner = fn.physicalOwner;
-				if (physicalOwner != null) {
-					if (!currentSpecializedOwners.exists(physicalOwner) || !stays(build, fn))
+				if (build.context.options.checkReuse)
+					for (name in kept)
+						if (!keptHolds(build, state, name, reached))
+							throw new InternalError('--check-reuse: the certified prune of module "${state.name}" kept '
+								+ '"$name", which checking it drops');
+			} else {
+				for (name in kept)
+					if (!keptHolds(build, state, name, reached))
 						return false;
-				} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization
-					&& !reached.has(name))
-					return false;
-				if (ModuleFunctionEdges.shared(fn) && !reached.has(name))
-					return false;
+				certificates.certify(moduleId, kept, state.units);
 			}
 			var owners = build.semanticAssembly.owners;
 			for (name in kept)
@@ -242,6 +237,33 @@ class FrontendPrunePhase {
 			kept: record.kept
 		});
 		return true;
+	}
+
+	/** Whether the generated function `name` the last prune of module `state` kept stays as it was kept (`keepsPrune`). */
+	static function keptHolds(build:FrontendBuild, state:ModuleState, name:String,
+			reached:ProgramUnits.ProgramUnitsMark):Bool {
+		var fn = state.units.typed(name);
+		if (fn == null)
+			return false;
+		var origin = fn.origin, invalidated = build.semanticAssembly.invalidated;
+		if (origin == null || invalidated.exists(name) || invalidated.exists(origin))
+			return false;
+		// Publication can replay the very same generated function. As in pruneModule, a function in
+		// this typing survives its origin being typed again, but never a move to another module.
+		var typedByName = build.typedByName, published = typedByName.get(name);
+		if (published == null) {
+			if (typedByName.exists(origin))
+				return false;
+		} else if (published != fn || build.semanticAssembly.owners.get(name) != state.name
+			|| !originDeclared(build, origin, build.semanticAssembly.owners))
+			return false;
+		var physicalOwner = fn.physicalOwner;
+		if (physicalOwner != null) {
+			if (!build.currentSpecializedOwners.exists(physicalOwner) || !stays(build, fn))
+				return false;
+		} else if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization && !reached.has(name))
+			return false;
+		return !ModuleFunctionEdges.shared(fn) || reached.has(name);
 	}
 
 	/**
