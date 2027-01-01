@@ -337,7 +337,7 @@ class CodeActionUi {
 		if (missing.length == 0)
 			return edits;
 		var file = state.source,
-			tokens:Null<Array<compiler.syntax.Token>> = null;
+			tokens:Null<compiler.syntax.TokenTable> = null;
 		try
 			tokens = ImportOrder.tokens(file.path, file.text)
 		catch (_:CompileError) {}

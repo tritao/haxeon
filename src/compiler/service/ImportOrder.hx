@@ -1,11 +1,13 @@
 package compiler.service;
 
+import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.service.UnusedImports.ImportTarget;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
-import compiler.syntax.Token;
 import compiler.syntax.Token.TokenKind;
+import compiler.syntax.TokenTable;
+import compiler.syntax.TokenTable.TokenId;
 
 /** A run of import lines that is not in order, with the same lines sorted, or why it is left as written. */
 typedef ImportBlock = {
@@ -33,15 +35,26 @@ typedef ImportBlock = {
 class ImportOrder {
 	/**
 	 * Tokens of `source` with its conditional directives blanked out (offsets preserved), so a file with `#if` can be read. The
-	 * directive lines are still text in `source`, so they still end a run.
+	 * directive lines are still text in `source`, so they still end a run. A table makes no `SourceSpan`, so the scan's files
+	 * stay out of the process-wide table of files, which keeps what it holds.
 	 */
-	public static function tokens(path:String, source:String):Array<Token> {
-		var file = new SourceFile(path, source);
-		return new Lexer(new SourceFile(path, ConditionalCompilation.process(file, [], false).text)).tokenize();
+	public static function tokens(path:String, source:String):TokenTable {
+		var file = new SourceFile(path, source), processed:Null<SourceFile> = null;
+		try {
+			var blanked = new SourceFile(path, ConditionalCompilation.process(file, [], false).text);
+			processed = blanked;
+			return new Lexer(blanked).tokenizeTable();
+		} catch (error:CompileError) {
+			// Its diagnostic's span does put the file in that table: without the text.
+			file.releaseText(true);
+			if (processed != null)
+				processed.releaseText(true);
+			throw error;
+		}
 	}
 
 	/** The runs of `source` that are out of order; `tokens` come from `tokens(path, source)`. */
-	public static function find(source:String, tokens:Array<Token>,
+	public static function find(source:String, tokens:TokenTable,
 			resolve:(String) -> Null<ImportTarget>):Array<ImportBlock> {
 		var blocks:Array<ImportBlock> = [], file = new SourceFile("", source);
 		for (run in runs(file, tokens, 2)) {
@@ -70,7 +83,7 @@ class ImportOrder {
 	}
 
 	/** `source` with every run that can be sorted safely sorted. */
-	public static function sort(source:String, tokens:Array<Token>, resolve:(String) -> Null<ImportTarget>):String {
+	public static function sort(source:String, tokens:TokenTable, resolve:(String) -> Null<ImportTarget>):String {
 		var edits = new SourceEdits(new SourceFile("", source));
 		for (block in find(source, tokens, resolve))
 			if (block.sorted != null)
@@ -83,7 +96,7 @@ class ImportOrder {
 	 * lines outside any `#if` block, else on its own after the package declaration, else at the start. An import inside a
 	 * conditional block would exist only where its condition holds. `tokens` come from `tokens(path, source)`.
 	 */
-	public static function insertion(source:String, tokens:Array<Token>, path:String):{offset:Int, text:String} {
+	public static function insertion(source:String, tokens:TokenTable, path:String):{offset:Int, text:String} {
 		var file = new SourceFile("", source),
 			statement = 'import $path;',
 			imports = runs(file, tokens, 1).filter(run -> !insideConditional(file, run[0].start));
@@ -95,13 +108,14 @@ class ImportOrder {
 			return {offset: run[run.length - 1].end, text: "\n" + statement};
 		}
 		for (index in 0...tokens.length) {
-			if (tokens[index].kind != TokenKind.Package)
+			if (tokens.kind(TokenId.ofRow(index)) != TokenKind.Package)
 				continue;
 			var end = index;
-			while (end < tokens.length && tokens[end].kind != TokenKind.Semicolon && tokens[end].kind != TokenKind.Eof)
+			while (end < tokens.length && tokens.kind(TokenId.ofRow(end)) != TokenKind.Semicolon
+				&& tokens.kind(TokenId.ofRow(end)) != TokenKind.Eof)
 				end++;
-			if (end < tokens.length && tokens[end].kind == TokenKind.Semicolon)
-				return {offset: SourceEdits.lineEndAt(file, tokens[end].span.end), text: "\n\n" + statement};
+			if (end < tokens.length && tokens.kind(TokenId.ofRow(end)) == TokenKind.Semicolon)
+				return {offset: SourceEdits.lineEndAt(file, tokens.end(TokenId.ofRow(end))), text: "\n\n" + statement};
 			break;
 		}
 		return {offset: 0, text: statement + "\n\n"};
@@ -124,7 +138,7 @@ class ImportOrder {
 		return a < b ? -1 : a > b ? 1 : 0;
 
 	/** Consecutive whole-line import statements, as runs of at least `minimum`. */
-	static function runs(file:SourceFile, tokens:Array<Token>, minimum:Int):Array<Array<ImportLine>> {
+	static function runs(file:SourceFile, tokens:TokenTable, minimum:Int):Array<Array<ImportLine>> {
 		var result:Array<Array<ImportLine>> = [], current:Array<ImportLine> = [], index = 0;
 		function close() {
 			if (current.length >= minimum)
@@ -132,29 +146,29 @@ class ImportOrder {
 			current = [];
 		}
 		while (index < tokens.length) {
-			if (tokens[index].kind != TokenKind.Import) {
+			if (tokens.kind(TokenId.ofRow(index)) != TokenKind.Import) {
 				index++;
 				continue;
 			}
 			var first = index, parts:Array<String> = [], alias:Null<String> = null, wildcard = false;
 			index++;
-			while (index < tokens.length && tokens[index].kind != TokenKind.Semicolon
-				&& tokens[index].kind != TokenKind.Eof) {
-				var token = tokens[index];
-				if (token.kind == TokenKind.Star)
+			while (index < tokens.length && tokens.kind(TokenId.ofRow(index)) != TokenKind.Semicolon
+				&& tokens.kind(TokenId.ofRow(index)) != TokenKind.Eof) {
+				var token = TokenId.ofRow(index), kind = tokens.kind(token);
+				if (kind == TokenKind.Star)
 					wildcard = true;
-				else if (token.kind == TokenKind.Identifier && token.text == "as" && parts.length > 0)
-					alias = index + 1 < tokens.length ? tokens[index + 1].text : null;
-				else if (token.kind == TokenKind.Identifier && alias == null)
-					parts.push(token.text);
+				else if (kind == TokenKind.Identifier && tokens.text(token) == "as" && parts.length > 0)
+					alias = index + 1 < tokens.length ? tokens.text(TokenId.ofRow(index + 1)) : null;
+				else if (kind == TokenKind.Identifier && alias == null)
+					parts.push(tokens.text(token));
 				index++;
 			}
-			if (index >= tokens.length || tokens[index].kind != TokenKind.Semicolon) {
+			if (index >= tokens.length || tokens.kind(TokenId.ofRow(index)) != TokenKind.Semicolon) {
 				close();
 				continue;
 			}
-			var statementStart = tokens[first].span.start,
-				statementEnd = tokens[index].span.end;
+			var statementStart = tokens.start(TokenId.ofRow(first)),
+				statementEnd = tokens.end(TokenId.ofRow(index));
 			var lineStart = SourceEdits.lineStartAt(file, statementStart),
 				lineEnd = SourceEdits.lineEndAt(file, statementEnd);
 			var alone = SourceEdits.isBlank(file, lineStart, statementStart)
