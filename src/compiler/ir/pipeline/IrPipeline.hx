@@ -48,6 +48,7 @@ import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.IrVerifier;
 import compiler.ir.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
+import compiler.ir.passes.objects.IrOwnedRecordFlattening;
 import compiler.ir.passes.objects.IrReflectableTypes;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
@@ -161,6 +162,8 @@ class IrPipeline {
 		new IrStage("inliner", inliner).withChanges(inlinerWithChanges),
 		new IrStage("post-inline-prune", postInlinePrune).withChanges(postInlinePruneWithChanges).memoized()
 			.when(pruningPlainProgram),
+		IrFunctionStages.programStage(IrOwnedRecordFlattening.STAGE, ownedRecordFlattening,
+			ownedRecordFlatteningProgram).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
@@ -238,6 +241,7 @@ class IrPipeline {
 			IrScalarArguments.CLOSURE_NAMES,
 			IrScalarClosures.USES,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.READS,
+			IrOwnedRecordFlattening.SUMMARIES,
 			IrProgramAssembler.RUNTIME_NEEDS,
 			IrEntryPrune.INITIALIZER_SUMMARY,
 			compiler.ir.analysis.IrFunctionEffects.BODIES
@@ -1560,6 +1564,13 @@ class IrPipeline {
 		}
 		return program;
 	}
+
+	static function ownedRecordFlattening(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return new IrOwnedRecordFlattening(program, context.passScratch, context.stageMemos,
+			next -> context.scalarObjects = IrObjectTable.ofIndex(IrProgramIndex.of(next)));
+
+	static function ownedRecordFlatteningProgram(program:IrProgram, pass:IrFunctionPass):IrProgram
+		return cast(pass, IrOwnedRecordFlattening).result();
 
 	/**
 	 * Drops functions that became unreachable after `IrInliner` inlined all of their call sites (such as optional-field,
