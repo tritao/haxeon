@@ -22,7 +22,6 @@ tests/hxml/profiler-allocation-benchmark.hxml        not run: benchmark client, 
 tests/hxml/profiler-backpressure-test.hxml           not run: profiler client, needs a target's PORT
 tests/hxml/profiler-calibration-test.hxml            not run: profiler client, needs a target's PORT
 tests/hxml/profiler-hot-reload-lsp-test.hxml         not run: LSP client, needs a language server's PORT
-tests/hxml/profiler-hot-reload-target.hxml           not run: the target profiler-hot-reload-lsp-test profiles
 tests/hxml/profiler-lsp-test.hxml                    not run: LSP client, needs a language server's PORT
 tests/hxml/profiler-protocol-benchmark.hxml          not run: benchmark client, needs a target's PORT
 tests/profiler/HldiAuthMain.hx                       not run: main of hldi-auth-test.hxml

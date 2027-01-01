@@ -455,6 +455,40 @@ jobs:
         timeout-minutes: 15
         run: node scripts/fuzz-lsp.mjs --hl-module="$LSP_MODULE" --phase=b
 
+  # HashLink diagnostics under clients that vanish or stop reading, targets killed mid-capture, back-to-back sessions and a
+  # live reload under the LSP profiler. The profiler suites in tests/suites.txt are shell scripts, which Windows does not run.
+  profiler-torture:
+    name: Profiler torture gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      # Bootstrap.cmake initializes vendor/hashlink and vendor/libffi; the profiler never builds NativeKit native libraries.
+      - uses: actions/checkout@v5
+
+      # On Windows this also builds the native runtime.
+      - uses: ./.github/actions/setup-host
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22.21.1"
+
+      - name: Native build
+        if: runner.os != 'Windows'
+        run: scripts/build-native.sh
+
+      - name: Native build of the haxeon command
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cmake --build out/cmake/windows-msvc --target haxeon-command
+
+      - name: Torture the profiler
+        timeout-minutes: 15
+        run: node scripts/torture-profiler.mjs
+
   android-app:
     name: Android app on emulator
     runs-on: ubuntu-latest

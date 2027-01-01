@@ -12,8 +12,10 @@ class ProfilerHotReloadTarget {
 			beforePatch = args.length > 0 ? NumberText.parseFloat(args[0]) : 5.0,
 			afterPatch = args.length > 1 ? NumberText.parseFloat(args[1]) : 3.0;
 		var compiler = new Compiler("stdlib");
+		// The patch below needs the revisions only a live-patching build counts.
+		compiler.livePatching = true;
 		compiler.update("Work.hx",
-			"function work():Int { var result = 42; if (true) { var scoped = result + 100; result = scoped - 99; scoped = scoped + 0; } result = result - 1; try { throw \"profile\"; } catch (error:Int) { result = 0; } catch (error:String) { result = result + 0; } return result; }");
+			"function work():Int { var result = 42; if (true) { var scoped = result + 100; result = scoped - 99; scoped = scoped + 0; } result = result - 1; try { throw \"profile\"; } catch (error:Int) { result = 0; } catch (error:Exception) { result = result + 0; } return result; }");
 		compiler.update("Main.hx", "function main():Int return Work.work();");
 		var initial = compiler.compile("Main"),
 			loaded =
@@ -23,7 +25,7 @@ class ProfilerHotReloadTarget {
 		Clock.sleep(2.0);
 		runFor(loaded, workId, beforePatch);
 		compiler.update("Work.hx",
-			"function work():Int { var result = 43; if (true) { var scoped = result + 100; result = scoped - 99; scoped = scoped + 0; } result = result - 1; try { throw \"profile\"; } catch (error:Int) { result = 0; } catch (error:String) { result = result + 0; } return result; }");
+			"function work():Int { var result = 43; if (true) { var scoped = result + 100; result = scoped - 99; scoped = scoped + 0; } result = result - 1; try { throw \"profile\"; } catch (error:Int) { result = 0; } catch (error:Exception) { result = result + 0; } return result; }");
 		var changed = compiler.compile("Main");
 		loaded.apply(new Patch(initial.revision, changed.revision,
 			BackendArtifacts.hashLink(changed.artifact).patchBytes,
