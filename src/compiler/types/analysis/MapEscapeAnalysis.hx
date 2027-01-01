@@ -30,6 +30,7 @@ class MapEscapeAnalysis {
 		"keyArray",
 		"valueArray",
 		"size",
+		"reserve",
 		"iterator",
 		"keyValueIterator",
 		"copy"

@@ -72,7 +72,7 @@ class BuiltinMethods {
 			statics: [],
 			methods: [
 				"set", "get", "exists", "remove", "keys", "values", "iterator", "keyArray", "valueArray", "copy",
-				"clear", "size", "toString", "keyValueIterator"
+				"clear", "size", "reserve", "toString", "keyValueIterator"
 			]
 		},
 		{

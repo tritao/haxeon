@@ -49,6 +49,12 @@ class MapMethods {
 	/** `map.size()`: the number of entries. */
 	public static extern function size<K, V>(map:Map<K, V>):Int;
 
+	/**
+		`map.reserve(expected)`: hints at the total number of distinct keys expected, pre-sizing the table and storage
+		where supported. Smaller or negative hints do nothing. Wasm ignores the array backing-storage hint.
+	 **/
+	public static inline function reserve<K, V>(map:Map<K, V>, expected:Int):Void {}
+
 	/** `map.toString()`: `[key => value, ...]`, each key and value as interpolation gives it. */
 	public static function toString<K, V>(map:Map<K, V>):String
 		return ValueText.ofEntries(map.keys(), map.values());

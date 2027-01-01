@@ -265,7 +265,8 @@ class FrontendBuild {
 	/** The value objects' layouts on the canonical ABI, by name, which the inline enum lowering reads (`publishObjects`). */
 	public var canonicalObjects:Map<String, IrObject> = [];
 	public var allocationAfterObjects:AllocationSnapshot = EMPTY_ALLOCATION;
-	public var typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [];
+	public var typedByName:std.collections.HashMap<String, compiler.types.TypedAst.TypedFunction> =
+		new std.collections.HashMap();
 	public var touchedModules:Map<String, Bool> = [];
 
 	/** The unannotated declarations this build typed with another type than the build before published. */
@@ -1031,7 +1032,7 @@ class FrontendCompilation {
 			if (semantic != null)
 				semantic.declarations.bindReads(null);
 			// Nothing reads the typed bodies past the tables; live patching still reads the semantic program's parameter defaults.
-			build.typedByName = [];
+			build.typedByName = new std.collections.HashMap();
 			build.declaredObjects = [];
 			build.closureObjects = [];
 			build.typedUnits = [];

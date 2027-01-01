@@ -888,7 +888,9 @@ class BuiltinMethodCalls {
 			"copy" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "copy", [],
 			methods.bodyTyper.activeBuilder.exprTypeAt(call.receiverId), call.span),
 			"size" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "size", [], TInt,
-			call.span)];
+			call.span),
+			"reserve" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "reserve",
+			call.argumentIds, TVoid, call.span)];
 
 	/** `map.values()`: an iterator over a snapshot of the values. */
 	function mapValuesId(call:BuiltinCall, value:CompilerType):TypedExprId

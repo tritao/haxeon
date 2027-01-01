@@ -196,7 +196,7 @@ typedef ProgramUnitsBuild = {
 
 	final owners:Map<String, String>;
 	final invalidated:Map<String, Bool>;
-	final typedByName:Map<String, TypedFunction>;
+	final typedByName:std.collections.HashMap<String, TypedFunction>;
 	final currentSpecializedOwners:Map<String, Bool>;
 	final setUp:Null<Map<String, Bool>>;
 

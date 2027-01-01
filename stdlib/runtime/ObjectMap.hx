@@ -231,6 +231,32 @@ class ObjectMap<K, V> {
 	/** How many keys the map has. */
 	@:noCompletion public function size():Int return count;
 
+	/** Hints at the total number of distinct keys expected; pre-sizes the table and key/value storage. */
+	public function reserve(expected:Int):Void {
+		if (expected <= 0 || expected > (1 << 26)) return;
+		var current = table, buckets = FIRST_OBJECT_BUCKETS;
+		if (current != null) {
+			buckets = (mask + 2) >> 1;
+			if (expected <= (buckets >> 1)) return;
+		}
+		while ((buckets >> 1) < expected) buckets <<= 1;
+		var keys = keySlots, values = valueSlots;
+		if (keys == null || values == null) {
+			keys = [];
+			values = [];
+			keySlots = keys;
+			valueSlots = values;
+		}
+		if (current == null) {
+			table = new Array<Int>(buckets * 2 + (buckets >> 1));
+			mask = buckets * 2 - 2;
+		} else {
+			rebuild(current, keys.length, buckets);
+		}
+		std.builtin.ArrayMethods.reserve(keys, expected);
+		std.builtin.ArrayMethods.reserve(values, expected);
+	}
+
 	/** The keys, in a new array, in entry order. */
 	@:noCompletion public function keyArray():Array<K> {
 		var keys = keySlots, buckets = table, hashesAt = mask + 2;
