@@ -5,14 +5,14 @@ import compiler.core.InternalError;
 import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
-import compiler.driver.CompilerServerProtocol;
-import compiler.driver.CompilerServerProtocol.CompilerServerRequest;
-import compiler.driver.CompilerServerProtocol.CompilerServerResponse;
+import compiler.protocol.CompilerServerProtocol;
+import compiler.protocol.CompilerServerProtocol.CompilerServerRequest;
+import compiler.protocol.CompilerServerProtocol.CompilerServerResponse;
 import compiler.service.EditorMessages.EditorAnalysis;
 import compiler.service.EditorMessages.EditorAnswer;
 import compiler.service.EditorMessages.EditorQuery;
 import compiler.service.EditorMessages.ServedDiagnostic;
-import compiler.driver.CompilerServerResponses;
+import compiler.protocol.CompilerServerResponses;
 import compiler.core.ResponseFile;
 import platform.BuildOutput;
 import platform.HostFiles;
@@ -740,7 +740,7 @@ class CompilerClient {
 	 */
 	public static function sharedBatch(command:String, sources:build.AotCompiler.SourcesDigest, path:String,
 			buildRoot:String):Int {
-		var arguments = [compiler.driver.CompilerBatch.SHARED, path];
+		var arguments = [compiler.protocol.CompilerBatch.SHARED, path];
 		return runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
 			noCompiler);
 	}

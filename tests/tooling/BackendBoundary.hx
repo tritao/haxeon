@@ -29,18 +29,9 @@ class BackendBoundary {
 	];
 
 	/**
-	 * How the build tool and the language server talk to a compiler process: the compile server's wire protocol and the batch
-	 * file of a one-shot compiler. Values they share besides belong to a lower package.
-	 */
-	static final SHARED_DRIVER = [
-		"compiler.driver.CompilerBatch",
-		"compiler.driver.CompilerServerProtocol",
-		"compiler.driver.CompilerServerResponses"
-	];
-
-	/**
 	 * What the language server reaches besides: the target descriptors, which say what a configuration builds for and link no
-	 * code generator. It takes nothing of the driver beyond `SHARED_DRIVER`.
+	 * code generator. It takes nothing of the driver: like the build tool, it talks to a compiler process through
+	 * `compiler.protocol`.
 	 */
 	static final LSP_ONLY = [
 		"compiler.backend.Backend",
@@ -73,9 +64,9 @@ class BackendBoundary {
 		collect("src/build", "build", buildModules, paths);
 		var native = dependenciesOf(LSP_ROOT, paths, [LSP_ROOT].concat(buildModules), []),
 			web = dependenciesOf(WEB_LSP_ROOT, ["src/editor/lsp/WebLspMain.hx"], [WEB_LSP_ROOT], ["--target=wasm-gc"]);
-		var failures = violations(native, new ModuleBoundary("src/build", buildModules, GUARDED, SHARED_DRIVER))
+		var failures = violations(native, new ModuleBoundary("src/build", buildModules, GUARDED, []))
 			.concat(violations(native,
-			new ModuleBoundary(LSP_ROOT, [LSP_ROOT], GUARDED, SHARED_DRIVER.concat(LSP_ONLY))))
+			new ModuleBoundary(LSP_ROOT, [LSP_ROOT], GUARDED, LSP_ONLY)))
 			.concat(violations(web,
 			new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], GUARDED, WEB_LSP_ONLY.concat(WEB_LSP_DEBT))))
 			.concat(violations(web, new ModuleBoundary(WEB_LSP_ROOT, [WEB_LSP_ROOT], WEB_LSP_DENIED, [])));

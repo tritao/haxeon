@@ -530,7 +530,7 @@ def server_request(state, body, before_close=None):
 
 
 class CompileServer:
-    """A compile server on a copy of the sources, driven over its protocol (compiler.driver.CompilerServerProtocol).
+    """A compile server on a copy of the sources, driven over its protocol (compiler.protocol.CompilerServerProtocol).
 
     `command` runs the server given its state file's path: the VM and the server's bytecode, or haxeon-aot's `serve`. The
     environment asks for serial marking (HL_GC_MARK_SERIAL) unless `serial_mark` is off, as a session measured by wall time

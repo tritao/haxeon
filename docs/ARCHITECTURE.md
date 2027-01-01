@@ -70,7 +70,7 @@ boundary, linear-memory and collector contracts, GC target, and test commands.
 imports nothing else from the compiler.
 
 The main path is `core` → `syntax` → the front end (`types`, `semantic`, `modules`, `runtime`
-and `ffi`) → `ir` → `abi` → the backends → `compilation` and the root `Compiler` → `service` and `driver`.
+and `ffi`) → `ir` → `abi` → the backends → `compilation` and the root `Compiler` → `service` → `protocol` → `driver`.
 The query engine (`compiler.query`) supports reuse across stages. The HashLink and Wasm backends
 implement `compiler.backend.Backend`; the C backend shares HashLink assembly through `HlcBackendSession`.
 A name the IR and a backend both use, such as `IrProgramAssembler.LIVE_INITIALIZER` or
@@ -82,9 +82,9 @@ no longer imports HashLink lowering. The exceptions that remain: `ir` imports
 `Compiler`; `runtime.CompilerIntrinsics` also names types declared beside the root `Compiler`; and
 `syntax.Parser` calls `types.analysis.LocalBindingChecker`, a `BindingWalker` subclass.
 
-`compiler.driver` is for running the compiler as a command or a server. `src/build` and the language server take only its two
-ways of talking to a compiler process (`CompilerServerProtocol` with its response reader, and `CompilerBatch`), and the browser's
-language server takes nothing of it; `tests/tooling/BackendBoundary.hx` checks this. A value or utility that a host of the
+`compiler.driver` is for running the compiler as a command or a server, and `src/build` and the language servers take nothing
+of it; `tests/tooling/BackendBoundary.hx` checks this. The two ways of talking to a compiler process are in `compiler.protocol`
+(`CompilerServerProtocol` with its response reader, and `CompilerBatch`), below `driver`. A value or utility that a host of the
 compiler also needs belongs in a lower package.
 
 `compiler.formatter` and `compiler.doc` sit beside this chain. The language service uses the formatter;
@@ -146,7 +146,8 @@ Packages of `src/compiler/`, bottom layer first:
 | `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, backend sessions, candidate and publication transactions. Also what hosts of a build share: loading a source manifest (`SourceManifestLoader`) and a compiler process's collector policy (`ProcessMemory`). |
 | root | `Compiler`, the session that holds the last successful build, and `Frontend`, a stateless path from source text to IR. |
 | `service` | The language service, the REPL, the import lints, and what an editor asks of a check's session (`EditorMessages`). |
-| `driver` | The command line and server: one-shot compiler, `CompilerDriver`, `CompilerSession`, the compiler's arguments and `CompilerServerProtocol`, shared with the server in `src/cli/`. |
+| `protocol` | What a client and a compiler process exchange: the compile server's wire format (`CompilerServerProtocol`, `CompilerServerResponses`) and the batch file of a one-shot compiler (`CompilerBatch`). |
+| `driver` | The command line and server: one-shot compiler, `CompilerDriver`, `CompilerSession` and the compiler's arguments. |
 | `formatter`, `doc` | Source formatting; documentation comments, API model, JSON writer and coverage checks. |
 
 The rest of the repository:

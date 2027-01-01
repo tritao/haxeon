@@ -4,7 +4,7 @@ import compiler.core.DynamicJson;
 import std.thread.Semaphore;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.ServedLint;
-import compiler.driver.CompilerServerProtocol.WorkspaceLintRequest;
+import compiler.protocol.CompilerServerProtocol.WorkspaceLintRequest;
 import platform.BuildOutput;
 
 /** A line a lint printed, and whether it goes to standard error. */

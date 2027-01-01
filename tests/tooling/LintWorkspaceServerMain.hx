@@ -1,7 +1,7 @@
 import compiler.core.Paths;
-import compiler.driver.CompilerServerProtocol;
-import compiler.driver.CompilerServerProtocol.LintedFile;
-import compiler.driver.CompilerServerResponses;
+import compiler.protocol.CompilerServerProtocol;
+import compiler.protocol.CompilerServerProtocol.LintedFile;
+import compiler.protocol.CompilerServerResponses;
 import compiler.service.TypedLintRules;
 import lint.LintCompilers;
 import lint.TypedLint;

@@ -176,7 +176,7 @@ class StoredModulesRestartMain {
 	/** An editor's first diagnostics of an unchanged checked file replay its warnings without running the frontend. */
 	static function coldEditor(arguments:Array<String>, path:String):Void {
 		var editor = new CompilerSession("compiler"),
-			request = CompilerArguments.parse(new compiler.driver.CompilerServerProtocol.CompilerInvocation(arguments,
+			request = CompilerArguments.parse(new compiler.protocol.CompilerServerProtocol.CompilerInvocation(arguments,
 				{files: [path], overlays: []}));
 		defer editor.reset();
 		editor.prepare(request, _ -> {});

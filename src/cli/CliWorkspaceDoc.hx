@@ -10,7 +10,7 @@ import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import compiler.core.Verbosity;
-import compiler.driver.CompilerBatch;
+import compiler.protocol.CompilerBatch;
 import platform.BuildOutput;
 import platform.HostFiles;
 import platform.Target;

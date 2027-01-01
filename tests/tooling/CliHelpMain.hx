@@ -1,6 +1,6 @@
 import build.AotCompiler;
 import compiler.core.Paths;
-import compiler.driver.CompilerServerProtocol;
+import compiler.protocol.CompilerServerProtocol;
 import compiler.service.TypedLintRules;
 import platform.HostFiles;
 import platform.HostSystem;

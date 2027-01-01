@@ -127,9 +127,9 @@ class WindowsWorkerStartMain {
 		}
 		// Send a Ping so the worker records hadClient = true and accepts an immediate Retire request.
 		try {
-			compiler.driver.CompilerServerProtocol.writeRequest(connection.socket, connection.token, Ping);
+			compiler.protocol.CompilerServerProtocol.writeRequest(connection.socket, connection.token, Ping);
 			connection.socket.setReadTimeout(5).unwrap();
-			new compiler.driver.CompilerServerResponses(connection.socket).next();
+			new compiler.protocol.CompilerServerResponses(connection.socket).next();
 		} catch (_:Exception) {}
 		_ = connection.socket.close();
 		println("artifact: connected; retiring worker");

@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.protocol;
 
 import compiler.core.DiskFiles;
 import compiler.core.InternalError;
@@ -108,7 +108,7 @@ abstract CompilerInvocation(InvocationData) {
 
 /** One request to a compile server. Each is sent on a connection of its own. */
 enum CompilerServerRequest {
-	/** Compiles with the compiler's own arguments (`CompilerArguments`); the answer is messages, then a status. */
+	/** Compiles with the compiler's own arguments (`compiler.driver.CompilerArguments`); the answer is messages, then a status. */
 	Compile(arguments:Array<String>);
 
 	/**
@@ -945,7 +945,7 @@ class CompilerServerProtocol {
 	}
 
 	/** What a response line says; throws when it is neither a message nor a status. */
-	@:allow(compiler.driver.CompilerServerResponses)
+	@:allow(compiler.protocol.CompilerServerResponses)
 	static function parseResponse(line:String):CompilerServerResponse {
 		var value = JsonText.read(line);
 		if (value == null)

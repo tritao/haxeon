@@ -1,6 +1,6 @@
-package compiler.driver;
+package compiler.protocol;
 
-import compiler.driver.CompilerServerProtocol.CompilerServerResponse;
+import compiler.protocol.CompilerServerProtocol.CompilerServerResponse;
 import std.bytes.Bytes;
 import std.bytes.BytesBuffer;
 import std.io.Reader;

@@ -8,6 +8,7 @@ import compiler.core.ErrorStream;
 import compiler.core.ResponseFile;
 import compiler.core.UsageError;
 import compiler.core.Verbosity;
+import compiler.protocol.CompilerBatch;
 import std.io.Stdio;
 import std.process.Environment;
 import std.text.StringBuilder;

@@ -9,6 +9,7 @@ import compiler.core.Verbosity;
 import compiler.driver.CompilerRequest.CompileSessionMode;
 import compiler.driver.CompilerRequest.QueryStoreMode;
 import compiler.modules.PackageSourceRoot;
+import compiler.protocol.CompilerServerProtocol;
 
 /** Parses and validates the stable command-line build interface. */
 class CompilerArguments {

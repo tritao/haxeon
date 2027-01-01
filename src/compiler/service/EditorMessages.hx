@@ -2,7 +2,7 @@ package compiler.service;
 
 /**
  * What an editor asks of the session a project's check keeps, and what it gets back: values only, which the language server
- * reads with or without a server to ask (the browser's has none). `compiler.driver.CompilerServerProtocol` puts them on the wire.
+ * reads with or without a server to ask (the browser's has none). `compiler.protocol.CompilerServerProtocol` puts them on the wire.
  */
 class EditorMessages {
 	/** The severity of a `ServedDiagnostic` that is a finding of a typed lint rule. */

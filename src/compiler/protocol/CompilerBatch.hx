@@ -1,4 +1,4 @@
-package compiler.driver;
+package compiler.protocol;
 
 import compiler.core.UsageError;
 import runtime.NumberText;
@@ -12,14 +12,14 @@ typedef BatchRequest = {
 }
 
 /**
- * The file of compiles `CompilerMain.BATCH` and `SHARED` name: for each its log, its count of arguments, and the arguments, a line
- * each. The command line writes it without the compiler, which it does not link.
+ * The file of compiles `compiler.driver.CompilerMain.BATCH` and `SHARED` name: for each its log, its count of arguments, and the
+ * arguments, a line each. The command line writes it without the compiler, which it does not link.
  */
 class CompilerBatch {
 	/**
 	 * `--shared-batch FILE`: a `CompilerMain.BATCH` whose requests describe the packages of one workspace (`--api-json`), answered by
-	 * one compiler where that gives each what its own would (`SharedChecks`). Each request has a log; `FILE.status` gets the status of
-	 * each, a line each in the file's order, and the process fails when one of them failed.
+	 * one compiler where that gives each what its own would (`compiler.driver.SharedChecks`). Each request has a log;
+	 * `FILE.status` gets the status of each, a line each in the file's order, and the process fails when one of them failed.
 	 */
 	public static inline final SHARED = "--shared-batch";
 

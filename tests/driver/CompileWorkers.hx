@@ -1,8 +1,8 @@
 package driver;
 
 import compiler.core.Paths;
-import compiler.driver.CompilerServerProtocol;
-import compiler.driver.CompilerServerResponses;
+import compiler.protocol.CompilerServerProtocol;
+import compiler.protocol.CompilerServerResponses;
 import platform.HostFiles;
 import platform.ProcessStatus;
 import std.Exception;

@@ -167,7 +167,7 @@ class CliDocAndFormatCommands {
 		if (!target.equals(Target.detectHost()))
 			return null;
 		var cwd = Files.workingDirectory().toString(),
-			linted:compiler.driver.CompilerServerProtocol.LintRequest = {
+			linted:compiler.protocol.CompilerServerProtocol.LintRequest = {
 				rule: rule,
 				files: [for (file in files) {absolute: Cli.resolvePath(file, cwd), display: file}]
 			},
@@ -197,7 +197,7 @@ class CliDocAndFormatCommands {
 	/** What `lintInWorkspaceServer` asks for `rule`, or null for a rule no server lints. */
 	public static function workspaceLint(rule:String, workspaceFile:String, files:Null<Array<String>>,
 			paths:Array<String>,
-			policy:Null<String>):Null<compiler.driver.CompilerServerProtocol.WorkspaceLintRequest> {
+			policy:Null<String>):Null<compiler.protocol.CompilerServerProtocol.WorkspaceLintRequest> {
 		var rules = files == null ? compiler.service.TypedLintRules.PROJECT_LINT_RULES
 			: compiler.service.TypedLintRules.WORKSPACE_LINT_RULES;
 		if (rules.indexOf(rule) < 0)

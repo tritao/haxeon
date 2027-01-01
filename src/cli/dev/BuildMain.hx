@@ -96,7 +96,7 @@ class BuildMain {
 				classPaths: [],
 				defines: []
 			}));
-		// `src` gives the driver the compile server's wire format (compiler.driver.CompilerServerProtocol), which it speaks.
+		// `src` gives the driver the compile server's wire format (compiler.protocol.CompilerServerProtocol), which it speaks.
 		var driver = artifacts.resolve({
 			main: "driver.TestDriver",
 			classPaths: ["tests"],

@@ -1,7 +1,7 @@
 package editor.lsp;
 
 #if !wasm
-import compiler.driver.CompilerServerProtocol;
+import compiler.protocol.CompilerServerProtocol;
 import platform.HostFiles;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.CheckSessionLink;
