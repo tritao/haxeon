@@ -1,0 +1,22 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+nullSafety = "strict"
+
+[package]
+name = "market"
+
+[app]
+name = "Market"
+id = "com.example.market"
+version = "1.0.0"
+platforms = ["linux", "web"]
+
+[app.web]
+trimHost = true
+
+[dependencies]
+haxeon-ui = { path = "../.." }
+
+[compatibility]
+haxeon = "^0.3"
