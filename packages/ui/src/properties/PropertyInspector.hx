@@ -1,34 +1,24 @@
 package haxeon.ui.properties;
 
-import haxeon.ui.Length;
-import haxeon.ui.core.ViewRoot;
-import haxeon.ui.style.StyleClass;
-import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.Keyed;
-import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.layout.Column;
-import haxeon.ui.widgets.scroll.ScrollController;
-import haxeon.ui.widgets.scroll.ScrollView;
-
 import haxeon.platform.app.PlatformClock;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
-import haxeon.ui.icons.IconName;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditor.PropertyEditorState;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet.StyleRule;
-import haxeon.ui.style.StyleState;
-import haxeon.ui.style.StyleValue;
-import haxeon.ui.theme.ThemeRules;
-import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.controls.SectionHeader;
+import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.scroll.ScrollController;
+import haxeon.ui.widgets.scroll.ScrollView;
 
 /**
  * Shared scrollable inspector composition.
@@ -41,19 +31,11 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	/** The kind of component it is, "property-inspector". */
 	public static final Kind = StyleType("property-inspector");
 
-	/** The class of a section's header button. */
-	public static final SectionHeaderClass = StyleClass("inspector-section-header");
+	/** The class of a section's header button (alias of `SectionHeader.ButtonClass`). */
+	public static final SectionHeaderClass = SectionHeader.ButtonClass;
 
-	/** The theme's rules for section headers, over its tokens. */
-	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.Kind, SectionHeaderClass), [
-			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
-			StyleValue.borderWidth(0.0),
-			StyleValue.radiusToken(\ThemeTokens.radiusSmall)
-		]),
-		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, SectionHeaderClass, StyleState.Hovered),
-		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.FocusVisible)
-	];
+	/** The theme's rules for section headers, over its tokens (alias of `SectionHeader.Rules`). */
+	public static final Rules:Array<StyleRule> = SectionHeader.Rules;
 
 	/** The properties shown when there are no sections. */
 	public final descriptors:Array<PropertyDescriptor>;
@@ -187,7 +169,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 		}
 		for (section in sections) {
 			var expanded = state.isExpanded(section.id), id = section.id;
-			var header = PropertyInspectorSectionHeader(section.label, expanded, () -> {
+			var header = SectionHeader(section.label, expanded, () -> {
 				if (state.setExpanded(id, !expanded) && onSectionExpanded != null) onSectionExpanded(id, !expanded);
 			});
 			children.push(Keyed("section:" + section.id + ":header", header));
@@ -270,29 +252,6 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	static function defaultStyle():LayoutStyle {
 		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
-	}
-}
-
-private struct PropertyInspectorSectionHeader implements View implements Equatable {
-	final onToggle:Handler<() -> Void>;
-
-	public function new(final label:String, final expanded:Bool, escaping onToggle:() -> Void) {
-		this.onToggle = Handler(onToggle);
-	}
-
-	public function build(context:BuildContext):ViewRoot {
-		var style = LayoutStyle();
-		style.width = LayoutAxis.grow();
-		// Keep the header's text inside its available width when the dock narrows.
-		style.clipHorizontal = true;
-		var button = Button(label,
-			style,
-			() -> onToggle.call(),
-			variant: ButtonVariant.Secondary,
-			classes: [PropertyInspector.SectionHeaderClass],
-			leadingIcon: expanded ? IconName.ChevronDown : IconName.ChevronRight,
-			iconSize: Length.rem(0.875));
-		return button.build(context);
 	}
 }
 

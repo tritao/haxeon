@@ -6378,7 +6378,10 @@ class FrameworkSmoke {
 		}
 		var displayHeader:Null<RenderNode> = null;
 		composedRoot.walk(node -> {
-			if (node.semantics != null && node.semantics.label == "Display") displayHeader = node;
+			if (node.semantics != null && node.semantics.role == AccessibilityRole.Button
+				&& node.semantics.label == "Display") {
+				displayHeader = node;
+			}
 		});
 		if (displayHeader == null || !uiContext.accessibilityAction(displayHeader.id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
