@@ -7,7 +7,6 @@ import haxeon.platform.event.EventPump;
 import haxeon.platform.interop.DisposalRegistration;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitNet;
-import nativekit.ffi.NativeKitNetTypes.HttpServerRequestInfo;
 import nativekit.ffi.NativeKitNetTypes.HttpServerWsOpcode;
 import nativekit.ffi.NativeKitNetTypes.OwnedHttpServerHandle;
 import nativekit.ffi.NativeKitTypes.Event;
@@ -203,12 +202,9 @@ class HttpServer implements Disposable {
 			var server = activeServers.get(event.get_source().rawValue);
 			if (server == null)
 				return settled;
-			var decoded = NativeKitNet.nk_http_server_event_request(event);
-			if (decoded.status != NativeResult.Ok)
-				return settled;
-			var view:HttpServerRequestInfo = decoded.out_info;
-			var request = HttpServerRequest(view);
-			activeRequests.set(view.get_request().rawValue, request);
+			// One copy of the payload is all of the request: see `HttpServerRequest.head`.
+			var request = HttpServerRequest(event.get_data_bytes());
+			activeRequests.set(request.handle.rawValue, request);
 			server.arrived = request;
 			return server.deliverArrived;
 		}

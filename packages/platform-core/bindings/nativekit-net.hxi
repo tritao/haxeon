@@ -693,6 +693,43 @@ interface NativeKitNet @target("portable") @library("nativekit") @depends("Nativ
 		reserved: array<u64, 2>;
 	}
 	/**
+	 * What the payload of NK_EVENT_HTTP_SERVER_REQUEST starts with, in native byte order. The payload is
+	 * one block: this record, then the target, the client's address and the header table of
+	 * nk_http_server_request_info. Offsets are from its first byte and every part lies inside
+	 * event->data_size bytes.
+	 *
+	 * nk_http_server_event_request() reads it into borrowed pointers. A binding can instead copy the
+	 * whole payload once and read what it needs from the copy, which stays valid after the event is
+	 * released and needs no further call.
+	 */
+	struct nk_http_server_request_head {
+		magic: u32;
+		version: u32;
+		request: nk_http_server_request;
+		method: nk_http_method;
+		flags: nk_http_server_request_flags;
+		http_major: u16;
+		http_minor: u16;
+		header_count: u32;
+		reserved0: u32;
+		content_length: u64;
+		target_offset: u64;
+		target_size: u32;
+		/**
+		 * The path is the first path_size bytes of the target.
+		 */
+		path_size: u32;
+		query_offset: u64;
+		query_size: u32;
+		remote_address_size: u32;
+		remote_address_offset: u64;
+		remote_port: u16;
+		reserved1: u16;
+		reserved2: u32;
+		headers_offset: u64;
+		headers_size: u64;
+	}
+	/**
 	 * Request view decoded from NK_EVENT_HTTP_SERVER_REQUEST; valid until nk_event_release().
 	 */
 	struct nk_http_server_request_info {

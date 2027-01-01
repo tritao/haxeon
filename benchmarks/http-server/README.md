@@ -291,6 +291,31 @@ such calls share, and one supervisor serves request after request while none lea
 Other work was running, with rounds as low as 28,753 a second, so read the medians as showing that the two are level, not which
 is ahead. `HttpWebSocket.sendText` with room to send went from 4 objects and 160 bytes to 2 and 64, which are the text's UTF-8.
 
+## The request head, before and after
+
+A request used to be decoded by `nk_http_server_event_request` into a record, and its target, client address and header table
+then copied one by one. NativeKit now documents the event's payload, which holds all of them (`nk_http_server_request_head`),
+so `HttpServer` copies it once and a request reads what it is asked for from its copy: the method, flags and port without an
+object, the path without the target's query. A text reply lends NativeKit the text's own bytes instead of a copy, the pump no
+longer makes a `Delivery` for each server event, and `poll` takes no lock when nothing was posted. What the AOT server
+allocates for a request:
+
+| | objects, before | after | bytes, before | after |
+|---|---:|---:|---:|---:|
+| `plaintext` | 15 | 6 | 816 | 504 |
+| `json` | 29 | 20 | 1,456 | 1,072 |
+
+i5-13600K, one core, the servers built before and after interleaved with `nativekit-c`; medians of 24 rounds of `--seconds 1
+--warmup 0.5`, with other work running on the machine:
+
+| | req/s, before | after | C | CPU µs/req, before | after | C's | p99 ms, before | after |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `plaintext` | 219,874 | 225,158 | 235,650 | 4.24 | 4.22 | 4.07 | 4.05 | 3.81 |
+| `json` | 190,208 | 198,628 | 225,252 | 4.95 | 4.79 | 4.17 | 4.51 | 4.31 |
+
+Comparing each round with its neighbour, the median CPU time a request fell by 2% for `plaintext` and 1% for `json`: fewer
+objects bought little time, and `json` is still 17% over C's CPU time, in the encoder and the texts the handler asks for.
+
 ## Several cores
 
 One server on 1, 4 and 8 efficiency cores (CPUs 12 to 19, which have no hyper-threads), 1,024 connections, a driver of 12

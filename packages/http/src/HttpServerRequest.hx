@@ -1,5 +1,6 @@
 package haxeon.http;
 
+import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
@@ -9,7 +10,6 @@ import nativekit.ffi.NativeKitNetTypes.HttpServerFileFlags;
 import nativekit.ffi.NativeKitNetTypes.HttpServerFileOptions;
 import nativekit.ffi.NativeKitNetTypes.HttpServerRequestFlags;
 import nativekit.ffi.NativeKitNetTypes.HttpServerRequestHandle;
-import nativekit.ffi.NativeKitNetTypes.HttpServerRequestInfo;
 import nativekit.ffi.NativeKitNetTypes.HttpServerResponse;
 import nativekit.ffi.NativeKitNetTypes.HttpServerStreamFlags;
 import nativekit.ffi.NativeKitNetTypes.HttpServerStreamOptions;
@@ -30,17 +30,42 @@ class HttpServerRequest {
 	/** What `onBodyView` reads at a time: all that NativeKit holds of a body by default (`bodyBufferBytes`). */
 	static inline final ViewChunk = 65536;
 
-	/** The bytes of one header's entry in `headerTable`. */
+	// The fields of `nk_http_server_request_head`, which `head` starts with. NativeKit asserts these offsets. Each
+	// 64-bit offset is read by its low half: a payload is far smaller than 2 GiB.
+	static inline final HeadSize = 104;
+	static inline final HeadMagic = 0x4e4b4853;
+	static inline final HeadVersion = 1;
+	static inline final RequestField = 8;
+	static inline final MethodField = 12;
+	static inline final FlagsField = 16;
+	static inline final HeaderCountField = 24;
+	static inline final ContentLengthField = 32;
+	static inline final TargetField = 40;
+	static inline final TargetSizeField = 48;
+	static inline final PathSizeField = 52;
+	static inline final RemoteAddressSizeField = 68;
+	static inline final RemoteAddressField = 72;
+	static inline final RemotePortField = 80;
+	static inline final HeadersField = 88;
+
+	/** The bytes of one entry in the header table. */
 	static inline final HeaderEntry = 32;
 
 	/** The HTTP method. */
-	public final method:HttpMethod;
+	public var method:HttpMethod {
+		get return HttpMethod.fromRaw(head.getInt32(MethodField)) ?? HttpMethod.Get;
+	}
 
 	/** The raw request target (path and optional query). */
-	public final target:String;
+	public var target:String {
+		get return decodedTarget ?? (decodedTarget = HttpText.decode(head, head.getInt32(TargetField),
+			head.getInt32(TargetSizeField)));
+	}
 
 	/** The path component of `target`. */
-	public final path:String;
+	public var path:String {
+		get return decodedPath ?? (decodedPath = decodePath());
+	}
 
 	/** The query component of `target`, or empty string when absent. `queryValue` finds one value in it. */
 	public var query:String {
@@ -54,38 +79,51 @@ class HttpServerRequest {
 
 	/** Client IP address literal. */
 	public var remoteAddress:String {
-		get return decodedRemoteAddress ?? (decodedRemoteAddress = HttpText.decodeAll(remoteAddressBytes));
+		get return decodedRemoteAddress
+			?? (decodedRemoteAddress = HttpText.decode(head, head.getInt32(RemoteAddressField),
+			head.getInt32(RemoteAddressSizeField)));
 	}
 
 	/** Client TCP port. */
-	public final remotePort:Int;
+	public var remotePort:Int {
+		get return head.getUInt16(RemotePortField);
+	}
 
 	/** Whether the client asked for HTTP/1.1 keep-alive. */
-	public final keepAlive:Bool;
+	public var keepAlive:Bool {
+		get return flagged(HttpServerRequestFlags.KeepAlive);
+	}
 
 	/** Whether this request carries a body. */
-	public final hasBody:Bool;
+	public var hasBody:Bool {
+		get return flagged(HttpServerRequestFlags.HasBody);
+	}
 
 	/** Declared Content-Length, or `-1` when unknown (chunked). */
-	public final contentLength:Int64;
+	public var contentLength:Int64 {
+		get return head.getInt64(ContentLengthField);
+	}
 
 	/** Whether this is a valid WebSocket opening handshake, which `upgradeWebSocket` accepts. */
-	public final isWebSocketUpgrade:Bool;
-
-	var decodedQuery:Null<String> = null;
-	final remoteAddressBytes:Bytes;
-	var decodedRemoteAddress:Null<String> = null;
+	public var isWebSocketUpgrade:Bool {
+		get return flagged(HttpServerRequestFlags.Websocket);
+	}
 
 	/**
-	 * NativeKit's header table, copied from the event, which is gone once the handler runs: for each header the offset and
-	 * size of its name and of its value, 8 bytes each, then the text (`nk_http_server_request_info.headers`). It is read
-	 * here rather than by NativeKit because a call for a header costs more than the search for it.
+	 * This request's own copy of the event's payload: the `nk_http_server_request_head`, then the target, the client's
+	 * address and the header table (for each header the offset and size of its name and of its value, 8 bytes each,
+	 * then the text). Everything the client sent is read here when asked for, so a request that is only routed and
+	 * answered decodes its path alone, and one native copy holds it all.
 	 */
-	final headerTable:Bytes;
-	final headerCount:Int;
+	final head:Bytes;
+
+	var decodedTarget:Null<String> = null;
+	var decodedPath:Null<String> = null;
+	var decodedQuery:Null<String> = null;
+	var decodedRemoteAddress:Null<String> = null;
 	var decodedHeaders:Null<Array<HttpHeader>> = null;
 
-	final handle:HttpServerRequestHandle;
+	internal final handle:HttpServerRequestHandle;
 	var scratch:Null<Bytes> = null;
 	var bodyEnded = false;
 	var bodyHandler:Null<(Bytes, Bool) -> Void> = null;
@@ -105,33 +143,25 @@ class HttpServerRequest {
 	/** Whether an async handler has the request, whose WebSocket then keeps the messages that come between two `await`s. */
 	internal var handledAsync = false;
 
-	/** Copies what `view`, which points into the event, says of the request. */
+	/** Takes `head`, the copied payload of an `NK_EVENT_HTTP_SERVER_REQUEST`. */
 	@:allow(haxeon.http.HttpServer)
-	private function new(view:HttpServerRequestInfo) {
-		handle = view.get_request();
-		method = view.get_method();
-		var bytes = view.get_target_bytes();
-		target = HttpText.decodeAll(bytes);
-		// NativeKit already found the query delimiter. Its byte offset applies to the
-		// original bytes, including when a malformed target was decoded as Latin-1.
-		var size = view.get_path_size();
-		if (size == bytes.length) {
-			path = target;
-		} else if (target.byteLength() == bytes.length) {
-			path = target.slice(target.startIndex(), target.utf8Bytes().textIndex(size));
-		} else {
-			var mark = target.find("?");
-			path = mark == null ? target : target.slice(target.startIndex(), mark);
+	private function new(head:Bytes) {
+		if (head.length < HeadSize || head.getInt32(0) != HeadMagic || head.getInt32(4) != HeadVersion) {
+			throw BindingError.invalidState("HttpServer",
+				"NativeKit's request event is of a layout this package does not read");
 		}
-		remoteAddressBytes = view.get_remote_address_bytes();
-		remotePort = view.get_remote_port();
-		headerTable = view.get_headers_bytes();
-		headerCount = view.get_header_count();
-		var flags = view.get_flags();
-		keepAlive = flags.contains(HttpServerRequestFlags.KeepAlive);
-		hasBody = flags.contains(HttpServerRequestFlags.HasBody);
-		isWebSocketUpgrade = flags.contains(HttpServerRequestFlags.Websocket);
-		contentLength = view.get_content_length();
+		this.head = head;
+		handle = HttpServerRequestHandle(head.getInt32(RequestField));
+	}
+
+	inline function flagged(flag:HttpServerRequestFlags):Bool
+		return (head.getInt32(FlagsField) & flag.rawValue) != 0;
+
+	/** NativeKit found where the query starts, so a path is decoded without its query, and without the target. */
+	function decodePath():String {
+		var size = head.getInt32(PathSizeField);
+		return size == head.getInt32(TargetSizeField)
+			? target : HttpText.decode(head, head.getInt32(TargetField), size);
 	}
 
 	/** Returns the first header value matching `name` (case-insensitive), or null if absent. */
@@ -141,10 +171,11 @@ class HttpServerRequest {
 			var lower = name.toLowerCase();
 			return decoded.find(header -> header.name.toLowerCase() == lower)?.value;
 		}
-		var wanted = name.utf8Bytes();
-		for (index in 0...headerCount) {
-			if (headerTable.getInt32(index * HeaderEntry + 8) == wanted.length
-				&& HttpText.sameName(headerTable, headerTable.getInt32(index * HeaderEntry), wanted)) {
+		var wanted = name.utf8Bytes(), table = head.getInt32(HeadersField);
+		for (index in 0...head.getInt32(HeaderCountField)) {
+			var entry = table + index * HeaderEntry;
+			if (head.getInt32(entry + 8) == wanted.length
+				&& HttpText.sameName(head, table + head.getInt32(entry), wanted)) {
 				return headerText(index, 16);
 			}
 		}
@@ -162,12 +193,15 @@ class HttpServerRequest {
 		return target.splitOnce("?")?.after ?? "";
 
 	function decodeHeaders():Array<HttpHeader>
-		return [for (index in 0...headerCount) HttpHeader(headerText(index, 0), headerText(index, 16))];
+		return [
+			for (index in 0...head.getInt32(HeaderCountField))
+				HttpHeader(headerText(index, 0), headerText(index, 16))
+		];
 
 	/** The text whose offset and size are at byte `field` of a header's entry. The high halves of both are always zero. */
 	function headerText(index:Int, field:Int):String {
-		var entry = index * HeaderEntry + field;
-		return HttpText.decode(headerTable, headerTable.getInt32(entry), headerTable.getInt32(entry + 8));
+		var table = head.getInt32(HeadersField), entry = table + index * HeaderEntry + field;
+		return HttpText.decode(head, table + head.getInt32(entry), head.getInt32(entry + 8));
 	}
 
 	/**

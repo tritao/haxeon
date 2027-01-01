@@ -88,7 +88,9 @@ class EventPump implements EventDriver {
 	 */
 	public function poll():Bool {
 		ensureLive();
-		if (runPosted())
+		// Looked at without the lock, which every poll would otherwise take for the rare post. A post that this misses
+		// wakes the pump after it: `wait` then sees it under the lock, and the next poll runs it.
+		if (posted.length > 0 && runPosted())
 			return true;
 		switch deferred {
 			case Nothing:
@@ -111,6 +113,16 @@ class EventPump implements EventDriver {
 		activeEvent.hold();
 		if (isCoalescablePointerMove(activeEvent))
 			return deliver(coalesceActivePointerMove());
+		var handler = NativeEvent.isHttpServerKind(activeEvent.kind) ? httpServerHandler
+			: NativeEvent.isIoKind(activeEvent.kind) ? ioHandler : null;
+		if (handler != null) {
+			// What `deliver` does of a `Handled` or `Nothing`.
+			var action = activeEvent.takeHandled(handler);
+			if (action == null)
+				return false;
+			action();
+			return true;
+		}
 		return deliver(activeEvent.take(httpHandler, audioHandler, httpServerHandler, ioHandler));
 	}
 

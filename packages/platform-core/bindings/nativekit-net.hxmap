@@ -48,6 +48,7 @@
     "nk_http_server_request": "HttpServerRequestHandle",
     "nk_http_server_options": "HttpServerOptions",
     "nk_http_server_info": "HttpServerInfo",
+    "nk_http_server_request_head": "HttpServerRequestHead",
     "nk_http_server_request_info": "HttpServerRequestInfo",
     "nk_http_server_body_info": "HttpServerBodyInfo",
     "nk_http_server_response": "HttpServerResponse",

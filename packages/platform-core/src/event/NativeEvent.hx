@@ -82,11 +82,13 @@ internal class NativeEvent {
 			case _: false;
 		}
 
+	@:allow(haxeon.platform.event.EventPump)
 	static function isHttpServerKind(kind:EventKind):Bool
 		return kind == EventKind.HttpServerRequest || kind == EventKind.HttpServerBodyData
 			|| kind == EventKind.HttpServerWriteDrain || kind == EventKind.HttpServerRequestClosed
 			|| kind == EventKind.HttpServerWsMessage;
 
+	@:allow(haxeon.platform.event.EventPump)
 	static function isIoKind(kind:EventKind):Bool
 		return kind == EventKind.IoAccept || kind == EventKind.IoConnected || kind == EventKind.IoData
 			|| kind == EventKind.IoWriteDrain || kind == EventKind.IoClosed || kind == EventKind.DnsComplete;
@@ -129,6 +131,16 @@ internal class NativeEvent {
 			?ioHandler:(Event) -> Null<() -> Void>):Delivery {
 		defer release();
 		return decode(httpHandler, audioHandler, httpServerHandler, ioHandler);
+	}
+
+	/**
+	 * Gives the held event to the decoder that owns its kind and releases it, as `take` does, but answers the decoder's
+	 * delivery itself: a server's events, of which there are several a request, make no `Delivery` on the way.
+	 */
+	public function takeHandled(handler:(Event) -> Null<() -> Void>):Null<() -> Void> {
+		ensureOpen();
+		defer release();
+		return handler(event);
 	}
 
 	/** Releases the native payload. Returns false when nothing is held. */

@@ -43,7 +43,8 @@ internal class HttpTextReply {
 			contentType = type;
 		}
 		response.set_status_code(statusCode);
-		response.set_body_bytes(Bytes.ofString(text));
+		// The text's own bytes, not a copy of them: NativeKit has copied them when `respond` returns.
+		response.set_body_bytes(Bytes.overString(text));
 		var status = NativeKitNet.nk_http_server_respond(request, response);
 		// The record outlives the response, and a body may be large.
 		response.set_body_bytes(EMPTY);

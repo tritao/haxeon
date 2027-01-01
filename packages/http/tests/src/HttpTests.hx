@@ -86,6 +86,30 @@ import std.thread.Thread;
 		}
 	});
 
+/** What the head says of a request is read from its own copy, after the handler returned and other requests came. */
+@:test function httpServerReadsTheHeadLater():Void
+	withServer((events, server) -> {
+		var kept:Array<HttpServerRequest> = [];
+		server.onRequest(request -> {
+			kept.push(request);
+			_ = request.respondText(200, "");
+		});
+		for (line in ["PUT /first?q=1 HTTP/1.1", "GET /second HTTP/1.1"])
+			_ = exchangeRaw(events, server,
+				Bytes.ofString('$line\r\nHost: h\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi'));
+		Expect.equal(kept.length, 2);
+		Expect.equal(kept[0].path, "/first");
+		Expect.equal(kept[0].target, "/first?q=1");
+		Expect.equal(kept[1].path, "/second");
+		Expect.equal(kept[1].query, "");
+		Expect.equal(kept[0].method, HttpMethod.Put);
+		Expect.equal(kept[1].method, HttpMethod.Get);
+		for (request in kept) {
+			Expect.that(request.hasBody && !request.keepAlive && !request.isWebSocketUpgrade);
+			Expect.that(request.contentLength == 2 && request.remotePort > 0);
+		}
+	});
+
 /** Header bytes that are not UTF-8 reach the program as Latin-1 text, and do not fail its event loop. */
 @:test function httpServerTakesAnyHeaderBytes():Void
 	withServer((events, server) -> {
