@@ -11,12 +11,18 @@ import lspData from '../data/lsp-speed.json';
 // Written by benchmarks/lsp-speed/to-site.py --torture from one run of benchmarks/lsp-speed/torture.py.
 import tortureData from '../data/lsp-torture.json';
 import httpData from '../data/http-server.json';
+// Written by benchmarks/debug-speed/to-site.py from one run of benchmarks/debug-speed/run.py.
+import debugData from '../data/debug-speed.json';
+// Written by benchmarks/profile-overhead/to-site.py from one run of benchmarks/profile-overhead/run.py.
+import profileData from '../data/profile-overhead.json';
 
 const source = (path: string) => `${projectRepo}/blob/${encodeURIComponent(sourceRef)}/${path}`;
 const compileReadme = source('benchmarks/compile-speed/README.md');
 const runtimeReadme = source('benchmarks/cross-lang/README.md');
 const lspReadme = source('benchmarks/lsp-speed/README.md');
 const httpReadme = source('benchmarks/http-server/README.md');
+const debugReadme = source('benchmarks/debug-speed/README.md');
+const profileReadme = source('benchmarks/profile-overhead/README.md');
 
 const tiers = {
   'JS emit': 'Types erased and JavaScript text written: no IR, code generation or linking',
@@ -657,8 +663,328 @@ const initialHttpBars = (httpTables[0]?.rows ?? []).filter((row) => !httpMetaOf(
 const initialHttpMax = Math.max(...initialHttpBars.map((row) => httpRate(row) ?? 0));
 const initialHttpBase = initialHttpBars.find((row) => row.entry === 'haxeon-aot')?.rps;
 
+// ---------- Debugger speed and profiler overhead ----------
+type DebugMetric =
+  | 'cold_stop_ms'
+  | 'step_over_ms'
+  | 'step_over_p95_ms'
+  | 'inspect_ms'
+  | 'inspect_p95_ms'
+  | 'bp_hit_ms'
+  | 'bp_hit_p95_ms'
+  | 'peak_rss_mib';
+type DebugRow = Record<DebugMetric, number | null> & {
+  entry: string;
+  missing: Partial<Record<DebugMetric, string>>;
+  notes: string;
+  live_launch_ms?: number;
+};
+interface ToolRun {
+  label: string;
+  note: string | null;
+  url: string | null;
+  date: string;
+  machine: { cpu: string; cores: number; mem_gib: number; kernel: string };
+  load: (number | null)[];
+  versions: Record<string, string>;
+}
+interface DebugRun extends ToolRun {
+  runs: number;
+  steps: number;
+  bp_hits: number;
+  rows: DebugRow[];
+  failed: { entry: string; reason: string }[];
+  skipped: { entry: string; reason: string }[];
+}
+const debug = debugData as unknown as DebugRun;
+
+interface DebugTorture extends ToolRun {
+  rows: {
+    entry: string;
+    scenarios: Record<string, { status: string; reason?: string; notes?: string[] }>;
+    passed: number;
+    total: number;
+    sent_requests: number;
+    received_responses: number;
+    hanging_ids: number;
+  }[];
+  skipped: { entry: string; reason: string }[];
+}
+// A glob, as the torture scorecard is a separate run that may not have been published.
+const debugTorture = Object.values(
+  import.meta.glob<{ default: unknown }>('../data/debug-torture.json', { eager: true }),
+)[0]?.default as DebugTorture | undefined;
+const debugScenarios = [
+  { id: 's1', label: 'S1 Bursts', what: 'Bursts of inspection requests sent without waiting for the answers.' },
+  { id: 's2', label: 'S2 Bad input', what: 'Invalid expressions, ids and breakpoints, then an unknown command.' },
+  { id: 's3', label: 'S3 Editor gone', what: 'The adapter’s input closes at a stop.' },
+  { id: 's4', label: 'S4 Killed', what: 'The debuggee gets SIGKILL at a stop.' },
+  { id: 's5', label: 'S5 Disconnect', what: 'The editor disconnects at a stop.' },
+];
+
+const debugMeta: Record<string, { short: string; badge: string }> = {
+  haxeon: { short: 'Haxeon', badge: 'HL JIT' },
+  'haxeon-aot-gdb': { short: 'Haxeon', badge: 'AOT · gdb' },
+  'haxeon-aot-lldb': { short: 'Haxeon', badge: 'AOT · lldb' },
+  'c-gdb': { short: 'C', badge: 'gdb' },
+  'c-lldb': { short: 'C', badge: 'lldb' },
+  'rust-gdb': { short: 'Rust', badge: 'gdb' },
+  'rust-lldb': { short: 'Rust', badge: 'lldb' },
+  'zig-gdb': { short: 'Zig', badge: 'gdb' },
+  go: { short: 'Go', badge: 'Delve' },
+  python: { short: 'Python', badge: 'debugpy' },
+  csharp: { short: 'C#', badge: 'netcoredbg' },
+};
+const debugMetaOf = (entry: string) => debugMeta[entry] ?? { short: entry, badge: '' };
+
+type ProfileMode = 'cpu' | 'cpu_alloc';
+interface ProfileRow {
+  target: string;
+  mode: ProfileMode;
+  kind: string;
+  baseline_ms: number;
+  profiled_ms: number;
+  overhead_pct: number;
+  baseline_work_ms: number;
+  profiled_work_ms: number;
+  work_overhead_pct: number;
+  baseline_rss_mib: number;
+  profiled_rss_mib: number;
+  rss_overhead_mib: number;
+  recorder_rss_mib: number | null;
+}
+interface ProfileRun extends ToolRun {
+  settings: { runs: number; rate_hz: number };
+  workload: { checksum: number };
+  profilers: Record<string, { kind: string; flags: Partial<Record<ProfileMode, string>> }>;
+  targets: string[];
+  rows: ProfileRow[];
+  unsupported: { target: string; mode: ProfileMode; reason: string }[];
+  failed: { target: string; mode: ProfileMode; reason: string }[];
+  skipped: { target: string; reason: string }[];
+}
+const profile = profileData as unknown as ProfileRun;
+
+const profileMeta: Record<string, { short: string; badge: string }> = {
+  'haxeon-hl': { short: 'Haxeon', badge: 'HL JIT' },
+  'haxeon-aot': { short: 'Haxeon', badge: 'AOT · perf' },
+  node: { short: 'Node.js', badge: '--cpu-prof' },
+  go: { short: 'Go', badge: 'pprof' },
+  python: { short: 'Python', badge: 'cProfile' },
+  rust: { short: 'Rust', badge: 'perf' },
+  csharp: { short: 'C#', badge: 'dotnet-trace' },
+};
+const profileMetaOf = (target: string) => profileMeta[target] ?? { short: target, badge: '' };
+const profileRow = (target: string, mode: ProfileMode) =>
+  profile.rows.find((row) => row.target === target && row.mode === mode);
+const percent = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}%`;
+
+// One chart of the two sections: every bar's text is made here, so the script only sorts out the widths.
+interface ToolBar {
+  short: string;
+  badge: string;
+  isHaxeon: boolean;
+  val: number;
+  text: string;
+  note: string;
+}
+interface ToolMetric {
+  id: string;
+  label: string;
+  title: string;
+  scale: 'log' | 'linear';
+  bars: ToolBar[];
+  missing: string;
+}
+
+const debugChartMetrics: { id: DebugMetric; label: string; title: string; scale: 'log' | 'linear' }[] = [
+  {
+    id: 'cold_stop_ms',
+    label: 'Cold stop (ms)',
+    title: 'Adapter start to the first stop, lower is faster',
+    scale: 'log',
+  },
+  { id: 'step_over_ms', label: 'Step over p50 (ms)', title: 'Median step over, lower is faster', scale: 'log' },
+  {
+    id: 'inspect_ms',
+    label: 'Inspect p50 (ms)',
+    title: 'Median stack, scopes, variables and evaluate at a stop, lower is faster',
+    scale: 'log',
+  },
+  {
+    id: 'bp_hit_ms',
+    label: 'Breakpoint hit p50 (ms)',
+    title: 'Median continue to the next breakpoint hit, lower is faster',
+    scale: 'log',
+  },
+  {
+    id: 'peak_rss_mib',
+    label: 'Peak RSS (MiB)',
+    title: 'Adapter, debugger and debuggee together, lower is leaner',
+    scale: 'linear',
+  },
+];
+const debugCharts: ToolMetric[] = debugChartMetrics.map((metric) => {
+  const memory = metric.id === 'peak_rss_mib';
+  const format = memory ? mebibytes : milliseconds;
+  const own = debug.rows.find((row) => row.entry === 'haxeon');
+  // Like for like: the other debuggers launch their program, so a cold stop is compared with Haxeon's launch.
+  const base = metric.id === 'cold_stop_ms' ? (own?.live_launch_ms ?? own?.[metric.id]) : own?.[metric.id];
+  const bar = (entry: string, val: number, badge = debugMetaOf(entry).badge): ToolBar => ({
+    short: debugMetaOf(entry).short,
+    badge,
+    isHaxeon: isHaxeon(entry),
+    val,
+    text: format(val),
+    note: !base ? '' : entry === 'haxeon' && val === base ? 'baseline' : ratioText(val / base),
+  });
+  const bars = debug.rows.flatMap((row) => {
+    const value = row[metric.id];
+    if (value == null) return [];
+    const main = bar(row.entry, value);
+    // Haxeon's cold stop attaches to a started program, so its launch is charted beside it.
+    return metric.id === 'cold_stop_ms' && row.live_launch_ms != null
+      ? [
+          { ...main, badge: `${main.badge} · attach` },
+          bar(row.entry, row.live_launch_ms, `${main.badge} · launch`),
+        ]
+      : [main];
+  });
+  const missing = [
+    ...debug.failed,
+    ...debug.skipped,
+    ...debug.rows.flatMap((row) => {
+      const reason = row.missing[metric.id];
+      return reason ? [{ entry: row.entry, reason }] : [];
+    }),
+  ].map(({ entry, reason }) => `${debugMetaOf(entry).short} (${debugMetaOf(entry).badge}): ${reason}`);
+  return { ...metric, bars: bars.sort((a, b) => a.val - b.val), missing: missing.join('; ') };
+});
+
+const profileChartMetrics: {
+  id: string;
+  label: string;
+  title: string;
+  scale: 'log' | 'linear';
+  mode: ProfileMode;
+  value: 'overhead_pct' | 'work_overhead_pct' | 'rss_overhead_mib';
+}[] = [
+  {
+    id: 'cpu',
+    label: 'CPU profiling overhead (%)',
+    title: 'Slowdown of the whole run with CPU profiling, lower is cheaper',
+    scale: 'log',
+    mode: 'cpu',
+    value: 'overhead_pct',
+  },
+  {
+    id: 'cpu_alloc',
+    label: 'CPU + allocation overhead (%)',
+    title: 'Slowdown of the whole run with CPU and allocation profiling, lower is cheaper',
+    scale: 'log',
+    mode: 'cpu_alloc',
+    value: 'overhead_pct',
+  },
+  {
+    id: 'work',
+    label: 'Workload-only CPU+alloc (%)',
+    title: 'Slowdown inside the workload with CPU and allocation profiling, without startup and writing out',
+    scale: 'log',
+    mode: 'cpu_alloc',
+    value: 'work_overhead_pct',
+  },
+  {
+    id: 'rss',
+    label: 'Added RSS (MiB)',
+    title: 'Peak memory CPU profiling adds to the program (a separate recorder process is not counted)',
+    scale: 'linear',
+    mode: 'cpu',
+    value: 'rss_overhead_mib',
+  },
+];
+const profileCharts: ToolMetric[] = profileChartMetrics.map(({ mode, value, ...metric }) => {
+  const bars = profile.rows
+    .filter((row) => row.mode === mode)
+    .map((row) => {
+      const memory = value === 'rss_overhead_mib';
+      const [off, on, unit] = memory
+        ? [row.baseline_rss_mib, row.profiled_rss_mib, 'MiB']
+        : value === 'work_overhead_pct'
+          ? [row.baseline_work_ms, row.profiled_work_ms, 'ms']
+          : [row.baseline_ms, row.profiled_ms, 'ms'];
+      const digits = (x: number) => (memory ? x.toFixed(1) : thousands(Math.round(x)));
+      return {
+        ...profileMetaOf(row.target),
+        isHaxeon: isHaxeon(row.target),
+        val: row[value],
+        text: memory ? `${row[value].toFixed(1)} MiB` : percent(row[value]),
+        note: `${digits(off)} → ${digits(on)} ${unit}`,
+      };
+    })
+    .sort((a, b) => a.val - b.val);
+  const missing = [...profile.unsupported, ...profile.failed]
+    .filter((row) => row.mode === mode)
+    .map((row) => `${profileMetaOf(row.target).short} (${profileMetaOf(row.target).badge}): ${row.reason}`)
+    .concat(profile.skipped.map((row) => `${profileMetaOf(row.target).short}: ${row.reason}`));
+  return { ...metric, bars, missing: missing.join('; ') };
+});
+// The widths of one chart's bars.
+const toolWidths = (chart: ToolMetric) => {
+  const values = chart.bars.map((bar) => bar.val);
+  const [min, max] = [Math.min(...values), Math.max(...values)];
+  return values.map((value) => (chart.scale === 'log' ? logPct(value, min, max) : linPct(value, max)));
+};
+
+const debugColumns: { metric: DebugMetric; label: string }[] = [
+  { metric: 'cold_stop_ms', label: 'Cold stop' },
+  { metric: 'step_over_ms', label: 'Step p50' },
+  { metric: 'step_over_p95_ms', label: 'Step p95' },
+  { metric: 'inspect_ms', label: 'Inspect p50' },
+  { metric: 'inspect_p95_ms', label: 'Inspect p95' },
+  { metric: 'bp_hit_ms', label: 'BP hit p50' },
+  { metric: 'bp_hit_p95_ms', label: 'BP hit p95' },
+  { metric: 'peak_rss_mib', label: 'Peak MiB' },
+];
+// The best cold stop is among launches, so Haxeon counts with its launch rather than its attach.
+const debugComparable = (row: DebugRow, metric: DebugMetric) =>
+  metric === 'cold_stop_ms' ? (row.live_launch_ms ?? row[metric]) : row[metric];
+const debugBest = Object.fromEntries(
+  debugColumns.map(({ metric }) => [
+    metric,
+    Math.min(...debug.rows.map((row) => debugComparable(row, metric) ?? Infinity)),
+  ]),
+);
+const debugHaxeon = debug.rows.find((row) => row.entry === 'haxeon');
+
+if (debugHaxeon?.step_over_ms != null) {
+  const other = (entry: string) => debug.rows.find((row) => row.entry === entry)?.step_over_ms ?? undefined;
+  highlights.push({
+    label: 'Debugger step over',
+    value: milliseconds(debugHaxeon.step_over_ms),
+    badge: [
+      formatFaster(other('c-gdb'), debugHaxeon.step_over_ms, 'C (gdb)'),
+      formatFaster(other('go'), debugHaxeon.step_over_ms, 'Go (Delve)'),
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    detail: 'Median over DAP, Haxeon on the VM',
+    href: '#debug-speed',
+  });
+}
+const profileHaxeon = profileRow('haxeon-hl', 'cpu');
+if (profileHaxeon) {
+  highlights.push({
+    label: 'CPU profiling overhead',
+    value: percent(profileHaxeon.overhead_pct),
+    badge: `${percent(profileHaxeon.work_overhead_pct)} inside the workload`,
+    detail: `Haxeon on the VM, sampling at ${thousands(profile.settings.rate_hz)} Hz`,
+    href: '#profile-overhead',
+  });
+}
+
 const clientPayload = {
   tiers,
+  tools: { debug: debugCharts, profile: profileCharts },
   http: {
     defaultWorkload: defaultHttpWorkload,
     titles: httpTitles,
@@ -831,6 +1157,8 @@ const sections = [
   ['compile-speed', 'Compile speed'],
   ...(lsp.rows.length > 0 ? [['lsp-speed', 'Editor / LSP']] : []),
   ...(torture.rows.length > 0 ? [['lsp-torture', 'LSP torture']] : []),
+  ...(debug.rows.length > 0 ? [['debug-speed', 'Debugger speed']] : []),
+  ...(profile.rows.length > 0 ? [['profile-overhead', 'Profiler overhead']] : []),
   ['runtime-speed', 'Runtime speed'],
   ['startup-size', 'Startup & size'],
   ...(http.rows.length > 0 ? [['http-server', 'HTTP server']] : []),
@@ -887,6 +1215,54 @@ const runs = [
         },
       ]
     : []),
+  ...(debug.rows.length > 0
+    ? [
+        {
+          id: 'debug-run',
+          heading: 'Debugger speed run',
+          data: debug,
+          machine: `${debug.machine.cpu}, ${debug.machine.cores} cores, ${debug.machine.mem_gib} GiB, Linux ${debug.machine.kernel}`,
+          samples: `Medians of ${debug.runs} sessions, each with ${debug.steps} steps and ${debug.bp_hits} breakpoint hits`,
+          revisions: [] as string[][],
+          versions: Object.entries(debug.versions).map(([entry, version]) => [
+            `${debugMetaOf(entry).short} (${debugMetaOf(entry).badge})`,
+            version,
+          ]),
+        },
+      ]
+    : []),
+  ...(debugTorture
+    ? [
+        {
+          id: 'debug-torture-run',
+          heading: 'Debugger torture run',
+          data: debugTorture,
+          machine: `${debugTorture.machine.cpu}, ${debugTorture.machine.cores} cores, ${debugTorture.machine.mem_gib} GiB, Linux ${debugTorture.machine.kernel}`,
+          samples: 'One run of each scenario, each in a new session',
+          revisions: [] as string[][],
+          versions: Object.entries(debugTorture.versions).map(([entry, version]) => [
+            `${debugMetaOf(entry).short} (${debugMetaOf(entry).badge})`,
+            version,
+          ]),
+        },
+      ]
+    : []),
+  ...(profile.rows.length > 0
+    ? [
+        {
+          id: 'profile-run',
+          heading: 'Profiler overhead run',
+          data: profile,
+          machine: `${profile.machine.cpu}, ${profile.machine.cores} cores, ${profile.machine.mem_gib} GiB, Linux ${profile.machine.kernel}`,
+          samples: `Medians of ${profile.settings.runs} runs of each target and mode, after one discarded round`,
+          revisions: [] as string[][],
+          versions: Object.entries(profile.versions).map(([entry, version]) => [
+            `${profileMetaOf(entry).short} (${profileMetaOf(entry).badge})`,
+            version,
+          ]),
+        },
+      ]
+    : []),
   ...(http.rows.length > 0
     ? [
         {
@@ -922,7 +1298,8 @@ const strippedNote =
       <div class="intro">
         <h1 id="_top" tabindex="-1">Benchmarks</h1>
         <p class="lede">
-          How fast Haxeon compiles, runs and starts next to other languages, and how much memory and disk it takes.
+          How fast Haxeon compiles, runs and starts next to other languages, how its editor, debugger and profiler keep
+          up, and how much memory and disk it takes.
         </p>
         <nav aria-label="On this page">
           <ul class="chips">
@@ -944,8 +1321,8 @@ const strippedNote =
       <div class="prose">
         <h2 id="overview">Overview</h2>
         <p>
-          Headline figures from the automated CI runs below (dated <strong>{runtime.date}</strong>). By default, every
-          chart and table shows <strong>one headline entry per language</strong>; switch to <em>All modes</em> anywhere
+          Headline figures from the automated CI runs below, each dated under <a href="#methodology">Methodology</a>. By
+          default, every compile, runtime and HTTP chart and table shows <strong>one headline entry per language</strong>; switch to <em>All modes</em> anywhere
           to inspect server, live-patch, dev JIT, or check-only variants.
         </p>
       </div>
@@ -1766,6 +2143,459 @@ const strippedNote =
     )
   }
 
+  {
+    debug.rows.length > 0 && (
+      <section>
+        <div class="wrap">
+          <div class="prose">
+            <h2 id="debug-speed">Debugger speed</h2>
+            <p>
+              How long an editor waits for each language’s debugger over the Debug Adapter Protocol. One client drives
+              every adapter through the same program, breakpoints and requests, and a number is published only when the
+              answers behind it were right.
+            </p>
+            <p>
+              Haxeon’s <strong>cold stop</strong> is not the same operation as the others’: it{' '}
+              <em>attaches</em> to a program the harness has already built and started held for the debugger
+              {debugHaxeon?.live_launch_ms != null && debugHaxeon.cold_stop_ms != null && (
+                <>
+                  {' '}
+                  (<strong>{milliseconds(debugHaxeon.cold_stop_ms)}</strong>). Through <code>launch</code>, which checks
+                  the build first, it takes <strong>{milliseconds(debugHaxeon.live_launch_ms)}</strong>
+                </>
+              )}
+              . The chart shows both.
+            </p>
+            {debug.note && <p class="note">{debug.note}</p>}
+          </div>
+
+          <div class="chart-card" data-tool-chart="debug">
+            <div class="toolbar">
+              <div class="seg-group" role="group" aria-label="Debugger metric">
+                {debugCharts.map(({ id, label }, idx) => (
+                  <button
+                    type="button"
+                    class:list={['seg', { 'is-active': idx === 0 }]}
+                    aria-pressed={idx === 0 ? 'true' : 'false'}
+                    data-tool-metric={id}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div class="seg-group" role="group" aria-label="Debugger bar scale">
+                {(['log', 'linear'] as const).map((scale) => (
+                  <button
+                    type="button"
+                    class:list={['seg', { 'is-active': scale === debugCharts[0].scale }]}
+                    aria-pressed={scale === debugCharts[0].scale ? 'true' : 'false'}
+                    data-tool-scale={scale}
+                  >
+                    {scale === 'log' ? 'Log' : 'Linear'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div class="chart-meta">
+              <span data-tool-title>
+                {debugCharts[0].title} ({debugCharts[0].scale} scale)
+              </span>
+              <span class="legend">
+                <i class="swatch own" /> Haxeon
+                <i class="swatch best" /> Best
+              </span>
+            </div>
+
+            <div id="debug-bars" class="bar-chart">
+              {toolWidths(debugCharts[0]).map((width, idx) => {
+                const row = debugCharts[0].bars[idx];
+                return (
+                  <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
+                    <div class="bar-label">
+                      <span class="bar-name">{row.short}</span>
+                      <span class="mode-pill">{row.badge}</span>
+                    </div>
+                    <div class="bar-track">
+                      <div class="bar-fill" style={`width: ${width.toFixed(1)}%`} />
+                    </div>
+                    <div class="bar-val">
+                      <strong>{row.text}</strong>
+                      <small>{row.note}</small>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p class="chart-callout" data-tool-missing hidden={!debugCharts[0].missing}>
+              {debugCharts[0].missing && `Not shown: ${debugCharts[0].missing}.`}
+            </p>
+          </div>
+
+          <div class="tables-header">
+            <div class="prose">
+              <h3 id="debug-data">Every debugger (full data)</h3>
+              <p>Times in milliseconds. Click any numeric column header to sort.</p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table sortable lsp-table" aria-label="Debugger speed">
+              <thead>
+                <tr>
+                  <th scope="col">Debugger</th>
+                  {debugColumns.map(({ label }) => (
+                    <th scope="col" class="num" data-sort="num">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {debug.rows.map((row) => (
+                  <tr class:list={{ own: isHaxeon(row.entry) }}>
+                    <th scope="row" title={row.notes}>
+                      <span class="row-title">{debugMetaOf(row.entry).short}</span>
+                      <span class="mode-pill">{debugMetaOf(row.entry).badge}</span>
+                    </th>
+                    {debugColumns.map(({ metric }) => {
+                      const value = row[metric];
+                      return value == null ? (
+                        <td class="num failed" data-val={1e12} title={row.missing[metric]}>
+                          failed
+                        </td>
+                      ) : (
+                        <td class:list={['num', { best: debugComparable(row, metric) === debugBest[metric] }]} data-val={value}>
+                          {metric === 'peak_rss_mib' ? value.toFixed(1) : value < 10 ? value.toFixed(2) : value.toFixed(1)}
+                          {metric === 'cold_stop_ms' && row.live_launch_ms != null && (
+                            <small>launch {row.live_launch_ms.toFixed(1)}</small>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                {debug.failed.map((row) => (
+                  <tr>
+                    <th scope="row">
+                      <span class="row-title">{debugMetaOf(row.entry).short}</span>
+                      <span class="mode-pill">{debugMetaOf(row.entry).badge}</span>
+                    </th>
+                    <td colspan={debugColumns.length} class="failed">
+                      Failed: {row.reason}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {debugTorture && (
+            <>
+              <div class="tables-header">
+                <div class="prose">
+                  <h3 id="debug-torture">When things go wrong</h3>
+                  <p>
+                    Each scenario is a new session, and fails on a request left unanswered or answered twice, a process
+                    left behind, or an adapter that does not end.
+                  </p>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table lsp-table torture-table" aria-label="Debugger torture scenarios">
+                  <thead>
+                    <tr>
+                      <th scope="col">Debugger</th>
+                      <th scope="col" class="num">Score</th>
+                      {debugScenarios.map(({ label, what }) => (
+                        <th scope="col" class="num" title={what}>
+                          {label}
+                        </th>
+                      ))}
+                      <th scope="col" class="num">Responses</th>
+                      <th scope="col" class="num">Hangs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {debugTorture.rows.map((row) => (
+                      <tr class:list={{ own: isHaxeon(row.entry) }}>
+                        <th scope="row">
+                          <span class="row-title">{debugMetaOf(row.entry).short}</span>
+                          <span class="mode-pill">{debugMetaOf(row.entry).badge}</span>
+                        </th>
+                        <td class:list={['num', { best: row.passed === row.total }]}>
+                          {row.passed}/{row.total}
+                        </td>
+                        {debugScenarios.map(({ id }) => {
+                          const result = row.scenarios[id];
+                          return (
+                            <td class:list={['num', `verdict-${result?.status}`]} title={result?.reason}>
+                              {result?.status ?? 'not run'}
+                            </td>
+                          );
+                        })}
+                        <td class="num">
+                          {thousands(row.received_responses)}/{thousands(row.sent_requests)}
+                        </td>
+                        <td class="num">{row.hanging_ids}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          <details class="disclosure" id="debug-method">
+            <summary>Method and adapters</summary>
+            <div class="disclosure-body">
+              <p class="disclosure-note">
+                {debug.label}, {debug.machine.cpu}, {debug.date}
+                {debug.url && (
+                  <>
+                    , <a href={debug.url}>CI run {debug.url.split('/').pop()}</a>
+                  </>
+                )}
+                . Adapter and debuggee share one CPU and the client has another. Inspect times cover what each debugger
+                shows, which is not the same amount of data: the AOT builds’ debuggers see C. Differences under a
+                millisecond are near the cost of the pipe and of the Python client. The{' '}
+                <a href={debugReadme}>debugger README</a> has the exact checks.
+              </p>
+              <dl class="facts">
+                {[...debug.rows.map((row) => row.entry), ...debug.failed.map((row) => row.entry)].map((entry) => (
+                  <>
+                    <dt>
+                      {debugMetaOf(entry).short} ({debugMetaOf(entry).badge})
+                    </dt>
+                    <dd>
+                      {debug.versions[entry]}. {debug.rows.find((row) => row.entry === entry)?.notes.replaceAll('`', '')}
+                    </dd>
+                  </>
+                ))}
+                {debugTorture?.rows.flatMap((row) =>
+                  debugScenarios.map(({ id, label }) => {
+                    const reason = row.scenarios[id]?.reason;
+                    return (
+                      reason && (
+                        <>
+                          <dt>
+                            {debugMetaOf(row.entry).short} ({debugMetaOf(row.entry).badge}), {label}
+                          </dt>
+                          <dd>{reason}</dd>
+                        </>
+                      )
+                    );
+                  }),
+                )}
+              </dl>
+            </div>
+          </details>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    profile.rows.length > 0 && (
+      <section>
+        <div class="wrap">
+          <div class="prose">
+            <h2 id="profile-overhead">Profiler overhead</h2>
+            <p>
+              What turning a runtime’s profiler on costs, on the same allocation-heavy workload in every language. Each
+              target is compared with itself, profiler off and on, and the profiled runs must leave a capture that holds
+              what was asked for. The profilers <strong>do not record the same thing</strong>, so read an overhead with
+              what it bought.
+            </p>
+            <p>
+              Haxeon’s AOT executables have no profiler of their own: like Rust’s, they are sampled from outside with{' '}
+              <code>perf</code>, which records no allocations. Python’s <code>cProfile</code> and{' '}
+              <code>tracemalloc</code> hook every call and allocation instead of sampling.
+            </p>
+            {profile.note && <p class="note">{profile.note}</p>}
+          </div>
+
+          <div class="chart-card" data-tool-chart="profile">
+            <div class="toolbar">
+              <div class="seg-group" role="group" aria-label="Profiler metric">
+                {profileCharts.map(({ id, label }, idx) => (
+                  <button
+                    type="button"
+                    class:list={['seg', { 'is-active': idx === 0 }]}
+                    aria-pressed={idx === 0 ? 'true' : 'false'}
+                    data-tool-metric={id}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div class="seg-group" role="group" aria-label="Profiler bar scale">
+                {(['log', 'linear'] as const).map((scale) => (
+                  <button
+                    type="button"
+                    class:list={['seg', { 'is-active': scale === profileCharts[0].scale }]}
+                    aria-pressed={scale === profileCharts[0].scale ? 'true' : 'false'}
+                    data-tool-scale={scale}
+                  >
+                    {scale === 'log' ? 'Log' : 'Linear'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div class="chart-meta">
+              <span data-tool-title>
+                {profileCharts[0].title} ({profileCharts[0].scale} scale)
+              </span>
+              <span class="legend">
+                <i class="swatch own" /> Haxeon
+                <i class="swatch best" /> Best
+              </span>
+            </div>
+
+            <div id="profile-bars" class="bar-chart">
+              {toolWidths(profileCharts[0]).map((width, idx) => {
+                const row = profileCharts[0].bars[idx];
+                return (
+                  <div class:list={['bar-row', { 'is-own': row.isHaxeon, 'is-best': idx === 0 }]}>
+                    <div class="bar-label">
+                      <span class="bar-name">{row.short}</span>
+                      <span class="mode-pill">{row.badge}</span>
+                    </div>
+                    <div class="bar-track">
+                      <div class="bar-fill" style={`width: ${width.toFixed(1)}%`} />
+                    </div>
+                    <div class="bar-val">
+                      <strong>{row.text}</strong>
+                      <small>{row.note}</small>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p class="chart-callout" data-tool-missing hidden={!profileCharts[0].missing}>
+              {profileCharts[0].missing && `Not shown: ${profileCharts[0].missing}.`}
+            </p>
+          </div>
+
+          <div class="tables-header">
+            <div class="prose">
+              <h3 id="profile-data">Every target (full data)</h3>
+              <p>
+                <em>Off</em> and <em>on</em> are whole runs, from starting the processes until the capture is written.{' '}
+                <em>Work</em> is the slowdown inside the workload alone. Click any numeric column header to sort.
+              </p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table sortable lsp-table" aria-label="Profiler overhead">
+              <thead>
+                <tr>
+                  <th scope="col">Target</th>
+                  {[
+                    'Off ms',
+                    'CPU ms',
+                    'CPU %',
+                    'CPU work %',
+                    'CPU+alloc ms',
+                    'CPU+alloc %',
+                    'CPU+alloc work %',
+                    'CPU +MiB',
+                    'CPU+alloc +MiB',
+                    'Recorder MiB',
+                  ].map((label) => (
+                    <th scope="col" class="num" data-sort="num">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {profile.targets.map((target) => {
+                  const cpu = profileRow(target, 'cpu');
+                  const alloc = profileRow(target, 'cpu_alloc');
+                  const recorder = alloc?.recorder_rss_mib ?? cpu?.recorder_rss_mib;
+                  const why = (mode: ProfileMode) =>
+                    [...profile.unsupported, ...profile.failed].find((row) => row.target === target && row.mode === mode)
+                      ?.reason;
+                  const cells = [
+                    [cpu?.baseline_ms ?? alloc?.baseline_ms, milliseconds, 'cpu'] as const,
+                    [cpu?.profiled_ms, milliseconds, 'cpu'] as const,
+                    [cpu?.overhead_pct, percent, 'cpu'] as const,
+                    [cpu?.work_overhead_pct, percent, 'cpu'] as const,
+                    [alloc?.profiled_ms, milliseconds, 'cpu_alloc'] as const,
+                    [alloc?.overhead_pct, percent, 'cpu_alloc'] as const,
+                    [alloc?.work_overhead_pct, percent, 'cpu_alloc'] as const,
+                    [cpu?.rss_overhead_mib, mebibytes, 'cpu'] as const,
+                    [alloc?.rss_overhead_mib, mebibytes, 'cpu_alloc'] as const,
+                  ];
+                  return (
+                    <tr class:list={{ own: isHaxeon(target) }}>
+                      <th scope="row">
+                        <span class="row-title">{profileMetaOf(target).short}</span>
+                        <span class="mode-pill">{profileMetaOf(target).badge}</span>
+                      </th>
+                      {cells.map(([value, format, mode]) =>
+                        value == null ? (
+                          <td class="num failed" data-val={1e12} title={why(mode)}>
+                            n/a
+                          </td>
+                        ) : (
+                          <td class="num" data-val={value}>
+                            {format(value)}
+                          </td>
+                        ),
+                      )}
+                      <td class="num" data-val={recorder ?? 1e12}>
+                        {recorder == null ? '–' : mebibytes(recorder)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <details class="disclosure" id="profile-method">
+            <summary>Method and profiler flags</summary>
+            <div class="disclosure-body">
+              <p class="disclosure-note">
+                {profile.label}, {profile.machine.cpu}, {profile.date}
+                {profile.url && (
+                  <>
+                    , <a href={profile.url}>CI run {profile.url.split('/').pop()}</a>
+                  </>
+                )}
+                . Every run, profiled or not, must print the checksum <code>{profile.workload.checksum}</code>. Sampling
+                profilers sample at {thousands(profile.settings.rate_hz)} Hz (<code>perf</code> at 999 Hz) where the rate
+                can be set. Runs are short, so startup and writing the capture weigh on the whole-run figures, and a few
+                percent either way is noise. Added memory is the program’s own; <em>Recorder</em> is the peak of a profiler
+                that runs as a separate process, and <code>perf</code>’s is not measured. The{' '}
+                <a href={profileReadme}>profiler overhead README</a> has the details.
+              </p>
+              <dl class="facts">
+                {profile.targets.map((target) => (
+                  <>
+                    <dt>
+                      {profileMetaOf(target).short} ({profileMetaOf(target).badge})
+                    </dt>
+                    <dd>
+                      {profile.profilers[target].kind}. CPU: <code>{profile.profilers[target].flags.cpu}</code>
+                      {profile.profilers[target].flags.cpu_alloc && (
+                        <>
+                          ; CPU+alloc: <code>{profile.profilers[target].flags.cpu_alloc}</code>
+                        </>
+                      )}
+                    </dd>
+                  </>
+                ))}
+              </dl>
+            </div>
+          </details>
+        </div>
+      </section>
+    )
+  }
+
   <section>
     <div class="wrap">
       <div class="prose">
@@ -2357,7 +3187,8 @@ const strippedNote =
         <p>
           Each harness lives in the repository with exact commands, verification rules, and how to reproduce it locally:{' '}
           <a href={compileReadme}>compile speed README</a>, <a href={runtimeReadme}>runtime speed README</a>,{' '}
-          <a href={lspReadme}>editor / LSP README</a> and <a href={httpReadme}>HTTP server README</a>. Because the runs execute on separate machines, compare figures
+          <a href={lspReadme}>editor / LSP README</a>, <a href={debugReadme}>debugger README</a>,{' '}
+          <a href={profileReadme}>profiler overhead README</a> and <a href={httpReadme}>HTTP server README</a>. Because the runs execute on separate machines, compare figures
           within each section rather than across sections.
         </p>
       </div>
@@ -3228,6 +4059,55 @@ const strippedNote =
       });
     });
 
+    // ---------------- Debugger speed and profiler overhead charts ----------------
+    document.querySelectorAll<HTMLElement>('[data-tool-chart]').forEach((card) => {
+      const id = card.dataset.toolChart ?? '';
+      const charts = data.tools[id];
+      const bars = card.querySelector<HTMLElement>(`#${id}-bars`);
+      const title = card.querySelector<HTMLElement>('[data-tool-title]');
+      const missing = card.querySelector<HTMLElement>('[data-tool-missing]');
+      const metrics = card.querySelectorAll<HTMLButtonElement>('[data-tool-metric]');
+      const scales = card.querySelectorAll<HTMLButtonElement>('[data-tool-scale]');
+      let chart = charts[0];
+      let scale: string = chart.scale;
+      const render = () => {
+        if (!bars) return;
+        const values = chart.bars.map((row: any) => row.val);
+        const minVal = Math.min(...values);
+        const maxVal = Math.max(...values);
+        metrics.forEach((b) => press(b, b.dataset.toolMetric === chart.id));
+        scales.forEach((b) => press(b, b.dataset.toolScale === scale));
+        if (title) title.textContent = `${chart.title} (${scale} scale)`;
+        if (missing) {
+          missing.hidden = !chart.missing;
+          missing.textContent = chart.missing ? `Not shown: ${chart.missing}.` : '';
+        }
+        bars.innerHTML = chart.bars
+          .map((row: any, idx: number) => {
+            const pct = scale === 'log' ? logPct(row.val, minVal, maxVal) : linPct(row.val, maxVal);
+            return `<div class="bar-row${row.isHaxeon ? ' is-own' : ''}${idx === 0 ? ' is-best' : ''}">
+              <div class="bar-label"><span class="bar-name">${esc(row.short)}</span><span class="mode-pill">${esc(row.badge)}</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+              <div class="bar-val"><strong>${esc(row.text)}</strong><small>${esc(row.note)}</small></div>
+            </div>`;
+          })
+          .join('');
+      };
+      metrics.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          chart = charts.find((c: any) => c.id === btn.dataset.toolMetric) ?? chart;
+          scale = chart.scale;
+          render();
+        });
+      });
+      scales.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          scale = btn.dataset.toolScale ?? scale;
+          render();
+        });
+      });
+    });
+
     // ---------------- 7. Click-to-Sort Tables ----------------
     document.querySelectorAll<HTMLTableElement>('table.sortable').forEach((table) => {
       const headers = table.querySelectorAll<HTMLTableCellElement>('thead th[data-sort]');
@@ -3763,7 +4643,9 @@ const strippedNote =
   #compile-bars :global(.bar-row),
   #lsp-bars :global(.bar-row),
   #rt-bars :global(.bar-row),
-  #http-bars :global(.bar-row) {
+  #http-bars :global(.bar-row),
+  #debug-bars :global(.bar-row),
+  #profile-bars :global(.bar-row) {
     grid-template-columns: minmax(7.5rem, 16rem) minmax(0, 1fr) minmax(5.5rem, 7.2rem);
   }
   .row-title {
@@ -3963,20 +4845,26 @@ const strippedNote =
     /* Too narrow for a name and its badges side by side. */
     #compile-bars :global(.bar-label),
     #rt-bars :global(.bar-label),
-    #http-bars :global(.bar-label) {
+    #http-bars :global(.bar-label),
+  #debug-bars :global(.bar-label),
+  #profile-bars :global(.bar-label) {
       flex-wrap: wrap;
       row-gap: 2px;
     }
     #compile-bars :global(.bar-row),
     #lsp-bars :global(.bar-row),
     #rt-bars :global(.bar-row),
-    #http-bars :global(.bar-row) {
+    #http-bars :global(.bar-row),
+  #debug-bars :global(.bar-row),
+  #profile-bars :global(.bar-row) {
       grid-template-columns: minmax(5.5rem, 8.5rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem);
     }
     #compile-bars :global(.bar-name),
     #lsp-bars :global(.bar-name),
     #rt-bars :global(.bar-name),
-    #http-bars :global(.bar-name) {
+    #http-bars :global(.bar-name),
+  #debug-bars :global(.bar-name),
+  #profile-bars :global(.bar-name) {
       white-space: normal;
     }
     .bar-chart :global(.bar-row) {

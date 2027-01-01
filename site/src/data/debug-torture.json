@@ -1,0 +1,439 @@
+{
+  "label": "GitHub-hosted runner (ubuntu-24.04)",
+  "note": null,
+  "url": "https://github.com/tritao/haxeon/actions/runs/53183572355",
+  "date": "2027-01-01",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) 6973P-C",
+    "cores": 4,
+    "mem_gib": 15.6,
+    "kernel": "7.0.0-1020-azure"
+  },
+  "load": [
+    4.517578125,
+    1.72021484375
+  ],
+  "versions": {
+    "haxeon": "haxeon 8e5b173",
+    "haxeon-aot-gdb": "haxeon 8e5b173; GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1",
+    "haxeon-aot-lldb": "haxeon 8e5b173; lldb version 18.1.3",
+    "c-gdb": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1",
+    "c-lldb": "Ubuntu clang version 18.1.3 (1ubuntu1); lldb version 18.1.3",
+    "rust-gdb": "rustc 1.100.1 (20ddd0171 2026-11-25); GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1",
+    "rust-lldb": "rustc 1.100.1 (20ddd0171 2026-11-25); lldb version 18.1.3",
+    "go": "go version go1.27.5 linux/amd64; Delve 1.28.0",
+    "python": "Python 3.12.3; debugpy 1.8.23",
+    "csharp": ".NET 9.0.321; NET Core debugger 3.2.0-1 (9744e1f, Release)",
+    "zig-gdb": "Zig 0.17.1; GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1"
+  },
+  "config": {
+    "scenarios": [
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5"
+    ],
+    "bursts": 25,
+    "stops": 4
+  },
+  "rows": [
+    {
+      "entry": "c-gdb",
+      "language": "c",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: nothing within 5 s; the debuggee stays a zombie until disconnect"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 479,
+      "received_responses": 479,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "c-lldb",
+      "language": "c",
+      "scenarios": {
+        "s1": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: the adapter left",
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s3": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: exited; the debuggee stays a zombie until disconnect",
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s5": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 475,
+      "received_responses": 475,
+      "hanging_ids": 0,
+      "aborted_on_exit": 5
+    },
+    {
+      "entry": "csharp",
+      "language": "csharp",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: exited"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 477,
+      "received_responses": 477,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "go",
+      "language": "go",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: stopped"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 479,
+      "received_responses": 479,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "haxeon",
+      "language": "haxeon",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: exited"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 477,
+      "received_responses": 477,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "haxeon-aot-gdb",
+      "language": "haxeon",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: nothing within 5 s; the debuggee stays a zombie until disconnect"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 479,
+      "received_responses": 479,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "haxeon-aot-lldb",
+      "language": "haxeon",
+      "scenarios": {
+        "s1": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: the adapter left",
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s3": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: exited; the debuggee stays a zombie until disconnect",
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s5": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 475,
+      "received_responses": 475,
+      "hanging_ids": 0,
+      "aborted_on_exit": 5
+    },
+    {
+      "entry": "python",
+      "language": "python",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: exited"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 477,
+      "received_responses": 477,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "rust-gdb",
+      "language": "rust",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: nothing within 5 s; the debuggee stays a zombie until disconnect"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 479,
+      "received_responses": 479,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    },
+    {
+      "entry": "rust-lldb",
+      "language": "rust",
+      "scenarios": {
+        "s1": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: the adapter left",
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s3": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: exited; the debuggee stays a zombie until disconnect",
+            "the adapter ended with signal 6"
+          ]
+        },
+        "s5": {
+          "status": "pass",
+          "notes": [
+            "the adapter ended with signal 6"
+          ]
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 475,
+      "received_responses": 475,
+      "hanging_ids": 0,
+      "aborted_on_exit": 5
+    },
+    {
+      "entry": "zig-gdb",
+      "language": "zig",
+      "scenarios": {
+        "s1": {
+          "status": "pass"
+        },
+        "s2": {
+          "status": "pass",
+          "notes": [
+            "unknown command: answered success: false"
+          ]
+        },
+        "s3": {
+          "status": "pass"
+        },
+        "s4": {
+          "status": "pass",
+          "notes": [
+            "told the editor: nothing within 5 s; the debuggee stays a zombie until disconnect"
+          ]
+        },
+        "s5": {
+          "status": "pass"
+        }
+      },
+      "passed": 5,
+      "total": 5,
+      "sent_requests": 479,
+      "received_responses": 479,
+      "hanging_ids": 0,
+      "aborted_on_exit": 0
+    }
+  ],
+  "skipped": []
+}
