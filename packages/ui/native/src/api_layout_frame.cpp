@@ -323,30 +323,82 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     const uint64_t commands_before = scope.stats().compositor.render_plan_commands;
     const uint64_t custom_bytes_before = session_state->stats.custom_paint_bytes;
     std::vector<LayoutSessionState::PlanDependency> plan_dependencies;
-    nkcanvas::LayoutRenderCompileError compile_error{};
-    if (session_state->scene->needs_rebuild()) session_state->ensure_order();
-    if (!session_state->scene->ensure(nkcanvas::LayoutNodeView(session_state->ordered_nodes),
-                                      session_state->snapshot_width, session_state->snapshot_height))
-        return NKCANVAS_ERROR_INVALID_TRANSACTION;
-    if (!session_state->compiler.compile(*session_state->scene, compile_target, frame_info->pixel_scale,
-                                         session_state->frame, &compile_error, load_existing != 0, &custom_plans,
-                                         &raster_paint_nodes, &custom_composites, true, verify_render)) {
-        std::fprintf(stderr, "UIKit render compile failed at node %u: %s\n", compile_error.node_id,
-                     compile_error.message ? compile_error.message : "unknown");
-        return NKCANVAS_ERROR_INVALID_TRANSACTION;
+    PlanResourceStorage prepared;
+    bool sealable = false;
+    nkcanvas::TextEngine *session_text_engine = nullptr;
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        plan_dependencies.clear();
+        prepared = {};
+        nkcanvas::LayoutRenderCompileError compile_error{};
+        if (session_state->scene->needs_rebuild()) session_state->ensure_order();
+        if (!session_state->scene->ensure(nkcanvas::LayoutNodeView(session_state->ordered_nodes),
+                                          session_state->snapshot_width, session_state->snapshot_height))
+            return NKCANVAS_ERROR_INVALID_TRANSACTION;
+        if (!session_state->compiler.compile(*session_state->scene, compile_target, frame_info->pixel_scale,
+                                             session_state->frame, &compile_error, load_existing != 0, &custom_plans,
+                                             &raster_paint_nodes, &custom_composites, true, verify_render)) {
+            std::fprintf(stderr, "UIKit render compile failed at node %u: %s\n", compile_error.node_id,
+                         compile_error.message ? compile_error.message : "unknown");
+            return NKCANVAS_ERROR_INVALID_TRANSACTION;
+        }
+        auto &plan = session_state->frame.plan();
+        if (!finalize_frame_plan(plan, compile_target, main_target, load_existing != 0,
+                                 frame_info->pixel_scale))
+            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+        session_text_engine = session_state->frame.text_engine();
+        const uint64_t compiled_atlas_key =
+            session_text_engine ? session_text_engine->atlas_generation_key() : 0;
+
+        auto &frame_resources = session_state->frame.resources();
+        auto &owned_resources = session_state->frame.owned_resources();
+        PlanResourcePrepareOptions prepare_options{};
+        prepare_options.compile_target = compile_target;
+        prepare_options.prepared_generation = 0x0FFD;
+        prepare_options.custom_payload_only = true;
+        prepare_options.scale_to_device = false;
+        prepare_options.skip_empty_paths = true;
+        prepare_options.promote_row_rasters = true;
+        prepare_options.always_use_row_path = true;
+        prepare_options.on_dependency = [](nkcanvas_resource handle, void *user) {
+            auto *deps = static_cast<std::vector<LayoutSessionState::PlanDependency> *>(user);
+            ResourceDependencyState state{};
+            resource_dependency_state(handle, state);
+            deps->push_back({handle, state});
+        };
+        prepare_options.on_dependency_user = &plan_dependencies;
+        prepared.sealable = session_state->frame.sealable();
+        const nkcanvas_result prepare_result = scope.prepare_plan(
+            plan, *frame_info, frame_resources, owned_resources, prepare_options, prepared);
+        if (prepare_result != NKCANVAS_OK) {
+            if (prepare_result == NKCANVAS_ERROR_INVALID_HANDLE)
+                std::fprintf(stderr, "UIKit render rejected the frame: %s (last step: %s)\n",
+                             prepared.invalid_reason, prepared.frame_stage);
+            return prepare_result;
+        }
+        // Custom paint text sharing the session's font collection can expand, rebuild or evict
+        // a glyph atlas page after the layout pass was compiled; recompile against the settled atlas.
+        if (!session_text_engine ||
+            session_text_engine->atlas_generation_key() == compiled_atlas_key) {
+            sealable = prepared.sealable;
+            break;
+        }
+        if (attempt == 3) {
+            std::fprintf(stderr,
+                         "UIKit render rejected the frame: custom text kept mutating the shared glyph atlas\n");
+            return NKCANVAS_ERROR_RENDERING;
+        }
     }
 
-    if (!session_state->frame.plan().passes.empty() && session_state->frame.plan().passes.front().continues)
+    auto &plan = session_state->frame.plan();
+    auto &frame_resources = session_state->frame.resources();
+    auto &owned_resources = session_state->frame.owned_resources();
+    if (!plan.passes.empty() && plan.passes.front().continues)
         ++session_state->stats.layout_passes_kept;
     if (render_cost.enabled()) {
         render_cost.segments_compiled = session_state->frame.compiled_segments();
         render_cost.segments_reused = session_state->frame.reused_segments();
     }
     render_cost.mark(3);
-    auto &plan = session_state->frame.plan();
-    if (!finalize_frame_plan(plan, compile_target, main_target, load_existing != 0,
-                             frame_info->pixel_scale))
-        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     accumulate_render_plan_stats(scope.stats(), plan);
     session_state->stats.custom_paint_nodes += compiled_custom_count;
     for (const auto &[node_id, custom_plan] : custom_plan_storage) {
@@ -358,34 +410,6 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     }
     for (const auto &pass : plan.passes)
         scope.stats().compositor.render_plan_commands += nkcanvas::command_count(pass);
-    auto &frame_resources = session_state->frame.resources();
-    auto &owned_resources = session_state->frame.owned_resources();
-    PlanResourcePrepareOptions prepare_options{};
-    prepare_options.compile_target = compile_target;
-    prepare_options.prepared_generation = 0x0FFD;
-    prepare_options.custom_payload_only = true;
-    prepare_options.scale_to_device = false;
-    prepare_options.skip_empty_paths = true;
-    prepare_options.promote_row_rasters = true;
-    prepare_options.always_use_row_path = true;
-    prepare_options.on_dependency = [](nkcanvas_resource handle, void *user) {
-        auto *deps = static_cast<std::vector<LayoutSessionState::PlanDependency> *>(user);
-        ResourceDependencyState state{};
-        resource_dependency_state(handle, state);
-        deps->push_back({handle, state});
-    };
-    prepare_options.on_dependency_user = &plan_dependencies;
-    PlanResourceStorage prepared;
-    prepared.sealable = session_state->frame.sealable();
-    const nkcanvas_result prepare_result = scope.prepare_plan(
-        plan, *frame_info, frame_resources, owned_resources, prepare_options, prepared);
-    if (prepare_result != NKCANVAS_OK) {
-        if (prepare_result == NKCANVAS_ERROR_INVALID_HANDLE)
-            std::fprintf(stderr, "UIKit render rejected the frame: %s (last step: %s)\n",
-                         prepared.invalid_reason, prepared.frame_stage);
-        return prepare_result;
-    }
-    const bool sealable = prepared.sealable;
     auto &text_engines = prepared.text_engines;
     auto &text_engine_owners = prepared.text_engine_owners;
     if (render_cost.enabled()) {
@@ -393,7 +417,6 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
         for (const auto &pass : plan.passes) render_cost.commands += nkcanvas::command_count(pass);
     }
     render_cost.mark(4);
-    auto *session_text_engine = session_state->frame.text_engine();
     session_state->reusable_plan.valid = false;
     if (!sealable && threaded)
         return NKCANVAS_ERROR_RENDERING;

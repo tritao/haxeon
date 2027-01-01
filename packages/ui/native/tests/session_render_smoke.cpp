@@ -1153,6 +1153,56 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
                     zoom, scroll, starts.size(), result);
             }
         }
+        // Custom-paint text sharing the session's font collection can expand the shared
+        // glyph atlas page during custom plan preparation after the layout pass was compiled.
+        // The session must recompile its layout text against the expanded atlas generation.
+        if (!result) {
+            nkcanvas_resource shared_fonts{};
+            nkui_layout_session shared_session{};
+            nkcanvas_display_list expand_list{};
+            std::vector<nkcanvas_resource> expand_layouts;
+            if (nkcanvas_font_collection_create(&shared_fonts) != NKCANVAS_OK ||
+                nkcanvas_font_collection_add(shared_fonts, NKUI_TEST_FONT_PATH,
+                                             NKCANVAS_FONT_FAMILY_DEFAULT) != NKCANVAS_OK ||
+                nkui_layout_session_create(&shared_session) != NKCANVAS_OK ||
+                nkui_layout_session_set_font_collection(shared_session, shared_fonts) != NKCANVAS_OK ||
+                nkcanvas_display_list_create(&expand_list) != NKCANVAS_OK) {
+                result = 62;
+            }
+            static constexpr char kExpandGlyphs[] =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()-_=+[]{}|;:',.<>?/";
+            std::vector<uint8_t> expand_commands;
+            for (const float size : {20.0f, 24.0f, 28.0f, 32.0f}) {
+                if (result) break;
+                nkcanvas_resource layout_res{};
+                if (nkcanvas_text_layout_create(shared_fonts, kExpandGlyphs, 2000.0f, size,
+                                                &layout_res) != NKCANVAS_OK) {
+                    result = 63;
+                    break;
+                }
+                expand_layouts.push_back(layout_res);
+                append_bytes(expand_commands, nkcanvas_draw_rect_command{
+                    {NKCANVAS_COMMAND_DRAW_TEXT_LAYOUT, NKCANVAS_COMMAND_VERSION,
+                     sizeof(nkcanvas_draw_rect_command)},
+                    layout_res, 0.0f, 0.0f, 0.0f, 0.0f});
+            }
+            auto shared_tree = transaction(width, height);
+            shared_tree.nodes[1].visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
+            if (!result && (nkcanvas_display_list_submit(expand_list, expand_commands.data(),
+                                static_cast<uint32_t>(expand_commands.size())) != NKCANVAS_OK ||
+                            fixture::submit_published(shared_session, shared_tree, &frame) != NKCANVAS_OK ||
+                            nkui_layout_session_set_custom_paint(shared_session, 2, expand_list) != NKCANVAS_OK ||
+                            nkui_layout_session_render_frame(renderer, shared_session, surface,
+                                                             &frame_info, 0) != NKCANVAS_OK)) {
+                std::fprintf(stderr, "shared glyph atlas expansion during custom paint failed\n");
+                result = 64;
+            }
+            for (const auto layout_res : expand_layouts)
+                nkcanvas_resource_destroy(layout_res);
+            if (expand_list.id) nkcanvas_display_list_destroy(expand_list);
+            if (shared_session.id) nkui_layout_session_destroy(shared_session);
+            if (shared_fonts.id) nkcanvas_resource_destroy(shared_fonts);
+        }
         if (wrapped_rows.id)
             nkcanvas_resource_destroy(wrapped_rows);
         nkui_layout_session_clear_custom_paints(session);
