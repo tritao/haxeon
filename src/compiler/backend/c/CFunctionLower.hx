@@ -207,11 +207,15 @@ class CFunctionLower {
 					default: throw unsupported("NewArray requires an array type");
 				};
 				var kind = compiler.ir.IrArrayNatives.kindOf(element);
-				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+				if (kind == "i8" || kind == "u8" || kind == "i16" || kind == "u16" || kind == "u32" || kind == "u64"
+					|| kind == "bytes") {
+					module.requireSlot("__array_alloc_" + kind);
+				} else if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)
+					&& HlLoweringDecisions.nestedArrayElement(element) != null) {
 					collectTypeValue(element);
 					module.requireSlot("__array_alloc_typed_ref");
 				} else {
-					module.requireSlot("__array_alloc_" + kind);
+					collectTypeValue(element);
 				}
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				switch body.valueType(body.operand(row, 0)) {
@@ -1126,13 +1130,17 @@ class CFunctionLower {
 						default: throw unsupported("NewArray requires an array type");
 					},
 						kind = compiler.ir.IrArrayNatives.kindOf(element);
-				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+				if (kind == "i8" || kind == "u8" || kind == "i16" || kind == "u16" || kind == "u32" || kind == "u64"
+					|| kind == "bytes") {
+					var slot = module.requireSlot("__array_alloc_" + kind);
+					callSlot(row, slot, [v(body.operand(row, 0))], [module.i32]);
+				} else if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)
+					&& HlLoweringDecisions.nestedArrayElement(element) != null) {
 					var slot = module.requireSlot("__array_alloc_typed_ref");
 					callSlot(row, slot, [v(body.operand(row, 0)), typeValue(element)],
 						[module.i32, module.typeRef]);
 				} else {
-					var slot = module.requireSlot("__array_alloc_" + kind);
-					callSlot(row, slot, [v(body.operand(row, 0))], [module.i32]);
+					assign(row, 'hl_alloc_array(${typeValue(element)}, ${v(body.operand(row, 0))})', typeOf(output));
 				}
 			case IrOpcode.FieldGet if (scalarLocals.get(body.operand(row, 0)) != null):
 				var slot = scalarSlot(body.operand(row, 0), body.symbol(row).name),
