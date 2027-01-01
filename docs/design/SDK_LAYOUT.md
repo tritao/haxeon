@@ -36,6 +36,7 @@ archive of it. Haxeon's home is always an SDK root, found from the executable (`
   include/                 the runtime headers
   cmake/                   HaxeonConfig.cmake and HaxeonConfigVersion.cmake: find_package(Haxeon); HaxeonTarget.cmake: the target triple
   src/                     haxeon_app.c, hlc_main.c, hlc_stack.c
+  share/debug/             the gdb, lldb and Visual Studio scripts that print Haxe values (tools/debug/README.md)
   stdlib/  templates/  registry/
   platforms/<target>/      the Android host, the web loader, as their runners land
 ```

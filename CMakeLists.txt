@@ -309,6 +309,10 @@ haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/include" ${_sdk_headers})
 haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/src" "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
   "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
   "${CMAKE_SOURCE_DIR}/native/aot/hlc_inflate.h" "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp")
+# The debugger scripts that print Haxe values in programs compiled ahead of time (tools/debug/README.md).
+haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/share/debug" "${CMAKE_SOURCE_DIR}/tools/debug/haxeon_values.py"
+  "${CMAKE_SOURCE_DIR}/tools/debug/haxeon_gdb.py" "${CMAKE_SOURCE_DIR}/tools/debug/haxeon_lldb.py"
+  "${CMAKE_SOURCE_DIR}/tools/debug/haxeon.natvis" "${CMAKE_SOURCE_DIR}/tools/debug/README.md")
 add_custom_target(haxeon-sdk ALL DEPENDS ${_sdk_files} ${_sdk_cmake_files})
 
 if(TARGET nkgpu-shaders)

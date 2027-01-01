@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Visual Studio visualizers for Haxeon AOT builds (tools/debug/README.md).
+  The layouts are those of vendor/hashlink/src/hl.h and native/runtime; a change there changes this file.
+  Kinds are hl_type_kind: 1 UInt8, 2 UInt16, 3 Int, 4 Int64, 5 Float32, 6 Float, 7 Bool, 8 Bytes, 10 Fun,
+  11 Obj, 12 Array, 15 Virtual, 18 Enum. A String holds UTF-8; type names are UTF-16.
+-->
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+
+  <!-- A String, as generated code declares it and as the runtime does. -->
+  <Type Name="hlc_obj_String">
+    <DisplayString Condition="f1 == 0">""</DisplayString>
+    <DisplayString Condition="f1 &gt; 0">{(char*)f0,[f1]s8}</DisplayString>
+    <StringView Condition="f1 &gt; 0">(char*)f0,[f1]s8</StringView>
+  </Type>
+  <Type Name="vstring">
+    <DisplayString Condition="length == 0">""</DisplayString>
+    <DisplayString Condition="length &gt; 0">{(char*)bytes,[length]s8}</DisplayString>
+    <StringView Condition="length &gt; 0">(char*)bytes,[length]s8</StringView>
+  </Type>
+
+  <!-- Bytes. Generated code declares it `void *`: watch it as (hx_bytes*)value. -->
+  <Type Name="hx_bytes">
+    <DisplayString>Bytes(length={length})</DisplayString>
+    <Expand>
+      <Item Name="length">length</Item>
+      <ArrayItems Condition="length &gt; 0">
+        <Size>length</Size>
+        <ValuePointer>data</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <!-- Arrays: the elements follow the storage block's type word. -->
+  <Type Name="varray">
+    <DisplayString Condition="size == 0">Array(length=0)</DisplayString>
+    <DisplayString Condition="size &gt; 0">Array(length={size})</DisplayString>
+    <Expand>
+      <ArrayItems Condition="(int)at-&gt;kind == 1">
+        <Size>size</Size>
+        <ValuePointer>(unsigned char*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <ArrayItems Condition="(int)at-&gt;kind == 2">
+        <Size>size</Size>
+        <ValuePointer>(unsigned short*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <ArrayItems Condition="(int)at-&gt;kind == 3">
+        <Size>size</Size>
+        <ValuePointer>(int*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <ArrayItems Condition="(int)at-&gt;kind == 4">
+        <Size>size</Size>
+        <ValuePointer>(__int64*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <ArrayItems Condition="(int)at-&gt;kind == 5">
+        <Size>size</Size>
+        <ValuePointer>(float*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <ArrayItems Condition="(int)at-&gt;kind == 6">
+        <Size>size</Size>
+        <ValuePointer>(double*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <ArrayItems Condition="(int)at-&gt;kind == 7">
+        <Size>size</Size>
+        <ValuePointer>(bool*)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+      <!-- References: each shows by its own runtime type, as a vdynamic does. -->
+      <ArrayItems Condition="(int)at-&gt;kind &gt;= 9">
+        <Size>size</Size>
+        <ValuePointer>(vdynamic**)(data + sizeof(void*))</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <!-- A Dynamic or Null<T> box, and any value through its runtime type. -->
+  <Type Name="vdynamic">
+    <DisplayString Condition="(int)t-&gt;kind == 1">{v.ui8}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 2">{v.ui16}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 3">{v.i}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 4">{v.i64}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 5">{v.f}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 6">{v.d}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 7">{v.b}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 8">Bytes {v.bytes}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 10">{*(_vclosure*)this}</DisplayString>
+    <!-- The String class, by its UTF-16 name. -->
+    <DisplayString Condition="(int)t-&gt;kind == 11 &amp;&amp; t-&gt;obj-&gt;name[0] == 'S' &amp;&amp; t-&gt;obj-&gt;name[1] == 't' &amp;&amp; t-&gt;obj-&gt;name[2] == 'r' &amp;&amp; t-&gt;obj-&gt;name[3] == 'i' &amp;&amp; t-&gt;obj-&gt;name[4] == 'n' &amp;&amp; t-&gt;obj-&gt;name[5] == 'g' &amp;&amp; t-&gt;obj-&gt;name[6] == 0">{*(hlc_obj_String*)this}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 11">{t-&gt;obj-&gt;name,su}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 12">{*(varray*)this}</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 15">Anonymous</DisplayString>
+    <DisplayString Condition="(int)t-&gt;kind == 18">{*(_venum*)this}</DisplayString>
+    <DisplayString>Dynamic (kind {(int)t-&gt;kind})</DisplayString>
+    <Expand>
+      <ExpandedItem Condition="(int)t-&gt;kind == 12">*(varray*)this</ExpandedItem>
+      <ExpandedItem Condition="(int)t-&gt;kind == 18">*(_venum*)this</ExpandedItem>
+      <ExpandedItem Condition="(int)t-&gt;kind == 10">*(_vclosure*)this</ExpandedItem>
+      <Synthetic Name="[type]">
+        <DisplayString>{(int)t-&gt;kind}</DisplayString>
+      </Synthetic>
+    </Expand>
+  </Type>
+
+  <!-- An enum value: its constructor, and each parameter at the offset the constructor records. -->
+  <Type Name="_venum">
+    <AlternativeType Name="venum" />
+    <DisplayString>{t-&gt;tenum-&gt;name,su}.{t-&gt;tenum-&gt;constructs[index].name,su}</DisplayString>
+    <Expand>
+      <CustomListItems MaxItemsPerView="64">
+        <Variable Name="i" InitialValue="0" />
+        <Size>t-&gt;tenum-&gt;constructs[index].nparams</Size>
+        <Loop Condition="i &lt; t-&gt;tenum-&gt;constructs[index].nparams">
+          <If Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 1">
+            <Item>*(unsigned char*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </If>
+          <Elseif Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 2">
+            <Item>*(unsigned short*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Elseif>
+          <Elseif Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 3">
+            <Item>*(int*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Elseif>
+          <Elseif Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 4">
+            <Item>*(__int64*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Elseif>
+          <Elseif Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 5">
+            <Item>*(float*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Elseif>
+          <Elseif Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 6">
+            <Item>*(double*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Elseif>
+          <Elseif Condition="(int)t-&gt;tenum-&gt;constructs[index].params[i]-&gt;kind == 7">
+            <Item>*(bool*)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Elseif>
+          <Else>
+            <Item>*(vdynamic**)((char*)this + t-&gt;tenum-&gt;constructs[index].offsets[i])</Item>
+          </Else>
+          <Exec>i++</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <!-- A function value. hasValue 1: `value` is the bound first argument. -->
+  <Type Name="_vclosure">
+    <AlternativeType Name="vclosure" />
+    <DisplayString Condition="hasValue == 1">closure {fun} bound={(vdynamic*)value}</DisplayString>
+    <DisplayString>closure {fun}</DisplayString>
+    <Expand>
+      <Item Name="function">fun</Item>
+      <Item Name="bound" Condition="hasValue == 1">(vdynamic*)value</Item>
+    </Expand>
+  </Type>
+</AutoVisualizer>
