@@ -42,7 +42,9 @@ internal inline function canReserve(expected:Int):Bool
  * A map whose keys are compared by value, through their `Hashable` conformance: two equal keys are one key. Entries are
  * kept in the order they were added, with open-addressed buckets over them. A removed entry stays in place, cleared, as
  * a tombstone until an insertion compacts the entries, so removal never moves an entry and a loop can walk the entries
- * where they are; a compaction or a clear during a loop is recorded in the loop's `MapWalkRecord`.
+ * where they are; a compaction or a clear during a loop is recorded in the loop's `MapWalkRecord`. A full table compacts
+ * only once at most a quarter of its entries are live, and grows otherwise, so a map under steady removal and insertion
+ * compacts rarely: each compaction pays for insertions into at least three quarters of the entries.
  *
  * `HashMap` is made for each layout of its arguments (`@:generic`), so its keys and values are in arrays of their own types:
  * an `Int`, `Float`, `Bool` or struct value is stored unboxed, on every target. Every reference value type (a class, a
@@ -269,7 +271,9 @@ class HashMap<K:Hashable, V> {
 		var entries = keys.length, capacity = (mask + 1) >> 1;
 		// The entries, tombstones included, fill at most half the buckets.
 		if (entries + 1 > capacity) {
-			if (entries - count > count) {
+			// Compacting costs the whole table, so it must free most of it: at a steady size, a table left half full of
+			// live entries would be compacted again after few insertions.
+			if (count <= capacity >> 2) {
 				compact(keys, values, buckets);
 				entries = count;
 			} else {
