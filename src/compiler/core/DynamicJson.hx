@@ -35,10 +35,14 @@ class DynamicJson {
 	 * that contains itself.
 	 */
 	public static function stringify(value:Dynamic, ?space:String):String {
-		var printer = new Printer(space);
-		printer.write(value);
-		return printer.output.toString();
+		var out = JsonText.writer(space ?? "");
+		write(out, value);
+		return out.toString();
 	}
+
+	/** Writes `value` as the next value of `out`, which `JsonText.writer` made: what is typed around it writes itself. */
+	public static function write(out:JsonWriter, value:Dynamic):Void
+		new Printer(out).write(value);
 }
 
 /** Builds `Dynamic` values from the tokens of a `JsonReader`. */
@@ -107,8 +111,8 @@ private class Printer {
 	/** The arrays and objects being written, by identity: a value met again inside itself is a cycle. */
 	final active = new runtime.ObjectMap<Dynamic, Bool>();
 
-	public function new(space:Null<String>)
-		this.output = JsonText.writer(space ?? "");
+	public function new(output:JsonWriter)
+		this.output = output;
 
 	public function write(value:Dynamic):Void {
 		switch DynamicAccess.valueKind(value) {

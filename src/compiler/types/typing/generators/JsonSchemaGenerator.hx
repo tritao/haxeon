@@ -1,7 +1,7 @@
 package compiler.types.typing.generators;
 
 import compiler.core.Diagnostic.CompileError;
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -421,5 +421,5 @@ class JsonSchemaGenerator {
 		return "[" + items.join(",") + "]";
 
 	static function text(value:String):String
-		return DynamicJson.stringify(value);
+		return JsonText.quote(value);
 }

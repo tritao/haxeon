@@ -1,7 +1,7 @@
 package compiler.backend.hl;
 
-import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
+import compiler.core.JsonText;
 import compiler.ir.inspect.IrOpportunityCensus;
 import runtime.ValueText;
 
@@ -35,30 +35,24 @@ class HlOpportunityCensus {
 			for (op in fn.opcodes)
 				IrOpportunityCensus.addOpcode(histogram, IrOpportunityCensus.constructorName(ValueText.of(op)));
 			var name = names.get(index);
-			ErrorStream.write("EMITTED_CENSUS {\"target\":\"hl\",\"name\":"
-				+ DynamicJson.stringify(name == null ? "#" + index : name)
-				+ ",\"index\":"
-				+ index
-				+ ",\"instructions\":"
-				+ fn.opcodes.length
-				+ ",\"registers\":"
-				+ fn.registers.length
-				+ ",\"bytes\":"
-				+ HlWriter.encodeFunction(fn).length
-				+ ",\"histogram\":"
-				+ IrOpportunityCensus.encodeHistogram(IrOpportunityCensus.sortedHistogram(histogram))
-				+ "}\n");
+			var out = JsonText.writer().beginObject();
+			out.name("target").string("hl").name("name").string(name ?? "#" + index).name("index").int(index);
+			out.name("instructions").int(fn.opcodes.length).name("registers").int(fn.registers.length);
+			out.name("bytes").int(HlWriter.encodeFunction(fn).length).name("histogram");
+			IrOpportunityCensus.writeHistogram(out, IrOpportunityCensus.sortedHistogram(histogram));
+			ErrorStream.write("EMITTED_CENSUS " + out.endObject().toString() + "\n");
 		}
 	}
 
 	/** The parts of a module of sections, summed over its sections (`HlStaticLink.linkWithParts`); the header counts the magic. */
 	static function reportSectionSizes(bytes:std.bytes.Bytes):Void {
 		var parts = HlStaticLink.linkWithParts(bytes).parts;
-		var fields = [
-			for (index in 0...parts.length)
-				DynamicJson.stringify(parts[index].name) + ":" + (parts[index].bytes + (index == 0 ? 4 : 0))
-		];
-		ErrorStream.write('SIZE_CENSUS {"target":"hl",' + fields.join(",")
-			+ ',"sections":[],"topTypes":[],"topStrings":[],"topStringUses":[],"topFunctionDebug":[]}\n');
+		var out = JsonText.writer().beginObject();
+		out.name("target").string("hl");
+		for (index in 0...parts.length)
+			out.name(parts[index].name).int(parts[index].bytes + (index == 0 ? 4 : 0));
+		for (list in ["sections", "topTypes", "topStrings", "topStringUses", "topFunctionDebug"])
+			out.name(list).beginArray().endArray();
+		ErrorStream.write("SIZE_CENSUS " + out.endObject().toString() + "\n");
 	}
 }

@@ -1,6 +1,6 @@
 package compiler.doc;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.SourcePackages;
 import compiler.core.Source.SourceFile;
@@ -712,7 +712,7 @@ class ApiModelBuilder {
 				// An omitted code is a literal the parser made at the case's name, so it prints from its value.
 				rawValue: switch value.value {
 					case IntegerLiteral(code, _) | HexBitsLiteral(code, _): '$code';
-					case StringLiteral(code, _): DynamicJson.stringify(code);
+					case StringLiteral(code, _): JsonText.quote(code);
 					default: expressionText(value.value);
 				}
 			}];
@@ -1215,7 +1215,7 @@ class ApiModelBuilder {
 		return !text.isEmpty() ? text : switch expression {
 			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): '$value';
 			case FloatLiteral(value, _): '$value';
-			case StringLiteral(value, _): DynamicJson.stringify(value);
+			case StringLiteral(value, _): JsonText.quote(value);
 			case BoolLiteral(value, _): value ? "true" : "false";
 			case NullLiteral(_): "null";
 			case Variable(name, _, _, _, _): name;

@@ -280,6 +280,13 @@ class CompilerServerProtocol {
 		out.endArray();
 	}
 
+	/** What tells two workspace lint requests apart: the request as the protocol writes it. */
+	public static function workspaceLintKey(lint:WorkspaceLintRequest):String {
+		var out = JsonText.writer();
+		writeWorkspaceLint(out, lint);
+		return out.toString();
+	}
+
 	static function writeWorkspaceLint(out:JsonWriter, lint:WorkspaceLintRequest):Void {
 		out.beginObject().name("files");
 		var files = lint.files;

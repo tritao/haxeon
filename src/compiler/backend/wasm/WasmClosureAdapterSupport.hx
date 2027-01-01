@@ -1,7 +1,7 @@
 package compiler.backend.wasm;
 
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrEnum;
@@ -110,7 +110,7 @@ class WasmClosureAdapterSupport {
 		return '__haxeon_closure_invoke_$arity';
 
 	public static function staticDescriptorKey(name:String, type:IrType):String
-		return DynamicJson.stringify([name, IrTypeIdentity.text(type)]);
+		return JsonText.strings([name, IrTypeIdentity.text(type)]);
 
 	public static inline function closureKey(type:IrType):String
 		return IrTypeIdentity.text(type);

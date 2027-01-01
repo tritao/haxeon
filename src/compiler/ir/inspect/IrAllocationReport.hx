@@ -1,9 +1,9 @@
 package compiler.ir.inspect;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.core.HostEnv;
+import compiler.core.JsonText;
 import compiler.runtime.RuntimeType;
 
 import compiler.ir.Ir;
@@ -66,7 +66,20 @@ class IrAllocationReport {
 		var patterns = spec.startsWith("@")
 			? DiskFiles.readText(spec.removePrefix("@")).split("\n") : spec.split(",");
 		for (row in analyze(program, patterns, sources))
-			ErrorStream.write("IR_ALLOC " + DynamicJson.stringify(row) + "\n");
+			ErrorStream.write("IR_ALLOC " + encode(row) + "\n");
+	}
+
+	/** A row as JSON, its fields in name order: the order the rows have always had. */
+	static function encode(report:AllocationRootReport):String {
+		var out = JsonText.writer().beginObject();
+		out.name("findings").beginArray();
+		for (finding in report.findings) {
+			out.beginObject().name("chain").strings(finding.chain).name("inFunction").string(finding.inFunction);
+			out.name("kind").string(finding.kind).name("line").int(finding.line);
+			out.name("path").string(finding.path).name("what").string(finding.what).endObject();
+		}
+		out.endArray().name("reachable").int(report.reachable).name("root").string(report.root);
+		return out.endObject().toString();
 	}
 
 	public static function analyze(program:IrProgram, patterns:Array<String>,

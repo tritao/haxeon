@@ -2,6 +2,7 @@ package compiler.ir.passes.nullability;
 
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -79,19 +80,19 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	/** The call of `method` on the value object at the place of `field` and `path`, from the owner and the arguments. */
 	public static function callName(field:String, method:String, path:Array<String>):String
-		return CALL + DynamicJson.stringify([field, method].concat(path));
+		return CALL + JsonText.strings([field, method].concat(path));
 
 	/** The copy of `sourceOwner`'s optional field `sourceField` to `targetOwner`'s `targetField`, from the target and the source. */
 	public static function copyName(targetOwner:String, targetField:String, sourceOwner:String,
 			sourceField:String):String
-		return COPY + DynamicJson.stringify([targetOwner, targetField, sourceOwner, sourceField]);
+		return COPY + JsonText.strings([targetOwner, targetField, sourceOwner, sourceField]);
 
 	/** Whether `name` names an operation on an optional field's place, which its stage resolves. */
 	public static inline function isLogicalOperation(name:String):Bool
 		return name.startsWith(PREFIX);
 
 	static function place(field:String, path:Array<String>):String
-		return DynamicJson.stringify([field].concat(path));
+		return JsonText.strings([field].concat(path));
 
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.Call, IrOpcode.FieldGet, IrOpcode.FieldSet];
@@ -218,7 +219,7 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 	static function getter(owner:String, field:String, path:Array<String>, type:IrType, reader:IrFactReader):String {
 		return (path.length > 0
 			&& reader.read(UNWRAPPED,
-			DynamicJson.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
+			JsonText.strings([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
 			== 1)
 			? IrOptionalFieldStorage.placeUnwrappedGetterName(owner, field,
 			path) : IrOptionalFieldStorage.placeGetterName(owner, field, path);

@@ -1,8 +1,8 @@
 package build.generator;
 
 import compiler.core.Diagnostic.CompileError;
-import compiler.core.DynamicJson;
 import compiler.core.HxonParser;
+import compiler.core.JsonText;
 import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import runtime.NumberText;
@@ -355,7 +355,7 @@ class HxonSchemaGenerator {
 				if (values != null && defaultField != null) {
 					var stray = strayLiteral(defaultField.value, values);
 					if (stray != null)
-						throw new UsageError('$label: default of "$kind.$fieldName": ${DynamicJson.stringify(stray)} is not allowed, expected ${listed(values)}');
+						throw new UsageError('$label: default of "$kind.$fieldName": ${JsonText.quote(stray)} is not allowed, expected ${listed(values)}');
 				}
 				var descriptionField = findField(attr, "description");
 				var description = switch (descriptionField == null ? null : descriptionField.value.expression) {
@@ -416,7 +416,7 @@ class HxonSchemaGenerator {
 					switch item.expression {
 						case Text(text):
 							if (values.indexOf(text) >= 0)
-								throw new UsageError('$label: duplicate value ${DynamicJson.stringify(text)} of "$name"');
+								throw new UsageError('$label: duplicate value ${JsonText.quote(text)} of "$name"');
 							values.push(text);
 						default:
 							throw new UsageError('$label: expected literal strings in the values of "$name"');
@@ -444,7 +444,7 @@ class HxonSchemaGenerator {
 		};
 
 	static function listed(values:Array<String>):String
-		return (values.length == 1 ? "" : "one of ") + [for (value in values) DynamicJson.stringify(value)].join(", ");
+		return (values.length == 1 ? "" : "one of ") + [for (value in values) JsonText.quote(value)].join(", ");
 
 	/** The doc comment of a field's struct member: its description, then the values it allows. */
 	static function documentation(field:ParsedField):Null<String> {

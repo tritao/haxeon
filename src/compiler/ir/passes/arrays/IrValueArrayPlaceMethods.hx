@@ -1,6 +1,7 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
@@ -95,10 +96,8 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.valueSetter(type, path);
-		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(DynamicJson.stringify([
-			std.encoding.Base64.encode(IrTypeCodec.encode(type)),
-			path
-		]))),
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes
+			.ofString(placeIdentity(std.encoding.Base64.encode(IrTypeCodec.encode(type)), path))),
 			name = IrValueArrayElements.PREFIX + "place-write:" + encoded + ":"
 				+ std.encoding.Base64.encode(IrTypeCodec.encode(element));
 		if (!valueWrites.exists(name))
@@ -113,10 +112,8 @@ class IrValueArrayPlaceMethods {
 		var observe = observer;
 		if (observe != null)
 			observe.scalarGetter(type, path);
-		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(DynamicJson.stringify([
-			std.encoding.Base64.encode(IrTypeCodec.encode(type)),
-			path
-		]))),
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes
+			.ofString(placeIdentity(std.encoding.Base64.encode(IrTypeCodec.encode(type)), path))),
 			name = IrValueArrayElements.PREFIX + "place-read:" + encoded + ":"
 				+ std.encoding.Base64.encode(IrTypeCodec.encode(element));
 		if (!scalarReads.exists(name))
@@ -743,11 +740,15 @@ class IrValueArrayPlaceMethods {
 			source.nonNullMask & IrBody.NO_GC));
 	}
 
+	/** What a generated access's name encodes: its type or method, then the path, as `[head,[path...]]`. */
+	static function placeIdentity(head:String, path:Array<String>):String
+		return JsonText.writer().beginArray().string(head).strings(path).endArray().toString();
+
 	function request(receiverType:IrType, method:String, path:Array<String>):String {
 		var observe = observer;
 		if (observe != null)
 			observe.method(receiverType, method, path);
-		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(DynamicJson.stringify([method, path]))),
+		var encoded = std.encoding.Base64.encode(std.bytes.Bytes.ofString(placeIdentity(method, path))),
 			name = PREFIX + std.encoding.Base64.encode(IrTypeCodec.encode(element)) + ":" + encoded;
 		if (!requested.exists(name)) {
 			requested.set(name, true);

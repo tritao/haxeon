@@ -11,6 +11,7 @@ import compiler.compilation.SourceManifestLoader;
 import compiler.core.DynamicJson;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
@@ -83,10 +84,7 @@ class HaxeProjectConfiguration {
 		this.escapingClosures = escapingClosures == null ? [] : escapingClosures.copy();
 		this.buildCacheDirectories = buildCacheDirectories == null ? [] : buildCacheDirectories.copy();
 		this.ffi = ffi == null ? new compiler.ffi.FfiRegistry.FfiConfiguration() : ffi;
-		ffiIdentity = TextDigest.sha256(DynamicJson.stringify({
-			interfaces: this.ffi.interfaceSources(),
-			projections: this.ffi.projectionSources()
-		}));
+		ffiIdentity = TextDigest.sha256(ffiSources(this.ffi));
 		this.file = file;
 		this.classPaths = sortedCopy(classPaths);
 		this.classPathKeys = [for (classPath in this.classPaths) Paths.key(classPath)];
@@ -128,6 +126,18 @@ class HaxeProjectConfiguration {
 			if (Paths.keyContains(root, candidate))
 				return true;
 		return false;
+	}
+
+	/** The native interfaces and projections a project configures, as JSON: what tells two configurations apart. */
+	static function ffiSources(ffi:compiler.ffi.FfiRegistry.FfiConfiguration):String {
+		var out = JsonText.writer().beginObject();
+		out.name("interfaces").beginArray();
+		for (source in ffi.interfaceSources())
+			out.beginObject().name("path").string(source.path).name("text").string(source.text).endObject();
+		out.endArray().name("projections").beginArray();
+		for (source in ffi.projectionSources())
+			out.beginObject().name("path").string(source.path).name("text").string(source.text).endObject();
+		return out.endArray().endObject().toString();
 	}
 
 	static function sortedCopy(values:Array<String>):Array<String> {

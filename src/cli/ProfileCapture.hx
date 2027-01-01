@@ -2,6 +2,7 @@ package cli;
 
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import platform.Console;
 import platform.HostFiles;
@@ -289,18 +290,17 @@ class ProfileCapture {
 			EXPORT_SECONDS);
 		var errors = status == null ? 'stopped after ${EXPORT_SECONDS} s' : HostFiles.exists(log)
 			? HostFiles.readText(log) : "";
-		var artifacts:Dynamic = {bytecode: '$name.hl', profile: Paths.withoutDirectory(capture)};
+		var manifest = JsonText.writer("  ").beginObject();
+		manifest.name("schemaVersion").int(1).name("kind").string("haxeon.capture").name("artifacts").beginObject();
+		manifest.name("bytecode").string('$name.hl').name("profile").string(Paths.withoutDirectory(capture));
 		if (revisions.length > 0)
-			artifacts.liveRevisions = revisions;
+			manifest.name("liveRevisions").strings(revisions);
 		if (status == 0)
-			artifacts.perfetto = Paths.withoutDirectory(trace);
+			manifest.name("perfetto").string(Paths.withoutDirectory(trace));
 		else
 			Console.writeError('haxeon: Perfetto export failed (status $status): $errors\n');
-		HostFiles.writeText(Paths.join([directory, "capture.json"]), DynamicJson.stringify({
-			schemaVersion: 1,
-			kind: "haxeon.capture",
-			artifacts: artifacts
-		}, "  ") + "\n");
+		HostFiles.writeText(Paths.join([directory, "capture.json"]),
+			manifest.endObject().endObject().toString() + "\n");
 		return status == 0 ? trace : null;
 	}
 

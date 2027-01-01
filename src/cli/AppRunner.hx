@@ -9,7 +9,7 @@ import build.native.MsvcEnvironment;
 import build.native.NativeHxonCMake;
 import build.native.NativeHxonModel;
 import build.native.ZigToolchain;
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
@@ -341,7 +341,7 @@ class AppRunner {
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
 		if (host != null && builtByRunner(project, target, host)) {
-			writeIfChanged(webExports(project), DynamicJson.stringify(hostExports(project, bundledModule)) + "\n");
+			writeIfChanged(webExports(project), JsonText.strings(hostExports(project, bundledModule)) + "\n");
 			var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
 			if (ProcessRunner.run(CMakeToolchain.require(home), ["--build", binary], project.root,
 				invocation.environment, !quiet) != 0)

@@ -1,13 +1,12 @@
 package project;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
 import project.sources.PackageSource;
 import project.sources.PackageSourceCodec;
-import runtime.DynamicAccess;
 
 class PackageLockEntry {
 	public final id:PackageId;
@@ -83,20 +82,19 @@ class PackageLockfile {
 	}
 
 	public function toJson():String {
-		var packages:Array<Dynamic> = [];
+		var out = JsonText.writer("\t").beginObject();
+		out.name("version").int(VERSION).name("packages").beginArray();
 		for (entry in entries) {
-			var value:Dynamic = {
-				name: entry.id.name,
-				source: PackageSourceCodec.encode(entry.source),
-				dependencies: [for (dependency in entry.dependencies) dependency.name]
-			};
+			out.beginObject().name("name").string(entry.id.name).name("source");
+			PackageSourceCodec.write(out, entry.source);
+			out.name("dependencies").strings([for (dependency in entry.dependencies) dependency.name]);
 			if (entry.resolvedRevision != null)
-				DynamicAccess.setField(value, "resolvedRevision", entry.resolvedRevision);
+				out.name("resolvedRevision").string(entry.resolvedRevision);
 			if (entry.checksum != null)
-				DynamicAccess.setField(value, "checksum", entry.checksum);
-			packages.push(value);
+				out.name("checksum").string(entry.checksum);
+			out.endObject();
 		}
-		return DynamicJson.stringify({version: VERSION, packages: packages}, "\t") + "\n";
+		return out.endArray().endObject().toString() + "\n";
 	}
 
 	public function save(path:String):Void {

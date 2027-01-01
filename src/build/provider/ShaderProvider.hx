@@ -3,13 +3,12 @@ package build.provider;
 import build.LoweringContext;
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.UsageError;
 import platform.HostFiles;
 import platform.Target.TargetOs;
 import project.ResolvedProject;
 import project.ShaderInputs;
-import runtime.DynamicAccess;
 
 class ShaderProvider {
 	static inline final ACTION_PREFIX = "compile-shaders:";
@@ -21,7 +20,7 @@ class ShaderProvider {
 			output:String):Null<ExecutionAction> {
 		var roots = ShaderInputs.roots(project), variants = projectVariants(project);
 		var manifest = ShaderInputs.sources(output);
-		if (roots.length == 0 && DynamicAccess.fields(variants).length == 0
+		if (roots.length == 0 && variants == "{}"
 			&& (!HostFiles.exists(manifest) || HostFiles.readText(manifest) == ""))
 			return null;
 		var target = switch context.environment.target.os {
@@ -39,8 +38,8 @@ class ShaderProvider {
 			output,
 			target,
 			'${context.reportStyle.diagnosticFormat}',
-			DynamicJson.stringify(variants),
-			DynamicJson.stringify(roots)
+			variants,
+			JsonText.strings(roots)
 		];
 		var inputs = [command];
 		var outputs = [ShaderInputs.sources(output), ShaderInputs.dependencies(output)];
@@ -50,18 +49,20 @@ class ShaderProvider {
 			Process(command, args, project.root, []), false, true);
 	}
 
-	static function projectVariants(project:ResolvedProject):Dynamic {
-		var value = {};
+	/** The packages' shader variants as JSON: module, then variant name, then its defines. */
+	static function projectVariants(project:ResolvedProject):String {
+		var out = JsonText.writer().beginObject(), declared:Map<String, Bool> = [];
 		for (item in project.packages.packages) {
 			for (module => entries in item.manifest.shaderVariants) {
-				var rows = {};
-				for (name => defines in entries)
-					DynamicAccess.setField(rows, name, defines);
-				if (DynamicAccess.hasField(value, module))
+				if (declared.exists(module))
 					throw new UsageError('Multiple packages declare shader variants for $module');
-				DynamicAccess.setField(value, module, rows);
+				declared.set(module, true);
+				out.name(module).beginObject();
+				for (name => defines in entries)
+					out.name(name).strings(defines);
+				out.endObject();
 			}
 		}
-		return value;
+		return out.endObject().toString();
 	}
 }

@@ -2,6 +2,7 @@ package project.sources;
 
 import compiler.core.InternalError;
 import runtime.DynamicAccess;
+import std.json.JsonWriter;
 
 /** Shared JSON representation for manifest and lockfile package sources. */
 class PackageSourceCodec {
@@ -10,6 +11,24 @@ class PackageSourceCodec {
 
 	/** What a manifest may write for `{ workspace = true }`: no version range, so no release has it. */
 	public static inline final WORKSPACE = "workspace";
+
+	/** Writes `source` as the object `parse` reads, the fields of `encode` in its order. */
+	public static function write(out:JsonWriter, source:PackageSource):Void {
+		out.beginObject();
+		switch source {
+			case PackageSource.Path(path):
+				out.name("path").string(path);
+			case PackageSource.Workspace(path):
+				out.name("workspace").string(path);
+			case PackageSource.Git(url, rev):
+				out.name("git").string(url).name("rev").string(rev);
+			case PackageSource.Registry(registry, name, version):
+				out.name("registry").string(registry).name("name").string(name).name("version").string(version);
+			case PackageSource.Haxelib(name, version):
+				out.name("haxelib").string(name).name("version").string(version);
+		}
+		out.endObject();
+	}
 
 	public static function encode(source:PackageSource):Dynamic
 		return switch source {

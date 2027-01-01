@@ -1,6 +1,6 @@
 package cli;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import std.process.Child;
 import std.io.Reader;
 import std.io.Stdio;
@@ -47,7 +47,6 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
-import runtime.DynamicAccess;
 
 /** Build, run, test, script, Haxe-CLI and profiling commands and helpers. */
 class CliBuildCommands {
@@ -465,20 +464,17 @@ class CliBuildCommands {
 				var libraryDirectories = runner == null ? pathDirectories : HostSystem.isWindows()
 					? [Paths.directory(runner)].concat(pathDirectories)
 					: pathDirectories.concat([Paths.directory(runner)]);
-				var planEnvironment:Dynamic = {};
+				var plan = JsonText.writer().beginObject();
+				plan.name("command").string(hashlink).name("arguments").strings(arguments).name("cwd").string(cwd);
+				plan.name("program").string(output).name("classPaths")
+					.strings([for (resolved in project.packages.packages) for (root in resolved.sourceRoots) root]);
+				plan.name("environment").beginObject();
 				for (key => value in environment)
-					DynamicAccess.setField(planEnvironment, key, value);
-				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), DynamicJson.stringify({
-					command: hashlink,
-					arguments: arguments,
-					cwd: cwd,
-					program: output,
-					classPaths: [for (resolved in project.packages.packages) for (root in resolved.sourceRoots) root],
-					environment: planEnvironment,
-					libraryDirectories: libraryDirectories,
-					// What runs, as one digest: the module, the executable and the libraries it loads.
-					identity: LaunchIdentity.of(hashlink, output, libraryDirectories)
-				}));
+					plan.name(key).string(value);
+				plan.endObject().name("libraryDirectories").strings(libraryDirectories);
+				// What runs, as one digest: the module, the executable and the libraries it loads.
+				plan.name("identity").string(LaunchIdentity.of(hashlink, output, libraryDirectories));
+				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), plan.endObject().toString());
 				return 0;
 			}
 			// On Windows the app finds its libraries through PATH, but builds choose their compiler worker by a fingerprint

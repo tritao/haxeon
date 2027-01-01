@@ -233,7 +233,7 @@ class LspWire {
 		return out.toString();
 	}
 
-	/** Writes `value`, which a client sent: the ids of requests are strings or integers, written without `DynamicJson`. */
+	/** Writes `value`, which a client sent: the ids of requests are strings or integers, written directly. */
 	public static function writeUntyped(out:JsonWriter, value:Dynamic):Void {
 		if (value == null)
 			out.nil();
@@ -242,7 +242,7 @@ class LspWire {
 		else if (value is Int)
 			out.int(cast(value, Int));
 		else
-			out.raw(DynamicJson.stringify(value));
+			DynamicJson.write(out, value);
 	}
 
 	public static function writeList<T:LspJson>(out:JsonWriter, items:Array<T>):Void {

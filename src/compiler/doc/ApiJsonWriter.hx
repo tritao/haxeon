@@ -1,7 +1,7 @@
 package compiler.doc;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.doc.ApiModel.ApiArgument;
 import compiler.doc.ApiModel.ApiDeclaration;
 import compiler.doc.ApiModel.ApiDocumentation;
@@ -208,7 +208,7 @@ class ApiJsonWriter {
 	}
 
 	static function flag(output:JsonOutput, value:Bool):Void
-		output.scalar(value);
+		output.raw(value ? "true" : "false");
 
 	static function text(output:JsonOutput, value:String):Void
 		output.scalar(value);
@@ -248,7 +248,7 @@ private class JsonOutput {
 
 	public function field(name:String, write:() -> Void):Void {
 		separate();
-		buffer.append(DynamicJson.stringify(name));
+		buffer.append(JsonText.quote(name));
 		buffer.append(":");
 		// The value follows its name: it is not an item of the object.
 		first.push(true);
@@ -260,10 +260,10 @@ private class JsonOutput {
 		field(name, () -> scalar(value));
 
 	public function number(name:String, value:Int):Void
-		field(name, () -> scalar(value));
+		field(name, () -> raw('$value'));
 
 	public function boolean(name:String, value:Bool):Void
-		field(name, () -> scalar(value));
+		field(name, () -> raw(value ? "true" : "false"));
 
 	/** With `lines`, each item on a line of its own, as the top-level lists are written so that a change diffs by entry. */
 	public function list<T>(name:String, items:Array<T>, write:(JsonOutput, T) -> Void, lines:Bool = false):Void
@@ -284,9 +284,13 @@ private class JsonOutput {
 			buffer.append("]");
 		});
 
-	public function scalar(value:Dynamic):Void {
+	public function scalar(value:String):Void
+		raw(JsonText.quote(value));
+
+	/** `json`, already the JSON of one value, as an item. */
+	public function raw(json:String):Void {
 		separate();
-		buffer.append(DynamicJson.stringify(value));
+		buffer.append(json);
 	}
 
 	public function nothing():Void {

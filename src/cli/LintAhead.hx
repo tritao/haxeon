@@ -1,6 +1,6 @@
 package cli;
 
-import compiler.core.DynamicJson;
+import compiler.driver.CompilerServerProtocol;
 import std.thread.Semaphore;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.ServedLint;
@@ -42,7 +42,7 @@ class LintAhead {
 	public function start(requests:Array<WorkspaceLintRequest>):Void {
 		for (request in requests)
 			started.push({
-				key: DynamicJson.stringify(request),
+				key: CompilerServerProtocol.workspaceLintKey(request),
 				request: request,
 				lines: [],
 				done: new Semaphore(),
@@ -64,7 +64,7 @@ class LintAhead {
 
 	/** Prints what `request` found, once it has, and gives its status as `serve` does; asks now if it was not started. */
 	public function take(request:WorkspaceLintRequest):Null<Int> {
-		var key = DynamicJson.stringify(request);
+		var key = CompilerServerProtocol.workspaceLintKey(request);
 		for (entry in started)
 			if (entry.key == key) {
 				started.remove(entry);

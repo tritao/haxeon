@@ -1,8 +1,9 @@
 package cli.live;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import platform.Console;
 import platform.HostFiles;
+import std.json.JsonWriter;
 import std.process.Environment;
 import std.time.Clock;
 
@@ -69,17 +70,23 @@ class WatchEvents {
 	/** One event as its line of the file, newline included. */
 	public static function encode(kind:String, ?build:Int, ?revision:Int, ?line:String, ?changedFiles:Array<String>,
 			?reloadReasons:Array<String>,
-			?message:String):String
-		return DynamicJson.stringify({
-			kind: kind,
-			time: Math.ffloor(Clock.unixTime() * 1000.0),
-			build: build,
-			revision: revision,
-			line: line,
-			changedFiles: changedFiles,
-			reloadReasons: reloadReasons,
-			message: message
-		}) + "\n";
+			?message:String):String {
+		var out = JsonText.writer().beginObject();
+		out.name("kind").string(kind).name("time").float(Math.ffloor(Clock.unixTime() * 1000.0)).name("build");
+		number(out, build);
+		out.name("revision");
+		number(out, revision);
+		out.name("line").string(line).name("changedFiles").strings(changedFiles);
+		out.name("reloadReasons").strings(reloadReasons).name("message").string(message);
+		return out.endObject().toString() + "\n";
+	}
+
+	static function number(out:JsonWriter, value:Null<Int>):Void {
+		if (value == null)
+			out.nil();
+		else
+			out.int(value);
+	}
 
 	/** Appends whole event lines in one open, write and close. A failure is swallowed: the events file never breaks a build. */
 	public static function append(path:String, text:String):Void {

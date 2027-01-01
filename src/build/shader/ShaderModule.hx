@@ -4,7 +4,7 @@ import build.shader.ShaderSchema.Attribute;
 import build.shader.ShaderSchema.Member;
 import build.shader.ShaderSchema.Program;
 import build.shader.ShaderSchema.ShaderImage;
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.UsageError;
 import std.regex.Regex;
 
@@ -44,7 +44,7 @@ class ShaderModule {
 			if (program.compute == null) {
 				if (first == null)
 					first = attrs;
-				else if (DynamicJson.stringify(first) != DynamicJson.stringify(attrs))
+				else if (!sameAttributes(first, attrs))
 					throw new UsageError("Graphics programs in a module require one vertex interface");
 			}
 			for (block in program.blocks) {
@@ -106,14 +106,26 @@ class ShaderModule {
 		return 'package ${parts.join(".")};\n\nimport haxeon.gpu.Enums;\nimport haxeon.gpu.GpuError;\nimport haxeon.gpu.Renderer;\nimport haxeon.gpu.Shader;\nimport haxeon.gpu.ShaderProgram;\nimport haxeon.gpu.ShaderUniformBlock;\nimport haxeon.gpu.VertexLayout;\n\n${definitions.join("\n")}\nclass $name {\n\t${declarations.join("\n\t")}\n}\n';
 	}
 
+	static function sameAttributes(left:Array<Attribute>, right:Array<Attribute>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index => a in left) {
+			var b = right[index];
+			if (a.slot != b.slot || a.name != b.name || a.type != b.type || a.semantic != b.semantic
+				|| a.semanticIndex != b.semanticIndex)
+				return false;
+		}
+		return true;
+	}
+
 	static function descriptor(program:Program, target:String):String {
 		var attrs = [for (attr in program.attributes)
-			'{slot: ${attr.slot}, name: ${DynamicJson.stringify(attr.name)}, semantic: ${DynamicJson.stringify(attr.semantic)}, semanticIndex: ${attr.semanticIndex}}'];
+			'{slot: ${attr.slot}, name: ${JsonText.quote(attr.name)}, semantic: ${JsonText.quote(attr.semantic)}, semanticIndex: ${attr.semanticIndex}}'];
 		var blocks:Array<String> = [], uniforms:Array<String> = [], textures:Array<String> = [];
 		for (block in program.blocks) {
 			blocks.push('{slot: ${block.slot}, binding: ${block.binding}, stage: ShaderStage.${pascal(block.stage)}, size: ${block.size}}');
 			for (index => member in block.uniforms)
-				uniforms.push('{block: ${block.slot}, member: $index, name: ${DynamicJson.stringify(member.name)}, type: UniformType.${types.get(member.type)}, count: ${member.arrayCount}}');
+				uniforms.push('{block: ${block.slot}, member: $index, name: ${JsonText.quote(member.name)}, type: UniformType.${types.get(member.type)}, count: ${member.arrayCount}}');
 		}
 		var views:Map<Int, ShaderImage> = [];
 		for (image in program.images)
@@ -122,15 +134,15 @@ class ShaderModule {
 			var image = views.get(pair.image);
 			if (image == null || image.sampleType != "float" || image.multisampled || !images.exists(image.type))
 				throw new UsageError("Unsupported shader texture type");
-			textures.push('{view: ${image.slot}, sampler: ${pair.sampler}, viewBinding: ${image.binding}, samplerBinding: ${pair.samplerBinding}, stage: ShaderStage.${pascal(image.stage)}, type: ImageType.${images.get(image.type)}, name: ${DynamicJson.stringify(pair.name)}}');
+			textures.push('{view: ${image.slot}, sampler: ${pair.sampler}, viewBinding: ${image.binding}, samplerBinding: ${pair.samplerBinding}, stage: ShaderStage.${pascal(image.stage)}, type: ImageType.${images.get(image.type)}, name: ${JsonText.quote(pair.name)}}');
 		}
 		var storage = [for (buffer in program.storage)
-			'{view: ${buffer.slot}, stage: ShaderStage.${pascal(buffer.stage)}, readonly: ${buffer.readonly}, name: ${DynamicJson.stringify(buffer.name)}}'];
+			'{view: ${buffer.slot}, stage: ShaderStage.${pascal(buffer.stage)}, readonly: ${buffer.readonly}, name: ${JsonText.quote(buffer.name)}}'];
 		var threads = program.threads == null
 			? "null" : '{x: ${program.threads.x}, y: ${program.threads.y}, z: ${program.threads.z}}';
-		var vertex = DynamicJson.stringify(program.vertex),
-			fragment = DynamicJson.stringify(program.fragment),
-			compute = DynamicJson.stringify(program.compute);
+		var vertex = JsonText.quote(program.vertex),
+			fragment = JsonText.quote(program.fragment),
+			compute = JsonText.quote(program.compute);
 		return 'new ShaderProgram([${attrs.join(", ")}], [{\n\t\ttarget: ShaderTarget.${targets.get(target)},\n\t\tvertex: $vertex,\n\t\tfragment: $fragment,\n\t\tcompute: $compute,\n\t\tthreads: $threads,\n\t\tblocks: [${blocks.join(", ")}],\n\t\tuniforms: [${uniforms.join(", ")}],\n\t\ttextures: [${textures.join(", ")}],\n\t\tstorageBuffers: [${storage.join(", ")}]\n\t}])';
 	}
 
@@ -149,7 +161,7 @@ class ShaderModule {
 					cursor += 4;
 				}
 				var label = index == 0 ? member : member + "_" + index;
-				assertions.push(DynamicJson.stringify(label));
+				assertions.push(JsonText.quote(label));
 				assertions.push('$offset');
 				for (component in 0...width)
 					declarations.push('public var ${component == 0 ? label : label + "_c" + component}:$scalar;');

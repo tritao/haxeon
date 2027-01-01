@@ -14,6 +14,18 @@ class JsonText {
 	public static function writer(indent:String = ""):JsonWriter
 		return new JsonWriter(indent, true);
 
+	/** `value` as a JSON string, or `null`. */
+	public static function quote(value:Null<String>):String
+		return writer().string(value).toString();
+
+	/** `values` as a JSON array of strings. */
+	public static function strings(values:Array<String>):String
+		return writer().strings(values).toString();
+
+	/** `value` as a JSON number, or `null` when it is not finite. */
+	public static function number(value:Float):String
+		return writer().float(value).toString();
+
 	/** The value `text` holds, or null when it is not JSON (or repeats a field name). */
 	public static function read(text:String):Null<JsonValue>
 		return switch Json.parse(text, 64) {

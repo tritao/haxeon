@@ -6,9 +6,9 @@ import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlFunction.HlInstruction;
 import compiler.backend.hl.HlType.HlValueKind;
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.ErrorStream;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.SegmentedOutput;
 import compiler.core.SourceAnchor.SourceAnchors;
 import runtime.SystemRandom;
@@ -159,26 +159,6 @@ class HlWriter {
 		for (index in 0...code.strings.length)
 			stringSizes.push({index: index, bytes: HaxeBytes.ofString(code.strings[index]).length});
 		stringSizes.sort((a, b) -> a.bytes != b.bytes ? b.bytes - a.bytes : a.index - b.index);
-		var topTypes = [
-			for (entry in typeSizes.slice(0, 30))
-				'{"index":'
-				+ entry.index
-				+ ',"bytes":'
-				+ entry.bytes
-				+ ',"type":'
-				+ DynamicJson.stringify(typeDescription(code.types[entry.index], code.strings))
-				+ '}'
-		];
-		var topStrings = [
-			for (entry in stringSizes.slice(0, 30))
-				'{"index":'
-				+ entry.index
-				+ ',"bytes":'
-				+ entry.bytes
-				+ ',"value":'
-				+ DynamicJson.stringify(code.strings[entry.index])
-				+ '}'
-		];
 		var uses:Map<Int, Int> = [];
 		for (fn in code.functions) {
 			var body = fn.body;
@@ -195,16 +175,6 @@ class HlWriter {
 			index: index, count: count
 		}];
 		stringUses.sort((a, b) -> a.count != b.count ? b.count - a.count : a.index - b.index);
-		var topStringUses = [
-			for (entry in stringUses.slice(0, 30))
-				'{"index":'
-				+ entry.index
-				+ ',"references":'
-				+ entry.count
-				+ ',"value":'
-				+ DynamicJson.stringify(code.strings[entry.index])
-				+ '}'
-		];
 		part = new HlWriter();
 		for (global in code.globals)
 			part.writeIndex(global);
@@ -230,40 +200,44 @@ class HlWriter {
 				debugSizes.push({index: fn.functionIndex, bytes: debug});
 		}
 		debugSizes.sort((a, b) -> a.bytes != b.bytes ? b.bytes - a.bytes : a.index - b.index);
-		var topFunctionDebug = [
-			for (entry in debugSizes.slice(0, 30))
-				'{"index":' + entry.index + ',"bytes":' + entry.bytes + '}'
-		];
 		part = new HlWriter();
 		part.writeConstants(code);
 		var constants = part.output.length;
 		part = new HlWriter();
 		part.writeDebugSections(code);
 		var debugSections = part.output.length;
-		var sections = [
-			for (section in code.debugSections)
-				'{"kind":'
-				+ section.kind
-				+ ',"version":'
-				+ section.version
-				+ ',"payload":'
-				+ storedSection(section).payload.length
-				+ ',"decoded":'
-				+ section.payload.length
-				+ '}'
-		];
 		var scalarConstants = code.ints.length * 4 + code.floats.length * 8;
 		var header = prefix - strings - debugFiles - types - globals - natives - scalarConstants;
-		ErrorStream.write('SIZE_CENSUS {"target":"hl","header":' + header + ',"scalarConstants":' + scalarConstants
-			+ ',"strings":' + strings
-			+ ',"debugFiles":' + debugFiles + ',"types":' + (types - reflection) + ',"reflectionMembers":' + reflection
-			+ ',"globals":' + globals
-			+ ',"natives":' + natives + ',"functions":' + functions + ',"functionDebug":' + functionDebug
-			+ ',"constants":' + constants
-			+ ',"debugSections":' + debugSections + ',"sections":[' + sections.join(",") + '],"topTypes":['
-			+ topTypes.join(",") + '],"topStrings":['
-			+ topStrings.join(",") + '],"topStringUses":[' + topStringUses.join(",") + '],"topFunctionDebug":['
-			+ topFunctionDebug.join(",") + ']}\n');
+		var out = JsonText.writer().beginObject();
+		out.name("target").string("hl").name("header").int(header).name("scalarConstants").int(scalarConstants);
+		out.name("strings").int(strings).name("debugFiles").int(debugFiles).name("types").int(types - reflection);
+		out.name("reflectionMembers").int(reflection).name("globals").int(globals).name("natives").int(natives);
+		out.name("functions").int(functions).name("functionDebug").int(functionDebug);
+		out.name("constants").int(constants).name("debugSections").int(debugSections).name("sections").beginArray();
+		for (section in code.debugSections) {
+			out.beginObject().name("kind").int(section.kind).name("version").int(section.version);
+			out.name("payload").int(storedSection(section).payload.length);
+			out.name("decoded").int(section.payload.length).endObject();
+		}
+		out.endArray().name("topTypes").beginArray();
+		for (entry in typeSizes.slice(0, 30)) {
+			out.beginObject().name("index").int(entry.index).name("bytes").int(entry.bytes);
+			out.name("type").string(typeDescription(code.types[entry.index], code.strings)).endObject();
+		}
+		out.endArray().name("topStrings").beginArray();
+		for (entry in stringSizes.slice(0, 30)) {
+			out.beginObject().name("index").int(entry.index).name("bytes").int(entry.bytes);
+			out.name("value").string(code.strings[entry.index]).endObject();
+		}
+		out.endArray().name("topStringUses").beginArray();
+		for (entry in stringUses.slice(0, 30)) {
+			out.beginObject().name("index").int(entry.index).name("references").int(entry.count);
+			out.name("value").string(code.strings[entry.index]).endObject();
+		}
+		out.endArray().name("topFunctionDebug").beginArray();
+		for (entry in debugSizes.slice(0, 30))
+			out.beginObject().name("index").int(entry.index).name("bytes").int(entry.bytes).endObject();
+		ErrorStream.write("SIZE_CENSUS " + out.endArray().endObject().toString() + "\n");
 	}
 
 	function writePrefixWithDebug(code:HlCode, prepared:HlWriter):Void {

@@ -1,7 +1,8 @@
 package compiler.ir.inspect;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.ErrorStream;
+import std.json.JsonWriter;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.IrBodyGraph;
@@ -58,36 +59,53 @@ class IrOpportunityCensus {
 
 	// Anonymous object fields can be enumerated in different orders on HashLink. Construct JSON in a fixed order so
 	// diagnostic output is reproducible, including the per-opcode and allocation records.
-	public static function encodeHistogram(histogram:Array<CensusOpcode>):String
-		return "[" + [
-			for (entry in histogram)
-				"{\"opcode\":" + DynamicJson.stringify(entry.opcode) + ",\"count\":" + entry.count + "}"
-		].join(",") + "]";
+	public static function encodeHistogram(histogram:Array<CensusOpcode>):String {
+		var out = JsonText.writer();
+		writeHistogram(out, histogram);
+		return out.toString();
+	}
+
+	public static function writeHistogram(out:JsonWriter, histogram:Array<CensusOpcode>):Void {
+		out.beginArray();
+		for (entry in histogram)
+			out.beginObject().name("opcode").string(entry.opcode).name("count").int(entry.count).endObject();
+		out.endArray();
+	}
+
+	static function writeCounts(out:JsonWriter, counts:Array<Int>):Void {
+		out.beginArray();
+		for (count in counts)
+			out.int(count);
+		out.endArray();
+	}
+
+	static function writeWeights(out:JsonWriter, weights:Array<Float>):Void {
+		out.beginArray();
+		for (weight in weights)
+			out.float(weight);
+		out.endArray();
+	}
 
 	static function encodeRow(row:CensusRow):String {
-		var allocations = [
-			for (entry in row.allocations)
-				"{\"value\":"
-				+ entry.value
-				+ ",\"type\":"
-				+ DynamicJson.stringify(entry.type)
-				+ ",\"local\":"
-				+ (entry.local ? "true" : "false")
-				+ ",\"reason\":"
-				+ DynamicJson.stringify(entry.reason)
-				+ "}"
-		];
-		var graphs = [
-			for (site in row.graphs)
-				"{\"kind\":" + DynamicJson.stringify(site.kind) + ",\"builder\":" + DynamicJson.stringify(site.builder)
-				+ ",\"value\":" + site.value + ",\"depth\":" + site.depth
-				+ ",\"scope\":" + DynamicJson.stringify(site.scope) + "}"
-		];
-		return "{\"name\":" + DynamicJson.stringify(row.name) + ",\"counts\":" + DynamicJson.stringify(row.counts)
-			+ ",\"weighted\":"
-			+ DynamicJson.stringify(row.weighted) + ",\"allocations\":[" + allocations.join(",") + "]"
-			+ ",\"graphs\":[" + graphs.join(",") + "],\"histogram\":"
-			+ encodeHistogram(row.histogram) + "}";
+		var out = JsonText.writer().beginObject();
+		out.name("name").string(row.name).name("counts");
+		writeCounts(out, row.counts);
+		out.name("weighted");
+		writeWeights(out, row.weighted);
+		out.name("allocations").beginArray();
+		for (entry in row.allocations) {
+			out.beginObject().name("value").int(entry.value).name("type").string(entry.type);
+			out.name("local").bool(entry.local).name("reason").string(entry.reason).endObject();
+		}
+		out.endArray().name("graphs").beginArray();
+		for (site in row.graphs) {
+			out.beginObject().name("kind").string(site.kind).name("builder").string(site.builder);
+			out.name("value").int(site.value).name("depth").int(site.depth).name("scope").string(site.scope)
+				.endObject();
+		}
+		out.endArray().name("histogram");
+		writeHistogram(out, row.histogram);
+		return out.endObject().toString();
 	}
 
 	static final labels:Array<String> = [
@@ -161,9 +179,12 @@ class IrOpportunityCensus {
 		rows.sort((a, b) -> std.Comparison.compare(a.name, b.name));
 		for (row in rows)
 			ErrorStream.write("IR_CENSUS " + encodeRow(row) + "\n");
-		ErrorStream.write("IR_CENSUS {\"name\":\"TOTAL\",\"labels\":" + DynamicJson.stringify(labels) + ",\"counts\":"
-			+ DynamicJson.stringify(totals)
-			+ ",\"weighted\":" + DynamicJson.stringify(weights) + "}\n");
+		var total = JsonText.writer().beginObject();
+		total.name("name").string("TOTAL").name("labels").strings(labels).name("counts");
+		writeCounts(total, totals);
+		total.name("weighted");
+		writeWeights(total, weights);
+		ErrorStream.write("IR_CENSUS " + total.endObject().toString() + "\n");
 	}
 
 	static function inspect(fn:IrFunction, pureCalls:Map<Int, Bool>, objects:IrObjectTable, allowInline:Bool,

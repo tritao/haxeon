@@ -3,6 +3,7 @@ package build.shader;
 import build.execution.AtomicFile;
 import compiler.core.DiagnosticCode;
 import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.Console;
@@ -54,7 +55,7 @@ class ShaderBuild {
 					continue;
 				var path = Paths.join([output, name.split(".").join("/") + ".hx"]);
 				var emitted = generate(driver, compiler, source, name, path, targetFor(source, target),
-					variants.rawField(name),
+					variantSettings(variants, name),
 					identity, project, style, Paths.join([output, ".shader-cache"]));
 				if (emitted == null)
 					return 1;
@@ -117,9 +118,16 @@ class ShaderBuild {
 	}
 
 	static function generate(driver:String, compiler:String, source:String, name:String, output:String, target:String,
-			spec:Dynamic, identity:Array<String>, project:String, style:String, cacheRoot:String):Null<Array<String>> {
-		var settings = spec == null ? '{"default":[]}' : DynamicJson.stringify(spec);
-		var key = DynamicJson.stringify([identity, source, target, settings]);
+			settings:String, identity:Array<String>, project:String, style:String,
+			cacheRoot:String):Null<Array<String>> {
+		var key = JsonText.writer()
+			.beginArray()
+			.strings(identity)
+			.string(source)
+			.string(target)
+			.string(settings)
+			.endArray()
+			.toString();
 		var schemaOutput = schemaPathFor(output);
 		var record = Paths.join([cacheRoot, name + ".json"]);
 		var old = readRecord(record), previous = old == null ? [] : old.dependencies;
@@ -166,18 +174,28 @@ class ShaderBuild {
 			}
 			publish(output, text);
 			publish(schemaOutput, schemaText);
-			publish(record, DynamicJson.stringify({
-				dependencies: files,
-				signature: signature,
-				output: Sha256.digest(std.bytes.Bytes.ofString(text)).toHex(),
-				schema: Sha256.digest(std.bytes.Bytes.ofString(schemaText)).toHex()
-			}));
+			var published = JsonText.writer().beginObject();
+			published.name("dependencies").strings(files).name("signature").string(signature);
+			published.name("output").string(Sha256.digest(std.bytes.Bytes.ofString(text)).toHex());
+			published.name("schema").string(Sha256.digest(std.bytes.Bytes.ofString(schemaText)).toHex());
+			publish(record, published.endObject().toString());
 			removeWork(directory);
 			return files;
 		} catch (error:Exception) {
 			removeWork(directory);
 			throw new UsageError(source + ": " + error.message);
 		}
+	}
+
+	/** The variants of `module` as the shader tool takes them: each variant's defines, in the order declared. */
+	static function variantSettings(variants:ManifestObject, module:String):String {
+		var rows = variants.optionalObject(module);
+		if (rows == null)
+			return '{"default":[]}';
+		var out = JsonText.writer().beginObject();
+		for (name in rows.keys())
+			out.name(name).strings(rows.stringArray(name, []));
+		return out.endObject().toString();
 	}
 
 	static function schemaPathFor(moduleOutput:String):String
@@ -264,7 +282,7 @@ class ShaderBuild {
 			parts.push(path);
 			parts.push(digest(path));
 		}
-		return Sha256.digest(std.bytes.Bytes.ofString(DynamicJson.stringify(parts))).toHex();
+		return Sha256.digest(std.bytes.Bytes.ofString(JsonText.strings(parts))).toHex();
 	}
 
 	static function digest(path:String):String

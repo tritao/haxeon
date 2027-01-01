@@ -1,6 +1,6 @@
 package compiler.ir.passes.nullability;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -965,7 +965,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	public static inline final METHOD_PREFIX = "$optional-field:method:";
 
 	public static function placeMethodName(owner:String, field:String, path:Array<String>, method:String):String
-		return METHOD_PREFIX + DynamicJson.stringify([owner, field, method].concat(path));
+		return METHOD_PREFIX + JsonText.strings([owner, field, method].concat(path));
 
 	static function methodRequest(name:String):Null<OptionalMethodRequest>
 		return switch IrSymbol.of(name).request {

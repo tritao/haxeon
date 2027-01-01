@@ -1,6 +1,6 @@
 package compiler.types.typing.generators;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.semantic.UnitKind;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic.CompileError;
@@ -1261,7 +1261,7 @@ class WireCodecGenerator {
 					switch argument {
 						case StringLiteral(pattern, _): result.push({
 							keyword: "pattern",
-							json: DynamicJson.stringify(pattern)
+							json: JsonText.quote(pattern)
 						});
 						default: reject('$shown requires exactly one string literal argument');
 					}
@@ -1298,7 +1298,7 @@ class WireCodecGenerator {
 		// A whole number is written alike by every build of the compiler, `5` for `5.0`.
 		if (value == Math.ffloor(value) && Math.abs(value) < 9007199254740992.0)
 			return std.Int64.toStr(std.Int64.fromFloat(value));
-		return DynamicJson.stringify(value);
+		return JsonText.number(value);
 	}
 
 	/** The bound the numeric literal `value`, negated or not, writes; null for any other expression. */
@@ -1314,7 +1314,7 @@ class WireCodecGenerator {
 				if (signed == Math.ffloor(signed) && Math.abs(signed) < 9007199254740992.0)
 					integerBound(std.Int64.fromFloat(signed));
 				else if (Math.isFinite(signed))
-					{text: DynamicJson.stringify(signed), integer: null, number: signed};
+					{text: JsonText.number(signed), integer: null, number: signed};
 				else
 					null;
 			case Negate(inner, _) if (!negated): numericBound(inner, true);
@@ -1363,7 +1363,7 @@ class WireCodecGenerator {
 				case null, _: return null;
 			}
 		return switch [TypeRelations.abstractRepresentation(target), value] {
-			case [TString, StringLiteral(text, _)]: DynamicJson.stringify(text);
+			case [TString, StringLiteral(text, _)]: JsonText.quote(text);
 			case [TBool, BoolLiteral(flag, _)]: flag ? "true" : "false";
 			// There the literal is the value its digits write, not the Int of its bits.
 			case [TInt64, HexBitsLiteral(bits, _)]: std.Int64.toStr(std.Int64.make(0, bits));

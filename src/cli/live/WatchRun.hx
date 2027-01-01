@@ -4,6 +4,7 @@ import build.ProjectBuild;
 import cli.ProfileCapture;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.Verbosity;
 import platform.Console;
@@ -415,7 +416,7 @@ class WatchRun {
 			liveHost,
 			output,
 			entry,
-			DynamicJson.stringify(arguments)
+			JsonText.strings(arguments)
 		];
 		// An app's runner (docs/design/PROJECT_BUILDS.md) runs the module it is given by its option, the rest as its arguments.
 		if (runner)
