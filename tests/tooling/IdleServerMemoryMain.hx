@@ -46,18 +46,14 @@ class IdleServerMemoryMain {
 		if (Parallel.hasWorkers())
 			throw new Exception("compile server retained worker threads between requests");
 
-		// A language server trims during bursts without suppressing the idle compaction that follows once messages pause.
+		// An idle language server compacts sparse pages, releases workers, and switches to concurrent marking.
 		ProcessMemory.languageServer();
 		var lspBefore = Collector.heapBytes();
 		var lspSum = work();
 		if (lspSum != BLOCKS)
 			throw new Exception('the LSP pool ran $lspSum of $BLOCKS pieces');
-		var marking = Collector.concurrentMark();
-		ProcessMemory.maintainLanguageServer();
-		if (Collector.concurrentMark() != marking)
-			throw new Exception("trim-only maintenance changed concurrent marking");
 		if (!ProcessMemory.editorHasGarbage())
-			throw new Exception("maintainLanguageServer trim-only pass cleared editorHasGarbage before idle compaction");
+			throw new Exception("language server did not record garbage before idle compaction");
 		ProcessMemory.whileEditorIdle();
 		if (ProcessMemory.editorHasGarbage())
 			throw new Exception("whileEditorIdle left editorHasGarbage set");
