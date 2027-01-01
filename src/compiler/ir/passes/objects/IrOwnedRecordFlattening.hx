@@ -177,7 +177,7 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 				if (recordName == null || recordName == object.name)
 					continue;
 				var record = objectsByName.get(recordName);
-				if (record == null || !isEligibleRecord(record, hasSubclass, nativeTypes))
+				if (record == null || !isEligibleRecord(record, hasSubclass, nativeTypes, objectsByName))
 					continue;
 				var flat = buildFlatLayout(field.name, record, existingNames, usedFlatNames);
 				if (flat == null)
@@ -257,7 +257,7 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 					continue;
 				var recordName:String = entry.recordName;
 				var record = objectsByName.get(recordName);
-				if (record == null || !isEligibleRecord(record, hasSubclass, nativeTypes))
+				if (record == null || !isEligibleRecord(record, hasSubclass, nativeTypes, objectsByName))
 					continue;
 				var existingNames = p.existingNames;
 				var usedFlatNames = new Map<String, Bool>();
@@ -560,8 +560,9 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 			&& object.nullableResult == null;
 
 	static function isEligibleRecord(object:IrObject, hasSubclass:Map<String, Bool>,
-			nativeTypes:Map<String, Bool>):Bool
+			nativeTypes:Map<String, Bool>, objectsByName:Map<String, IrObject>):Bool
 		return !object.isValue
+			&& !hasInlineValueField(object, objectsByName)
 			&& object.base == null
 			&& object.interfaces.length == 0
 			&& !hasSubclass.exists(object.name)
@@ -575,6 +576,22 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 			&& object.optionalFields == null
 			&& object.fields.length > 0
 			&& object.fields.length <= MAX_FIELDS;
+
+	/**
+	 * A read of a value-class field is the address of its storage inside the object, which a constructor writes through with no
+	 * `FieldSet` of the field: taking it for a field not stored yet would give it a null.
+	 */
+	static function hasInlineValueField(object:IrObject, objectsByName:Map<String, IrObject>):Bool {
+		for (field in object.fields)
+			switch IrTypeTools.valueType(field.type) {
+				case Obj(sym):
+					var nested = objectsByName.get(sym.name());
+					if (nested != null && nested.isValue)
+						return true;
+				default:
+			}
+		return false;
+	}
 
 	static function buildFlatLayout(fieldName:String, record:IrObject, existingNames:Map<String, Bool>,
 			usedFlatNames:Map<String, Bool>):Null<{

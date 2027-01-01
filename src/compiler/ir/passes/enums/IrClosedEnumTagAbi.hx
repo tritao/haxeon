@@ -937,7 +937,7 @@ class IrTagEscapeRecord {
 					case IrOpcode.SafeCast:
 						escapeType(body.valueTypeId(body.output(row)));
 						escapeType(body.valueTypeId(body.operand(row, 0)));
-					case IrOpcode.Call if (checksTag(body, row)):
+					case IrOpcode.NullCheck if (checksTag(body, row)):
 						escapeType(body.valueTypeId(body.operand(row, 0)));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);
@@ -985,7 +985,7 @@ class IrTagEscapeRecord {
 					case IrOpcode.SafeCast:
 						record.escape(body, body.output(row));
 						record.escape(body, body.operand(row, 0));
-					case IrOpcode.Call if (checksTag(body, row)):
+					case IrOpcode.NullCheck if (checksTag(body, row)):
 						record.escape(body, body.operand(row, 0));
 					case IrOpcode.Call:
 						var name = body.symbol(row).name, count = body.operandCount(row);
