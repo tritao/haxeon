@@ -223,6 +223,12 @@ class FrontendBuild {
 	public var failure:Null<compiler.types.typing.TypingFailure> = null;
 
 	// Publication of the typed program, pruning and IR generation.
+
+	/** What this build changed since the last one, as the phases after semantic assembly read it. */
+	public var delta(get, never):CompilationDelta;
+
+	var _delta:Null<CompilationDelta> = null;
+
 	public var reindexedModules:Map<String, Bool> = [];
 	public var allocationAfterIndexRebuild:AllocationSnapshot = EMPTY_ALLOCATION;
 	public var retyped:Array<String> = [];
@@ -332,6 +338,16 @@ class FrontendBuild {
 
 	function set_semanticAssembly(value:SemanticAssemblyResult):SemanticAssemblyResult
 		return _semanticAssembly = value;
+
+	function get_delta():CompilationDelta {
+		var value = _delta;
+		if (value == null) {
+			var assembly = semanticAssembly;
+			_delta = value = new CompilationDelta(assembly.wholeReach == null
+				&& assembly.declarationsFollowedAgain.length == 0);
+		}
+		return value;
+	}
 
 	function get_generator():IrGenerator {
 		var value = _generator;
@@ -626,12 +642,31 @@ class ProgramObjectOrder {
 	final seenRound:Array<Int> = [];
 	var round = 0;
 
+	/**
+	 * What the last `arranged` placed and gave: a build with the very objects, as a body edit has, takes its order. The modules'
+	 * made objects are held by their stamps (`ModuleUnits.madeStamp`), which stand for them without looking through them.
+	 */
+	var lastDeclared:Null<Array<IrObject>> = null;
+
+	var lastClosureObjects:Null<Map<String, IrObject>> = null;
+	var lastMade:Null<Array<Null<UnitVersion>>> = null;
+	var lastArranged:Null<Array<IrObject>> = null;
+
 	public function new() {}
 
+	/** The objects of `declared` and `closureObjects` (or those the modules' units made) in the kept order; takes `declared`. */
 	public function arranged(declared:Array<IrObject>, closureObjects:Null<Map<String, IrObject>>,
 			names:Array<String>, modules:Map<String, compiler.modules.ModuleState>):Null<Array<IrObject>> {
 		if (count == 0)
 			return null;
+		var made:Null<Array<Null<UnitVersion>>> = closureObjects != null ? null : [for (name in names) {
+			var state = modules.get(name);
+			state == null ? null : state.units.madeStamp;
+		}];
+		var known = lastArranged, before = lastDeclared;
+		if (known != null && before != null && closureObjects == lastClosureObjects && sameStamps(lastMade, made)
+			&& sameObjects(before, declared))
+			return known.copy();
 		var mark = ++round, distinct = 0;
 		var out:Array<Null<IrObject>> = [];
 		out.resize(count);
@@ -678,10 +713,43 @@ class ProgramObjectOrder {
 		}
 		if (distinct != count)
 			return null;
-		return cast out;
+		var result:Array<IrObject> = cast out;
+		lastDeclared = declared;
+		lastClosureObjects = closureObjects;
+		lastMade = made;
+		lastArranged = result.copy();
+		return result;
+	}
+
+	static function sameObjects(left:Array<IrObject>, right:Array<IrObject>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	static function sameStamps(left:Null<Array<Null<UnitVersion>>>, right:Null<Array<Null<UnitVersion>>>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
+	}
+
+	public function release():Void {
+		lastDeclared = null;
+		lastClosureObjects = null;
+		lastMade = null;
+		lastArranged = null;
 	}
 
 	public function keep(sortedNames:Array<String>):Void {
+		release();
 		slots.clear();
 		count = sortedNames.length;
 		if (seenRound.length < count)

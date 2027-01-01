@@ -139,6 +139,12 @@ class ModuleUnits {
 	/** How many units made objects (`ModuleUnit.made`): few do, and a build reads them all. */
 	var madeCount = 0;
 
+	/**
+	 * Another object whenever the objects some unit made change, which leaves `version` as it is; null while none ever did. Two
+	 * copies with the very stamp have the very objects.
+	 */
+	public var madeStamp(default, null):Null<UnitVersion> = null;
+
 	var openedStructuresCount = 0;
 
 	/** How many units hold lint facts (`ModuleUnit.lintFacts`): few do, and every analysis of a session reads them. */
@@ -434,9 +440,22 @@ class ModuleUnits {
 		if (unit == null)
 			return;
 		madeCount += (made != null ? 1 : 0) - (unit.made != null ? 1 : 0);
+		if (!sameMade(unit.made, made))
+			madeStamp = new UnitVersion(0);
 		unit.made = made;
 		if (made == null)
 			release(name, unit);
+	}
+
+	static function sameMade(left:Null<Array<IrObject>>, right:Null<Array<IrObject>>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (left[index] != right[index])
+				return false;
+		return true;
 	}
 
 	/** Drops the function `name` with what it was typed and lowered to and the objects it made; whether its body was typed stays. */
@@ -472,8 +491,10 @@ class ModuleUnits {
 			deferredCount--;
 		}
 		unit.deferredMentions = null;
-		if (unit.made != null)
+		if (unit.made != null) {
 			madeCount--;
+			madeStamp = new UnitVersion(0);
+		}
 		unit.made = null;
 		release(name, unit);
 	}
@@ -482,12 +503,15 @@ class ModuleUnits {
 	 * Lets go of every unit's typed function and the objects it made, for a compile that keeps no session: what the module
 	 * records of its units (typed bodies, revisions) stays.
 	 */
-	public function releaseTyped():Void
+	public function releaseTyped():Void {
+		if (anyMade())
+			madeStamp = new UnitVersion(0);
 		each(unit -> {
 			unit.typed = null;
 			unit.made = null;
 			unit.enumSpecializations = null;
 		});
+	}
 
 	/** Lets go of the objects every unit made. */
 	public function releaseMade():Void
@@ -565,6 +589,7 @@ class ModuleUnits {
 		result.pendingCount = pendingCount;
 		result.deferredCount = deferredCount;
 		result.madeCount = madeCount;
+		result.madeStamp = madeStamp;
 		result.openedStructuresCount = openedStructuresCount;
 		result.lintFactsCount = lintFactsCount;
 		result.helperCount = helperCount;

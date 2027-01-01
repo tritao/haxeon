@@ -234,6 +234,8 @@ typedef ProgramUnitsBuild = {
 	final memberDemands:MemberDemands;
 
 	final checkReuse:Bool;
+
+	final delta:CompilationDelta;
 }
 
 /**
@@ -302,6 +304,7 @@ class ProgramUnits {
 	static inline final CLASS_SCANS = 8;
 
 	var classScans = 0;
+	var typedClassScans = 0;
 	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 	final created:Map<String, Bool> = [];
 
@@ -365,6 +368,7 @@ class ProgramUnits {
 		var kept = last == null || removed == null ? null : extended(build, last, builtMap, removed.ids,
 			removed.set);
 		var mark = kept;
+		build.delta.unitsUnchanged = kept != null && kept == last;
 		if (mark == null || build.checkReuse) {
 			// What the program reaches, walked whole or known, makes the library bodies typed code no longer reaches leave; a marking
 			// with it notes what gave each edge first, for the next builds to extend, as a library body is then a root only while the
@@ -862,6 +866,13 @@ class ProgramUnits {
 	function typedClassOf(name:String):Null<compiler.types.TypedAst.TypedClass> {
 		var map = typedClassesByName;
 		if (map == null) {
+			// As `classOf`: a few are cheaper to scan for than to map every class for.
+			if (typedClassScans++ < CLASS_SCANS) {
+				for (declaration in build.typedClasses)
+					if (declaration.name == name)
+						return declaration;
+				return null;
+			}
 			map = [for (declaration in build.typedClasses) declaration.name => declaration];
 			typedClassesByName = map;
 		}
@@ -1053,6 +1064,10 @@ class ProgramUnits {
 			if (created.exists(current) || seen++ >= 64)
 				break;
 			created.set(current, true);
+			// An extension of a mark that created it has all its declaration gives, while that is unchanged.
+			if (build.delta.declarationsUnchanged && recorded(CLASSES, current)
+				&& !compiler.semantic.GeneratedNames.isOwnerSpecialization(current))
+				break;
 			if (recording != null && !recorded(CLASSES, current))
 				recording.types.set(current, true);
 			giving = DECLARED + current;

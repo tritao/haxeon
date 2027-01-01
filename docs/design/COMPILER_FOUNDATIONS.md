@@ -222,7 +222,7 @@ Every retained mechanism in the compiler now falls into one of the three canonic
 1. *By its reads* (`ComputedQueryKind`, `RecordedQueryKind`, `QuerySummary`, `IrFunctionValues`, `IrNamedHelpers`, `IrStageFacts`):
    - Inputs and frontend facts: `BuildInputs`, `DeclarationFacts` (unit reads and `ModulePrintTables`), `StoredPurity`,
      `irGeneration`, `irObjects`, `initializerInputs`, `loweringFacts`, `staticReferences`, `declarationKeys`, `moduleNames`,
-     `programNames`, `canonicalModules`, `aliasUniverse`, `modulePrunes`, `ownerSpecializations`, `typeUses`, `ParallelSafetyCache`,
+     `programNames`, `canonicalModules`, `aliasUniverse`, `ownerSpecializations`, `typeUses`, `ParallelSafetyCache`,
      `moduleGraphFacts`, `reachabilities`, `ObjectPublication` (`PublishedObjects`), and `UnitIrFacts`.
    - IR stages and backend per-function queries: `IrStageQueries` (all per-function stages, shared stages, and `ir-settled`),
      `IrStageFacts` (with `IrVerifyAnswers` and `HlLoweringAnswers`), `IrNamedHelpers`, `IrContributionSummary`, `IrFunctionValues`

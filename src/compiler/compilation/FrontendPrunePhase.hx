@@ -1,20 +1,13 @@
 package compiler.compilation;
 
 import compiler.compilation.FrontendCompilation.FrontendBuild;
+import compiler.compilation.PruneLedger.PruneEntry;
 import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.UnitKind;
-
-/** The last settled prune of a module, kept in `SessionState.modulePrunes` by module id. */
-typedef ModulePruneRecord = {
-	final prunedIn:Int;
-	final parseVersion:Int;
-	final unitsVersion:Int;
-	final kept:Null<Array<String>>;
-}
 
 /** What the prune of one module finds (`FrontendCompilation.pruneModule`). */
 typedef ModulePrune = {
@@ -64,27 +57,53 @@ class FrontendPrunePhase {
 		}
 		build.allocationBeforeModulePrune = AllocationMeter.sample();
 		// Which shared helpers, specializations, and library bodies stay: those of the program's units.
+		var scope = context.session,
+			before = scope == null ? null : scope.programUnits,
+			delta = build.delta;
 		var reached = programUnits(build);
 		dropUnaskedMembers(build, reached);
-		var count = ++context.state.lastBuild.prunes;
 		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
-		var affected:Map<Int, Bool> = [], certificates = context.state.pruneCertificates;
+		var index = context.state.pruneIndex,
+			ledger = context.state.pruneLedger.placedFor(names),
+			unitsHeld = delta.unitsUnchanged && ledger.units == before;
+		index.trim();
+		var affected:Map<String, Bool> = [];
 		for (name in build.semanticAssembly.invalidated.keys())
-			certificates.affectedBy(name, affected);
+			index.affectedBy(name, affected);
 		for (name in build.typedByName.keys())
-			certificates.affectedBy(name, affected);
+			index.affectedBy(name, affected);
 		var changed = modulesChangedForPrune(build),
-			derived:Null<Map<String, Array<String>>> = null;
-		for (name in names) {
-			checkCancelled(build.token);
-			var state = modules.get(name), settled = !changed.exists(name);
-			if (state == null || (settled && keepsPrune(build, state, count, reached, affected)))
+			derived:Null<Map<String, Array<String>>> = null,
+			entries:Map<Int, Null<PruneEntry>> = [];
+		for (place in 0...names.length) {
+			if (place & 63 == 0)
+				checkCancelled(build.token);
+			var name = names[place],
+				state = modules.get(name),
+				settled = !changed.exists(name),
+				entry = ledger.entry(place);
+			if (state == null) {
+				if (entry != null)
+					entries.set(place, null);
 				continue;
+			}
+			if (settled && entry != null) {
+				var taken = keepsPrune(build, state, entry, reached, unitsHeld && !affected.exists(name),
+					affected.exists(name));
+				if (taken != null) {
+					if (taken != entry)
+						entries.set(place, taken);
+					continue;
+				}
+			}
 			if (derived == null)
 				derived = derivedByModule(build);
 			var verdict = pruneModule(build, name, state, owners, ownedFunctions(build, state, derived), reached);
-			applyPrune(build, name, state, verdict, reached, settled ? count : -1);
+			var left = applyPrune(build, name, state, verdict, reached, settled);
+			if (left != null || entry != null)
+				entries.set(place, left);
 		}
+		context.state.pruneLedger = ledger.with(entries, reached);
 		dropUnreachedStructures(build, reached);
 		if (fresh != null) {
 			checkPrune(build, fresh);
@@ -151,7 +170,8 @@ class FrontendPrunePhase {
 			classes: build.semanticAssembly.canonicalProgram.classes,
 			typedClasses: build.typed().classes,
 			memberDemands: demands,
-			checkReuse: build.context.options.checkReuse
+			checkReuse: build.context.options.checkReuse,
+			delta: build.delta
 		});
 	}
 
@@ -179,20 +199,51 @@ class FrontendPrunePhase {
 	}
 
 	/**
-	 * Reuse the last prune only while the generated functions, their origins and their specialized owners remain valid.
-	 * Specializations without a physical owner and shared helpers must still be program units. A helper retained only
-	 * for its origin requires a full prune. Each build needs the owners of the kept functions restored. The functions of a
-	 * certified module (`PruneCertificates`) that this build neither typed nor invalidated, nor any of their origins
-	 * (`affected`), are as the last build checked them, but for those that depend on the program's units.
+	 * `entry`, the last prune of module `state`, which the build changed nothing of, when this build's prune would find the same:
+	 * the entry to keep for the next build; null when the module must be pruned again. Gives the module the owners of the kept
+	 * functions, which each build needs restored.
+	 *
+	 * Once an entry is indexed (`PruneIndex`), a build that typed and invalidated none of its functions, nor their origins
+	 * (`affected`), has them as the last build checked them, but for those that depend on the program's units. With the very units
+	 * of the last build (`held`) those stay too.
 	 */
-	static function keepsPrune(build:FrontendBuild, state:ModuleState, count:Int,
-			reached:ProgramUnits.ProgramUnitsMark, affected:Map<Int, Bool>):Bool {
-		var moduleId = build.context.state.inputs.moduleId(state.name),
-			record = build.context.state.modulePrunes.kept(moduleId);
+	static function keepsPrune(build:FrontendBuild, state:ModuleState, entry:PruneEntry,
+			reached:ProgramUnits.ProgramUnitsMark, held:Bool, affected:Bool):Null<PruneEntry> {
 		// Only a build that lowers keeps a function for its pending IR (`pruneModule`); an analysis leaves it pending.
-		if (record == null || record.prunedIn != count - 1 || record.parseVersion != state.parseVersion
-			|| record.unitsVersion != state.units.version || (build.lowerToIr && state.units.anyPending()))
-			return false;
+		if (entry.parseVersion != state.parseVersion || entry.units != state.units.versionStamp()
+			|| (build.lowerToIr && state.units.anyPending()))
+			return null;
+		var index = build.context.state.pruneIndex,
+			indexed = entry.indexedIn == index.generation,
+			kept = entry.kept;
+		if (held && indexed) {
+			if (build.context.options.checkReuse && !verdictHolds(build, state, kept, reached))
+				throw new InternalError('--check-reuse: the prune of module "${state.name}" was taken with the program\'s '
+					+ "units unchanged, which checking it does not allow");
+		} else {
+			var special = entry.special;
+			if (indexed && !affected) {
+				if (!verdictHolds(build, state, special, reached))
+					return null;
+				if (build.context.options.checkReuse && !verdictHolds(build, state, kept, reached))
+					throw new InternalError('--check-reuse: the indexed prune of module "${state.name}" kept a function '
+						+ "which checking it drops");
+			} else if (!verdictHolds(build, state, kept, reached))
+				return null;
+			if (!indexed)
+				entry = index.index(state.name, entry, state.units);
+		}
+		if (kept != null) {
+			var owners = build.semanticAssembly.owners;
+			for (name in kept)
+				owners.set(name, state.name);
+		}
+		return entry;
+	}
+
+	/** Whether module `state` needs no function of its own it does not have, and keeps each generated one of `kept`. */
+	static function verdictHolds(build:FrontendBuild, state:ModuleState, kept:Null<Array<String>>,
+			reached:ProgramUnits.ProgramUnitsMark):Bool {
 		// A module that joined the program only for the shared helpers it holds (`ProgramUnits`) was not assembled: none of its
 		// declarations' functions are the program's, and a prune made while it was assembled kept them.
 		if (!reached.builtSet.exists(state.name))
@@ -207,35 +258,10 @@ class FrontendPrunePhase {
 				if (fn != null && fn.origin == null && !reached.has(name))
 					return false;
 			}
-		var kept = record.kept;
-		if (kept != null) {
-			var certificates = build.context.state.pruneCertificates,
-				certificate = certificates.certificate(moduleId, kept, state.units.versionStamp());
-			if (certificate != null && !affected.exists(moduleId)) {
-				for (name in certificate.special)
-					if (!keptHolds(build, state, name, reached))
-						return false;
-				if (build.context.options.checkReuse)
-					for (name in kept)
-						if (!keptHolds(build, state, name, reached))
-							throw new InternalError('--check-reuse: the certified prune of module "${state.name}" kept '
-								+ '"$name", which checking it drops');
-			} else {
-				for (name in kept)
-					if (!keptHolds(build, state, name, reached))
-						return false;
-				certificates.certify(moduleId, kept, state.units);
-			}
-			var owners = build.semanticAssembly.owners;
+		if (kept != null)
 			for (name in kept)
-				owners.set(name, state.name);
-		}
-		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, {
-			prunedIn: count,
-			parseVersion: record.parseVersion,
-			unitsVersion: record.unitsVersion,
-			kept: record.kept
-		});
+				if (!keptHolds(build, state, name, reached))
+					return false;
 		return true;
 	}
 
@@ -355,11 +381,11 @@ class FrontendPrunePhase {
 
 	/**
 	 * Drops what `verdict` found the module no longer holds, with the record of a specialized owner the program no longer has, and
-	 * records the prune with the module for the next build (`keepsPrune`) when `count` is the prune's: not for a module the build
-	 * changed, whose verdict read what the build typed and invalidated in it, which the next build's does not.
+	 * gives the entry the next build may take the prune by (`keepsPrune`): none for a module the build changed (`settled` false),
+	 * whose verdict read what the build typed and invalidated in it, which the next build's does not.
 	 */
 	static function applyPrune(build:FrontendBuild, name:String, state:ModuleState, verdict:ModulePrune,
-			reached:ProgramUnits.ProgramUnitsMark, count:Int):Void {
+			reached:ProgramUnits.ProgramUnitsMark, settled:Bool):Null<PruneEntry> {
 		var facts = build.context.state.declarationFacts,
 			currentSpecializedOwners = build.currentSpecializedOwners,
 			typedByName = build.typedByName,
@@ -402,8 +428,8 @@ class FrontendPrunePhase {
 				}
 			}
 		}
-		if (count < 0)
-			return;
+		if (!settled)
+			return null;
 		var kept:Array<String> = [];
 		for (functionName => unit in state.units.all) {
 			var fn = unit.typed;
@@ -427,13 +453,7 @@ class FrontendPrunePhase {
 						+ '"${fn.physicalOwner}" without an origin');
 			}
 		}
-		var moduleId = build.context.state.inputs.moduleId(state.name);
-		build.context.state.modulePrunes.put(build.context.state.queries, moduleId, {
-			prunedIn: count,
-			parseVersion: state.parseVersion,
-			unitsVersion: state.units.version,
-			kept: kept.length == 0 ? null : kept
-		});
+		return new PruneEntry(state.parseVersion, state.units.versionStamp(), kept.length == 0 ? null : kept);
 	}
 
 	/**

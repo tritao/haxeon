@@ -766,48 +766,62 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			usedAt = revision;
 			return true;
 		}
-		// The memo is put on the stack (a read that comes back to it is a cycle) and the pool kept in place only once a read needs a
-		// call, which may verify or compute other keys: a read answered inline reaches nothing.
-		var held = true,
-			called = false,
-			kinds = database.kinds,
+		var kinds = database.kinds,
 			pool = this.pool,
-			position = at,
-			last = position + 1 + pool[position];
-		position++;
-		try {
-			while (position < last) {
-				var read = pool[position++], kind = kinds[QueryRead.kind(read)], target = QueryRead.key(read);
-				var change = kind.changeIfVerified(target, revision);
-				if (change < 0) {
-					if (!called) {
-						called = true;
-						database.enter(index, slot, false);
-						verifying++;
-					}
-					change = kind.changedAt(database, target);
-				}
-				if (change > verified) {
-					held = false;
-					break;
-				}
-			}
-		} catch (error:Exception) {
-			if (called) {
-				verifying--;
-				database.leave();
-			}
-			throw error;
+			position = at + 1,
+			last = position + pool[at];
+		// A read answered inline reaches nothing: the memo goes on the stack only once a read needs a call (`currentFrom`), which
+		// keeps this path free of the exception handler and of what it captures.
+		while (position < last) {
+			var read = pool[position],
+				change = kinds[QueryRead.kind(read)].changeIfVerified(QueryRead.key(read), revision);
+			if (change < 0)
+				return currentFrom(database, slot, revision, position, last);
+			if (change > verified)
+				return false;
+			position++;
 		}
-		if (called) {
+		verifiedAt[slot] = revision;
+		usedAt = revision;
+		return true;
+	}
+
+	/**
+	 * `current` from the read at `position` of the memo's reads (up to `last`), the first that may verify or compute other keys:
+	 * the memo goes on the stack (a read that comes back to it is a cycle) and the pool is kept in place.
+	 */
+	function currentFrom(database:QueryDatabase, slot:Int, revision:Int, position:Int, last:Int):Bool {
+		database.enter(index, slot, false);
+		verifying++;
+		var held = false;
+		try {
+			held = readsHold(database, revision, position, last, verifiedAt[slot]);
+		} catch (error:Exception) {
 			verifying--;
 			database.leave();
+			throw error;
 		}
+		verifying--;
+		database.leave();
 		if (held) {
 			verifiedAt[slot] = revision;
 			usedAt = revision;
 		}
 		return held;
+	}
+
+	/** Whether nothing the reads from `position` to `last` name changed after revision `verified`, bringing each up to date. */
+	function readsHold(database:QueryDatabase, revision:Int, position:Int, last:Int, verified:Int):Bool {
+		var kinds = database.kinds, pool = this.pool;
+		while (position < last) {
+			var read = pool[position++], kind = kinds[QueryRead.kind(read)], target = QueryRead.key(read);
+			var change = kind.changeIfVerified(target, revision);
+			if (change < 0)
+				change = kind.changedAt(database, target);
+			if (change > verified)
+				return false;
+		}
+		return true;
 	}
 
 	/** The revision the memo in `slot` was last verified or computed at, 0 for none. */

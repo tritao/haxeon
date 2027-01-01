@@ -474,7 +474,7 @@ class HlSectionWriter {
 			var byHash = modulesByHash(modules);
 			for (snapshot in code.sourceTexts)
 				snapshotHomes.set(snapshot.sourceHash,
-					snapshotSection(snapshot.sourceHash, byHash, section, cache, modules,
+					snapshotSection(byHash.get(snapshot.sourceHash), section, cache, modules,
 					declarations));
 		}
 
@@ -606,10 +606,18 @@ class HlSectionWriter {
 		return byHash;
 	}
 
-	/** The section of the snapshot of the text with hash `hash` (`HashLinkBackendSession.attachSourceSnapshots`). */
-	function snapshotSection(hash:Int, byHash:Map<Int, String>, section:(String) -> Int, cache:HlSectionCache,
+	/** What `modulesByHash` maps `hash` to. */
+	static function moduleWithHash(modules:Map<String, Int>, hash:Int):Null<String> {
+		var first:Null<String> = null;
+		for (module => own in modules)
+			if (own == hash && (first == null || StaticInitializationOrder.compareModules(module, first) < 0))
+				first = module;
+		return first;
+	}
+
+	/** The section of the snapshot of `module`'s text (`HashLinkBackendSession.attachSourceSnapshots`). */
+	function snapshotSection(module:Null<String>, section:(String) -> Int, cache:HlSectionCache,
 			modules:Map<String, Int>, declarations:DeclarationOwners):Int {
-		var module = byHash.get(hash);
 		return section(module == null ? SHARED_SECTION : cache.homeOf(module, declarations, modules));
 	}
 
@@ -793,10 +801,19 @@ class HlSectionWriter {
 							break;
 						}
 		if (hasDebug && (rehashed.length > 0 || !sameSnapshots(code.sourceTexts, last.snapshots))) {
-			var byHash = modulesByHash(modules);
+			// A few texts changed: their modules are found by looking through all, and only many build the map of every hash.
+			var byHash:Null<Map<Int, String>> = null, looked = 0;
+			function moduleOf(hash:Int):Null<String> {
+				if (byHash == null && ++looked <= 8)
+					return moduleWithHash(modules, hash);
+				var map = byHash;
+				if (map == null)
+					byHash = map = modulesByHash(modules);
+				return map.get(hash);
+			}
 			snapshotHomes = snapshotHomes.copy();
 			function place(hash:Int):Void {
-				var home = snapshotSection(hash, byHash, section, cache, modules, declarations),
+				var home = snapshotSection(moduleOf(hash), section, cache, modules, declarations),
 					was = snapshotHomes.get(hash);
 				if (was != home) {
 					if (was != null)
@@ -1271,7 +1288,7 @@ class HlSectionWriter {
 			var byHash = modulesByHash(modules);
 			for (snapshot in code.sourceTexts)
 				snapshotHomes.set(snapshot.sourceHash,
-					snapshotSection(snapshot.sourceHash, byHash, section, cache, modules, declarations));
+					snapshotSection(byHash.get(snapshot.sourceHash), section, cache, modules, declarations));
 		}
 		listOwned();
 	}
