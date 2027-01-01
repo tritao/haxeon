@@ -1,5 +1,6 @@
 package compiler.ir.passes.objects;
 
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -116,6 +117,13 @@ class IrOwnedRecordSummary {
 		return true;
 	}
 
+	/**
+	 * `text` as the symbol table holds it. Most names repeat across the summaries of a program, so a session holds each once, and
+	 * a waiting server moves it out of the heap with the symbols.
+	 */
+	static inline function held(text:String):String
+		return SymbolTable.intern(text).name();
+
 	static function writeStrings(output:QueryStoreWriter, values:Array<String>):Void {
 		output.count(values.length);
 		for (value in values)
@@ -128,7 +136,7 @@ class IrOwnedRecordSummary {
 			return NO_STRINGS;
 		var target:Array<String> = [];
 		for (_ in 0...count)
-			target.push(input.text());
+			target.push(held(input.text()));
 		return target;
 	}
 
@@ -228,7 +236,7 @@ class IrOwnedRecordSummary {
 		for (k in map.keys()) {
 			if (out == null)
 				out = [];
-			out.push(k);
+			out.push(held(k));
 		}
 		return out ?? EMPTY.touchedFields;
 	}
@@ -238,8 +246,8 @@ class IrOwnedRecordSummary {
 		for (k => v in map) {
 			if (out == null)
 				out = [];
-			out.push(k);
-			out.push(v);
+			out.push(held(k));
+			out.push(held(v));
 		}
 		return out ?? EMPTY.touchedFields;
 	}
@@ -474,9 +482,9 @@ class IrOwnedRecordSummary {
 						initRecords = [];
 						initShared = [];
 					}
-					initOwners.push(ownerName);
-					initFields.push(fieldName);
-					initRecords.push(info.record);
+					initOwners.push(held(ownerName));
+					initFields.push(held(fieldName));
+					initRecords.push(held(info.record));
 					initShared.push(info.isSharedRef);
 				}
 			}

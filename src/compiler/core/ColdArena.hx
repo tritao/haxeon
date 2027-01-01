@@ -38,7 +38,10 @@ class ColdArena {
 	static var textUsed = 0;
 
 	static inline final TEXT_CHUNK = 1 << 23;
-	static inline final MOST_TEXT = 1 << 26;
+	static inline final MOST_TEXT = 1 << 27;
+
+	/** A text is moved whole, with no holder to take its place, so a short one leaves the heap too. */
+	static inline final LEAST_TEXT = 8;
 
 	final directory:String;
 	var nextChunk = FIRST_CHUNK;
@@ -111,7 +114,7 @@ class ColdArena {
 	function placeText(text:String, over:Null<Bytes>):Void {
 		// The storage ends in a NUL.
 		var size = StoreNatives.textSize(text) + 1, count = textChunks.length;
-		if (size < LEAST || size > TEXT_CHUNK || StoreNatives.holdsText(text))
+		if (size < LEAST_TEXT || size > TEXT_CHUNK || StoreNatives.holdsText(text))
 			return;
 		if (count == 0 || TEXT_CHUNK - textUsed < size) {
 			var made = (count + 1) * TEXT_CHUNK > MOST_TEXT ? null : StoreNatives.scratch(directory, TEXT_CHUNK);
@@ -122,7 +125,7 @@ class ColdArena {
 			count++;
 		}
 		StoreNatives.moveText(text, over, textChunks[count - 1], textUsed);
-		textUsed += size;
+		textUsed = textUsed + size + 7 & ~7;
 		moved += size;
 	}
 	#end

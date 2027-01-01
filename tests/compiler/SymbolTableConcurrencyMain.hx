@@ -101,6 +101,14 @@ class SymbolTableConcurrencyMain {
 		// The tables move out of the heap with no other thread running, and are then read and added to where they lie.
 		var moved = ColdArena.during(".", () -> SymbolTable.keepCold());
 		check(met);
+		// The names' characters move too, short ones among them, so a waiting server's heap holds none.
+		SymbolTable.intern("cold_ab");
+		ColdArena.during(".", () -> SymbolTable.keepCold());
+		if (moved != 0)
+			for (name in ["cold_ab", met[0], met[met.length - 1]]) {
+				var held = SymbolTable.known(name).name();
+				assert(runtime.StoreNatives.holdsText(held) && held == name, '$name stayed in the heap');
+			}
 		for (name in round("cold"))
 			met.push(name);
 		check(met);

@@ -205,10 +205,19 @@ class SymbolTable {
 		return name != null ? name : missingSymbol(raw);
 	}
 
-	/** Moves the tables names are found by out of the heap (`ColdArena`): called by a waiting server, when no other thread runs. */
-	public static function keepCold():Void
+	/**
+	 * Moves the tables names are found by, and the names' characters, out of the heap (`ColdArena`): called by a waiting server,
+	 * when no other thread runs.
+	 */
+	public static function keepCold():Void {
 		for (shard in shards)
 			shard.keepCold();
+		if (compiler.core.ColdArena.active() != null)
+			for (id in 1...count()) {
+				var name = nameOf(SymbolId.fromInt(id));
+				compiler.core.ColdArena.keepText(name);
+			}
+	}
 
 	/** Number of interned symbols currently in the table, including `SymbolId.NONE` (`0`). */
 	public static function count():Int {
