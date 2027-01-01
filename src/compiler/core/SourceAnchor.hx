@@ -28,7 +28,11 @@ class SourceAnchor {
 
 	/** The anchors by id, in chunks that never move once made, so `at` needs no lock (as `IrSymbol` keeps its symbols). */
 	@:processWide("interned anchors, by id: the chunks only fill")
-	static final chunks:Array<Null<Array<Null<SourceAnchor>>>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<Array<Null<SourceAnchor>>>> =
+		{var slots: Array<Null<Array<Null<SourceAnchor>>>> = [];
+	slots.resize(1 << 14);
+	slots;
+	};
 
 	@:processWide("how many anchors are interned, written under the lock")
 	static var count = 0;

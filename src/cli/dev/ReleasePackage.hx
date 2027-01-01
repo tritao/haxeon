@@ -53,7 +53,6 @@ typedef ReleasePackageOptions = {
  */
 class ReleasePackage {
 	/** Files that publishing by rename leaves beside a program a process still ran (cmake/haxeon-replace.cmake, haxeon-publish.cmake). */
-	static final PUBLISHING_LEFTOVER = Regex.compile("\\.(new|old|replaced)-[0-9a-z]+$").unwrap();
 
 	/**
 	 * The longest path a release may hold, its own directory's name included. Windows limits a path's length (MAX_PATH), and
@@ -152,8 +151,9 @@ class ReleasePackage {
 		copyFile(shaderCompiler, Paths.join([bin, Paths.withoutDirectory(HashLinkPath.executable(sdk, "sokol-shdc"))]));
 
 		copyFile(Paths.join([home, "vendor", "nativekit", "LICENSE"]), Paths.join([root, "LICENSE-nkgpu-shaders.txt"]));
+		var publishingLeftover = Regex.compile("\\.(new|old|replaced)-[0-9a-z]+$").unwrap();
 		for (entry in HostFiles.readDirectory(bin))
-			if (PUBLISHING_LEFTOVER.isMatch(entry))
+			if (publishingLeftover.isMatch(entry))
 				HostFiles.deleteFile(Paths.join([bin, entry]));
 		// The launcher compares their times, which a copy need not keep.
 		if (HostFiles.exists(cliAot))

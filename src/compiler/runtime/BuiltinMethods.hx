@@ -1,6 +1,7 @@
 package compiler.runtime;
 
 import compiler.core.StdlibNames;
+import std.thread.Once;
 
 /**
 	The methods and statics of the built-in types, declared in `std.builtin` (ADR 0007, sections 21 and 26; ADR 0020): the
@@ -125,7 +126,7 @@ class BuiltinMethods {
 
 	/** `staticOf` for the dotted name `path`, read as owner and member: `Int.MAX`. */
 	public static inline function staticOfPath(path:String):Null<String>
-		return STATIC_PATHS.get(path);
+		return staticPaths.get(buildStaticPaths).get(path);
 
 	/**
 	 * The built-in static that the dotted call `name` calls a method of (`Int.MIN.abs`: `Int.MIN`), as `staticOf` names it. A
@@ -153,10 +154,10 @@ class BuiltinMethods {
 	public static inline function isType(name:String):Bool
 		return entryOf(name) != null;
 
-	/** Each static by the dotted name a source gives it (`Int.MAX`), to its module's member (`std.builtin.IntMethods.MAX`). */
-	static final STATIC_PATHS:Map<String, String> = staticPaths();
+	/** Built on first compiler lookup so CLI commands that never compile pay nothing at startup. */
+	static final staticPaths = new Once<Map<String, String>>();
 
-	static function staticPaths():Map<String, String> {
+	static function buildStaticPaths():Map<String, String> {
 		var paths:Map<String, String> = [];
 		for (entry in MODULES)
 			for (name in entry.statics)

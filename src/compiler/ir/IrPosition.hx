@@ -215,13 +215,19 @@ private class IrPositionTable {
 	 * never moves once made, so reads need no lock. An id reaches a reader only after `intern` stored it.
 	 */
 	@:processWide("interned positions, by id: the chunks only fill")
-	static final chunks:Array<Null<IrColumn>> = [for (_ in 0...1 << 14) null];
+	static final chunks:Array<Null<IrColumn>> = {var slots: Array<Null<IrColumn>> = [];
+	slots.resize(1 << 14);
+	slots;
+	};
 
 	@:processWide("next chunk index to allocate, written under chunkLock")
 	static var nextChunk = 0;
 
 	@:processWide("overflow 6-int position records for coordinates outside the compact 4-int packing")
-	static final wideChunks:Array<Null<IrColumn>> = [for (_ in 0...1 << 12) null];
+	static final wideChunks:Array<Null<IrColumn>> = {var slots: Array<Null<IrColumn>> = [];
+	slots.resize(1 << 12);
+	slots;
+	};
 
 	@:processWide("next overflow entry index, written under chunkLock")
 	static var nextWide = 0;

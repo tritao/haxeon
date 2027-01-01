@@ -91,10 +91,16 @@ class SymbolTable {
 	static final shards:Array<SymbolShard> = [for (_ in 0...SHARD_COUNT) new SymbolShard()];
 
 	@:processWide("first 4096 interned symbol names for single-load lock-free lookup; slot 0 is NONE (empty string)")
-	static final fastNames:Array<Null<String>> = [for (i in 0...FAST_SIZE) i == 0 ? "" : null];
+	static final fastNames:Array<Null<String>> = {var names: Array<Null<String>> = [""];
+	names.resize(FAST_SIZE);
+	names;
+	};
 
 	@:processWide("interned symbol names beyond FAST_SIZE by id: chunks never move once allocated")
-	static final chunks:Array<Null<Array<Null<String>>>> = [for (_ in 0...1 << 11) null];
+	static final chunks:Array<Null<Array<Null<String>>>> = {var slots: Array<Null<Array<Null<String>>>> = [];
+	slots.resize(1 << 11);
+	slots;
+	};
 
 	@:processWide("number of interned symbols including NONE (0), written under allocLock")
 	static var symbolCount = 1;

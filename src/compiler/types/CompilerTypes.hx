@@ -112,22 +112,46 @@ class CompilerTypes {
 	static final lock = new Mutex();
 
 	@:processWide("canonical bare TInstance(kind, decl, []) indexed by decl.index")
-	static final bareChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+	static final bareChunks:Array<Null<Array<Null<CompilerType>>>> =
+		{var slots: Array<Null<Array<Null<CompilerType>>>> = [];
+	slots.resize(OUTER_CHUNKS);
+	slots;
+	};
 
 	@:processWide("canonical TNullable(TInstance(kind, decl, [])) indexed by decl.index")
-	static final nullableBareChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+	static final nullableBareChunks:Array<Null<Array<Null<CompilerType>>>> =
+		{var slots: Array<Null<Array<Null<CompilerType>>>> = [];
+	slots.resize(OUTER_CHUNKS);
+	slots;
+	};
 
 	@:processWide("canonical TArray(TInstance(kind, decl, [])) indexed by decl.index")
-	static final arrayBareChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+	static final arrayBareChunks:Array<Null<Array<Null<CompilerType>>>> =
+		{var slots: Array<Null<Array<Null<CompilerType>>>> = [];
+	slots.resize(OUTER_CHUNKS);
+	slots;
+	};
 
 	@:processWide("canonical TTypeParameter(owner, name) lists indexed by owner.index")
-	static final typeParamChunks:Array<Null<Array<Null<Array<CompilerType>>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+	static final typeParamChunks:Array<Null<Array<Null<Array<CompilerType>>>>> =
+		{var slots: Array<Null<Array<Null<Array<CompilerType>>>>> = [];
+	slots.resize(OUTER_CHUNKS);
+	slots;
+	};
 
 	@:processWide("canonical Class<bareInstance(Class, decl)> indexed by decl.index")
-	static final classValueChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+	static final classValueChunks:Array<Null<Array<Null<CompilerType>>>> =
+		{var slots: Array<Null<Array<Null<CompilerType>>>> = [];
+	slots.resize(OUTER_CHUNKS);
+	slots;
+	};
 
 	@:processWide("canonical Enum<bareInstance(Enum, decl)> indexed by decl.index")
-	static final enumValueChunks:Array<Null<Array<Null<CompilerType>>>> = [for (_ in 0...OUTER_CHUNKS) null];
+	static final enumValueChunks:Array<Null<Array<Null<CompilerType>>>> =
+		{var slots: Array<Null<Array<Null<CompilerType>>>> = [];
+	slots.resize(OUTER_CHUNKS);
+	slots;
+	};
 
 	/** Dense 0..3 ordinal for `kind`. */
 	public static inline function nominalOrdinal(kind:NominalKind):Int

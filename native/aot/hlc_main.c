@@ -220,11 +220,18 @@ static bool hlc_layouts_checked( void ) {
 
 /* Makes the runtime know the member names, which field reflection and error messages ask for by hash. */
 static void hlc_register_names( void ) {
-	for(int i=0;i<hlc_member_count;i++) {
-		int hash = hl_hash_lasting((const uchar*)hlc_names + hlc_member_names[i]);
-		if( hash != hlc_member_hashes[i] )
-			hlc_fail("member name hash differs from the runtime's", i, hlc_member_hashes[i], hash);
-	}
+	const uchar *names = (const uchar*)hlc_names;
+	// The runtime takes each hash as given, which for names that collide is the one the second was moved to.
+	int conflict = hl_hash_register_lasting(names, hlc_member_names, hlc_member_hashes, hlc_member_count);
+	if( conflict >= 0 )
+		hlc_fail("member name hash is another name's", conflict, hlc_member_hashes[conflict], 0);
+	// The layout check also looks each name up as the runtime would hash it.
+	if( hlc_layouts_checked() )
+		for(int i=0;i<hlc_member_count;i++) {
+			int hash = hl_hash_gen(names + hlc_member_names[i], true);
+			if( hash != hlc_member_hashes[i] )
+				hlc_fail("member name hash differs from the runtime's", i, hlc_member_hashes[i], hash);
+		}
 }
 
 /* A run of another table, which starts at `start`, or NULL for an empty one. */

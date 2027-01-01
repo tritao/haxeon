@@ -10,6 +10,7 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import runtime.NumberText;
 import std.hxon.HxonDialect;
+import std.thread.Once;
 
 private class HxonLocalScope {
 	public final file:SourceFile;
@@ -523,53 +524,66 @@ class HxonEmbed {
 	public static function siUnit(suffix:String):Null<HxonUnit> {
 		var parts = suffix.splitOnce("/");
 		if (parts == null)
-			return SI.get(suffix);
-		var over = SI.get(parts.before), under = SI.get(parts.after);
+			return siUnits().get(suffix);
+		var units = siUnits(), over = units.get(parts.before), under = units.get(parts.after);
 		if (over == null || under == null)
 			return null;
 		var measured = over.dimension + "/" + under.dimension;
-		return {factor: over.factor / under.factor, dimension: QUOTIENTS.get(measured) ?? measured};
+		return {factor: over.factor / under.factor, dimension: quotientName(measured)};
 	}
 
-	static final QUOTIENTS:Map<String, String> = [
-		"mass/volume" => "density", "length/time" => "linear_velocity", "angle/time" => "angular_velocity",
-		"force/length" => "stiffness", "torque/angle" => "rotational_stiffness", "force/area" => "pressure",
-		"energy/time" => "power"
-	];
+	static function quotientName(measured:String):String
+		return switch measured {
+			case "mass/volume": "density";
+			case "length/time": "linear_velocity";
+			case "angle/time": "angular_velocity";
+			case "force/length": "stiffness";
+			case "torque/angle": "rotational_stiffness";
+			case "force/area": "pressure";
+			case "energy/time": "power";
+			default: measured;
+		}
 
-	static final SI:Map<String, HxonUnit> = {var units: Map<String, HxonUnit> = [];
-	function measure(dimension:String, factors:Map<String, Float>):Void
-		for (suffix => factor in factors)
-			units.set(suffix, {factor: factor, dimension: dimension});
-	measure("length",
-		["m" => 1.0, "cm" => 0.01, "mm" => 0.001, "um" => 1e-6, "km" => 1e3, "in" => 0.0254, "ft" => 0.3048]);
-	measure("area", [
-		"m2" => 1.0, "cm2" => 1e-4, "mm2" => 1e-6, "in2" => 0.0254 * 0.0254, "ft2" => 0.3048 * 0.3048
-	]);
-	measure("volume", [
-		"m3" => 1.0, "cm3" => 1e-6, "mm3" => 1e-9, "in3" => 0.0254 * 0.0254 * 0.0254,
-		"ft3" => 0.3048 * 0.3048 * 0.3048
-	]);
-	measure("angle", ["rad" => 1.0, "mrad" => 1e-3, "deg" => Math.PI / 180.0, "rev" => 2.0 * Math.PI]);
-	measure("time", ["s" => 1.0, "ms" => 1e-3, "us" => 1e-6, "ns" => 1e-9, "min" => 60.0]);
-	measure("frequency", ["Hz" => 1.0, "kHz" => 1e3, "MHz" => 1e6]);
-	measure("mass", ["kg" => 1.0, "g" => 1e-3, "mg" => 1e-6]);
-	measure("force", ["N" => 1.0, "mN" => 1e-3, "kN" => 1e3]);
-	measure("energy", ["J" => 1.0, "mJ" => 1e-3, "kJ" => 1e3, "MJ" => 1e6, "Wh" => 3600.0, "kWh" => 3.6e6]);
-	measure("torque", ["Nm" => 1.0, "mNm" => 1e-3, "Nmm" => 1e-3]);
-	measure("power", ["W" => 1.0, "mW" => 1e-3, "kW" => 1e3, "MW" => 1e6]);
-	measure("pressure", ["Pa" => 1.0, "kPa" => 1e3, "MPa" => 1e6, "GPa" => 1e9, "bar" => 1e5]);
-	measure("voltage", ["V" => 1.0, "mV" => 1e-3, "kV" => 1e3]);
-	measure("current", ["A" => 1.0, "mA" => 1e-3, "uA" => 1e-6]);
-	measure("rotational_stiffness", ["Nm_rad" => 1.0]);
-	measure("stiffness", ["N_m" => 1.0, "N_mm" => 1e3]);
-	measure("damping", ["Nms_rad" => 1.0, "Ns_m" => 1.0]);
-	measure("linear_velocity", ["m_s" => 1.0, "mm_s" => 1e-3]);
-	measure("angular_velocity", ["rad_s" => 1.0, "deg_s" => Math.PI / 180.0, "rpm" => Math.PI / 30.0]);
-	measure("linear_acceleration", ["m_s2" => 1.0, "mm_s2" => 1e-3]);
-	measure("angular_acceleration", ["rad_s2" => 1.0, "deg_s2" => Math.PI / 180.0]);
-	units;
-	};
+	/** Built by the first unit a program embeds: most never embed one. */
+	static final unitTable = new Once<Map<String, HxonUnit>>();
+
+	static function siUnits():Map<String, HxonUnit>
+		return unitTable.get(buildSiUnits);
+
+	static function buildSiUnits():Map<String, HxonUnit> {
+		var units:Map<String, HxonUnit> = [];
+		function measure(dimension:String, factors:Map<String, Float>):Void
+			for (suffix => factor in factors)
+				units.set(suffix, {factor: factor, dimension: dimension});
+		measure("length",
+			["m" => 1.0, "cm" => 0.01, "mm" => 0.001, "um" => 1e-6, "km" => 1e3, "in" => 0.0254, "ft" => 0.3048]);
+		measure("area", [
+			"m2" => 1.0, "cm2" => 1e-4, "mm2" => 1e-6, "in2" => 0.0254 * 0.0254, "ft2" => 0.3048 * 0.3048
+		]);
+		measure("volume", [
+			"m3" => 1.0, "cm3" => 1e-6, "mm3" => 1e-9, "in3" => 0.0254 * 0.0254 * 0.0254,
+			"ft3" => 0.3048 * 0.3048 * 0.3048
+		]);
+		measure("angle", ["rad" => 1.0, "mrad" => 1e-3, "deg" => Math.PI / 180.0, "rev" => 2.0 * Math.PI]);
+		measure("time", ["s" => 1.0, "ms" => 1e-3, "us" => 1e-6, "ns" => 1e-9, "min" => 60.0]);
+		measure("frequency", ["Hz" => 1.0, "kHz" => 1e3, "MHz" => 1e6]);
+		measure("mass", ["kg" => 1.0, "g" => 1e-3, "mg" => 1e-6]);
+		measure("force", ["N" => 1.0, "mN" => 1e-3, "kN" => 1e3]);
+		measure("energy", ["J" => 1.0, "mJ" => 1e-3, "kJ" => 1e3, "MJ" => 1e6, "Wh" => 3600.0, "kWh" => 3.6e6]);
+		measure("torque", ["Nm" => 1.0, "mNm" => 1e-3, "Nmm" => 1e-3]);
+		measure("power", ["W" => 1.0, "mW" => 1e-3, "kW" => 1e3, "MW" => 1e6]);
+		measure("pressure", ["Pa" => 1.0, "kPa" => 1e3, "MPa" => 1e6, "GPa" => 1e9, "bar" => 1e5]);
+		measure("voltage", ["V" => 1.0, "mV" => 1e-3, "kV" => 1e3]);
+		measure("current", ["A" => 1.0, "mA" => 1e-3, "uA" => 1e-6]);
+		measure("rotational_stiffness", ["Nm_rad" => 1.0]);
+		measure("stiffness", ["N_m" => 1.0, "N_mm" => 1e3]);
+		measure("damping", ["Nms_rad" => 1.0, "Ns_m" => 1.0]);
+		measure("linear_velocity", ["m_s" => 1.0, "mm_s" => 1e-3]);
+		measure("angular_velocity", ["rad_s" => 1.0, "deg_s" => Math.PI / 180.0, "rpm" => Math.PI / 30.0]);
+		measure("linear_acceleration", ["m_s2" => 1.0, "mm_s2" => 1e-3]);
+		measure("angular_acceleration", ["rad_s2" => 1.0, "deg_s2" => Math.PI / 180.0]);
+		return units;
+	}
 
 	static function error(message:String, span:SourceSpan):CompileError
 		return new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR, message, span));
