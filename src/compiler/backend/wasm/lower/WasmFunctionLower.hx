@@ -223,7 +223,7 @@ class WasmFunctionLower {
 	}
 
 	/**
-	 * Detects fixed-length primitive array allocations (`__array_alloc_*`) immediately initialized by constant
+	 * Detects fixed-length primitive array allocations (`IrOpcode.NewArray`) immediately initialized by constant
 	 * `ArraySet` writes in the same block, packing their bytes for passive Wasm data initialization (`array.new_data`
 	 * on Wasm GC, `memory.init` on linear32).
 	 */
@@ -232,11 +232,7 @@ class WasmFunctionLower {
 		for (block in 0...ir.blockCount()) {
 			var terminator = ir.terminatorRow(block), row = ir.firstRow(block);
 			while (row >= 0 && row != terminator) {
-				var op = ir.opcode(row);
-				if (op == IrOpcode.NewArray
-					|| (op == IrOpcode.Call
-					&& ir.operandCount(row) == 1
-					&& ir.symbol(row).name.startsWith("__array_alloc_"))) {
+				if (ir.opcode(row) == IrOpcode.NewArray) {
 					var arrId = ir.output(row);
 					switch ir.valueType(arrId) {
 						case Array(elem) if (isConstDataElement(elem)):
