@@ -336,6 +336,8 @@ class HlBody {
 			case HlOp.ArrayGetUnchecked: ArrayGetUnchecked(f0, f1, f2);
 			case HlOp.ArraySetUnchecked: ArraySetUnchecked(f0, f1, f2);
 			case HlOp.Select: Select(f0, f1, f2, f3);
+			case HlOp.FloatUnary: FloatUnary(f0, f1, f2);
+			case HlOp.SpanGet: SpanGet(f0, f1, f2, f3);
 			case HlOp.GetI8: GetI8(f0, f1, f2);
 			case HlOp.GetI16: GetI16(f0, f1, f2);
 			case HlOp.GetMem: GetMem(f0, f1, f2);
@@ -593,6 +595,10 @@ class HlBodyBuilder {
 				emit(HlOp.ArraySetUnchecked, arr, index, src);
 			case Select(dst, cond, whenTrue, whenFalse):
 				emit(HlOp.Select, dst, cond, whenTrue, whenFalse);
+			case FloatUnary(dst, src, op):
+				emit(HlOp.FloatUnary, dst, src, op);
+			case SpanGet(dst, span, index, kind):
+				emit(HlOp.SpanGet, dst, span, index, kind);
 			case GetI8(dst, ptr, off):
 				emit(HlOp.GetI8, dst, ptr, off);
 			case GetI16(dst, ptr, off):

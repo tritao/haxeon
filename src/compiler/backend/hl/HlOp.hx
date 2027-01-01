@@ -104,6 +104,8 @@ enum abstract HlOp(Int) from Int to Int {
 	public static inline final ArrayGetUnchecked:HlOp = 90;
 	public static inline final ArraySetUnchecked:HlOp = 91;
 	public static inline final Select:HlOp = 92;
+	public static inline final FloatUnary:HlOp = 93;
+	public static inline final SpanGet:HlOp = 94;
 
 	/** Whether this opcode stores a variadic slice `(poolStart, poolCount)` in `(c, d)`. */
 	public inline function hasPool():Bool

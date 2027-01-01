@@ -275,10 +275,6 @@ class HlNativeLower {
 			case IrOpcode.Call if (accesses.isInline(body, row)):
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE, [], IrType.TypeRef);
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE, [], IrType.TypeRef);
-			case IrOpcode.SpanGet:
-				var native = spanNative(body, row);
-				ensureNative(runtimeNatives, '__hl_${native.symbol}', [IrType.RawPtr, IrType.I32], native.result, "std",
-					native.symbol);
 			case IrOpcode.IteratorNext:
 				var nextNative = HlLoweringDecisions.iteratorNextNative(body.valueType(body.output(row)));
 				ensureNative(runtimeNatives, nextNative.name,
@@ -380,21 +376,4 @@ class HlNativeLower {
 	 */
 	static inline function isReceiverQuery(native:IrNative):Bool
 		return native.library == "haxeon_runtime" && native.symbol == IrScalarClosures.RECEIVER_QUERY;
-
-	/**
-	 * The native that reads a `SpanGet`'s element (HashLink's `span_get_*`), by its size and signedness and the type the
-	 * value is held in. HashLink's x86-64 JIT reads a 32-bit or double element inline, as it does an array's.
-	 */
-	static function spanNative(body:IrBody, row:Int):{symbol:String, result:IrType} {
-		var size = body.aux(row) >> 1, signed = body.aux(row) & 1 == 1, type = body.valueType(body.output(row));
-		return switch size {
-			case 1: {symbol: signed ? "span_get_i8" : "span_get_u8", result: IrType.I32};
-			case 2: {symbol: signed ? "span_get_i16" : "span_get_u16", result: IrType.I32};
-			case 4 if (type.match(F32)): {symbol: "span_get_f32", result: IrType.F32};
-			case 4: {symbol: "span_get_i32", result: IrType.I32};
-			case 8 if (type.match(F64)): {symbol: "span_get_f64", result: IrType.F64};
-			case 8: {symbol: "span_get_i64", result: IrType.I64};
-			default: throw new InternalError('Unsupported span element size $size');
-		};
-	}
 }

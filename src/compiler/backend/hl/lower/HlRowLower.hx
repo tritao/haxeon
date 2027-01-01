@@ -122,12 +122,17 @@ class HlRowLower {
 					instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 				}
 			case IrOpcode.SpanGet:
-				var span = HlSymbolLower.temporaryRegister(lower, IrType.RawPtr, registerTypes);
-				instructions.emit(HlOp.UnsafeCast, span,
-					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));
-				instructions.emit(HlOp.Call2, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-					HlCallLower.requireFunction(lower, '__hl_${HlNativeLower.spanNative(body, row).symbol}'), span,
-					HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers));
+				var aux = body.aux(row), size = aux >> 1, signed = aux & 1 == 1;
+				var kind = switch size {
+					case 1: signed ? 2 : 1;
+					case 2: signed ? 4 : 3;
+					case 4, 8: 0;
+					default: throw new InternalError('Unsupported span element size $size');
+				};
+				instructions.emit(HlOp.SpanGet,
+					HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
+					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
+					HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers), kind);
 			case IrOpcode.MemoryStore:
 				var size = body.aux(row),
 					offset = HlIntrinsicLower.memoryAddress(lower, body.operand(row, 0), instructions, registers,
@@ -192,24 +197,10 @@ class HlRowLower {
 			case IrOpcode.FloatUnary:
 				var dst = HlSymbolLower.defineRegister(lower, output, registers, registerTypes);
 				var arg = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers);
-				var isF32 = body.valueType(output).match(F32);
-				var op:compiler.ir.IrOpcode.IrFloatUnaryOp = body.aux(row);
-				var nativeName = switch op {
-					case Sqrt: "__math_sqrt";
-					case Abs: "__math_abs";
-					case Floor: "__math_ffloor";
-					case Ceil: "__math_fceil";
-					case Trunc: "__math_ftrunc";
-					case Nearest: "__math_fnearest";
-					default: throw new InternalError('Unsupported FloatUnary op ${body.aux(row)}');
-				};
-				var f64Arg = isF32 ? HlSymbolLower.temporaryRegister(lower, IrType.F64, registerTypes) : arg;
-				if (isF32)
-					instructions.emit(HlOp.ToSFloat, f64Arg, arg);
-				var f64Dst = isF32 ? HlSymbolLower.temporaryRegister(lower, IrType.F64, registerTypes) : dst;
-				instructions.emit(HlOp.Call1, f64Dst, HlCallLower.requireFunction(lower, nativeName), f64Arg);
-				if (isF32)
-					instructions.emit(HlOp.ToSFloat, dst, f64Dst);
+				var op = body.aux(row);
+				if (op < 0 || op > 5)
+					throw new InternalError('Unsupported FloatUnary op $op');
+				instructions.emit(HlOp.FloatUnary, dst, arg, op);
 			case IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.FloatToInt:
 				instructions.emit(HlOp.ToInt, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));

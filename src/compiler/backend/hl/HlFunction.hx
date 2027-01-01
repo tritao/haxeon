@@ -794,6 +794,8 @@ enum HlInstruction {
 	ArrayGetUnchecked(destination:Int, array:Int, index:Int);
 	ArraySetUnchecked(array:Int, index:Int, source:Int);
 	Select(destination:Int, condition:Int, whenTrue:Int, whenFalse:Int);
+	FloatUnary(destination:Int, source:Int, op:Int);
+	SpanGet(destination:Int, span:Int, index:Int, kind:Int);
 	GetI8(destination:Int, pointer:Int, offset:Int);
 	GetI16(destination:Int, pointer:Int, offset:Int);
 	GetMem(destination:Int, pointer:Int, offset:Int);

@@ -224,4 +224,6 @@ enum Opcode {
 	OGetArrayUnchecked(dst:Reg, a:Reg, b:Reg);
 	OSetArrayUnchecked(a:Reg, b:Reg, c:Reg);
 	OSelect(dst:Reg, cond:Reg, whenTrue:Reg, whenFalse:Reg);
+	OFloatUnary(dst:Reg, src:Reg, op:Int);
+	OSpanGet(dst:Reg, span:Reg, index:Reg, kind:Int);
 }

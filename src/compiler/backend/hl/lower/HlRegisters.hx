@@ -26,7 +26,7 @@ class HlRegisters {
 				return body.a[index];
 			case HlOp.Move, HlOp.ToDyn, HlOp.GetType, HlOp.GetTID, HlOp.ToSFloat, HlOp.ToUFloat, HlOp.ToInt,
 				HlOp.SafeCast, HlOp.UnsafeCast, HlOp.Ref, HlOp.Unref, HlOp.FieldGet, HlOp.DynGet, HlOp.ArraySize,
-				HlOp.RefData, HlOp.EnumIndex, HlOp.EnumField, HlOp.StructGet, HlOp.Neg, HlOp.Not:
+				HlOp.RefData, HlOp.EnumIndex, HlOp.EnumField, HlOp.StructGet, HlOp.Neg, HlOp.Not, HlOp.FloatUnary:
 				reads.push(body.b[index]);
 				return body.a[index];
 			case HlOp.Call1, HlOp.InstanceClosure:
@@ -42,7 +42,7 @@ class HlRegisters {
 				reads.push(body.c[index]);
 			case HlOp.RefOffset, HlOp.Add, HlOp.Sub, HlOp.Mul, HlOp.Div, HlOp.Mod, HlOp.BitAnd, HlOp.BitXor, HlOp.BitOr,
 				HlOp.ShiftLeft, HlOp.ShiftRight, HlOp.UnsignedShiftRight, HlOp.UnsignedDiv, HlOp.UnsignedMod,
-				HlOp.ArrayGet, HlOp.ArrayGetUnchecked, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem:
+				HlOp.ArrayGet, HlOp.ArrayGetUnchecked, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem, HlOp.SpanGet:
 				reads.push(body.b[index]);
 				reads.push(body.c[index]);
 				return body.a[index];
@@ -91,7 +91,7 @@ class HlRegisters {
 				HlOp.RefData, HlOp.EnumIndex, HlOp.EnumField, HlOp.Setref, HlOp.JumpSignedLessOrEqual,
 				HlOp.JumpSignedLess, HlOp.JumpUnsignedLess, HlOp.JumpEqual, HlOp.JumpSignedGreaterOrEqual,
 				HlOp.JumpUnsignedGreaterOrEqual, HlOp.JumpSignedGreater, HlOp.JumpNotEqual, HlOp.JumpNotLess,
-				HlOp.JumpNotGreaterOrEqual, HlOp.StructGet, HlOp.StructSet, HlOp.Neg, HlOp.Not:
+				HlOp.JumpNotGreaterOrEqual, HlOp.StructGet, HlOp.StructSet, HlOp.Neg, HlOp.Not, HlOp.FloatUnary:
 				body.a[index] = mapping[body.a[index]];
 				body.b[index] = mapping[body.b[index]];
 			case HlOp.Call1, HlOp.InstanceClosure, HlOp.FieldSet:
@@ -100,7 +100,7 @@ class HlRegisters {
 			case HlOp.RefOffset, HlOp.Add, HlOp.Sub, HlOp.Mul, HlOp.Div, HlOp.Mod, HlOp.BitAnd, HlOp.BitXor, HlOp.BitOr,
 				HlOp.ShiftLeft, HlOp.ShiftRight, HlOp.UnsignedShiftRight, HlOp.UnsignedDiv, HlOp.UnsignedMod,
 				HlOp.ArrayGet, HlOp.ArrayGetUnchecked, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem, HlOp.ArraySet,
-				HlOp.ArraySetUnchecked, HlOp.SetI8, HlOp.SetI16, HlOp.SetMem:
+				HlOp.ArraySetUnchecked, HlOp.SetI8, HlOp.SetI16, HlOp.SetMem, HlOp.SpanGet:
 				body.a[index] = mapping[body.a[index]];
 				body.b[index] = mapping[body.b[index]];
 				body.c[index] = mapping[body.c[index]];

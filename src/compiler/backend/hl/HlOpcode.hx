@@ -104,6 +104,10 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var SetArrayUnchecked = 108;
 	/** Conditional value select: p1 = p2 ? p3 : p4. */
 	var Select = 109;
+	/** Unary float op: p1 = op(p2), p3 = 0 Sqrt, 1 Abs, 2 Floor, 3 Ceil, 4 Trunc, 5 Nearest. */
+	var FloatUnary = 110;
+	/** Checked span element load: p1 = p2[p3], extra = kind (0 elem, 1 u8, 2 i8, 3 u16, 4 i16). */
+	var SpanGet = 111;
 
 	// Opcodes Haxeon does not emit; HlModuleReader decodes them in modules other compilers wrote.
 	var Bytes = 4;

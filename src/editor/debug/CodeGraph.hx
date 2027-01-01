@@ -638,6 +638,13 @@ class CodeGraph {
 				read(t);
 				read(f);
 				write(d);
+			case OFloatUnary(d, s, _):
+				read(s);
+				write(d);
+			case OSpanGet(d, s, i, _):
+				read(s);
+				read(i);
+				write(d);
 		}
 	}
 

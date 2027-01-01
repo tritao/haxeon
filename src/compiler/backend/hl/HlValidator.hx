@@ -344,6 +344,17 @@ class HlValidator {
 					requireRegister(fn, f1);
 					requireRegister(fn, f2);
 					requireRegister(fn, f3);
+				case HlOp.FloatUnary:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					if (f2 < 0 || f2 > 5)
+						throw new InternalError('Invalid FloatUnary op $f2 in function ${fn.functionIndex}');
+				case HlOp.SpanGet:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					requireRegister(fn, f2);
+					if (f3 < 0 || f3 > 4)
+						throw new InternalError('Invalid SpanGet kind $f3 in function ${fn.functionIndex}');
 				case HlOp.Trap:
 					requireRegister(fn, f0);
 					if (!labels.exists(f1))

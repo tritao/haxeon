@@ -1365,6 +1365,12 @@ class HlWriter {
 			case HlOp.Select:
 				put4(f0, f1, f2, f3);
 				HlOpcode.Select;
+			case HlOp.FloatUnary:
+				put3(f0, f1, f2);
+				HlOpcode.FloatUnary;
+			case HlOp.SpanGet:
+				put4(f0, f1, f2, f3);
+				HlOpcode.SpanGet;
 			case HlOp.GetI8:
 				put3(f0, f1, f2);
 				HlOpcode.GetI8;
