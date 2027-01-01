@@ -350,9 +350,10 @@
 			"why": "Encoded bytes of the largest single Wasm-GC function in collections (EMITTED_CENSUS)."
 		},
 		"codegen_collections_wasm_gc_max_locals": {
-			"value": 20,
+			"value": 23,
 			"tolerance_abs": 2,
-			"why": "Maximum locals in any single Wasm-GC function of collections (EMITTED_CENSUS)."
+			"why": "Maximum locals in any single Wasm-GC function of collections (EMITTED_CENSUS).",
+			"raise_reason": "Typed Wasm GC array wrappers split untyped ArrayBase into concrete ArrayWrapper<i32> and ArrayWrapper<anyref> locals in Main.runWorkload (+2 typed local slots on top of +1 already on main), cutting collections Wasm-GC bytes -1.53% and eliminating 6/8 RefCasts."
 		},
 		"codegen_collections_runtime_ms": {
 			"value": 15.73,
