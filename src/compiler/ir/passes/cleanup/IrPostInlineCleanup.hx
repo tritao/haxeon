@@ -20,6 +20,7 @@ import compiler.ir.passes.IrLoopFieldCarry;
 import compiler.ir.passes.IrLoopScalarPromotion;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 import compiler.ir.passes.arrays.IrLoopBoundsVersioning;
+import compiler.ir.passes.objects.IrAllocationSinking;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.objects.IrStructureDemotion;
 import compiler.ir.passes.scalars.IrEscapeSroa;
@@ -27,6 +28,7 @@ import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.pipeline.IrPipelineContext;
+import compiler.ir.pipeline.TargetProfile.TargetKind;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
@@ -36,8 +38,9 @@ import compiler.ir.reuse.IrStageMemos;
  * 1. `IrEscapeSroa` (intra-procedural escape analysis + SRoA),
  * 2. `IrBoundsCheckElimination` (sound array bounds-check elimination),
  * 3. `IrLicm` (sound loop-invariant code motion), then `IrLoopFieldCarry` (fields a loop reads back),
- * 4. `IrGvn` (sound dominator-tree global value numbering), and
- * 5. `IrProvenTraps` (checks written as branches that cannot fail, or that a loop asks again each time).
+ * 4. `IrGvn` (sound dominator-tree global value numbering),
+ * 5. `IrProvenTraps` (checks written as branches that cannot fail, or that a loop asks again each time), and
+ * 6. `IrAllocationSinking` (on Wasm, allocations moved past the calls between them and their first use).
  *
  * Running them all under a single `IrFunctionStages.programStage` boundary means `IrStageMemos`
  * freezes and retains at most one output `IrBody` per function (instead of four), and a function
@@ -84,7 +87,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
 			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program, noGcOnly,
-			!noGcOnly && !context.livePatching);
+			!noGcOnly && !context.livePatching, context.profile.kind == TargetKind.Wasm);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -111,6 +114,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	 * its caller that was compiled for the old one still runs.
 	 */
 	final knowsCallees:Bool;
+
+	/**
+	 * Whether allocations sink (`IrAllocationSinking`): for Wasm, where an object live across a call costs wasm32 a root and its
+	 * stores a barrier. Not for HashLink, whose programs run slower with an object allocated after those it holds.
+	 */
+	final sinksAllocations:Bool;
 
 	/** What each function of the program may do, from `prepare`; null when `knowsCallees` is false. */
 	var effects:Null<Map<Int, Int>> = null;
@@ -146,7 +155,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			parallelTransform:Bool = false, preserveBindings:Bool = true, allArrayTypes:Bool = true,
 			sroaStatsEnabled:Bool = false, sccpStatsEnabled:Bool = false, bceStatsEnabled:Bool = false,
 			licmStatsEnabled:Bool = false, gvnStatsEnabled:Bool = false, ?program:IrProgram,
-			noGcOnly:Bool = false, knowsCallees:Bool = false) {
+			noGcOnly:Bool = false, knowsCallees:Bool = false,
+			sinksAllocations:Bool = false) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -160,6 +170,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.gvnStatsEnabled = gvnStatsEnabled;
 		this.program = program;
 		this.noGcOnly = noGcOnly;
+		this.sinksAllocations = sinksAllocations;
 		this.knowsCallees = knowsCallees && program != null;
 	}
 
@@ -608,6 +619,17 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (IrLoopScalarPromotion.mayHaveCandidates(currentBody)) {
 			var s = flowScratch, target = currentBody;
 			var changed = IrLoopScalarPromotion.run(target, flow, objects, () -> edited ?? acquireEditable(target, s));
+			if (changed != null) {
+				edited = changed;
+				currentBody = changed;
+				mutated = true;
+			}
+		}
+
+		// 4.9. On Wasm, an allocation moves past the calls between it and its first use, so the object is not live across them.
+		if (sinksAllocations && IrAllocationSinking.mayHaveCandidates(currentBody)) {
+			var s = flowScratch, target = currentBody;
+			var changed = IrAllocationSinking.run(target, () -> edited ?? acquireEditable(target, s));
 			if (changed != null) {
 				edited = changed;
 				currentBody = changed;

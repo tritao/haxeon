@@ -123,7 +123,7 @@ static void retire_region(hx_heap *heap) {
 }
 
 // Carves `size` bytes off the start of the region, writing the block's size to its header; 0 when it does not fit.
-static uint32_t bump(hx_heap *heap, uint32_t size) {
+__attribute__((always_inline)) static inline uint32_t bump(hx_heap *heap, uint32_t size) {
 	uint32_t block = heap->classes[REGION_CURSOR], available = heap->classes[REGION_END] - block;
 	if (available < size)
 		return 0;
@@ -172,7 +172,7 @@ static int refill_region(hx_heap *heap, uint32_t size) {
 
 // Returns a free block of at least `size` bytes, its size in its header (the only out-parameter that needs no C
 // stack, which the module has none of); 0 when none fits.
-static uint32_t take_free(hx_heap *heap, uint32_t size) {
+__attribute__((always_inline)) static inline uint32_t take_free(hx_heap *heap, uint32_t size) {
 	if (size < SMALL_LIMIT) {
 		uint32_t *head = &heap->classes[size >> 3];
 		uint32_t block = *head;

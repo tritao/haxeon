@@ -462,6 +462,7 @@ class TestCatalog {
 		"SmallArrayMain",
 		"ReadonlyViewsMain",
 		"IrGvnMain",
+		"IrAllocationSinkingMain",
 		"IrLicmMain",
 		"IrLoopFieldCarryMain",
 		"IrLoopScalarPromotionMain",
