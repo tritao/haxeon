@@ -593,7 +593,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			&& !fn.mayContain(IrOpcode.MakeEnum) && !fn.mayContain(IrOpcode.ConstInt)))
 			return fn;
 		if (!parallel())
-			return redirected(fn, reader, scratch.bodyBuilder);
+			return redirected(fn, reader, scratch.bodyBuilder, false);
 		planners.acquire();
 		var planner = idle.pop();
 		planners.release();
@@ -601,7 +601,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			planner = new IrFreshArgumentClones(objectList, objects, scratch, null, false, noGcOnly);
 			planner.names = names;
 		}
-		var made = planner.redirected(fn, reader, compiler.ir.IrBodyBuilder.worker());
+		var made = planner.redirected(fn, reader, compiler.ir.IrBodyBuilder.worker(), true);
 		planners.acquire();
 		idle.push(planner);
 		planners.release();
@@ -609,11 +609,14 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	/** `fn` with its calls that pass a fresh allocation to a function that only reads it going to clones, or `fn` when it has none. */
-	function redirected(fn:IrFunction, reader:IrFactReader, builder:compiler.ir.IrBodyBuilder):IrFunction {
+	function redirected(fn:IrFunction, reader:IrFactReader, builder:compiler.ir.IrBodyBuilder,
+			copyOnEdit:Bool):IrFunction {
 		var body = fn.encodedBody();
 		if (planCalls(body, reader) == 0)
 			return fn;
-		var edited = body.forEditing(builder);
+		// Parallel workers concurrently inspect other functions' bodies via `parameterReads`; thaw a copy rather than
+		// mutating an unfrozen input body in place.
+		var edited = copyOnEdit ? body.thaw(builder) : body.forEditing(builder);
 		if (edited != body)
 			planCalls(edited, reader);
 		for (plan in 0...planRows.length)
