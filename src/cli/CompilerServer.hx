@@ -383,8 +383,15 @@ class CompilerServer {
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
 					// Live builds also retain a session, but have no query store to trigger cold packing at idle.
-					var pack = firstBuild && !once && built != null && (built.live || session.hasDeferredQueryStore());
+					var remade = session.remadeMuch(),
+						pack = !once
+							&& (firstBuild && built != null && (built.live || session.hasDeferredQueryStore())
+							|| remade);
 					session.betweenBuilds(pack ? Paths.directory(HostFiles.absolutePath(statePath)) : null);
+					// What a rebuild superseded stays in the files it was moved to until they empty: its pages leave the
+					// resident set now, and those a build reads come back from the system's page cache.
+					if (pack && remade && !firstBuild)
+						QueryStoreFiles.evictMapped();
 					if (built != null)
 						firstBuild = false;
 					// The pool's workers outlive the build parked, with its last pieces of work in their stack frames, which a

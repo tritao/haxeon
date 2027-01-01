@@ -2,7 +2,7 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 5248763608,
+			"value": 5125725608,
 			"tolerance": 0.02,
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
 		},
@@ -37,7 +37,7 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 86214368,
+			"value": 83612848,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree."
 		},
@@ -108,10 +108,9 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"late_server_live_bytes": {
-			"value": 599156326,
+			"value": 524392858,
 			"tolerance": 0.03,
-			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down.",
-			"raise_reason": "Nullable scalars split in closure cells and environments (ADR 0023 step 4): about +2 MB (+0.35%), on top of the +2.95% that had already accumulated since the baseline (ab8c1b2e measures 597.2 MB)."
+			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands within a few megabytes of server_live_bytes: what such a build remade is moved out of the heap between builds (CompilerSession.remadeMuch)."
 		},
 		"idle_server_live_bytes": {
 			"value": 499646464,

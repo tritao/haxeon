@@ -346,10 +346,75 @@ class CompilerSessionMain {
 		restorePath();
 		checkReadGuard(root + "/Guarded-é.hx");
 		checkPhaseCollectionOptions();
+		checkColdMoves(root);
 		for (path in HostFiles.readDirectory(root))
 			HostFiles.deleteFile(root + "/" + path);
 		HostFiles.deleteDirectory(root);
 		println("PASS: compiler session reuse, edits, failure recovery, source removal, FFI/lazy imports, generic invalidation, typedef, enum and abstract shape edits, and the source read guard");
+	}
+
+	/**
+	 * A build that remade much of a large program leaves a host something to move out of the heap (`remadeMuch`), and a body
+	 * edit does not; what was moved is still reused, and builds what a new session builds.
+	 */
+	static function checkColdMoves(root:String):Void {
+		var directory = root + "/cold",
+			main = directory + "/Main.hx",
+			value = directory + "/Value.hx",
+			output = directory + "/main.hl";
+		HostFiles.createDirectory(directory);
+		var many = ["class Main {"];
+		for (index in 0...5000)
+			many.push('	static function f$index():Int { return Value.get() + $index; }');
+		many.push("	public static function main():Int { var sum = 0;");
+		for (index in 0...5000)
+			many.push('		sum += f$index();');
+		many.push("		return sum; } }");
+		HostFiles.writeText(main, many.join("\n"));
+		var declared = "class Value { public static function get():Int { return 7; } }";
+		HostFiles.writeText(value, declared);
+		var session = new CompilerSession(),
+			args = ["--target=hl", "--entry=Main", "--root=" + directory, "--output=" + output, main, value];
+		function compile():CompileResult
+			return CompilerDriver.compile(CompilerArguments.parse(args), _ -> {}, session);
+		function move():Int {
+			var before = session.coldBytes;
+			session.betweenBuilds(directory);
+			return session.coldBytes - before;
+		}
+		// Windows maps no scratch file: nothing moves there.
+		var moves = HostSystem.systemName() != "Windows";
+		expect(!session.remadeMuch(), "a session without a build has nothing to move");
+		compile();
+		expect(session.remadeMuch(), "a cold build of a large program remakes much");
+		expect(!moves || move() > 0, "what a cold build kept must move");
+		expect(!moves || !session.remadeMuch(), "what was moved is not moved again");
+		var program = many.join("\n");
+		HostFiles.writeText(main, program.replace("var sum = 0;", "var sum = 1;"));
+		compile();
+		expect(!session.remadeMuch(), "a body edit leaves too little to walk the session for");
+		session.betweenBuilds();
+		HostFiles.writeText(value, declared.replace("get()", "get(?unused:Int)"));
+		var changed = compile();
+		expect(session.remadeMuch(), "a declaration change its callers follow remakes much");
+		var moved = move();
+		expect(!moves || moved > 0, "what a declaration change replaced must leave the heap");
+		expect(!moves || !session.remadeMuch(), "what a declaration change replaced is moved once");
+		var unchanged = compile();
+		expect(unchanged.retyped.length == 0 && !moves || !session.remadeMuch(),
+			"a no-op reuses what was moved and gives nothing to move");
+		HostFiles.writeText(main, program.replace("var sum = 0;", "var sum = 2;"));
+		var edited = compile();
+		expect(edited.retyped.length > 0 && edited.retyped.length < changed.retyped.length,
+			"a body edit after a move types only what it changed");
+		var editedBytes = edited.artifact.hashLink().hashLinkBytes().toBytes();
+		var fresh = CompilerDriver.compile(CompilerArguments.parse(args), _ -> {}, new CompilerSession());
+		expect(editedBytes.compare(fresh.artifact.hashLink().hashLinkBytes().toBytes()) == 0,
+			"a build on moved data must match a new session's");
+		session.reset();
+		for (path in HostFiles.readDirectory(directory))
+			HostFiles.deleteFile(directory + "/" + path);
+		HostFiles.deleteDirectory(directory);
 	}
 
 	/** Phase-end collections are on for a compile that keeps no session, off for one that does, and either can be asked for. */

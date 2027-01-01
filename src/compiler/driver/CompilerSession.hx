@@ -108,21 +108,42 @@ class CompilerSession {
 		this.compilerBuild = compilerBuild;
 
 	/**
+	 * A build whose IR stages made at least this many functions (`IrStageMemos.rewrites`), as a cold one or a changed
+	 * declaration's does, leaves enough packed in the heap for `betweenBuilds` to be worth moving; a body edit makes a few.
+	 */
+	static inline final COLD_REWRITES = 4096;
+
+	/** The stages' build (`IrStageMemos.build`) whose data `betweenBuilds` last moved, as its count stays while no stage runs. */
+	var coldBuild = 0;
+
+	/** Whether the last build remade much and what it kept has not been moved yet: the host then gives `betweenBuilds` a directory. */
+	public function remadeMuch():Bool {
+		var current = compiler;
+		if (current == null)
+			return false;
+		var memos = current.sessionScope.stageMemos;
+		return memos.build != coldBuild && memos.rewrites >= COLD_REWRITES;
+	}
+
+	/**
 	 * Holds packed the IR forms the last build kept (`IrStageMemos.pack`) and the syntax bodies the session keeps
 	 * (`SessionState.packBodies`), for a host with a moment between builds once the requester has its answer: the work then
 	 * stays off the edit's path. Else the next build packs them before it starts.
-	 * With a cold directory, move the packed data on this walk even if edits delay the first store write.
+	 * With a cold directory, move the packed data on this walk even if edits delay the first store write: after the first build,
+	 * and after one that remade much (`remadeMuch`).
 	 */
 	public function betweenBuilds(?coldDirectory:String):Void {
 		final current = compiler;
 		if (current != null) {
 			if (coldDirectory == null)
 				current.state.sealBetweenBuilds();
-			else
+			else {
+				coldBuild = current.sessionScope.stageMemos.build;
 				coldBytes += ColdArena.during(coldDirectory, () -> {
 					current.state.sealBetweenBuilds();
-					keepColdData(current);
+					packCold(current);
 				});
+			}
 		}
 		IrPassScratch.releaseThreadScratch();
 		IrBodyBuilder.releaseThreadScratch();
@@ -209,6 +230,7 @@ class CompilerSession {
 	function clearSessionState():Void {
 		compiler = null;
 		factsSeen = -1;
+		coldBuild = 0;
 		savedUnits = null;
 		seededUnits = [];
 		writtenBaseline = null;
