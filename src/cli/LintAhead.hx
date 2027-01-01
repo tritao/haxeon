@@ -1,11 +1,11 @@
 package cli;
 
-import compiler.driver.CompilerServerProtocol;
-import std.thread.Semaphore;
 import build.execution.CompilerClient;
 import build.execution.CompilerClient.ServedLint;
+import compiler.protocol.CompilerServerProtocol;
 import compiler.protocol.CompilerServerProtocol.WorkspaceLintRequest;
 import platform.BuildOutput;
+import std.thread.Semaphore;
 
 /** A line a lint printed, and whether it goes to standard error. */
 private typedef PrintedLine = {
