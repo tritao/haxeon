@@ -57,11 +57,45 @@ class TypingWarnings {
 		}
 		if (!anyStored && !anyFunctionWarnings && !anyFieldWarnings)
 			return;
-		var moduleByPath:Map<String, String> = [];
-		for (name in names) {
-			var state = context.state.modules.get(name);
-			if (state != null)
-				moduleByPath.set(state.source.path, name);
+		var moduleByPath:Null<Map<String, String>> = null,
+			pathLookups = 0,
+			lastPath:Null<String> = null,
+			lastModule:Null<String> = null;
+		function moduleForPath(path:String):Null<String> {
+			if (path == lastPath)
+				return lastModule;
+			var map = moduleByPath;
+			if (map != null) {
+				var found = map.get(path);
+				lastPath = path;
+				lastModule = found;
+				return found;
+			}
+			pathLookups++;
+			if (pathLookups > 8) {
+				var built:Map<String, String> = [];
+				for (name in names) {
+					var state = context.state.modules.get(name);
+					if (state != null)
+						built.set(state.source.path, name);
+				}
+				moduleByPath = built;
+				var found = built.get(path);
+				lastPath = path;
+				lastModule = found;
+				return found;
+			}
+			for (name in names) {
+				var state = context.state.modules.get(name);
+				if (state != null && state.source.path == path) {
+					lastPath = path;
+					lastModule = name;
+					return name;
+				}
+			}
+			lastPath = path;
+			lastModule = null;
+			return null;
 		}
 		// What this compile typed, by source owner: a lambda or specialization adds to the function it was written in or made from.
 		var typedNow:Map<String, Map<String, Array<Diagnostic>>> = [];
@@ -86,7 +120,7 @@ class TypingWarnings {
 					entry.push(warning);
 		}
 		for (fn in typed.functions) {
-			var module = moduleByPath.get(fn.span.file.path);
+			var module = moduleForPath(fn.span.file.path);
 			if (module == null)
 				continue;
 			if (fn.warnings == null || fn.warnings.length == 0) {
@@ -99,7 +133,7 @@ class TypingWarnings {
 		for (classDecl in typed.classes)
 			for (field in classDecl.fields)
 				if (field.initializer != null) {
-					var module = moduleByPath.get(field.span.file.path);
+					var module = moduleForPath(field.span.file.path);
 					if (module == null)
 						continue;
 					if (field.warnings == null || field.warnings.length == 0) {

@@ -492,7 +492,7 @@ class FrontendLoweringPhase {
 			var fn = publishOrder[pos];
 			checkCancelled(token);
 			checkLambdaOrigin(fn);
-			var owner = owners.get(fn.name),
+			var owner = build.ownerOf(fn.name),
 				// One made for another function can have an owner already: a lazy restart claims all a module was stored with. Made again, it
 				// is noted as generated all the same, or the prune, which finds its name nowhere in the module's source, drops it.
 				generated = fn.origin != null || owner == null,
@@ -1396,23 +1396,53 @@ class FrontendLoweringPhase {
 			facts = context.state.declarationFacts,
 			owners = build.semanticAssembly.owners;
 		var specializationMethods:Null<Map<String, String>> = null;
-		var modulesByPath:Null<Map<String, String>> = null;
+		var modulesByPath:Null<Map<String, String>> = null,
+			pathLookups = 0,
+			lastPath:Null<String> = null,
+			lastModule:Null<String> = null;
+		function moduleForPath(path:String):Null<String> {
+			if (path == lastPath)
+				return lastModule;
+			var map = modulesByPath;
+			if (map != null) {
+				var found = map.get(path);
+				lastPath = path;
+				lastModule = found;
+				return found;
+			}
+			pathLookups++;
+			if (pathLookups > 8) {
+				var built:Map<String, String> = [];
+				for (name in build.names) {
+					var state = context.state.modules.get(name);
+					if (state != null)
+						built.set(state.source.path, name);
+				}
+				modulesByPath = built;
+				var found = built.get(path);
+				lastPath = path;
+				lastModule = found;
+				return found;
+			}
+			for (name in build.names) {
+				var state = context.state.modules.get(name);
+				if (state != null && state.source.path == path) {
+					lastPath = path;
+					lastModule = name;
+					return name;
+				}
+			}
+			lastPath = path;
+			lastModule = null;
+			return null;
+		}
 		for (unit => read in reads.units) {
 			var module = unitModule(build, unit, owners)
 				?? build.semanticAssembly.defaultUnits.get(unit);
 			// A type's declaration is its module's, found by the file that declares it.
 			var declared = module == null ? reads.declaredIn.get(unit) : null;
-			if (declared != null) {
-				if (modulesByPath == null) {
-					modulesByPath = [];
-					for (name in build.names) {
-						var state = context.state.modules.get(name);
-						if (state != null)
-							modulesByPath.set(state.source.path, name);
-					}
-				}
-				module = modulesByPath.get(declared);
-			}
+			if (declared != null)
+				module = moduleForPath(declared);
 			if (module == null && compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)) {
 				if (specializationMethods == null)
 					specializationMethods = [
@@ -1549,7 +1579,7 @@ class FrontendLoweringPhase {
 	 * module of the code that first asked for a specialization, and its subject's for a shared helper.
 	 */
 	static function unitModule(build:FrontendBuild, unit:String, owners:Map<String, String>):Null<String> {
-		var typedByName = build.typedByName, owner = owners.get(unit);
+		var typedByName = build.typedByName, owner = build.ownerOf(unit);
 		if (owner != null)
 			return owner;
 		var typed = typedByName.get(unit);
@@ -1793,7 +1823,7 @@ class FrontendLoweringPhase {
 			owners:Map<String, String>,
 			typedByName:std.collections.HashMap<String, compiler.types.TypedAst.TypedFunction>,
 			visiting:Null<Map<String, Bool>>, ?classes:Array<compiler.types.TypedAst.TypedClass>):String {
-		var existing = owners.get(fn.name);
+		var existing = build.ownerOf(fn.name);
 		if (existing != null)
 			return existing;
 		if (visiting != null && visiting.exists(fn.name))
@@ -1802,7 +1832,7 @@ class FrontendLoweringPhase {
 		if (origin == null)
 			throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
 		var module:String;
-		var originOwner = owners.get(origin) ?? build.subjectModule(origin);
+		var originOwner = build.ownerOf(origin) ?? build.subjectModule(origin);
 		if (originOwner != null)
 			module = originOwner;
 		else {
@@ -1822,7 +1852,7 @@ class FrontendLoweringPhase {
 			} else
 				throw new InternalError('No source module owns typed function "${fn.name}" (origin: ${fn.origin})');
 		}
-		owners.set(fn.name, module);
+		build.recordExtraOwner(fn.name, module);
 		return module;
 	}
 

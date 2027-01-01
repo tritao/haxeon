@@ -925,7 +925,7 @@ class FrontendIrAssemblyPhase {
 
 	/** The IR of function `name` in the module that owns it. */
 	static function ownedFunction(build:FrontendBuild, name:String):IrFunction {
-		var owner = build.semanticAssembly.owners.get(name);
+		var owner = build.ownerOf(name);
 		if (owner == null)
 			throw new InternalError('Cached function "$name" has no source owner');
 		var state = build.context.state.modules.get(owner);

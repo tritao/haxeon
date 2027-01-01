@@ -79,6 +79,22 @@ class PruneLedger {
 	public function entry(index:Int):Null<PruneEntry>
 		return entries[index];
 
+	/** Materializes module owners for all kept generated functions not already present in `base` or `extra`. */
+	public function keptOwners(base:Map<String, String>, extra:Null<Map<String, String>>):Map<String, String> {
+		var result:Map<String, String> = [];
+		for (place in 0...names.length) {
+			var entry = entries[place];
+			var kept = entry == null ? null : entry.kept;
+			if (kept == null)
+				continue;
+			var module = names[place];
+			for (name in kept)
+				if (base.get(name) != module && (extra == null || extra.get(name) != module))
+					result.set(name, module);
+		}
+		return result;
+	}
+
 	/** The entries for a build of the modules `next`, by their places there. */
 	public function placedFor(next:Array<String>):PruneLedger {
 		if (sameNames(next))

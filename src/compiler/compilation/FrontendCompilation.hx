@@ -267,6 +267,50 @@ class FrontendBuild {
 	public var allocationAfterObjects:AllocationSnapshot = EMPTY_ALLOCATION;
 	public var typedByName:std.collections.HashMap<String, compiler.types.TypedAst.TypedFunction> =
 		new std.collections.HashMap();
+
+	/**
+	 * Function owners resolved during publication or pruning, kept separate from `semanticAssembly.owners` so adding generated
+	 * or kept owners does not resize the program-wide canonical owner map.
+	 */
+	public var extraOwners:Null<Map<String, String>> = null;
+
+	/**
+	 * Post-prune `PruneLedger` when `keepsPrune` deferred copying kept generated function owners into `extraOwners`.
+	 * Read lazily by `ownerOf` only if a post-prune phase actually asks for a kept generated function's owner.
+	 */
+	public var keptPruneLedger:Null<PruneLedger> = null;
+
+	public var keptPruneOwners:Null<Map<String, String>> = null;
+
+	public function ownerOf(name:String):Null<String> {
+		var existing = semanticAssembly.owners.get(name);
+		if (existing != null)
+			return existing;
+		var extra = extraOwners;
+		if (extra != null) {
+			var found = extra.get(name);
+			if (found != null)
+				return found;
+		}
+		var ledger = keptPruneLedger;
+		if (ledger == null)
+			return null;
+		var kept = keptPruneOwners;
+		if (kept == null) {
+			kept = ledger.keptOwners(semanticAssembly.owners, extra);
+			keptPruneOwners = kept;
+		}
+		return kept.get(name);
+	}
+
+	public inline function recordExtraOwner(name:String, module:String):Void {
+		var extra = extraOwners;
+		if (extra == null) {
+			extra = [];
+			extraOwners = extra;
+		}
+		extra.set(name, module);
+	}
 	public var touchedModules:Map<String, Bool> = [];
 
 	/** The unannotated declarations this build typed with another type than the build before published. */
@@ -1033,6 +1077,9 @@ class FrontendCompilation {
 				semantic.declarations.bindReads(null);
 			// Nothing reads the typed bodies past the tables; live patching still reads the semantic program's parameter defaults.
 			build.typedByName = new std.collections.HashMap();
+			build.extraOwners = null;
+			build.keptPruneLedger = null;
+			build.keptPruneOwners = null;
 			build.declaredObjects = [];
 			build.closureObjects = [];
 			build.typedUnits = [];

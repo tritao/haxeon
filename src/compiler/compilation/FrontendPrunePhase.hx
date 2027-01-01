@@ -98,6 +98,8 @@ class FrontendPrunePhase {
 				entries.set(place, left);
 		}
 		context.state.pruneLedger = ledger.with(entries, reached);
+		if (!context.options.checkReuse)
+			build.keptPruneLedger = context.state.pruneLedger;
 		dropUnreachedStructures(build, reached);
 		if (fresh != null) {
 			checkPrune(build, fresh);
@@ -254,10 +256,11 @@ class FrontendPrunePhase {
 			if (!certified)
 				entry = entry.certify(state.units);
 		}
-		if (kept != null) {
+		if (kept != null && build.context.options.checkReuse) {
 			var owners = build.semanticAssembly.owners;
 			for (name in kept)
-				owners.set(name, state.name);
+				if (owners.get(name) != state.name)
+					build.recordExtraOwner(name, state.name);
 		}
 		return entry;
 	}
@@ -301,7 +304,7 @@ class FrontendPrunePhase {
 		if (published == null) {
 			if (typedByName.exists(origin))
 				return false;
-		} else if (published != fn || build.semanticAssembly.owners.get(name) != state.name
+		} else if (published != fn || build.ownerOf(name) != state.name
 			|| !originDeclared(build, origin, build.semanticAssembly.owners))
 			return false;
 		var physicalOwner = fn.physicalOwner;
@@ -483,7 +486,11 @@ class FrontendPrunePhase {
 	 */
 	public static function freshPrune(build:FrontendBuild, reached:ProgramUnits.ProgramUnitsMark):FreshPrune {
 		var owners = build.semanticAssembly.owners.copy(),
-			modules = build.context.state.modules,
+			extra = build.extraOwners;
+		if (extra != null)
+			for (key => value in extra)
+				owners.set(key, value);
+		var modules = build.context.state.modules,
 			functionNamesByModule:Map<String, Array<String>> = [];
 		for (fn in build.semanticAssembly.functions) {
 			var owner = owners.get(fn.name);
@@ -501,7 +508,8 @@ class FrontendPrunePhase {
 			var state = modules.get(name);
 			if (state == null)
 				continue;
-			var verdict = pruneModule(build, name, state, owners, functionNamesByModule.get(name), reached),
+			var verdict = pruneModule(build, name, state, owners, functionNamesByModule.get(name), reached,
+				(cached, owner) -> owners.set(cached, owner)),
 				removed:Map<String, Bool> = [for (cached in verdict.removed) cached => true];
 			kept.set(name, [for (cached in state.units.typedNames()) if (!removed.exists(cached)) cached]);
 		}
@@ -526,12 +534,17 @@ class FrontendPrunePhase {
 		}
 		var owners = build.semanticAssembly.owners;
 		for (functionName => owner in fresh.owners)
-			if (owners.get(functionName) != owner)
-				throw new InternalError('--check-reuse: the prune gave "$functionName" owner ${owners.get(functionName)}, '
+			if (build.ownerOf(functionName) != owner)
+				throw new InternalError('--check-reuse: the prune gave "$functionName" owner ${build.ownerOf(functionName)}, '
 					+ 'where a fresh prune gives $owner');
 		for (functionName in owners.keys())
 			if (!fresh.owners.exists(functionName))
 				throw new InternalError('--check-reuse: the prune gave "$functionName" an owner, where a fresh prune gives none');
+		var extra = build.extraOwners;
+		if (extra != null)
+			for (functionName in extra.keys())
+				if (!fresh.owners.exists(functionName))
+					throw new InternalError('--check-reuse: the prune gave "$functionName" an owner, where a fresh prune gives none');
 	}
 
 	/**
@@ -605,7 +618,7 @@ class FrontendPrunePhase {
 	static function originDeclared(build:FrontendBuild, origin:String, owners:Map<String, String>):Bool {
 		var initialized = UnitKind.initializedClass(origin);
 		if (initialized == null)
-			return owners.exists(origin);
+			return owners.exists(origin) || build.ownerOf(origin) != null;
 		var module = owners.get(initialized + ".new"),
 			holder = module == null ? null : build.context.state.modules.get(module);
 		return holder != null
@@ -648,7 +661,8 @@ class FrontendPrunePhase {
 	 * generated functions it keeps.
 	 */
 	public static function pruneModule(build:FrontendBuild, name:String, state:ModuleState, owners:Map<String, String>,
-			ownedFunctions:Null<Array<String>>, readSpecializations:ProgramUnits.ProgramUnitsMark):ModulePrune {
+			ownedFunctions:Null<Array<String>>, readSpecializations:ProgramUnits.ProgramUnitsMark,
+			?recordOwner:(String, String) -> Void):ModulePrune {
 		var generatedByModule = build.semanticAssembly.generatedByModule,
 			invalidated = build.semanticAssembly.invalidated,
 			typedByName = build.typedByName,
@@ -669,9 +683,12 @@ class FrontendPrunePhase {
 			for (cached => unit in state.units.all) {
 				var fn = unit.typed;
 				if (fn != null && ModuleFunctionEdges.shared(fn) && readSpecializations.has(cached)
-					&& !(typedByName.exists(cached) && owners.get(cached) != name)) {
+					&& !(typedByName.exists(cached) && build.ownerOf(cached) != name)) {
 					valid.set(cached, true);
-					owners.set(cached, name);
+					if (recordOwner != null)
+						recordOwner(cached, name);
+					else if (owners.get(cached) != name)
+						build.recordExtraOwner(cached, name);
 					kept.push(cached);
 				}
 			}
@@ -709,7 +726,7 @@ class FrontendPrunePhase {
 				supersededByRetyping = !retyped && !specialization && origin != null && typedByName.exists(origin);
 			// A function typed again this build may now be another module's. Keep only the fresh owner's copy,
 			// otherwise assembling cached bodies can resurrect the previous owner's stale IR.
-			var supersededOwner = retyped && owners.get(cached) != name;
+			var supersededOwner = retyped && build.ownerOf(cached) != name;
 			// Even when the generic origin is unchanged, a specialization can depend on a changed type's
 			// representation. Its cached body and optional-value helpers are no longer valid in that case. A specialization is a
 			// unit of its own, invalidated by what it read, whatever retyped its generic function. A generic function's specialization
@@ -722,7 +739,10 @@ class FrontendPrunePhase {
 				&& !supersededOwner
 				&& !invalidated.exists(cached) && !supersededByRetyping) {
 				valid.set(cached, true);
-				owners.set(cached, name);
+				if (recordOwner != null)
+					recordOwner(cached, name);
+				else if (owners.get(cached) != name)
+					build.recordExtraOwner(cached, name);
 				kept.push(cached);
 				retainedSpecializations.set(cached, true);
 				hasRetainedSpecializations = true;
@@ -763,7 +783,10 @@ class FrontendPrunePhase {
 						if (valid.exists(nested) || invalidated.exists(nested))
 							continue;
 						valid.set(nested, true);
-						owners.set(nested, name);
+						if (recordOwner != null)
+							recordOwner(nested, name);
+						else if (owners.get(nested) != name)
+							build.recordExtraOwner(nested, name);
 						kept.push(nested);
 						pending.push(nested);
 					}
