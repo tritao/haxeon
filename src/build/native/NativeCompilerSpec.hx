@@ -168,6 +168,10 @@ class NativeCompilerSpec {
 		return null;
 	}
 
+	/** A `dsymutil` that runs on this host, as Xcode's command line tools have it, or null without one. */
+	public static function resolveDsymutil():Null<String>
+		return HostCommand.text("dsymutil", ["--version"]) != null ? "dsymutil" : null;
+
 	public static function define(name:String, msvc:Bool):String
 		return (msvc ? "/D" : "-D") + NinjaWriter.shellArg(name, msvc);
 

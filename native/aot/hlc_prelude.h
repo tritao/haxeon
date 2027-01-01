@@ -120,6 +120,8 @@ static inline bool hlc_string_ends_with( void *value, void *suffix ) {
 #endif
 #if defined(__ELF__) && defined(__GNUC__)
 #define HLC_FUNCTION __attribute__((section("hlc_text"))) HLC_NOINLINE HLC_NOMERGE
+#elif defined(__APPLE__) && defined(__GNUC__)
+#define HLC_FUNCTION __attribute__((section("__TEXT,__hlc_text,regular,pure_instructions"))) HLC_NOINLINE HLC_NOMERGE
 #elif defined(_WIN32) && defined(__GNUC__)
 #define HLC_FUNCTION __attribute__((section(".text$hlc.2"))) HLC_NOINLINE HLC_NOMERGE
 #elif defined(_WIN32) && defined(_MSC_VER)

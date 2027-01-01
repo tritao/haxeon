@@ -213,6 +213,7 @@ aot-debug-printers               ci          shard=aot,one-platform -- bash test
 aot-programs-sanitized           ci          shard=aot,one-platform -- TEST_JOBS={jobs} bash tests/aot/test-aot-programs.sh --sanitize --aot-compiler
 # gdb reads Haxe locals and object fields by name in a development build (ADR 0026); skipped without gdb on Linux.
 aot-debug-locals                 ci          shard=aot,one-platform -- bash tests/integration/test-aot-debug-locals.sh
+aot-macho-stack                  ci          shard=aot,one-platform -- bash tests/aot/test-macho-stack.sh
 # Example callers are outside the compiler and UI fixture roots; final-prop API ports must check the app too.
 ui-showcase                      quick       -- env -u HAXEON_COMPILER_HL bash packages/ui/tools/test-showcase-builds.sh
 # The UI tests project; its window tests need a display, a virtual one where there is none.

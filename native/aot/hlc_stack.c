@@ -1,5 +1,5 @@
 /* Haxe stack traces for a program Haxeon compiled to C (docs/design/AOT_BACKEND.md). The generated functions are in their own
- * section (`hlc_text` in ELF, `.text$hlc.2` in PE), so a captured frame is the program's exactly when its return address is in
+ * section (`hlc_text` in ELF, `__TEXT,__hlc_text` in Mach-O, `.text$hlc.2` in PE), so a captured frame is the program's exactly when its return address is in
  * that section, as a JIT frame is when it is in the module's code. A frame is named as the JIT names it: the function's identity
  * from the module image, and the Haxe file and line the C compiler's line table gives for the call (`#line` in the generated
  * code). The line table is read from the executable's own DWARF `.debug_line` the first time a frame is resolved (inflated
@@ -7,7 +7,8 @@
  * executable's on Linux, or a PE executable's that MinGW built on Windows (GCC writes DWARF there too; the return addresses come
  * from the system unwinder, which reads the SEH unwind tables GCC writes for every function). Where the C compiler inlined
  * generated functions into each other (release builds; development builds define HLC_EXACT_FRAMES and inline none), the DWARF
- * inline records restore their frames. With MSVC's compilers (cl, clang-cl) the line tables and inline records are in the PDB
+ * inline records restore their frames. On macOS the linker leaves the DWARF in the object files, so the build runs `dsymutil`
+ * after linking, and the same reader reads the dSYM beside the executable. With MSVC's compilers (cl, clang-cl) the line tables and inline records are in the PDB
  * beside the executable, read through DbgHelp. */
 #include <hl.h>
 #include <hlmodule.h>
@@ -33,32 +34,54 @@ extern const unsigned long long hlc_c_names[];
 extern const unsigned long long hlc_qualified_names[];
 extern const int hlc_qualified_name_starts[];
 
-#if defined(__linux__) && defined(__ELF__)
+#if defined(HLC_TEST_MACHO)
+#define HLC_STACK_MACHO // tests/aot/test-macho-stack.sh reads a Mach-O image's dSYM on Linux
+#elif defined(__linux__) && defined(__ELF__)
 #define HLC_STACK_ELF
+#elif defined(__APPLE__) && defined(__LP64__)
+#define HLC_STACK_MACHO
 #elif defined(_WIN32) && defined(__GNUC__)
 #define HLC_STACK_PE
 #elif defined(_WIN32) && defined(_MSC_VER)
 #define HLC_STACK_PDB
 #endif
-#if defined(HLC_STACK_ELF) || defined(HLC_STACK_PE)
+#if defined(HLC_STACK_ELF) || defined(HLC_STACK_MACHO)
+#define HLC_STACK_POSIX // `backtrace` and a pthread lock
+#endif
+#if defined(HLC_STACK_POSIX) || defined(HLC_STACK_PE)
 #define HLC_STACK_DWARF
 #endif
 
 #if defined(HLC_STACK_DWARF) || defined(HLC_STACK_PDB)
-#ifdef HLC_STACK_ELF
-#include <elf.h>
+#ifdef HLC_STACK_POSIX
 #include <execinfo.h>
 #include <fcntl.h>
-#include <link.h>
 #include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef HLC_STACK_ELF
+#include <elf.h>
+#include <link.h>
 #include "hlc_inflate.h"
 
 extern char __start_hlc_text[], __stop_hlc_text[];
 #define hlc_text_begin __start_hlc_text
 #define hlc_text_end __stop_hlc_text
+#else
+#include <dirent.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+
+/* The bounds of the generated code's section, which the linker defines. */
+extern char hlc_section_start[] __asm__("section$start$__TEXT$__hlc_text");
+extern char hlc_section_end[] __asm__("section$end$__TEXT$__hlc_text");
+#define hlc_text_begin hlc_section_start
+#define hlc_text_end hlc_section_end
+/* The executable's own Mach-O header, where the loader mapped it. */
+extern const struct mach_header_64 _mh_execute_header;
+#endif
 #else
 #include <windows.h>
 
@@ -608,6 +631,97 @@ static bool hlc_open_image( void ) {
 	}
 	dl_iterate_phdr(hlc_find_bias, &hlc_bias);
 	hlc_image_state = 1; // the mapping stays: file and function names point into it
+	return true;
+}
+#elif defined(HLC_STACK_MACHO)
+/* The first load command of type `type` in the Mach-O image at `header`, `size` bytes long, that is at least `least` bytes and,
+ * with a `segment`, is that segment's; NULL without one. */
+static const void *hlc_macho_command( const struct mach_header_64 *header, size_t size, uint32_t type, size_t least,
+	const char *segment ) {
+	if( size < sizeof(*header) || header->magic != MH_MAGIC_64 || header->sizeofcmds > size - sizeof(*header) ) return NULL;
+	const unsigned char *p = (const unsigned char*)(header + 1), *end = p + header->sizeofcmds;
+	for(uint32_t i=0;i<header->ncmds && (size_t)(end - p) >= sizeof(struct load_command);i++) {
+		const struct load_command *command = (const struct load_command*)p;
+		if( command->cmdsize < sizeof(*command) || command->cmdsize > (size_t)(end - p) ) break;
+		if( command->cmd == type && command->cmdsize >= least
+			&& (!segment || strncmp(((const struct segment_command_64*)command)->segname, segment, 16) == 0) )
+			return command;
+		p += command->cmdsize;
+	}
+	return NULL;
+}
+
+/* Maps the file at `path` if it is the dSYM of the executable whose LC_UUID is `uuid`, and finds its debug sections: those of its
+ * `__DWARF` segment, named `__debug_*` in the 16 bytes a Mach-O section name has. */
+static bool hlc_macho_map( const char *path, const uint8_t *uuid ) {
+	int fd = open(path, O_RDONLY);
+	if( fd < 0 ) return false;
+	struct stat st;
+	if( fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < (off_t)sizeof(struct mach_header_64) ) { close(fd); return false; }
+	size_t size = (size_t)st.st_size;
+	unsigned char *image = (unsigned char*)mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+	close(fd);
+	if( image == MAP_FAILED ) return false;
+	const struct mach_header_64 *header = (const struct mach_header_64*)image;
+	const struct uuid_command *id = (const struct uuid_command*)hlc_macho_command(header, size, LC_UUID, sizeof(*id), NULL);
+	const struct segment_command_64 *dwarf = (const struct segment_command_64*)
+		hlc_macho_command(header, size, LC_SEGMENT_64, sizeof(*dwarf), "__DWARF");
+	// A dSYM left from another link has another UUID, and its addresses are not this program's.
+	if( !id || !dwarf || memcmp(id->uuid, uuid, 16) != 0 || dwarf->nsects > (dwarf->cmdsize - sizeof(*dwarf)) / sizeof(struct section_64) ) {
+		munmap(image, size);
+		return false;
+	}
+	const struct section_64 *sections = (const struct section_64*)(dwarf + 1);
+	for(uint32_t i=0;i<dwarf->nsects;i++) {
+		const struct section_64 *section = sections + i;
+		if( strncmp(section->sectname, "__debug_", 8) != 0 || section->offset > size || section->size > size - section->offset ) continue;
+		char name[32];
+		if( strncmp(section->sectname, "__debug_str_offs", 16) == 0 ) strcpy(name, ".debug_str_offsets");
+		else snprintf(name, sizeof(name), ".%.14s", section->sectname + 2);
+		hlc_debug_section(name, image + section->offset, (size_t)section->size);
+	}
+	return true; // the mapping stays: file and function names point into it
+}
+
+/* Maps the DWARF of `bundle`.dSYM, where `dsymutil` puts it. The file in it keeps the name the executable was linked as, which
+ * the UUID makes no matter. */
+static bool hlc_macho_dsym( const char *bundle, const uint8_t *uuid ) {
+	char directory[PATH_MAX], path[PATH_MAX];
+	if( snprintf(directory, sizeof(directory), "%s.dSYM/Contents/Resources/DWARF", bundle) >= (int)sizeof(directory) ) return false;
+	DIR *entries = opendir(directory);
+	if( !entries ) return false;
+	bool found = false;
+	struct dirent *entry;
+	while( !found && (entry = readdir(entries)) != NULL )
+		if( entry->d_name[0] != '.' && snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name) < (int)sizeof(path) )
+			found = hlc_macho_map(path, uuid);
+	closedir(entries);
+	return found;
+}
+
+/* Finds the dSYM beside the executable (beside its bundle, for an app) and maps its debug sections. Its DWARF addresses are
+ * those the executable was linked at; the bias is how far from them the loader put it. */
+static bool hlc_open_image( void ) {
+	if( hlc_image_state ) return hlc_image_state > 0;
+	hlc_image_state = -1;
+	const struct mach_header_64 *self = &_mh_execute_header;
+	size_t size = sizeof(*self) + self->sizeofcmds;
+	const struct uuid_command *id = (const struct uuid_command*)hlc_macho_command(self, size, LC_UUID, sizeof(*id), NULL);
+	const struct segment_command_64 *text = (const struct segment_command_64*)
+		hlc_macho_command(self, size, LC_SEGMENT_64, sizeof(*text), "__TEXT");
+	if( !id || !text ) return false;
+	char executable[PATH_MAX], path[PATH_MAX];
+	uint32_t length = sizeof(executable);
+	if( _NSGetExecutablePath(executable, &length) != 0 || !realpath(executable, path) ) return false;
+	bool found = hlc_macho_dsym(path, id->uuid);
+	char *bundle = found ? NULL : strstr(path, ".app/Contents/MacOS/");
+	if( bundle ) {
+		bundle[4] = 0;
+		found = hlc_macho_dsym(path, id->uuid);
+	}
+	if( !found ) return false;
+	hlc_bias = (uintptr_t)self - (uintptr_t)text->vmaddr;
+	hlc_image_state = 1;
 	return true;
 }
 #else
@@ -1241,7 +1355,7 @@ static uchar *hlc_resolve_symbol_unlocked( void *address, uchar *out, int *outSi
  * a stack is named (hlc_expand_frames). */
 static int hlc_capture_stack( void **stack, int size ) {
 	void *frames[HL_EXC_MAX_STACK + 64];
-#ifdef HLC_STACK_ELF
+#ifdef HLC_STACK_POSIX
 	int captured = backtrace(frames, HL_EXC_MAX_STACK + 64), count = 0;
 #else
 	int captured = RtlCaptureStackBackTrace(0, HL_EXC_MAX_STACK + 64, frames, NULL), count = 0;
@@ -1253,7 +1367,7 @@ static int hlc_capture_stack( void **stack, int size ) {
 
 /* The DWARF tables are read on first use, and units and scopes as frames in them are first met, into shared arrays; threads
  * expand and name frames concurrently, so one lock serializes both, as the lock around DbgHelp does with MSVC. */
-#ifdef HLC_STACK_ELF
+#ifdef HLC_STACK_POSIX
 static pthread_mutex_t hlc_dwarf_lock = PTHREAD_MUTEX_INITIALIZER;
 #	define HLC_DWARF_LOCK() pthread_mutex_lock(&hlc_dwarf_lock)
 #	define HLC_DWARF_UNLOCK() pthread_mutex_unlock(&hlc_dwarf_lock)
@@ -1490,7 +1604,7 @@ static int hlc_capture_stack( void **stack, int size ) {
 	return 0;
 }
 
-/* Elsewhere frames are not captured yet: exceptions carry no stack (macOS: see docs/design/AOT_BACKEND.md). */
+/* Elsewhere frames are not captured: exceptions carry no stack. */
 void hlc_stack_init( hl_module *m, void **functions, int count ) {
 	(void)m; (void)functions; (void)count;
 	hl_setup.resolve_symbol = hlc_resolve_symbol;

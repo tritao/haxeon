@@ -94,7 +94,7 @@ if(NOT TARGET Haxeon::app)
   message(FATAL_ERROR "HaxeonApp.cmake is part of the Haxeon package: use find_package(Haxeon)")
 endif()
 
-#   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT | OPTIMIZED_DEBUG] [EXPORTS])
+#   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT | OPTIMIZED_DEBUG] [EXPORTS] [DSYM <path>])
 #
 # makes the executable <target> of a program compiled ahead of time (`--target=hlc`): the C the compiler wrote in <dir>, with
 # the SDK's entry points (haxeon_app.c, which run hlc_main.c's haxeon_app_run) and stack capture, linked against the VM without the JIT. A release build (the default) is optimized
@@ -102,7 +102,8 @@ endif()
 # Linux its DWARF is compressed and its symbol table dropped. DEVELOPMENT builds quickly and inlines nothing (-O0,
 # HLC_EXACT_FRAMES), so its frames are the JIT's one for one. OPTIMIZED_DEBUG is a release build with full debug information,
 # which keeps its DWARF and symbol table as the compiler wrote them, for debugging what ships. Configure with no build type or
-# Release: the flags here set the optimization.
+# Release: the flags here set the optimization. On macOS `dsymutil` then writes the executable's DWARF, which its stack traces
+# read, to DSYM (by default the executable's path with `.dSYM`).
 #
 # The program has only what it uses of the VM: the C names each native it calls, so the linker drops the rest. A HashLink
 # library (.hdll) finds the VM's functions by name in the executable, which then has all of them and exports them: when the
@@ -110,7 +111,7 @@ endif()
 # EXPORTS, for a program with native libraries of its own beside it. What debugs another process (Haxeon::debug) is never among
 # them: it is linked only where the C names its natives (runtime.ProcessDebug).
 function(haxeon_add_c_executable target)
-  cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT;OPTIMIZED_DEBUG;EXPORTS" "SOURCES_DIR" "")
+  cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT;OPTIMIZED_DEBUG;EXPORTS" "SOURCES_DIR;DSYM" "")
   if(C_DEVELOPMENT AND C_OPTIMIZED_DEBUG)
     message(FATAL_ERROR "haxeon_add_c_executable(${target}): DEVELOPMENT or OPTIMIZED_DEBUG, not both")
   endif()
@@ -194,6 +195,19 @@ function(haxeon_add_c_executable target)
       COMMAND "${_objcopy}" --strip-all "--keep-section=!.debug_aranges" "--keep-section=.debug_*" "$<TARGET_FILE:${target}>"
       VERBATIM)
   endif()
+  # Apple's linker leaves the DWARF in the object files; the stack traces (native/aot/hlc_stack.c) read what `dsymutil` gathers
+  # from them, in every mode.
+  if(APPLE)
+    set(_dsymutil "${CMAKE_DSYMUTIL}")
+    if(NOT _dsymutil)
+      set(_dsymutil dsymutil)
+    endif()
+    set(_dsym "${C_DSYM}")
+    if(NOT _dsym)
+      set(_dsym "$<TARGET_FILE:${target}>.dSYM")
+    endif()
+    add_custom_command(TARGET ${target} POST_BUILD COMMAND "${_dsymutil}" "$<TARGET_FILE:${target}>" -o "${_dsym}" VERBATIM)
+  endif()
 endfunction()
 
 # Adds <target>-<name>, part of the default build, which copies FROM to TO, a path in <target>'s directory or bundle, when FROM
@@ -248,6 +262,10 @@ function(haxeon_add_app target)
     # The generated fragment sets it for an optimized-debug build.
     if(HAXEON_MODULE_OPTIMIZED_DEBUG)
       list(APPEND _exports OPTIMIZED_DEBUG)
+    endif()
+    # Beside the bundle, not in it, where code signing would take it for unsigned code.
+    if(APPLE)
+      list(APPEND _exports DSYM "${_output}/${target}.app.dSYM")
     endif()
     haxeon_add_c_executable(${target} SOURCES_DIR "${HAXEON_MODULE_C}" ${_exports})
   endif()

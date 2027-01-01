@@ -113,6 +113,9 @@ class AotNinjaBuilder {
 		// A build debugged keeps its symbol table and DWARF as the compiler wrote them.
 		var objcopy = target.os == TargetOs.Linux && !fullDebugInfo
 			? NativeCompilerSpec.resolveObjcopy(sdk, zigActive) : null;
+		// Apple's linker leaves the DWARF in the object files: `dsymutil` gathers it into `OUTPUT.dSYM`, which the stack
+		// traces read (native/aot/hlc_stack.c), in every build mode.
+		var dsymutil = target.os == TargetOs.MacOS && !zigActive ? NativeCompilerSpec.resolveDsymutil() : null;
 		NativeCompilerSpec.compileRule(ninja, "cc", "cc", "cflags", "CC", isMsvc,
 			NativeCompilerSpec.ccachePrefix(options.ccache, isMsvc));
 		if (cxxSources)
@@ -121,9 +124,12 @@ class AotNinjaBuilder {
 		if (isMsvc)
 			NativeCompilerSpec.msvcLinkRule(ninja, "link_exe", "/OUT:$out");
 		else {
-			var linkCmd = objcopy != null
-				? '$$linker -o $$out @$$out.rsp $$ldflags $$libs && ${NinjaWriter.shellArg(objcopy, false)} --strip-all --keep-section=!.debug_aranges --keep-section=.debug_* $$out'
-				: "$linker -o $out @$out.rsp $ldflags $libs";
+			var linkCmd = "$linker -o $out @$out.rsp $ldflags $libs";
+			if (objcopy != null)
+				linkCmd +=
+					' && ${NinjaWriter.shellArg(objcopy, false)} --strip-all --keep-section=!.debug_aranges --keep-section=.debug_* $$out';
+			if (dsymutil != null)
+				linkCmd += ' && ${NinjaWriter.shellArg(dsymutil, false)} $$out -o $$out.dSYM';
 			ninja.rule("link_exe", linkCmd, "LINK $out", null, null, "$out.rsp", "$in");
 		}
 
