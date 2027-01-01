@@ -664,18 +664,45 @@ async function calls(cwd) {
   return "evaluation calls functions, closures, methods and statics, with more arguments than registers";
 }
 
-/** Calls made by evaluation do not change the float registers of the stopped frame, whether they return or throw. */
+/**
+ * Float and Float32 locals the compiled code keeps in float registers read as they are, by name and in expressions, and
+ * calls made by evaluation do not change them, whether they return or throw.
+ */
 async function floatRegisters(cwd) {
   const file = join(cwd, "src/DapFloatProbe.hx");
   await scenario(cwd, [], async debug => {
-    await debug.setBreakpoints(file, [{line: await lineOf("DapFloatProbe.hx", "// @stop")}]);
+    await debug.setBreakpoints(file, [
+      {line: await lineOf("DapFloatProbe.hx", "// @stop")},
+      {line: await lineOf("DapFloatProbe.hx", "// @singles")}
+    ]);
     await debug.request("configurationDone");
     let {threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"});
-    assert.equal((await debug.evaluate(frame, "DapFloatProbe.clobber(1)")).result, "1752");
+    const result = async expression => (await debug.evaluate(frame, expression)).result;
+    // The locals `a` to `p` hold `seed + 1` to `seed + 16`, most of them in registers.
+    const check = async seed => {
+      const locals = await debug.locals(frame);
+      for (const [index, name] of [..."abcdefghijklmnop"].entries()) {
+        const expected = String(seed + index + 1);
+        assert.equal(locals.value(name), expected, JSON.stringify(locals.variables));
+        assert.equal(await result(name), expected, name);
+      }
+      assert.equal(locals.value("seed"), String(seed), JSON.stringify(locals.variables));
+      assert.equal(await result("a + b + l"), String(3 * seed + 15));
+    };
+    await check(0.5);
+    // Register-held locals as arguments, which go to the callee in registers too.
+    assert.equal(await result("DapFloatProbe.clobber(a)"), "1760");
+    assert.equal(await result("DapFloatProbe.clobber(1)"), "1752");
+    await check(0.5);
     await debug.request("continue", {threadId});
     ({threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"}));
     await assert.rejects(debug.evaluate(frame, "DapFloatProbe.fail(1)"), /The call threw an exception/);
     debug.messages.splice(debug.messages.findIndex(message => message.command === "evaluate"), 1);
+    await check(1.5);
+    await debug.setBreakpoints(file, [{line: await lineOf("DapFloatProbe.hx", "// @singles")}]);
+    await debug.request("continue", {threadId});
+    ({threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"}));
+    await check(0.25);
     await debug.setBreakpoints(file, []);
     await debug.request("continue", {threadId});
     await debug.terminated();
@@ -683,8 +710,9 @@ async function floatRegisters(cwd) {
     const output = debug.output();
     assert.match(output, /returned 144\r?\n/);
     assert.match(output, /threw 160\r?\n/);
+    assert.match(output, /singles 140\r?\n/);
   });
-  return "evaluation leaves the float registers as they were, after a call that returns and one that throws";
+  return "float registers read as Float and Float32 locals, and evaluation leaves them as they were";
 }
 
 /** The extension's debug providers, compiled, over as much of the "vscode" module as an AOT launch uses. */

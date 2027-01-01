@@ -802,20 +802,27 @@ static bool arm64_register( int tid, int r, uint64_t *value, bool write ) {
 	return regset(tid, NT_PRSTATUS, &regs, sizeof(regs), true);
 }
 #elif defined(USE_PTRACE)
-// Where register `r` is in the tracee: an offset into its `struct user`, or for an xmm register -offset-1 into its saved
-// FP state. Whether there is such a register is returned apart, since r15 starts `user_regs_struct` at offset 0.
+#	ifdef HL_64
+// The odd register numbers from 11 are the low halves of XMM0 to XMM15 (editor.debug.Api.Register.makeFpu), which hold a
+// Float, or in their low 32 bits a Float32. ptrace reaches them only as part of the whole FP state.
+static bool xmm_register( int tid, int r, uint64_t *value, bool write ) {
+	int index = (r - 11) >> 1;
+	struct user_fpregs_struct fp;
+	if( index >= 16 || ptrace(PTRACE_GETFPREGS, tid, 0, &fp) < 0 ) return false;
+	// `xmm_space` has 4 words of 32 bits for each register, the low ones first
+	unsigned int *low = &fp.xmm_space[index * 4];
+	if( !write ) { memcpy(value, low, sizeof(*value)); return true; }
+	memcpy(low, value, sizeof(*value));
+	return ptrace(PTRACE_SETFPREGS, tid, 0, &fp) >= 0;
+}
+#	endif
+
+// Where general or debug register `r` is in the tracee, as an offset into its `struct user`. Whether there is such a
+// register is returned apart, since r15 starts `user_regs_struct` at offset 0.
 static bool get_reg( int r, void **location ) {
 		struct user_regs_struct *regs = NULL;
 		struct user *user = NULL;
-		struct user_fpregs_struct *fp = NULL;
-		if( r >= 11 && (r & 1) != 0 ) {
-			int index = (r - 11) >> 1;
-			if( index < 0 || index >= 16 ) return false;
-			*location = (void*)(-((int_val)&fp->xmm_space[index * 4])-1);
-			return true;
-		}
 		switch( r ) {
-		case -1: *location = &user->u_fpstate; return true;
 #		ifdef HL_64
 		case 0: *location = &regs->rsp; return true;
 		case 1: *location = &regs->rbp; return true;
@@ -975,16 +982,14 @@ static void *read_register( int pid, int thread, int reg, bool is64 ) {
 	uint64_t value = 0;
 	return arm64_register(thread, reg, &value, false) ? (void*)(uintptr_t)value : NULL;
 #	elif defined(USE_PTRACE)
-	void *r, *fpstate;
-	if( !get_reg(reg, &r) ) return NULL;
-	if( ((int_val)r) < 0 ) {
-		// peek FP ptr
-		get_reg(-1, &fpstate);
-		char *addr = (char*)ptrace(PTRACE_PEEKUSER,thread,fpstate,0);
-		void *out = NULL;
-		HL_NAME(__debug_read)(pid, (int64)(int_val)(addr + (-((int_val)r)-1)), (vbyte*)&out, sizeof(void*));
-		return out;
+#	ifdef HL_64
+	if( reg >= 11 && (reg & 1) != 0 ) {
+		uint64_t bits = 0;
+		return xmm_register(thread, reg, &bits, false) ? (void*)(uintptr_t)bits : NULL;
 	}
+#	endif
+	void *r;
+	if( !get_reg(reg, &r) ) return NULL;
 	return (void*)ptrace(PTRACE_PEEKUSER,thread,r,0);
 #	else
 	return NULL;
@@ -1012,8 +1017,14 @@ static bool write_register( int pid, int thread, int reg, void *value, bool is64
 	uint64_t bits = (uint64_t)(uintptr_t)value;
 	return arm64_register(thread, reg, &bits, true);
 #	elif defined(USE_PTRACE)
+#	ifdef HL_64
+	if( reg >= 11 && (reg & 1) != 0 ) {
+		uint64_t bits = (uint64_t)(uintptr_t)value;
+		return xmm_register(thread, reg, &bits, true);
+	}
+#	endif
 	void *r;
-	return get_reg(reg, &r) && ((int_val)r) >= 0 && ptrace(PTRACE_POKEUSER,thread,r,value) >= 0;
+	return get_reg(reg, &r) && ptrace(PTRACE_POKEUSER,thread,r,value) >= 0;
 #	else
 	return false;
 #	endif
