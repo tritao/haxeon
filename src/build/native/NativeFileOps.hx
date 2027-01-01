@@ -6,13 +6,17 @@ import platform.HostFiles;
 import std.fs.EntryKind;
 import std.fs.Files;
 import std.regex.Regex;
+import std.thread.Once;
 
 /**
  * In-process native file operations replacing `cmake -P haxeon-replace.cmake` and `cmake -P haxeon-publish.cmake` for
  * shipping libraries and replacing running executables atomically across POSIX and Windows.
  */
 class NativeFileOps {
-	static final LIBRARY_PATTERN = Regex.compile("\\.(dll|hdll|so|so\\..+|dylib)$").unwrap();
+	static final LIBRARY_PATTERN = new Once<Regex>();
+
+	static function libraryPattern():Regex
+		return LIBRARY_PATTERN.get(() -> Regex.compile("\\.(dll|hdll|so|so\\..+|dylib)$").unwrap());
 
 	/** Atomically replaces `to` with a copy of `from`, as `HostFiles.replaceFile` does. */
 	public static inline function replaceFile(from:String, to:String):Void
@@ -40,7 +44,7 @@ class NativeFileOps {
 			if (!HostFiles.exists(dir) || !HostFiles.isDirectory(dir))
 				continue;
 			for (entry in HostFiles.readDirectory(dir)) {
-				if (!LIBRARY_PATTERN.isMatch(entry))
+				if (!libraryPattern().isMatch(entry))
 					continue;
 				var full = Paths.join([dir, entry]);
 				if (HostFiles.isDirectory(full))

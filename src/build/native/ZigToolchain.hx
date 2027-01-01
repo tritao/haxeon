@@ -25,14 +25,17 @@ typedef ZigWrappers = {
 class ZigToolchain {
 	public static inline final VERSION = "0.14.1";
 
-	static final ZIG_SHA256:Map<String, String> = [
-		"x86_64-linux" => "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c",
-		"aarch64-linux" => "f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b",
-		"x86_64-windows" => "554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c",
-		"aarch64-windows" => "b5aac0ccc40dd91e8311b1f257717d8e3903b5fefb8f659de6d65a840ad1d0e7",
-		"x86_64-macos" => "b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43",
-		"aarch64-macos" => "39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa"
-	];
+	/** The checksum of the release for a host; a switch, so a command that installs nothing makes no table. */
+	static function pinnedSha256(triple:String):Null<String>
+		return switch triple {
+			case "x86_64-linux": "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c";
+			case "aarch64-linux": "f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b";
+			case "x86_64-windows": "554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c";
+			case "aarch64-windows": "b5aac0ccc40dd91e8311b1f257717d8e3903b5fefb8f659de6d65a840ad1d0e7";
+			case "x86_64-macos": "b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43";
+			case "aarch64-macos": "39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa";
+			default: null;
+		};
 
 	/** Directory where `haxeon setup zig` installs Zig (`HAXEON_ZIG_HOME`, else `<source|sdk>/.tools/zig`). */
 	public static function root(sdk:String):String {
@@ -68,7 +71,7 @@ class ZigToolchain {
 			triple: triple,
 			name: topDir + (isWindows() ? ".zip" : ".tar.xz"),
 			topDir: topDir,
-			sha256: ZIG_SHA256.get(triple)
+			sha256: pinnedSha256(triple)
 		};
 	}
 

@@ -51,13 +51,14 @@ share these by calling the same helpers; once the C backend covers the IR, the d
 
 `image.c` holds the module's `hl_code` as tables of numbers (`CStaticCode`): the types with their `hl_type_obj`,
 `hl_type_fun`, `hl_type_enum` and `hl_type_virtual` parts, names as UTF-16 units, globals, natives, functions without bodies
-and the String constants. The entry point (`hlc_main.c`) turns them into the runtime's structs, which are zeroed memory,
+and the String constants. The entry point (`hlc_main.c`) turns the types into the runtime's structs, which are zeroed memory,
 with one loop per kind, so no bytecode is decoded and nothing is allocated. It then registers each member name with the
-runtime, stores each constant in its global, and passes `hlc_code` to the fork's own `hl_module_alloc` and
-`hl_module_init_aot` with the C functions as the module's code: the same initialization as the JIT's `hl_module_init`
-(enums, virtuals, enum tags, GC roots, natives, the module registry), with nothing compiled. A constant already in its
-global is neither built nor rooted. So field offsets and natives resolution are the fork's code, not a copy, and the
-executable never starts the JIT.
+runtime and passes `hlc_code` to the fork's own `hl_module_alloc`. The String constants are static objects, which
+`image.c`'s `hlc_fill_constants` fills and stores in their globals, with code for their one layout, as a program has
+thousands of them. The entry point then calls the fork's `hl_module_init_aot` with the C functions as the module's code:
+the same initialization as the JIT's `hl_module_init` (enums, virtuals, enum tags, GC roots, natives, the module
+registry), with nothing compiled. A constant already in its global is neither built nor rooted. So field offsets and
+natives resolution are the fork's code, not a copy, and the executable never starts the JIT.
 
 The tables hold no pointers. The executable is position independent, so each pointer in initialized data is a relocation
 the loader applies before `main`, and the structs written out as C data made 585,000 of them in the compiler: 14 MB of
