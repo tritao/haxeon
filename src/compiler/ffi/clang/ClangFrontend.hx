@@ -1,7 +1,6 @@
 package compiler.ffi.clang;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import std.process.Environment;
 import std.process.OperatingSystem;
 import std.time.Clock;
@@ -18,7 +17,8 @@ import std.text.Format;
 import std.regex.Regex;
 
 typedef ClangFrontendResult = {
-	final ast:Dynamic;
+	/** The translation unit. */
+	final ast:ClangNode;
 	final layouts:Map<String, RecordLayout>;
 	final vtableLayouts:Map<String, VtableLayout>;
 }
@@ -42,7 +42,7 @@ class ClangFrontend {
 				ProcessOutputCapture.defaultDiagnosticLimit);
 		if (astProcess.exitCode != 0)
 			throw new InternalError('Clang could not import ${options.header}:\n${diagnostics(astProcess.stderr, astProcess.stderrTruncated)}');
-		var ast = DynamicJson.parse(astProcess.stdout),
+		var ast = new ClangNode(ClangJson.parse(astProcess.stdout)),
 			layoutInput = options.language == "c++" ? cxxLayoutProbe(options.header, ast,
 				options.includes) : options.header,
 			layoutProcess:ProcessCaptureResult;
@@ -70,7 +70,7 @@ class ClangFrontend {
 		};
 	}
 
-	static function cxxVtableDump(options:ClangInvocationOptions, ast:Dynamic):String {
+	static function cxxVtableDump(options:ClangInvocationOptions, ast:ClangNode):String {
 		var probePath = cxxVtableProbe(options.header, ast, options.includes),
 			invocation = new ClangInvocation(options),
 			process:ProcessCaptureResult;
@@ -104,7 +104,7 @@ class ClangFrontend {
 		return !value.contains("windows") && !value.contains("msvc") && !value.contains("mingw");
 	}
 
-	static function cxxLayoutProbe(header:String, ast:Dynamic, includes:Array<String>):String {
+	static function cxxLayoutProbe(header:String, ast:ClangNode, includes:Array<String>):String {
 		var sourcePath = DiskFiles.fullPath(header),
 			roots = [DiskFiles.fullPath(Paths.directory(sourcePath))],
 			names:Array<String> = [],
@@ -131,7 +131,7 @@ class ClangFrontend {
 		return probePath;
 	}
 
-	static function cxxVtableProbe(header:String, ast:Dynamic, includes:Array<String>):String {
+	static function cxxVtableProbe(header:String, ast:ClangNode, includes:Array<String>):String {
 		var sourcePath = DiskFiles.fullPath(header),
 			roots = [DiskFiles.fullPath(Paths.directory(sourcePath))],
 			names:Array<String> = [],
@@ -167,32 +167,29 @@ class ClangFrontend {
 		return probePath;
 	}
 
-	static function collectConstructibleCxxRecords(node:Dynamic, namespaces:Array<String>, owner:Null<String>,
+	static function collectConstructibleCxxRecords(node:ClangNode, namespaces:Array<String>, owner:Null<String>,
 			currentFile:String, roots:Array<String>,
 			names:Array<String>, seen:Map<String, Bool>, methods:Map<String, Array<VtableProbeMethod>>):Void {
-		if (node == null)
-			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
-			name:Null<String> = ClangAstTools.stringField(node, "name"),
+		var kind:Null<String> = node.stringField("kind"),
+			name:Null<String> = node.stringField("name"),
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
 			if (name != null && !name.isEmpty())
 				nested.push(name);
-			for (child in ClangAstTools.children(node))
+			for (child in node.children())
 				collectConstructibleCxxRecords(child, nested, owner, currentFile, roots, names, seen, methods);
 			return;
 		}
 		if (kind == "CXXRecordDecl") {
-			var location:Dynamic = ClangAstTools.field(node, "loc"),
-				includedFrom:Dynamic = ClangAstTools.field(location, "includedFrom"),
+			var includedFrom = ClangAstTools.field(node.field("loc"), "includedFrom"),
 				user = includedFrom == null && ClangAstTools.isUserDeclaration(node, roots, currentFile),
-				definitionData:Dynamic = ClangAstTools.field(node, "definitionData");
+				definitionData = node.field("definitionData");
 			if (name != null
 				&& !name.isEmpty()
-				&& !ClangAstTools.boolField(node, "isImplicit")
-				&& ClangAstTools.boolField(node, "completeDefinition")
+				&& !node.boolField("isImplicit")
+				&& node.boolField("completeDefinition")
 				&& user
 				&& !ClangAstTools.boolField(definitionData, "isAbstract")) {
 				var qualified = qualify(name, namespaces, owner);
@@ -201,18 +198,18 @@ class ClangFrontend {
 					names.push(qualified);
 					var probeMethods:Array<VtableProbeMethod> = [],
 						access = "private";
-					for (child in ClangAstTools.children(node)) {
-						var childKind:Null<String> = ClangAstTools.stringField(child, "kind");
+					for (child in node.children()) {
+						var childKind:Null<String> = child.stringField("kind");
 						if (childKind == "AccessSpecDecl") {
-							access = ClangAstTools.stringField(child, "access") ?? access;
+							access = child.stringField("access") ?? access;
 							continue;
 						}
 						if (access == "public" && childKind == "CXXMethodDecl"
-							&& ClangAstTools.boolField(child, "virtual")) {
-							var methodName:Null<String> = ClangAstTools.stringField(child, "name"),
+							&& child.boolField("virtual")) {
+							var methodName:Null<String> = child.stringField("name"),
 								argumentCount = 0;
-							for (parameter in ClangAstTools.children(child))
-								if (ClangAstTools.stringField(parameter, "kind") == "ParmVarDecl")
+							for (parameter in child.children())
+								if (parameter.stringField("kind") == "ParmVarDecl")
 									argumentCount++;
 							if (methodName != null && !methodName.startsWith("operator"))
 								probeMethods.push({name: (methodName: String), argumentCount: argumentCount});
@@ -222,41 +219,38 @@ class ClangFrontend {
 				}
 				qualifiedOwner = qualified;
 			}
-			for (child in ClangAstTools.children(node))
-				if (ClangAstTools.stringField(child, "kind") == "CXXRecordDecl")
+			for (child in node.children())
+				if (child.stringField("kind") == "CXXRecordDecl")
 					collectConstructibleCxxRecords(child, namespaces, qualifiedOwner, currentFile, roots, names, seen,
 						methods);
 			return;
 		}
-		for (child in ClangAstTools.children(node))
+		for (child in node.children())
 			collectConstructibleCxxRecords(child, namespaces, owner, currentFile, roots, names, seen, methods);
 	}
 
-	static function collectCxxRecords(node:Dynamic, namespaces:Array<String>, owner:Null<String>, currentFile:String,
+	static function collectCxxRecords(node:ClangNode, namespaces:Array<String>, owner:Null<String>, currentFile:String,
 			roots:Array<String>,
 			names:Array<String>, seen:Map<String, Bool>):Void {
-		if (node == null)
-			return;
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
-			name:Null<String> = ClangAstTools.stringField(node, "name"),
+		var kind:Null<String> = node.stringField("kind"),
+			name:Null<String> = node.stringField("name"),
 			qualifiedOwner = owner;
 		if (kind == "NamespaceDecl") {
 			var nested = namespaces.copy();
 			if (name != null && !name.isEmpty())
 				nested.push(name);
-			for (child in ClangAstTools.children(node))
+			for (child in node.children())
 				collectCxxRecords(child, nested, owner, currentFile, roots, names, seen);
 			return;
 		}
 		if (kind == "CXXRecordDecl") {
-			var location:Dynamic = ClangAstTools.field(node, "loc"),
-				includedFrom:Dynamic = ClangAstTools.field(location, "includedFrom"),
+			var includedFrom = ClangAstTools.field(node.field("loc"), "includedFrom"),
 				user = includedFrom == null && ClangAstTools.isUserDeclaration(node, roots, currentFile);
 			if (name != null
 				&& !name.isEmpty()
-				&& !ClangAstTools.boolField(node, "isImplicit")
-				&& ClangAstTools.boolField(node, "completeDefinition")
+				&& !node.boolField("isImplicit")
+				&& node.boolField("completeDefinition")
 				&& user) {
 				var qualified = qualify(name, namespaces, owner);
 				if (validQualifiedName(qualified) && !seen.exists(qualified)) {
@@ -265,12 +259,12 @@ class ClangFrontend {
 				}
 				qualifiedOwner = qualified;
 			}
-			for (child in ClangAstTools.children(node))
-				if (ClangAstTools.stringField(child, "kind") == "CXXRecordDecl")
+			for (child in node.children())
+				if (child.stringField("kind") == "CXXRecordDecl")
 					collectCxxRecords(child, namespaces, qualifiedOwner, currentFile, roots, names, seen);
 			return;
 		}
-		for (child in ClangAstTools.children(node))
+		for (child in node.children())
 			collectCxxRecords(child, namespaces, owner, currentFile, roots, names, seen);
 	}
 

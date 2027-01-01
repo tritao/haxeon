@@ -7,6 +7,7 @@ import compiler.core.Source.SourceFile;
 import compiler.ffi.clang.ClangAstTools;
 import compiler.ffi.clang.ClangFrontend;
 import compiler.ffi.clang.ClangInvocation;
+import compiler.ffi.clang.ClangNode;
 import compiler.ffi.clang.ClangRecordLayouts.RecordLayout;
 import compiler.ffi.clang.ClangVtableLayouts.VtableLayout;
 import compiler.ffi.cxx.CxxModel.CxxAlias;
@@ -116,28 +117,26 @@ private class CxxAstBuilder {
 		this.cxxOwnership = cxxOwnership;
 	}
 
-	public function visit(node:Dynamic, namespaces:Array<String>, owner:Null<String>, currentFile:String):Void {
-		if (node == null)
-			return;
+	public function visit(node:ClangNode, namespaces:Array<String>, owner:Null<String>, currentFile:String):Void {
 		currentFile = ClangAstTools.updateFile(node, currentFile);
-		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
-			name:Null<String> = ClangAstTools.stringField(node, "name"),
+		var kind:Null<String> = node.stringField("kind"),
+			name:Null<String> = node.stringField("name"),
 			user = ClangAstTools.isUserDeclaration(node, roots, currentFile)
 				&& excluded.indexOf(ClangAstTools.pathKey(currentFile)) < 0;
 		switch kind {
 			case "TranslationUnitDecl" | "LinkageSpecDecl" | "ExternCContextDecl":
-				for (child in ClangAstTools.children(node))
+				for (child in node.children())
 					visit(child, namespaces, owner, currentFile);
 			case "NamespaceDecl":
 				var nested = namespaces.copy();
 				if (name != null && !name.isEmpty())
 					nested.push(name);
-				for (child in ClangAstTools.children(node))
+				for (child in node.children())
 					visit(child, nested, owner, currentFile);
 			case "CXXRecordDecl":
 				if (name != null
 					&& !name.isEmpty()
-					&& !ClangAstTools.boolField(node, "isImplicit")
+					&& !node.boolField("isImplicit")
 					&& (user || selectedRecord(qualify(name, namespaces)))) {
 					var qualified = qualify(name, namespaces),
 						record = makeRecord(node, qualified, namespaces);
@@ -148,13 +147,13 @@ private class CxxAstBuilder {
 				}
 				// Nested records and declarations are still traversed, but methods and
 				// fields of this record are handled together to preserve access sections.
-				for (child in ClangAstTools.children(node))
-					if (ClangAstTools.stringField(child, "kind") == "CXXRecordDecl")
+				for (child in node.children())
+					if (child.stringField("kind") == "CXXRecordDecl")
 						visit(child, namespaces, name == null ? owner : qualify(name, namespaces), currentFile);
 			case "EnumDecl":
 				if (name != null
 					&& !name.isEmpty()
-					&& !ClangAstTools.boolField(node, "isImplicit")
+					&& !node.boolField("isImplicit")
 					&& (user || explicitlySelected(qualify(name, namespaces)))) {
 					var enumModel = makeEnum(node, name, qualify(name, namespaces));
 					if (!enumNames.exists(enumModel.qualifiedName)) {
@@ -165,7 +164,7 @@ private class CxxAstBuilder {
 			case "TypedefDecl" | "TypeAliasDecl":
 				if (name != null
 					&& !name.isEmpty()
-					&& !ClangAstTools.boolField(node, "isImplicit")
+					&& !node.boolField("isImplicit")
 					&& ((user
 					&& ClangAstTools.isSpelledInRoots(node, roots, currentFile))
 					|| explicitlySelected(qualify(name, namespaces)))) {
@@ -178,7 +177,7 @@ private class CxxAstBuilder {
 			case "FunctionDecl":
 				if (owner == null
 					&& name != null
-					&& !ClangAstTools.boolField(node, "isImplicit")
+					&& !node.boolField("isImplicit")
 					&& (user || explicitlySelected(qualify(name, namespaces)))) {
 					var functionModel = makeFunction(node, name, qualify(name, namespaces));
 					if (!functionSymbols.exists(functionModel.symbol)) {
@@ -361,11 +360,11 @@ private class CxxAstBuilder {
 		};
 	}
 
-	function makeRecord(node:Dynamic, qualified:String, namespaces:Array<String>):CxxRecord {
-		var rawName:Null<String> = ClangAstTools.stringField(node, "name"),
+	function makeRecord(node:ClangNode, qualified:String, namespaces:Array<String>):CxxRecord {
+		var rawName:Null<String> = node.stringField("name"),
 			name:String = rawName == null ? "" : rawName,
-			tagUsed:Null<String> = ClangAstTools.stringField(node, "tagUsed"),
-			definitionData:Dynamic = ClangAstTools.field(node, "definitionData"),
+			tagUsed:Null<String> = node.stringField("tagUsed"),
+			definitionData = node.field("definitionData"),
 			layout = layouts.get(qualified);
 		if (layout == null)
 			layout = layouts.get(name);
@@ -374,7 +373,7 @@ private class CxxAstBuilder {
 			bases:Array<CxxBase> = [],
 			access = tagUsed == "struct" ? "public" : "private",
 			hasVirtual = ClangAstTools.boolField(definitionData, "isPolymorphic");
-		var rawBases:Null<Array<Dynamic>> = ClangAstTools.arrayField(node, "bases");
+		var rawBases = node.arrayField("bases");
 		if (rawBases != null)
 			for (base in rawBases)
 				bases.push({
@@ -384,26 +383,26 @@ private class CxxAstBuilder {
 					isVirtual: ClangAstTools.boolField(base, "isVirtual"),
 					span: ClangAstTools.sourceSpan(node, sourcePath)
 				});
-		for (child in ClangAstTools.children(node)) {
-			var childKind:Null<String> = ClangAstTools.stringField(child, "kind");
+		for (child in node.children()) {
+			var childKind:Null<String> = child.stringField("kind");
 			if (childKind == "AccessSpecDecl") {
-				access = stringOr(ClangAstTools.stringField(child, "access"), access);
+				access = stringOr(child.stringField("access"), access);
 				continue;
 			}
 			if (childKind == "FieldDecl") {
-				var fieldName:Null<String> = ClangAstTools.stringField(child, "name");
+				var fieldName:Null<String> = child.stringField("name");
 				if (fieldName != null)
 					fields.push({
 						name: (fieldName: String),
 						type: parseType(typeName(child), namespaces, qualified),
 						offset: layout == null ? null : layout.offsets.get(fieldName),
-						bitfield: ClangAstTools.boolField(child, "isBitfield"),
+						bitfield: child.boolField("isBitfield"),
 						span: ClangAstTools.sourceSpan(child, sourcePath)
 					});
 				continue;
 			}
 			if (childKind == "CXXMethodDecl" || childKind == "CXXConstructorDecl" || childKind == "CXXDestructorDecl") {
-				if (ClangAstTools.boolField(child, "isImplicit"))
+				if (child.boolField("isImplicit"))
 					continue;
 				var method = makeMethod(child, qualified, access, namespaces);
 				methods.push(method);
@@ -420,7 +419,7 @@ private class CxxAstBuilder {
 							break;
 						}
 		return new CxxRecord(name, qualified, tagUsed == null ? "class" : tagUsed,
-			ClangAstTools.boolField(node, "completeDefinition"),
+			node.boolField("completeDefinition"),
 			ClangAstTools.boolField(definitionData, "isAbstract"), layout == null ? 0 : layout.size,
 			layout == null ? 0 : layout.align,
 			ClangAstTools.boolField(definitionData, "isStandardLayout"),
@@ -434,42 +433,42 @@ private class CxxAstBuilder {
 		return darwinTarget && symbol.byteLength() > 1 ? symbol.removePrefix("_") : symbol;
 	}
 
-	function makeMethod(node:Dynamic, owner:String, access:String, namespaces:Array<String>):CxxMethod {
-		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
-			name:Null<String> = ClangAstTools.stringField(node, "name"),
-			type:Dynamic = ClangAstTools.field(node, "type"),
+	function makeMethod(node:ClangNode, owner:String, access:String, namespaces:Array<String>):CxxMethod {
+		var kind:Null<String> = node.stringField("kind"),
+			name:Null<String> = node.stringField("name"),
+			type = node.field("type"),
 			qualifiedType:String = stringOr(ClangAstTools.stringField(type, "qualType"), "void ()"),
-			symbol:String = normalizeSymbol(stringOr(ClangAstTools.stringField(node, "mangledName"), "")),
+			symbol:String = normalizeSymbol(stringOr(node.stringField("mangledName"), "")),
 			constructor = kind == "CXXConstructorDecl",
 			destructor = kind == "CXXDestructorDecl";
 		return new CxxMethod(owner, name == null ? "" : name, owner + "::" + (name == null ? "" : name), symbol, access,
-			ClangAstTools.stringField(node, "storageClass") == "static", isConstMethod(qualifiedType),
+			node.stringField("storageClass") == "static", isConstMethod(qualifiedType),
 			qualifiedType.contains("noexcept"),
-			ClangAstTools.boolField(node, "virtual"),
+			node.boolField("virtual"),
 			parameters(node, namespaces, owner),
 			constructor || destructor ? CxxType.CxxVoid : parseType(resultType(qualifiedType), namespaces, owner),
 			ClangAstTools.sourceSpan(node, sourcePath),
 			constructor, destructor);
 	}
 
-	function makeFunction(node:Dynamic, name:String, qualified:String):CxxFunction {
-		var qualifiedType:String = stringOr(ClangAstTools.stringField(ClangAstTools.field(node, "type"), "qualType"),
+	function makeFunction(node:ClangNode, name:String, qualified:String):CxxFunction {
+		var qualifiedType:String = stringOr(ClangAstTools.stringField(node.field("type"), "qualType"),
 			"void ()");
 		return new CxxFunction(name, qualified,
-			normalizeSymbol(stringOr(ClangAstTools.stringField(node, "mangledName"), "")),
+			normalizeSymbol(stringOr(node.stringField("mangledName"), "")),
 			parameters(node, namespaceOf(qualified), null),
 			parseType(resultType(qualifiedType), namespaceOf(qualified), null),
 			qualifiedType.contains("noexcept"), ClangAstTools.sourceSpan(node, sourcePath));
 	}
 
-	function makeEnum(node:Dynamic, name:String, qualified:String):CxxEnum {
-		var fixed:Null<String> = ClangAstTools.stringField(ClangAstTools.field(node, "fixedUnderlyingType"),
+	function makeEnum(node:ClangNode, name:String, qualified:String):CxxEnum {
+		var fixed:Null<String> = ClangAstTools.stringField(node.field("fixedUnderlyingType"),
 			"qualType"),
 			underlying = fixed == null ? CxxType.CxxPrimitive("c_int") : parseType(fixed, namespaceOf(qualified), null),
 			values:Array<CxxEnumValue> = [];
-		for (child in ClangAstTools.children(node)) {
-			var valueName:Null<String> = ClangAstTools.stringField(child, "name");
-			if (ClangAstTools.stringField(child, "kind") == "EnumConstantDecl" && valueName != null)
+		for (child in node.children()) {
+			var valueName:Null<String> = child.stringField("name");
+			if (child.stringField("kind") == "EnumConstantDecl" && valueName != null)
 				values.push({
 					name: (valueName: String),
 					value: stringOr(constantValue(child), "0"),
@@ -477,23 +476,23 @@ private class CxxAstBuilder {
 				});
 		}
 		return new CxxEnum(name, qualified,
-			ClangAstTools.field(node, "scopedEnumTag") != null, underlying, values,
+			node.field("scopedEnumTag") != null, underlying, values,
 			ClangAstTools.sourceSpan(node, sourcePath));
 	}
 
-	function makeAlias(node:Dynamic, name:String, qualified:String, namespaces:Array<String>,
+	function makeAlias(node:ClangNode, name:String, qualified:String, namespaces:Array<String>,
 			owner:Null<String>):CxxAlias
 		return new CxxAlias(name, qualified,
-			parseType(stringOr(ClangAstTools.stringField(ClangAstTools.field(node, "type"), "qualType"), "void"),
+			parseType(stringOr(ClangAstTools.stringField(node.field("type"), "qualType"), "void"),
 			namespaces,
 			owner),
 			ClangAstTools.sourceSpan(node, sourcePath));
 
-	function parameters(node:Dynamic, namespaces:Array<String>, owner:Null<String>):Array<CxxParameter> {
+	function parameters(node:ClangNode, namespaces:Array<String>, owner:Null<String>):Array<CxxParameter> {
 		var result:Array<CxxParameter> = [], index = 0;
-		for (child in ClangAstTools.children(node))
-			if (ClangAstTools.stringField(child, "kind") == "ParmVarDecl") {
-				var name:Null<String> = ClangAstTools.stringField(child, "name");
+		for (child in node.children())
+			if (child.stringField("kind") == "ParmVarDecl") {
+				var name:Null<String> = child.stringField("name");
 				result.push({
 					name: name == null ? 'arg$index' : name,
 					type: parseType(typeName(child), namespaces, owner),
@@ -624,8 +623,8 @@ private class CxxAstBuilder {
 		return value.replace("std::__cxx11::", "std::");
 	}
 
-	static function typeName(node:Dynamic):String {
-		var type:Dynamic = ClangAstTools.field(node, "type"),
+	static function typeName(node:ClangNode):String {
+		var type = node.field("type"),
 			qualified:Null<String> = ClangAstTools.stringField(type, "qualType"),
 			desugared:Null<String> = ClangAstTools.stringField(type, "desugaredQualType");
 		// Preserve a named function-pointer alias such as `Callback` while still
@@ -707,11 +706,11 @@ private class CxxAstBuilder {
 		return scoped == null ? [] : scoped.before.split("::");
 	}
 
-	static function constantValue(node:Dynamic):Null<String> {
-		var value:Null<String> = ClangAstTools.stringField(node, "value");
+	static function constantValue(node:ClangNode):Null<String> {
+		var value:Null<String> = node.stringField("value");
 		if (value != null)
 			return value;
-		for (child in ClangAstTools.children(node)) {
+		for (child in node.children()) {
 			value = constantValue(child);
 			if (value != null)
 				return value;

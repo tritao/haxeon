@@ -1,11 +1,10 @@
 package compiler.ffi.clang;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.ffi.ProcessOutputCapture;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 import std.text.StringBuilder;
 
 typedef ClangInvocationOptions = {
@@ -79,15 +78,15 @@ class ClangInvocation {
 	function compileDatabaseFlags(path:String, header:String):Array<String> {
 		if (!DiskFiles.exists(path))
 			throw new InternalError('Compilation database "$path" does not exist');
-		var parsed:Dynamic;
+		var parsed:JsonValue;
 		try {
-			parsed = DynamicJson.parse(DiskFiles.readText(path));
+			parsed = ClangJson.parse(DiskFiles.readText(path));
 		} catch (error:Exception)
 			throw new InternalError('Could not parse compilation database "$path": $error');
-		var entries:Null<Array<Dynamic>> = parsed;
+		var entries = parsed.asList();
 		if (entries == null)
 			throw new InternalError('Compilation database "$path" must contain an array');
-		var headerPath = DiskFiles.fullPath(header), selected:Dynamic = null;
+		var headerPath = DiskFiles.fullPath(header), selected:Null<JsonValue> = null;
 		for (entry in entries) {
 			var file:Null<String> = ClangAstTools.stringField(entry, "file"),
 				directory:Null<String> = ClangAstTools.stringField(entry, "directory");
@@ -105,12 +104,24 @@ class ClangInvocation {
 		if (selected == null)
 			throw new InternalError('Compilation database "$path" contains no commands');
 		var directory:Null<String> = ClangAstTools.stringField(selected, "directory"),
-			arguments:Null<Array<String>> = DynamicAccess.field(selected, "arguments");
-		if (arguments == null) {
+			listed = ClangAstTools.field(selected, "arguments"),
+			arguments:Array<String>;
+		if (listed == null) {
 			var command:Null<String> = ClangAstTools.stringField(selected, "command");
 			if (command == null)
 				throw new InternalError('Compilation database entry in "$path" has neither arguments nor command');
 			arguments = splitCommand(command);
+		} else {
+			var items = listed.asList();
+			if (items == null)
+				throw new InternalError('Compilation database entry in "$path" has arguments that are not an array');
+			arguments = [];
+			for (item in items) {
+				var argument = item.asText();
+				if (argument == null)
+					throw new InternalError('Compilation database entry in "$path" has an argument that is not a string');
+				arguments.push(argument);
+			}
 		}
 		var result:Array<String> = [], index = 1;
 		while (index < arguments.length) {
