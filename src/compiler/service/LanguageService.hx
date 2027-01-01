@@ -36,12 +36,17 @@ import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
 import std.collections.ReadonlyArray;
 import compiler.core.HostGc;
-import runtime.DynamicAccess;
+
+/** What a result says of the snapshot it was read from, which is set once the results are collected. */
+typedef SnapshotTagged = {
+	var ?revision:Int;
+	var ?stale:Bool;
+}
 
 /** Editor-facing declaration summary, optionally marked as stale. */
 typedef DocumentSymbol = {
-	final ?revision:Int;
-	final ?stale:Bool;
+	var ?revision:Int;
+	var ?stale:Bool;
 	final name:String;
 	final kind:String;
 	final detail:String;
@@ -50,8 +55,8 @@ typedef DocumentSymbol = {
 
 /** Editor completion candidate derived from the effective compiler snapshot. */
 typedef CompletionItem = {
-	final ?revision:Int;
-	final ?stale:Bool;
+	var ?revision:Int;
+	var ?stale:Bool;
 	final label:String;
 	final kind:String;
 	final detail:String;
@@ -205,8 +210,8 @@ typedef SignatureHelp = {
 	final label:String;
 	final parameters:Array<String>;
 	final activeParameter:Int;
-	final ?revision:Int;
-	final ?stale:Bool;
+	var ?revision:Int;
+	var ?stale:Bool;
 	final ?documentation:String;
 	final ?parameterDocumentation:Array<Null<String>>;
 }
@@ -1657,12 +1662,12 @@ class LanguageService {
 		return DocumentationTools.forSpan(state.source, cached.comments, span);
 	}
 
-	static function tagResults<T>(results:Array<T>, state:ModuleState):Void {
+	static function tagResults<T:SnapshotTagged>(results:Array<T>, state:ModuleState):Void {
 		var revision = snapshotRevision(state),
 			stale = revision != state.revision;
 		for (result in results) {
-			DynamicAccess.setField(result, "revision", revision);
-			DynamicAccess.setField(result, "stale", stale);
+			result.revision = revision;
+			result.stale = stale;
 		}
 	}
 

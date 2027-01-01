@@ -164,36 +164,37 @@ class Eval {
 	public function setValue(expr:String, value:String):Null<Value> {
 		var v = eval(value);
 		if (v == null) return null;
-		setAddress(refAddress(expr), v);
-		return v;
+		return setAddress(refAddress(expr), v);
 	}
 
 	// Sets what `addr` holds to `value`: in memory, or for a local the JIT keeps in a register of the stopped frame, in that
-	// register of the stopped thread.
-	public function setAddress(addr:VarAddress, value:Value):Void {
+	// register of the stopped thread. Returns what was stored: `value` as the type kept there.
+	public function setAddress(addr:VarAddress, value:Value):Value {
 		switch (addr) {
 			case AAddr(ptr, t):
-				setPtr({ptr: ptr, t: t}, value);
+				return setPtr({ptr: ptr, t: t}, value);
 			case ANative(r, t):
-				if (r.isFpu())
-					throw new Exception("Can't set a value kept in " + nativeRegName(r));
 				value = castTo(value, t);
 				// a 32-bit write leaves the upper half of a 64-bit register zero, as the code that keeps it there does
 				var bits = switch ([t, value.v]) {
 					case [HI32, VInt(i)]: Pointer.make(i, 0);
 					case [HBool, VBool(flag)]: Pointer.make(flag ? 1 : 0, 0);
+					// a float register holds a Float in its low 64 bits and a Float32 in its low 32
+					case [HF32 | HF64, VFloat(_)]: argumentBits(value);
 					default: t.isPtr() ? getPtr(value) : null;
 				}
 				if (bits == null)
 					throw new Exception("Don't know how to set " + t.toString());
-				if (!api.writeRegister(currentThread, Api.Register.makeCpu(r.toInt()), bits))
+				if (!api.writeRegister(currentThread, threadRegister(r), bits))
 					throw new Exception("Can't write " + nativeRegName(r));
+				return value;
 			default:
 				throw new Exception("Can't set this value");
 		}
 	}
 
-	public function setPtr(ref:Debugger.Address, value:Value):Void {
+	/** Writes `value` at `ref` and returns it as the type kept there. **/
+	public function setPtr(ref:Debugger.Address, value:Value):Value {
 		if (ref.ptr.isNull())
 			throw new Exception("Can't set null ptr");
 		value = castTo(value, ref.t);
@@ -208,16 +209,19 @@ class Eval {
 				writeF64(ref.ptr, i);
 			case [HF64, VFloat(f)]:
 				writeF64(ref.ptr, f);
+			case [HF32, VFloat(f)]:
+				writeI32(ref.ptr, runtime.FloatBits.toInt32(f));
 			default:
 				if (ref.t.isPtr()) {
 					var ptr = getPtr(value);
 					if (ptr != null) {
 						writePointer(ref.ptr, ptr);
-						return;
+						return value;
 					}
 				}
 				throw new Exception("Don't know how to set " + ref.t.toString());
 		}
+		return value;
 	}
 
 	public function getPtr(v:Value):Null<Pointer> {
@@ -233,14 +237,24 @@ class Eval {
 		if (safeCastTo(v.t, t))
 			return v;
 		switch ([v.v, t]) {
-			case [VInt(i), HF64 | HF32]:
-				return new Value(VFloat(i), t);
+			case [VInt(i), HF64]:
+				return new Value(VFloat(i), t, v.hint);
+			case [VInt(i), HF32]:
+				return new Value(VFloat(toSingle(i)), t, v.hint);
+			case [VFloat(f), HF64]:
+				return new Value(VFloat(f), t, v.hint);
+			case [VFloat(f), HF32]:
+				return new Value(VFloat(toSingle(f)), t, v.hint);
 			case [VNull, _] if (t.isPtr()):
-				return new Value(VNull, t);
+				return new Value(VNull, t, v.hint);
 			default:
 		}
 		throw new Exception("Don't know how to cast " + v.t.toString() + " to " + t.toString());
 	}
+
+	/** `value` rounded to what a Float32 holds of it. **/
+	static function toSingle(value:Float):Float
+		return runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(value));
 
 	function safeCastTo(t:HLType, to:HLType) {
 		if (t.same(to))
@@ -294,9 +308,12 @@ class Eval {
 		var breakRegs = this.breakRegs;
 		if (breakRegs != null)
 			return breakRegs[r.isFpu() ? 16 + r.toInt() - NativeReg.FPU : r.toInt()];
-		return api.readRegister(currentThread,
-			r.isFpu() ? Api.Register.makeFpu(r.toInt() - NativeReg.FPU) : Api.Register.makeCpu(r.toInt()));
+		return api.readRegister(currentThread, threadRegister(r));
 	}
+
+	/** `r` as the debugging API numbers it. **/
+	static function threadRegister(r:NativeReg):Api.Register
+		return r.isFpu() ? Api.Register.makeFpu(r.toInt() - NativeReg.FPU) : Api.Register.makeCpu(r.toInt());
 
 	function getSavedRegs(fidx:Int):Map<Int, Int> {
 		var regs = savedRegs.get(fidx);
@@ -605,9 +622,7 @@ class Eval {
 		for (i => place in layout.places)
 			switch (place) {
 				case InRegister(register):
-					var target = register.isFpu() ? Api.Register.makeFpu(register.toInt() - NativeReg.FPU)
-						: Api.Register.makeCpu(register.toInt());
-					if (!api.writeRegister(currentThread, target, values[i]))
+					if (!api.writeRegister(currentThread, threadRegister(register), values[i]))
 						throw new Exception("Can't set an argument's register");
 				case OnStack(_):
 			}

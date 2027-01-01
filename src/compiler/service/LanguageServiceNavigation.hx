@@ -20,7 +20,6 @@ import compiler.syntax.Lexer;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
 import compiler.types.Type.CompilerType;
-import runtime.DynamicAccess;
 
 /**
  * Navigation, hover, signature help, and call/type hierarchy queries backed by `LanguageService`.
@@ -174,22 +173,18 @@ class LanguageServiceNavigation {
 		var active = activeCallParameter(tokens, open, position);
 		if (signature.parameters.length > 0 && active >= signature.parameters.length)
 			active = signature.parameters.length - 1;
-		var result:SignatureHelp = {
-			label: signature.label,
-			parameters: signature.parameters,
-			activeParameter: active
-		};
 		var resolved = id == null ? null : service.compiler.semanticWorkspace.indexedSymbol(id),
 			documentation = resolved == null ? null : service.documentationFor(resolved.state,
 				resolved.symbol.declaration);
-		if (documentation != null) {
-			DynamicAccess.setField(result, "documentation", documentation.markdown);
-			DynamicAccess.setField(result, "parameterDocumentation", [for (parameter in signature.parameters) {
+		var result:SignatureHelp = {label: signature.label,
+			parameters: signature.parameters,
+			activeParameter: active,
+			documentation: documentation == null ? null : documentation.markdown,
+			parameterDocumentation: documentation == null ? null : [for (parameter in signature.parameters) {
 				var split = parameter.splitOnce(":"),
 					name = split == null ? parameter : split.before;
 				documentation.parameters.get(name.removePrefix("?"));
-			}]);
-		}
+			}]};
 		LanguageService.tagResults([result], state);
 		return result;
 	}

@@ -763,6 +763,12 @@ async function floatRegisters(cwd) {
     await debug.request("configurationDone");
     let {threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"});
     const result = async expression => (await debug.evaluate(frame, expression)).result;
+    const setLocal = async (name, value, expected, type) => {
+      const {reference} = await debug.locals(frame);
+      const set = await debug.request("setVariable", {variablesReference: reference, name, value});
+      assert.ok(set.value === expected && set.type === type, JSON.stringify(set));
+      assert.equal(await result(name), expected, name);
+    };
     // The locals `a` to `p` hold `seed + 1` to `seed + 16`, most of them in registers.
     const check = async seed => {
       const locals = await debug.locals(frame);
@@ -779,6 +785,9 @@ async function floatRegisters(cwd) {
     assert.equal(await result("DapFloatProbe.clobber(a)"), "1760");
     assert.equal(await result("DapFloatProbe.clobber(1)"), "1752");
     await check(0.5);
+    // A register-held Float set in place: `a` was 1.5 and `p` 16.5.
+    await setLocal("a", "101.5", "101.5", "Float");
+    await setLocal("p", "116", "116", "Float");
     await debug.request("continue", {threadId});
     ({threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"}));
     await assert.rejects(debug.evaluate(frame, "DapFloatProbe.fail(1)"), /The call threw an exception/);
@@ -788,14 +797,18 @@ async function floatRegisters(cwd) {
     await debug.request("continue", {threadId});
     ({threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"}));
     await check(0.25);
+    // A register-held Float32 set from a literal and from an Int: `a` was 1.25 and `p` 16.25.
+    await setLocal("a", "101.25", "101.25", "Single");
+    await setLocal("p", "116", "116", "Single");
     await debug.setBreakpoints(file, []);
     await debug.request("continue", {threadId});
     await debug.terminated();
-    // The program's sums of the locals it had in registers: 16 * seed + 136.
+    // The program's sums of the locals it had in registers: 16 * seed + 136, and where `a` and `p` were set, the
+    // differences: 100 for `a` and 116 - (seed + 16) for `p`.
     const output = debug.output();
-    assert.match(output, /returned 144\r?\n/);
+    assert.match(output, /returned 343\.5\r?\n/);
     assert.match(output, /threw 160\r?\n/);
-    assert.match(output, /singles 140\r?\n/);
+    assert.match(output, /singles 339\.75\r?\n/);
   });
   return "float registers read as Float and Float32 locals, and evaluation leaves them as they were";
 }

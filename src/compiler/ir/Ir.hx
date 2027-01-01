@@ -1,7 +1,6 @@
 package compiler.ir;
 
 import compiler.core.Symbol.SymbolId;
-import runtime.DynamicAccess;
 
 /** Backend-oriented value types carried by the SSA intermediate representation. */
 enum IrType {

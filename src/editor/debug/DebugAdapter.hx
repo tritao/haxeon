@@ -1762,8 +1762,7 @@ class DebugAdapter {
 					var ptr = getVarAddress(args.variablesReference, args.name);
 					if (ptr == null) throw new Exception("Can't get address for " + args.name);
 					var value = dbg.eval.eval(args.value);
-					if (value != null) dbg.eval.setPtr(ptr, value);
-					value;
+					value == null ? null : dbg.eval.setPtr(ptr, value);
 			}
 			if (value == null) throw new Exception("Can't evaluate " + args.value);
 			client.respond(request, DapProtocol.variableRecord(makeVar(args.name, value)));
