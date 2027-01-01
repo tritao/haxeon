@@ -9,8 +9,9 @@ import std.fs.FileNatives;
  * own instance.
  */
 class FileStats {
-	final answer = Bytes.alloc(52);
+	final answer = Bytes.alloc(FileNatives.METADATA_BYTES);
 
+	/** Allocates one reusable metadata buffer for this thread. */
 	public function new() {}
 
 	/** Reads the status of `path`, which the other methods then give; false when there is none. */
@@ -19,31 +20,34 @@ class FileStats {
 		var info = FileNatives.metadata(null, path, true);
 		if (info == null)
 			return false;
-		answer.setInt32(8, info.size.toInt());
-		answer.setDouble(16, info.modified);
-		answer.setDouble(24, info.changed);
-		answer.setInt32(32, info.device.toInt());
-		answer.setInt32(40, info.fileId.toInt());
+		answer.setInt32(FileNatives.METADATA_SIZE, info.size.toInt());
+		answer.setDouble(FileNatives.METADATA_MODIFIED, info.modified);
+		answer.setDouble(FileNatives.METADATA_CHANGED, info.changed);
+		answer.setInt32(FileNatives.METADATA_DEVICE, info.device.toInt());
+		answer.setInt32(FileNatives.METADATA_FILE_ID, info.fileId.toInt());
 		return true;
 		#else
 		return FileNatives.nativeMetadata(null, path, true, answer);
 		#end
 	}
 
+	/** The file's length in bytes, from the last successful `read`. */
 	public inline function size():Int
-		return answer.getInt32(8);
+		return answer.getInt32(FileNatives.METADATA_SIZE);
 
 	/** Whole seconds since the Unix epoch. */
 	public inline function modified():Float
-		return Math.ffloor(answer.getDouble(16));
+		return Math.ffloor(answer.getDouble(FileNatives.METADATA_MODIFIED));
 
 	/** The status change time, which no writer can put back; whole seconds. */
 	public inline function changed():Float
-		return Math.ffloor(answer.getDouble(24));
+		return Math.ffloor(answer.getDouble(FileNatives.METADATA_CHANGED));
 
+	/** The filesystem device identifier, from the last successful `read`. */
 	public inline function device():Int
-		return answer.getInt32(32);
+		return answer.getInt32(FileNatives.METADATA_DEVICE);
 
+	/** The file identifier (inode on POSIX), from the last successful `read`. */
 	public inline function inode():Int
-		return answer.getInt32(40);
+		return answer.getInt32(FileNatives.METADATA_FILE_ID);
 }

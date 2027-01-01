@@ -143,7 +143,7 @@ Packages of `src/compiler/`, bottom layer first:
 | `backend/hl` | HashLink lowering (`lower/`), incremental assembly (`incremental/`), module sections and patches (`HlSectionWriter`, `HlSectionPatch`), persistence (`persistence/`). |
 | `backend/c` | C source emission (`HlcModule`, `HlcFunctionLower`) and build manifests. |
 | `backend/wasm` | Wasm lowering, linear memory (`linear/`, `wasm32`) and GC (`gc/`, `wasm-gc`). |
-| `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, backend sessions, candidate and publication transactions. Also what hosts of a build share: loading a source manifest (`SourceManifestLoader`), a compiler process's collector policy (`ProcessMemory`), a live module's recorded history (`LiveHistoryFile`). |
+| `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, backend sessions, candidate and publication transactions. Also what hosts of a build share: loading a source manifest (`SourceManifestLoader`) and a compiler process's collector policy (`ProcessMemory`). |
 | root | `Compiler`, the session that holds the last successful build, and `Frontend`, a stateless path from source text to IR. |
 | `service` | The language service, the REPL, the import lints, and what an editor asks of a check's session (`EditorMessages`). |
 | `driver` | The command line and server: one-shot compiler, `CompilerDriver`, `CompilerSession`, the compiler's arguments and `CompilerServerProtocol`, shared with the server in `src/cli/`. |

@@ -1,8 +1,8 @@
 package build;
 
+import build.execution.AtomicFile;
 import build.execution.ContentDigestCache;
 import compiler.core.TextDigest;
-import build.execution.AtomicFile;
 import platform.HostFiles;
 import std.bytes.Bytes;
 

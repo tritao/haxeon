@@ -2,6 +2,7 @@ package build;
 
 import build.BuildEnvironment.BuildProfile;
 import build.BuildScope;
+import build.LiveHistoryFile;
 import build.LoweringContext;
 import build.execution.ActionFingerprint;
 import build.execution.ActionResult.ExecutionResult;
@@ -11,7 +12,6 @@ import build.execution.ExecutionPlan;
 import build.native.NativeCache;
 import build.provider.GeneratorProvider;
 import build.provider.ShaderProvider;
-import build.LiveHistoryFile;
 import compiler.core.InternalError;
 import compiler.core.ReportStyle;
 import compiler.core.Verbosity;

@@ -1,9 +1,9 @@
 package compiler.backend.hl.persistence;
 
 import compiler.backend.hl.HlSectionWriter.HlSectionCache;
-import compiler.backend.hl.HlSectionWriter.HlStoredSection;
 import compiler.backend.hl.HlSectionWriter.HlSectionEntry;
 import compiler.backend.hl.HlSectionWriter.HlSectionFingerprint;
+import compiler.backend.hl.HlSectionWriter.HlStoredSection;
 import compiler.core.InternalError;
 import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;

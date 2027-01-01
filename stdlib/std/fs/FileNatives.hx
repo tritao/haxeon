@@ -66,6 +66,20 @@ internal extern function absolute(path:String):Null<String>;
 @:hlNative("haxeon_runtime", "__fs_stat")
 internal extern function stat(path:String):Null<Array<Int>>;
 
+/**
+ * The size of what `nativeMetadata` writes into `out`, and where each field starts: the kind and mode are 32-bit, the
+ * times doubles, the rest 64-bit little-endian.
+ */
+internal inline final METADATA_BYTES = 52;
+
+internal inline final METADATA_KIND = 0;
+internal inline final METADATA_SIZE = 8;
+internal inline final METADATA_MODIFIED = 16;
+internal inline final METADATA_CHANGED = 24;
+internal inline final METADATA_DEVICE = 32;
+internal inline final METADATA_FILE_ID = 40;
+internal inline final METADATA_MODE = 48;
+
 @:hlNative("haxeon_runtime", "__fs_metadata")
 internal extern function nativeMetadata(root:Null<RootHandle>, path:String, follow:Bool, out:Bytes):Bool;
 
@@ -112,11 +126,12 @@ internal function lastStreamError():std.io.IoError
 
 /** What is at `path`, or null. */
 internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null<Metadata> {
-	var out = Bytes.alloc(52);
+	var out = Bytes.alloc(METADATA_BYTES);
 	if (!nativeMetadata(root, path, follow, out))
 		return null;
-	return Metadata(kindOf(out.getInt32(0)), out.getInt64(8), out.getDouble(16), out.getDouble(24), out.getInt64(32),
-		out.getInt64(40), out.getInt32(48));
+	return Metadata(kindOf(out.getInt32(METADATA_KIND)), out.getInt64(METADATA_SIZE), out.getDouble(METADATA_MODIFIED),
+		out.getDouble(METADATA_CHANGED), out.getInt64(METADATA_DEVICE), out.getInt64(METADATA_FILE_ID),
+		out.getInt32(METADATA_MODE));
 }
 
 /** The names in the directory `path`, or null. */
