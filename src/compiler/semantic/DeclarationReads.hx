@@ -62,7 +62,7 @@ class DeclarationReads {
 	/** Qualified names shared across fact aspects within one worker. Never mutate the parent index on a miss. */
 	var workerMemberNames:Null<Map<String, Map<String, String>>> = null;
 
-	var workerLocalIds:Null<Array<Map<String, Int>>> = null;
+	var workerLocalIds:Null<Array<Null<Map<String, Int>>>> = null;
 
 	/** Worker-local aspects for ids `>= parentFactCount`, read by the main thread on merge. */
 	public final workerLocalAspects:Null<Array<Int>>;
@@ -70,9 +70,16 @@ class DeclarationReads {
 	/** Worker-local names for ids `>= parentFactCount`, read by the main thread on merge. */
 	public final workerLocalNames:Null<Array<String>>;
 
+	/** Frame stack, 4 Ints per frame: `[readsStart, frameStamp, markCountAtEntry, markStamp]`. */
 	final workerFrames:Null<Array<Int>>;
 	final workerReads:Null<Array<Int>>;
-	final workerMarks:Null<Array<Int>>;
+
+	/** Compact stamp-tagged open-addressed set of fact ids recorded in the active worker frame. */
+	var workerMarkKeys:Null<Array<Int>>;
+	var workerMarkStamps:Null<Array<Int>>;
+	var workerMarkMask = 0;
+	var workerMarkStamp = 0;
+	var workerMarkFrameCount = 0;
 	var workerLastStamp = 0;
 	var workerMarkCount = 0;
 
@@ -87,16 +94,16 @@ class DeclarationReads {
 			this.workerLocalNames = [];
 			this.workerFrames = [];
 			this.workerReads = [];
-			var marks:Array<Int> = [];
-			marks.resize(this.parentFactCount);
-			this.workerMarks = marks;
+			this.workerMarkKeys = null;
+			this.workerMarkStamps = null;
 		} else {
 			this.parentFactCount = 0;
 			this.workerLocalAspects = null;
 			this.workerLocalNames = null;
 			this.workerFrames = null;
 			this.workerReads = null;
-			this.workerMarks = null;
+			this.workerMarkKeys = null;
+			this.workerMarkStamps = null;
 			if (unitsOnly)
 				database.recordsPartialReads();
 		}
@@ -142,7 +149,7 @@ class DeclarationReads {
 	inline function get_frameStamp():Int
 		return if (unitsOnly) unitStamp else if (isWorker) {
 			var frames = workerFrames;
-			frames == null || frames.length < 3 ? 0 : frames[frames.length - 2];
+			frames == null || frames.length < 4 ? 0 : frames[frames.length - 3];
 		} else database.frameStamp;
 
 	/** Whether a unit is being typed, so that a read is recorded. */
@@ -164,19 +171,82 @@ class DeclarationReads {
 				database.record(facts, id);
 		}
 
-	function workerRecord(id:Int):Void {
-		var frames = workerFrames, marks = workerMarks, reads = workerReads;
-		if (frames == null || marks == null || reads == null || frames.length < 3)
+	static inline final WORKER_MARK_INIT = 256;
+	static inline final WORKER_MARK_HASH = 0x27D4EB2D;
+
+	function initWorkerMarks(capacity:Int):Void {
+		var keys:Array<Int> = [], stamps:Array<Int> = [];
+		keys.resize(capacity);
+		stamps.resize(capacity);
+		workerMarkKeys = keys;
+		workerMarkStamps = stamps;
+		workerMarkMask = capacity - 1;
+	}
+
+	function rebuildWorkerMarks(from:Int, to:Int, markStamp:Int):Void {
+		var reads = workerReads;
+		if (reads == null)
 			return;
-		var stamp = frames[frames.length - 2];
-		if (id < marks.length) {
-			if (marks[id] == stamp)
-				return;
-			marks[id] = stamp;
-		} else {
-			marks.resize(id + 1);
-			marks[id] = stamp;
+		var count = to - from;
+		if (count <= 0) {
+			workerMarkFrameCount = 0;
+			return;
 		}
+		var stamps = workerMarkStamps, cap = stamps == null ? WORKER_MARK_INIT : stamps.length;
+		var target = (count + 1) * 2;
+		while (cap < target)
+			cap = cap << 1;
+		if (stamps == null || cap != stamps.length)
+			initWorkerMarks(cap);
+		var keys = workerMarkKeys, mask = workerMarkMask;
+		stamps = workerMarkStamps;
+		if (keys == null || stamps == null)
+			return;
+		for (index in from...to) {
+			var id = reads[index];
+			var slot = (id * WORKER_MARK_HASH) & mask;
+			while (stamps[slot] == markStamp)
+				slot = (slot + 1) & mask;
+			keys[slot] = id;
+			stamps[slot] = markStamp;
+		}
+		workerMarkFrameCount = count;
+	}
+
+	function workerRecord(id:Int):Void {
+		var frames = workerFrames, reads = workerReads;
+		if (frames == null || reads == null || frames.length < 4)
+			return;
+		var top = frames.length - 4, markStamp = frames[top + 3];
+		var keys = workerMarkKeys, stamps = workerMarkStamps, mask = workerMarkMask;
+		if (keys == null || stamps == null) {
+			initWorkerMarks(WORKER_MARK_INIT);
+			keys = workerMarkKeys;
+			stamps = workerMarkStamps;
+			mask = workerMarkMask;
+			if (keys == null || stamps == null)
+				return;
+		}
+		var slot = (id * WORKER_MARK_HASH) & mask;
+		while (stamps[slot] == markStamp) {
+			if (keys[slot] == id)
+				return;
+			slot = (slot + 1) & mask;
+		}
+		if ((workerMarkFrameCount + 1) * 2 > stamps.length) {
+			rebuildWorkerMarks(frames[top], reads.length, markStamp);
+			keys = workerMarkKeys;
+			stamps = workerMarkStamps;
+			mask = workerMarkMask;
+			if (keys == null || stamps == null)
+				return;
+			slot = (id * WORKER_MARK_HASH) & mask;
+			while (stamps[slot] == markStamp)
+				slot = (slot + 1) & mask;
+		}
+		keys[slot] = id;
+		stamps[slot] = markStamp;
+		workerMarkFrameCount++;
 		workerMarkCount++;
 		reads.push(id);
 	}
@@ -203,9 +273,17 @@ class DeclarationReads {
 		if (known >= 0)
 			return known;
 		var tables = workerLocalIds;
-		if (tables == null)
-			workerLocalIds = tables = [for (_ in 0...DeclarationFacts.ASPECT_COUNT) []];
-		var table = tables[aspect], local = table.get(name);
+		if (tables == null) {
+			var madeTables:Array<Null<Map<String, Int>>> = [];
+			madeTables.resize(DeclarationFacts.ASPECT_COUNT);
+			workerLocalIds = tables = madeTables;
+		}
+		var table = tables[aspect];
+		if (table == null) {
+			table = [];
+			tables[aspect] = table;
+		}
+		var local = table.get(name);
 		if (local != null)
 			return local;
 		var aspects = workerLocalAspects, names = workerLocalNames;
@@ -225,13 +303,15 @@ class DeclarationReads {
 		frames.push(reads.length);
 		frames.push(++workerLastStamp);
 		frames.push(workerMarkCount);
+		frames.push(++workerMarkStamp);
+		workerMarkFrameCount = 0;
 	}
 
 	function workerEndRecording():Array<Int> {
-		var frames = workerFrames, reads = workerReads, marks = workerMarks;
-		if (frames == null || reads == null || marks == null)
+		var frames = workerFrames, reads = workerReads;
+		if (frames == null || reads == null)
 			throw new compiler.core.InternalError("Missing worker recording state");
-		var top = frames.length - 3;
+		var top = frames.length - 4;
 		if (top < 0)
 			throw new compiler.core.InternalError("No worker frame is recording");
 		var start = frames[top], recordedInside = frames[top + 2] != workerMarkCount;
@@ -246,10 +326,17 @@ class DeclarationReads {
 				out[i] = reads[start + i];
 			reads.resize(start);
 		}
-		if (recordedInside && top >= 3) {
-			var belowStart = frames[top - 3], belowStamp = frames[top - 2];
-			for (index in belowStart...start)
-				marks[reads[index]] = belowStamp;
+		if (top >= 4) {
+			var belowStart = frames[top - 4];
+			if (recordedInside) {
+				var belowMarkStamp = ++workerMarkStamp;
+				frames[top - 1] = belowMarkStamp;
+				rebuildWorkerMarks(belowStart, start, belowMarkStamp);
+			} else {
+				workerMarkFrameCount = start - belowStart;
+			}
+		} else {
+			workerMarkFrameCount = 0;
 		}
 		return out;
 	}
