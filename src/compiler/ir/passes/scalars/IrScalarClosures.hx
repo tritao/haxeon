@@ -571,6 +571,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		while (generatedIndex < erasedCalls.length)
 			generated.push(erasedCall(erasedCalls[generatedIndex++]));
 		mapTables();
+		if (generated.length == 0 && generatedMakers.length == 0)
+			return [];
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
 			IrProgramIndex.of(program), preparedFunctions, stageMemos, scratch.bodyBuilder, program.createdClasses,
@@ -586,22 +588,25 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			preparedFunctions,
 			false,
 			false, program.natives, scratch.bodyBuilder, stageMemos);
-		var hasTypeTest = false;
-		for (native in program.natives)
-			if (native.name == "__std_is_of_type")
-				hasTypeTest = true;
-		if (!hasTypeTest && generated.length > 0)
-			program.natives.push({
-				name: "__std_is_of_type",
-				library: "haxeon_runtime",
-				symbol: "__std_is_of_type",
-				arguments: [Dyn, TypeRef],
-				result: Bool
-			});
-		// The adapters box sized results and arguments by width; this stage runs after the assembler declared the
-		// natives the program's own calls need.
-		if (generated.length > 0)
+		if (generated.length > 0) {
+			var hasTypeTest = false;
+			for (native in program.natives)
+				if (native.name == "__std_is_of_type") {
+					hasTypeTest = true;
+					break;
+				}
+			if (!hasTypeTest)
+				program.natives.push({
+					name: "__std_is_of_type",
+					library: "haxeon_runtime",
+					symbol: "__std_is_of_type",
+					arguments: [Dyn, TypeRef],
+					result: Bool
+				});
+			// The adapters box sized results and arguments by width; this stage runs after the assembler declared the
+			// natives the program's own calls need.
 			IrInstructions.declareSizedBoxes(program.natives);
+		}
 		return generated;
 	}
 

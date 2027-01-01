@@ -511,22 +511,21 @@ class IrValueArrayProgramRewrite {
 	 */
 	static function rewriteSingleCached(src:IrFunction, kept:compiler.ir.reuse.IrWarmRecords.IrValueArrayRewriteCache,
 			enums:Array<IrEnum>, scratch:IrPassScratch,
-			requestedHelpers:SymbolMap<Bool>):Null<IrFunction> {
+			requestedHelpers:SymbolMap<Bool>,
+			initialElems:SymbolMap<Bool>, initialHasDynamic:Bool):Null<IrFunction> {
 		var objects = kept.objectTable;
 		if (objects == null || kept.cachedElements.length == 0)
 			return null;
 		var builder = scratch.bodyBuilder,
 			uses = scratch.firstInts,
 			current = src,
-			dynamicRewritten = false;
+			dynamicRewritten = false,
+			elemMap = initialElems,
+			hasDynamic = initialHasDynamic;
 		for (cachedElem in kept.cachedElements) {
-			var elemMap = new SymbolMap<Bool>(),
-				info = collectTrackedElementsAndDynamic(current, kept.trackedValues, kept.trackedInlineEnums, elemMap);
-			if (info.hasEmptyFactory)
-				return null;
 			var elemKey = SymbolTable.intern(IrTypeIdentity.text(cachedElem.element)),
 				selected = elemMap.exists(elemKey),
-				needsDyn = !dynamicRewritten && info.hasDynamic;
+				needsDyn = !dynamicRewritten && hasDynamic;
 			if (!selected && !needsDyn)
 				continue;
 			var factory = new IrValueArrayFactory(objects, cachedElem.element, kept.pointerBits, kept.target,
@@ -586,6 +585,12 @@ class IrValueArrayProgramRewrite {
 				var lowered = IrValueArrayScalarLowering.rewrite([stepOut], cachedElem.generated, cachedElem.element,
 					cachedElem.expandAll, scratch, null);
 				current = lowered[0];
+				elemMap = new SymbolMap<Bool>();
+				var nextInfo = collectTrackedElementsAndDynamic(current, kept.trackedValues, kept.trackedInlineEnums,
+					elemMap);
+				if (nextInfo.hasEmptyFactory)
+					return null;
+				hasDynamic = nextInfo.hasDynamic;
 			}
 		}
 		return current;
@@ -667,9 +672,11 @@ class IrValueArrayProgramRewrite {
 						return false;
 					var prevHelpers = new SymbolMap<Bool>(),
 						fnHelpers = new SymbolMap<Bool>();
-					if (rewriteSingleCached(prev, kept, program.enums, activeScratch, prevHelpers) == null)
+					if (rewriteSingleCached(prev, kept, program.enums, activeScratch, prevHelpers,
+						prevElems, prevInfo.hasDynamic) == null)
 						return false;
-					var rewrittenSingle = rewriteSingleCached(fn, kept, program.enums, activeScratch, fnHelpers);
+					var rewrittenSingle = rewriteSingleCached(fn, kept, program.enums, activeScratch, fnHelpers,
+						fnElems, fnInfo.hasDynamic);
 					if (rewrittenSingle == null)
 						return false;
 					// Ensure `fn` did not drop any helper request that `prev` previously made (which could leave a dead helper).
@@ -748,7 +755,7 @@ class IrValueArrayProgramRewrite {
 					stageMemos.stageFacts.markStageLive(db, spaceName);
 				program.functions = out;
 				program.natives = cache.nativesOut.copy();
-				program.staticFields = cache.staticsOut.copy();
+				program.staticFields = cache.staticsOut;
 				return;
 			}
 		}

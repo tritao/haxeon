@@ -527,7 +527,7 @@ class IrWholeProgramNullFold {
 			changes.clear();
 		var session = memos == null ? null : new IrNullFoldSession(memos),
 			reads = memos == null ? new IrNullFoldReads() : null;
-		var dirty = prune(program, exportedFunctions, 0, session, reads, inRun, received);
+		var dirty = prune(program, exportedFunctions, 0, session, reads, inRun, received, false);
 		publishChanges(session, memos, changes, received, dirty, program.functions);
 	}
 
@@ -541,7 +541,7 @@ class IrWholeProgramNullFold {
 			changes.clear();
 		var session = memos == null ? null : new IrNullFoldSession(memos),
 			reads = memos == null ? new IrNullFoldReads() : null;
-		var dirty = prune(program, exportedFunctions, 0, session, reads, inRun, received);
+		var dirty = prune(program, exportedFunctions, 0, session, reads, inRun, received, true);
 		var knownGlobals = new SymbolMap<Bool>();
 		for (field in program.staticFields)
 			knownGlobals.set(SymbolTable.intern(field.name), true);
@@ -843,7 +843,7 @@ class IrWholeProgramNullFold {
 	static function prune(program:IrProgram, exportedFunctions:Null<Array<String>>, round:Int,
 			session:Null<IrNullFoldSession>, reads:Null<IrNullFoldReads>,
 			stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>,
-			received:Int):Null<Array<Int>> {
+			received:Int, mayMutateOutput:Bool = true):Null<Array<Int>> {
 		var reach = session == null ? reachReading(program, exportedFunctions,
 			reads ?? new IrNullFoldReads()) : session.reach(program, exportedFunctions, round, stageRun),
 			declared = reach.declared,
@@ -896,7 +896,7 @@ class IrWholeProgramNullFold {
 				cur.pruneObjectsIn.push(prev.pruneObjectsIn[round]);
 				cur.pruneObjectsOut.push(prev.pruneObjectsOut[round]);
 				cur.pruneRuns.push(stageRun != null ? stageRun.number : 0);
-				program.functions = nextOut.copy();
+				program.functions = mayMutateOutput ? nextOut.copy() : nextOut;
 				program.objects = prev.pruneObjectsOut[round];
 				if (outDirty.length > 1)
 					outDirty.sort((a, b) -> a - b);

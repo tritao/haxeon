@@ -111,7 +111,7 @@ class IrInlineEnumLowering {
 		result.interfaces = setup.interfaces;
 		result.staticFields = setup.staticFields;
 		result.objects = setup.objects;
-		result.natives = program.natives.copy();
+		result.natives = program.natives;
 		result.cNatives = program.cNatives;
 		result.keepFacts(program);
 		IrProgramIndex.of(result).adopt(setup.index);
@@ -179,13 +179,26 @@ class IrInlineEnumLowering {
 				lowered.called.set(SymbolTable.intern(name), true);
 		for (name in escapeNatives)
 			lowered.called.set(SymbolTable.intern(name), true);
-		var existing = new SymbolMap<Bool>();
-		for (native in result.natives)
-			existing.set(SymbolTable.intern(native.name), true);
-		for (native in IrInlineEnumWordAccess.natives()) {
-			var nativeId = SymbolTable.intern(native.name);
-			if (lowered.called.exists(nativeId) && !existing.exists(nativeId))
-				result.natives.push(native);
+		if (!lowered.called.isEmpty()) {
+			var existing:Null<SymbolMap<Bool>> = null;
+			var copiedNatives = false;
+			for (native in IrInlineEnumWordAccess.natives()) {
+				var nativeId = SymbolTable.intern(native.name);
+				if (!lowered.called.exists(nativeId))
+					continue;
+				if (existing == null) {
+					existing = new SymbolMap<Bool>();
+					for (declared in result.natives)
+						existing.set(SymbolTable.intern(declared.name), true);
+				}
+				if (!existing.exists(nativeId)) {
+					if (!copiedNatives) {
+						result.natives = result.natives.copy();
+						copiedNatives = true;
+					}
+					result.natives.push(native);
+				}
+			}
 		}
 		return result;
 	}
