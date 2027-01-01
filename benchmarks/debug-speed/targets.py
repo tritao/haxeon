@@ -409,43 +409,52 @@ class Haxeon(Target):
         return f"haxeon {revision}{ran}"
 
 
-class HaxeonAot(Gdb):
-    """The AOT build, C compiled with full debug information, under gdb. Locals are numbered and fields are f0.. (ADR 0026
-    is not implemented), so the struct and array are found by their C types."""
-    name, language, source_name = "haxeon-aot-gdb", "haxeon", "src/Main.hx"
-    notes = ("`haxeon dev aot --development --no-inline --c-flag=-g` under gdb. The debugger sees C: locals by number and fields as "
-             "f0.., so the struct and array are found by their types and `evaluate` is written against those names.")
-
-    counter_expression = "v2"  # weigh's parameter `i`, which the C names by its number
+class HaxeonAot:
+    """The AOT development build (ADR 0026): locals and object fields have their Haxe names in the C, so the struct and array
+    are found as any C program's are. Values are C's: an object is a pointer to its struct, an array its header."""
+    language, source_name = "haxeon", "src/Main.hx"
 
     def breakpoint_source(self):
         # `#line` records the bare file name, so a path into the sources matches nothing.
         return dict(name="Main.hx", path="Main.hx")
 
     def build(self):
-        self.gdb()
         if not (ROOT / "out" / "sdk" / "bin" / "haxeon").exists():
             raise Skip("run scripts/build-native.sh")
         self.binary = self.work / "main"
         env = dict(os.environ, HAXEON_COMPILER_SESSION_DIR=str(self.work / "sessions"))
         env.pop("HAXEON_NATIVE_READY", None)
         run_checked([str(ROOT / "scripts" / "haxeon"), "dev", "aot", "--entry=Main", f"--output={self.binary}",
-                     "--development", "--no-inline", f"--root={self.work / 'src'}", str(self.source), "--c-flag=-g"], ROOT, env)
-
-    def locate(self, variables):
-        struct = next((v for v in variables if "hlc_obj_Particle *" in v.get("type", "")), None)
-        # The array the frame built: window, and samples is a parameter of the same type, in the Arguments scope.
-        array = next((v for v in variables if re.fullmatch(r"varray \*|struct varray \*", v.get("type", ""))), None)
-        return struct, array
+                     "--development", f"--root={self.work / 'src'}", str(self.source)], ROOT, env)
 
     def expression(self, variables):
-        struct, array = self.locate(variables)
         # A varray's elements are behind `data`, past the block's type word (`hl_aptr`).
-        return f"{struct['name']}->f0 + ((int *)((char *){array['name']}->data + 8))[2]"
+        return "snapshot->id + ((int *)((char *)window->data + 8))[2]"
+
+
+class HaxeonAotGdb(HaxeonAot, Gdb):
+    name = "haxeon-aot-gdb"
+    notes = "`haxeon dev aot --development` under gdb's DAP server. The debugger sees C: a struct behind a pointer."
+
+    def prepare(self, work):
+        self.gdb()
+        super().prepare(work)
 
     def version(self):
         return f"{Haxeon.version(self)}; {Gdb.version(self)}"
 
 
-TARGETS = [Haxeon, HaxeonAot, CGdb, CLldb, RustGdb, RustLldb, Go, Python, CSharp, Zig]
+class HaxeonAotLldb(HaxeonAot, Lldb):
+    name = "haxeon-aot-lldb"
+    notes = "`haxeon dev aot --development` under lldb-dap. The debugger sees C: a struct behind a pointer."
+
+    def prepare(self, work):
+        self.lldb_dap()
+        super().prepare(work)
+
+    def version(self):
+        return f"{Haxeon.version(self)}; {Lldb.version(self)}"
+
+
+TARGETS = [Haxeon, HaxeonAotGdb, HaxeonAotLldb, CGdb, CLldb, RustGdb, RustLldb, Go, Python, CSharp, Zig]
 BY_NAME = {t.name: t for t in TARGETS}

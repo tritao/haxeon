@@ -85,6 +85,12 @@ class CFunctionLower {
 
 	final catchScalarLocals = new IrValueMarks();
 
+	/**
+	 * In a development build, the statements that give the C locals named after Haxe locals their value, by the id of the
+	 * value they take (`declareSourceLocals`).
+	 */
+	final mirrors:Map<Int, Array<String>> = [];
+
 	/** The C locals' names by value id (`v`). */
 	final valueNames:Array<String> = [];
 
@@ -323,6 +329,12 @@ class CFunctionLower {
 		var first = body.firstRow(0);
 		position(first >= 0 ? first : body.terminatorRow(0));
 		lastLine = -1;
+		// The prologue of a function with named locals has code of its own (`declareSourceLocals`). It is on the line before the
+		// first statement's, the signature's as a rule, so that a breakpoint on that statement stops once the locals are set.
+		if (module.debugLocals && (receiver || body.bindingCount() > 0) && directiveLine > 1) {
+			directiveLine--;
+			writeDirective();
+		}
 		// The definition repeats the declaration's section and inlining (`HLC_FUNCTION`): MSVC's `code_seg` applies where a
 		// function is defined.
 		out.add("HLC_FUNCTION ");
@@ -353,6 +365,9 @@ class CFunctionLower {
 		for (local in 0...scalarLocalTypes.length)
 			if (!types.isVoid(scalarLocalTypes[local]))
 				write('\t${cTypeOf(scalarLocalTypes[local])}${catchScalarLocals.has(local) ? " volatile" : ""} s$local;\n');
+		mirrors.clear();
+		if (module.debugLocals)
+			declareSourceLocals(arguments, signature.arguments, receiver);
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
 		eachRow((block, row) -> {
 			if (body.opcode(row) == IrOpcode.Call
@@ -385,8 +400,15 @@ class CFunctionLower {
 		var key = module.view.typedInterfaceKey(body.name);
 		if (key != null)
 			typedInterfacePrologue(key, arguments, signature);
-		for (argument in arguments)
+		for (argument in arguments) {
 			defineView(argument);
+			var statements = mirrors.get(argument);
+			if (statements != null)
+				for (statement in statements) {
+					writeDirective();
+					write('\t$statement\n');
+				}
+		}
 		for (block in 0...body.blockCount())
 			if (reachable[block])
 				lowerBlock(block, traps);
@@ -395,6 +417,105 @@ class CFunctionLower {
 
 	inline function write(text:String):Void {
 		out.add(text);
+	}
+
+	/** Gives the Haxe locals that `value` is a value of their value, where it is defined. */
+	function mirror(value:IrValueId):Void {
+		var statements = mirrors.get(value);
+		if (statements != null)
+			for (statement in statements)
+				line(statement);
+	}
+
+	/**
+	 * Declares a C local for each Haxe parameter and local the body's debug bindings name (ADR 0026), so that a debugger
+	 * shows it by name: one local for all the SSA values of a binding identity, which takes each of them where it is defined
+	 * (`mirrors`). The values stay in their numbered locals, which alone the function's code reads, so the named ones change
+	 * nothing it does. A value that a local only copies is taken where it was computed, as the HashLink debugger shows it.
+	 * A method's receiver, which the IR binds no local to, is `this`.
+	 */
+	function declareSourceLocals(arguments:Array<IrValueId>, argumentTypes:Array<Int>, receiver:Bool):Void {
+		var count = body.bindingCount();
+		var locals:Array<{name:String, values:Array<Int>, types:Array<Int>}> = [],
+			byIdentity:Map<String, Int> = [];
+		if (receiver && arguments.length > 0)
+			locals.push({name: "this", values: [(arguments[0]: Int)], types: [argumentTypes[0]]});
+		for (index in 0...count) {
+			var value = body.bindingValue(index);
+			// A value of no reachable row has no C local, and a value place kept in scalar locals none that is set.
+			if (!declared.has(value) || scalarLocals.get(value) != null)
+				continue;
+			var argument = -1;
+			for (position in 0...arguments.length)
+				if (arguments[position] == value)
+					argument = position;
+			var type = argument >= 0 ? argumentTypes[argument] : typeOf(value);
+			if (types.isVoid(type) || types.kind(type) == HlType.Packed)
+				continue;
+			// `_` names nothing to look up.
+			if (body.bindingName(index) == "_" || (receiver && body.bindingName(index) == "this"))
+				continue;
+			var identity = body.bindingIdentity(index), at = byIdentity.get(identity);
+			if (at == null) {
+				byIdentity.set(identity, at = locals.length);
+				locals.push({name: body.bindingName(index), values: [], types: []});
+			}
+			var local = locals[at];
+			if (local.values.indexOf((value:Int)) < 0) {
+				local.values.push(value);
+				local.types.push(type);
+			}
+		}
+		var taken:Map<String, Bool> = [];
+		for (local in locals) {
+			var type = sourceLocalType(local.types);
+			if (type == null)
+				continue;
+			var name = CSourceNames.unique(CSourceNames.identifier(local.name), taken, true);
+			// An initializer is code, so it is at the function's line as the prologue is, not at the ones counted from it.
+			writeDirective();
+			write('\t$type $name = 0;\n');
+			for (index in 0...local.values.length) {
+				var value = local.values[index],
+					source = v(IrValueId.of(value)),
+					statement = cTypeOf(local.types[index]) == type ? '$name = $source;' : '$name = ($type)$source;';
+				var statements = mirrors.get(value);
+				if (statements == null)
+					mirrors.set(value, statements = []);
+				statements.push(statement);
+			}
+		}
+	}
+
+	/**
+	 * The C type of a local whose values have the types `valueTypes`: theirs where they agree, the nearest class they all are,
+	 * or a pointer of no particular type; null where they have nothing in common.
+	 */
+	function sourceLocalType(valueTypes:Array<Int>):Null<String> {
+		var first = cTypeOf(valueTypes[0]);
+		if (valueTypes.all(type -> cTypeOf(type) == first))
+			return first;
+		if (valueTypes.all(type -> types.kind(type) == HlType.Obj)) {
+			var bases:Array<Int> = [], current = valueTypes[0];
+			while (current >= 0) {
+				bases.push(current);
+				current = types.base(current);
+			}
+			var common = 0;
+			for (type in valueTypes) {
+				var candidate = type;
+				while (candidate >= 0 && bases.indexOf(candidate) < 0)
+					candidate = types.base(candidate);
+				var at = candidate < 0 ? bases.length : bases.indexOf(candidate);
+				if (at > common)
+					common = at;
+			}
+			if (common < bases.length)
+				return cTypeOf(bases[common]);
+		}
+		if (!valueTypes.all(type -> types.isPointer(type)))
+			return null;
+		return valueTypes.any(type -> isDynamic(type)) ? "vdynamic*" : "void*";
 	}
 
 	/** The runtime call `name` is, or is the shared helper of (`IrSharedRuntimeCalls`). */
@@ -540,6 +661,9 @@ class CFunctionLower {
 			lowerRow(row, traps);
 			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Catch)
 				defineView(body.output(row));
+			// A phi's value is taken on the edges into its block (`writeEdge`).
+			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Phi)
+				mirror(body.output(row));
 			row = body.nextRow(row);
 		}
 		arrayBounds.endBlock(id);
@@ -777,8 +901,8 @@ class CFunctionLower {
 			.add(structNameOf(type))
 			.add("*)")
 			.add(v(object))
-			.add(")->f")
-			.int(field.index);
+			.add(")->")
+			.add(field.cName);
 
 	function globalAddress(global:Int):String
 		return '((${cTypeOf(module.code.globals[global])}*)${globalPointerOf(global)})';
@@ -815,7 +939,8 @@ class CFunctionLower {
 			next = body.nextRow(next);
 		}
 		return count == 0
-			? 'hlc_new_sized$suffix($args,sizeof($name))' : 'hlc_new_prefix$suffix($args,$name,f${count - 1},$bytes)';
+			? 'hlc_new_sized$suffix($args,sizeof($name))'
+			: 'hlc_new_prefix$suffix($args,$name,${types.fields(type)[count - 1].cName},$bytes)';
 	}
 
 	/**
@@ -1034,7 +1159,7 @@ class CFunctionLower {
 				var object = body.operand(row, 0), name = body.symbol(row).name;
 				var field = fieldOf(object, name), record = objectType(object);
 				if (types.kind(field.type) == HlType.Packed) {
-					var slot = '((${structNameOf(record)}*)${v(object)})->f${field.index}';
+					var slot = '((${structNameOf(record)}*)${v(object)})->${field.cName}';
 					line('hl_gc_copy_packed(&$slot,${v(body.operand(row, 1))},sizeof($slot),NULL);');
 				} else if (integerStorage(body.valueType(object), name, field.type) != null) {
 					open();
@@ -1224,7 +1349,7 @@ class CFunctionLower {
 				field = candidate;
 		if (field == null)
 			throw new InternalError('Record ${types.typeName(record)} has no field $name in ${body.name}');
-		var place = '((${structNameOf(record)}*)${v(object)})->f${field.index}',
+		var place = '((${structNameOf(record)}*)${v(object)})->${field.cName}',
 			storage = integerStorage(recordType, name, field.type),
 			slot = module.requireSlot(IrStructureAccess.helper(body, row)),
 			global = module.stringConstant(name);
@@ -1812,9 +1937,9 @@ class CFunctionLower {
 			length = "";
 		for (field in types.fields(header))
 			if (field.name == "data")
-				data = 'f${field.index}';
+				data = field.cName;
 			else if (field.name == "length")
-				length = 'f${field.index}';
+				length = field.cName;
 		var index = v(body.operand(row, 1));
 		line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && (unsigned)$index < (unsigned)b$id->$length) ) {');
 		if (get)
@@ -1840,9 +1965,9 @@ class CFunctionLower {
 			length = "";
 		for (field in types.fields(header))
 			if (field.name == "data")
-				data = 'f${field.index}';
+				data = field.cName;
 			else if (field.name == "length")
-				length = 'f${field.index}';
+				length = field.cName;
 		var receiver = v(body.operand(row, 0)), out = target(row), id = temporaries++;
 		switch name {
 			case "__bytes_length":
@@ -2406,6 +2531,12 @@ class CFunctionLower {
 			for (index in 0...edgeTargets.length)
 				out.add(v(edgeTargets[index])).add(" = p").int(index).add("; ");
 			out.add("} ");
+		}
+		for (index in 0...edgeTargets.length) {
+			var statements = mirrors.get(edgeTargets[index]);
+			if (statements != null)
+				for (statement in statements)
+					out.add(statement).add(" ");
 		}
 		out.add("goto b").int(to).add(";").add(after);
 	}

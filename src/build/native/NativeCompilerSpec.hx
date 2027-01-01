@@ -47,14 +47,25 @@ class NativeCompilerSpec {
 	/** Linker flag for an ELF program or library to find the libraries beside it, escaped for Ninja and the shell. */
 	public static inline final ORIGIN_RPATH = "-Wl,-rpath,'$$ORIGIN'";
 
-	/** The flags of generated C and the SDK sources compiled with it, apart from language standard and optimization. */
-	public static function aotModuleFlags(msvc:Bool, clang:Bool, arch:TargetArch):Array<String> {
+	/**
+	 * The flags of generated C and the SDK sources compiled with it, apart from language standard and optimization. The debug
+	 * information is line tables and inline records, which the stack traces read; a `development` build has all of it, the
+	 * variables and types a debugger shows (ADR 0026).
+	 */
+	public static function aotModuleFlags(msvc:Bool, clang:Bool, arch:TargetArch, development:Bool):Array<String> {
+		var flags:Array<String>;
 		if (msvc)
-			return clang ? AOT_MSVC_FLAGS.concat(AOT_CLANG_CL_FLAGS) : AOT_MSVC_FLAGS.copy();
-		if (clang)
-			return AOT_GNU_FLAGS.copy();
-		var flags = AOT_GNU_FLAGS.concat(AOT_GCC_FLAGS);
-		return arch == TargetArch.Arm64 ? flags.concat(AOT_GCC_ARM64_FLAGS) : flags;
+			// `/Z7` is all of it for `cl` already.
+			flags = clang ? AOT_MSVC_FLAGS.concat(AOT_CLANG_CL_FLAGS) : AOT_MSVC_FLAGS.copy();
+		else if (clang)
+			flags = AOT_GNU_FLAGS.copy();
+		else {
+			flags = AOT_GNU_FLAGS.concat(AOT_GCC_FLAGS);
+			if (arch == TargetArch.Arm64)
+				flags = flags.concat(AOT_GCC_ARM64_FLAGS);
+		}
+		return !development
+			? flags : [for (flag in flags) if (flag != "-gline-tables-only") flag == "-g1" ? "-g" : flag];
 	}
 
 	/** `HAXEON_VM_SYSTEM_LIBRARIES`, as `NinjaWriter.formatSysLibs` takes them. */

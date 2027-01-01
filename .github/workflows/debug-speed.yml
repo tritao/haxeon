@@ -51,7 +51,7 @@ jobs:
       # gdb comes with it.
       - uses: ./.github/actions/setup-host
 
-      # lldb-dap-18 and the clang whose programs it debugs.
+      # lldb-dap-18, for the C, Rust and haxeon-aot programs it debugs, and the clang that builds the C one.
       - name: LLDB
         run: sudo apt-get install -y lldb-18 clang-18 && echo "LLDB_DAP=/usr/bin/lldb-dap-18" >> "$GITHUB_ENV"
 

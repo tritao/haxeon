@@ -341,12 +341,12 @@ class CStaticCode {
 		}
 		buffer.add("void hlc_fill_constants( unsigned char *globals, const int *at ) {\n");
 		if (count > 0) {
-			var fields = [for (field in types.fields(stringType)) field.index];
+			var fields = [for (field in types.fields(stringType)) field.cName];
 			buffer.add('\tfor(int i=0;i<$count;i++) {\n');
 			buffer.add("\t\tconst int *row = hlc_constant_rows + i * 3;\n");
 			buffer.add('\t\t*(hl_type**)(hlc_constants + i) = hlc_type_table + $stringType;\n');
-			buffer.add('\t\thlc_constants[i].f${fields[0]} = (void*)((const char*)hlc_chars + row[1]);\n');
-			buffer.add('\t\thlc_constants[i].f${fields[1]} = row[2];\n');
+			buffer.add('\t\thlc_constants[i].${fields[0]} = (void*)((const char*)hlc_chars + row[1]);\n');
+			buffer.add('\t\thlc_constants[i].${fields[1]} = row[2];\n');
 			buffer.add("\t\t*(void**)(globals + at[row[0]]) = hlc_constants + i;\n\t}\n");
 		}
 		buffer.add("}\n\n");

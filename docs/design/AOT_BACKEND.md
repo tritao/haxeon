@@ -239,6 +239,18 @@ from. Whether it inlines generated functions into each other follows the build m
   first throw of each AOT-built process (the CLI's and the compile server's, which throw early and catch) inflate and index
   `.debug_info`.
 
+**Names** (ADR 0026). An object struct's fields are named after the Haxe fields in every build mode (`CSourceNames`): a
+name that C, a macro of the headers or another field of the class has gets a suffix (`int_1`), and a field of the runtime's
+own without a name is `f<index>`. A development build (`--build-mode=development`) also declares a C local for each Haxe
+parameter and local, and `this`, and assigns it wherever an SSA value of it is computed or a phi takes one; the function
+still reads only its numbered values (`v12`), so the named locals change nothing it does. A release build declares none.
+Limits: a local that only copies another value (`y = x`) changes where that value was computed, not at the assignment, as in
+the HashLink debugger; two locals of one name in a function are `x` and `x_1`, as lexical scopes are not C blocks yet; and a
+struct value kept in scalar locals has no named local.
+
+`haxeon dev aot --development` and a project's development build ahead of time also compile without IR inlining
+(`--no-inline`), and `haxeon dev aot --development` keeps all the C compiler's debug information (`-g`, not `-g1`).
+
 **Compression.** Haxeon's own formats use LZ4: the HL debug sections (`docs/internals/HLB_DEBUG_SECTIONS.md`) are written on
 every development rebuild and decoded at every load, where speed matters. Platform formats use the platform's standard codec, so
 standard tools keep working: an ELF executable's DWARF is compressed with zlib (`SHF_COMPRESSED`, `ELFCOMPRESS_ZLIB`), which
@@ -257,7 +269,8 @@ DWARF. A development build keeps all of it, uncompressed.
 **Profiling the compiler.** `scripts/analysis/profile-aot.py` profiles `out/aot/haxeon-aot` with perf: as a release build it has no
 frame pointers and no symbol table, so it records DWARF call graphs and names the frames with `addr2line` from the DWARF.
 
-The mode is the C build's (`haxeon_add_c_executable`'s `DEVELOPMENT`, see Building the C); the C text is the same. Where the C compiler has the flag (gcc), it compiles with `-fno-crossjumping`: it would otherwise
+Inlining by the C compiler follows the C build's mode (`haxeon_add_c_executable`'s `DEVELOPMENT`, see Building the C), which
+keeps `-g1`. Where the C compiler has the flag (gcc), it compiles with `-fno-crossjumping`: it would otherwise
 merge identical calls of different Haxe lines, throws most often, also in inlined copies of one function, into one call
 of one line, losing the others' lines and inlined frames. clang merges them too and has no flag against it, so for clang the
 C declares every function it calls `nomerge`, and marks the statements that call through a pointer (`HLC_NOMERGE`,
@@ -358,7 +371,7 @@ The release flags are
 `-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off -fvisibility=hidden` with
 `-std=gnu11`; `DEVELOPMENT` has `-O0`, `HLC_EXACT_FRAMES` and full debug information, `-g` (see Debug information). Haxe's `Int` wraps, and objects are read
 through each other's structs; `-g1` keeps the line tables and inline records the stack traces read and leaves out the
-variables and types, most of the debug information's compile time. `-ffp-contract=off` keeps each `Float` operation
+variables and types, most of the debug information's compile time (a development build of `haxeon dev aot` has `-g`). `-ffp-contract=off` keeps each `Float` operation
 rounded by itself, as the JIT does: `gnu11` would otherwise fuse a multiply and an add, across statements too, on targets
 with FMA (arm64, x86-64-v3). GCC also gets `-fno-tree-slp-vectorize` and, for AArch64,
 `-fno-schedule-fusion`: both of its ways of joining neighbouring fields into one load can make that load span fields that
@@ -374,7 +387,7 @@ With MSVC's command line (`cl`, and `clang-cl`, LLVM's compiler with MSVC's comm
 with MSVC (the `windows-msvc` preset): `libhl-aot.lib` and `libffi.lib`, built with the DLL C runtime. Each file is compiled
 with `/std:c11 /O2 /Z7 /MD` (`/Od` and `/DHLC_EXACT_FRAMES` in a development build) and `/DHL_IMPORT=extern`; `/Z7` keeps the
 CodeView records in each object, so parallel compiles share no PDB, and clang-cl keeps only line tables and inline sites
-(`-gline-tables-only`, as `-g1`) and takes gcc's `-fwrapv`, `-fno-strict-aliasing`, `-fno-optimize-sibling-calls` and
+(`-gline-tables-only`, as `-g1`; not in a development build) and takes gcc's `-fwrapv`, `-fno-strict-aliasing`, `-fno-optimize-sibling-calls` and
 `-ffp-contract=off` (`/clang:`). The link makes `OUTPUT.exe` and `OUTPUT.pdb` with `/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF /STACK:8388608`
 and, for a program whose native libraries look for the VM in the executable, `/WHOLEARCHIVE` of the VM library, whose objects
 export its functions. The generated C needs no

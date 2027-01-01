@@ -72,8 +72,8 @@ class LifetimeGroupsMain {
 		var hlcResult = hlc.compile("Main");
 		var hlcFiles = BackendArtifacts.c(hlcResult.artifact).files;
 		expect(hlcFiles.length > 0, "HLC target builds with lifetime groups");
-		var manifestA = CBuildManifest.computeDigest(result.ir, true, "sources", ["Node" => "tree"]);
-		var manifestB = CBuildManifest.computeDigest(result.ir, true, "sources", ["Node" => "other"]);
+		var manifestA = CBuildManifest.computeDigest(result.ir, true, false, "sources", ["Node" => "tree"]);
+		var manifestB = CBuildManifest.computeDigest(result.ir, true, false, "sources", ["Node" => "other"]);
 		expect(manifestA.first != manifestB.first || manifestA.second != manifestB.second
 			|| manifestA.third != manifestB.third || manifestA.fourth != manifestB.fourth,
 			"CBuildManifest digest covers lifetimeGroups");

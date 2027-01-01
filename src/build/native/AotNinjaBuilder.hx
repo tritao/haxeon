@@ -189,7 +189,7 @@ class AotNinjaBuilder {
 			"-std=gnu11",
 			development ? "-O0" : "-O2"
 		];
-		for (flag in NativeCompilerSpec.aotModuleFlags(isMsvc, isClang, target.arch))
+		for (flag in NativeCompilerSpec.aotModuleFlags(isMsvc, isClang, target.arch, development))
 			flags.push(flag);
 		// A development build is for a debugger: full debug information, variables and types included, over the module
 		// flags' line tables (docs/adr/0026, decision 6). MSVC's `/Z7` is full already; clang-cl's `-gline-tables-only` is not.

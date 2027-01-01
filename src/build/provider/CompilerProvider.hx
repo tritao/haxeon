@@ -185,7 +185,8 @@ class CompilerProvider {
 		// The passes are the request's (`CompileOptions`): the manifest's `inline: false` turns inlining off.
 		if (context.scriptModule != null)
 			arguments.push(CompileOptions.SCRIPT_MODULE + context.scriptModule);
-		if (!compilerInputs.inlineEnabled)
+		// A development build ahead of time is the one a native debugger debugs (ADR 0026): every call is a frame.
+		if (!compilerInputs.inlineEnabled || (aheadOfTime && !live && context.developmentMetadata))
 			arguments.push("--no-inline");
 		for (rule in compilerInputs.nullSafety)
 			arguments.push(CompileOptions.NULL_SAFETY + rule.argument());

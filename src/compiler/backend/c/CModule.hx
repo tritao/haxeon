@@ -190,6 +190,9 @@ class CModule {
 	/** Whether objects are allocated inline (`CompileOptions.inlineAllocation`), else by `hl_alloc_obj`. */
 	public final inlineAllocation:Bool;
 
+	/** Whether Haxe locals get C locals of their names (`CFunctionLower.declareSourceLocals`): in a development build. */
+	public final debugLocals:Bool;
+
 	/** The fields of the program never null once constructed, and the arguments never null on entry. */
 	/** The statics that hold one constant for every read (`CBootConstants`), by global name; set before any function is lowered. */
 	var bootConstants:Map<String, CBootConstants.CBootConstant> = [];
@@ -230,7 +233,8 @@ class CModule {
 	}
 
 	public function new(code:HlCode, symbols:HlSymbolTable, program:IrProgram, slots:Map<String, Int>,
-			inlineAllocation:Bool) {
+			inlineAllocation:Bool, debugLocals:Bool) {
+		this.debugLocals = debugLocals;
 		this.code = code;
 		this.inlineAllocation = inlineAllocation;
 		this.symbols = symbols;
@@ -746,7 +750,7 @@ class CModule {
 			records: collected.records,
 			fingerprintsKept: fingerprintsKept,
 			filesKept: previous != null && directory == null && typesSame && slotsSame && globals != null
-				&& previous.inlineAllocation == inlineAllocation
+				&& previous.inlineAllocation == inlineAllocation && previous.debugLocals == debugLocals
 				&& CEmitTables.sameOptionalTexts(previous.settled.natives, settled.natives),
 			globalMoves: globals == null ? null : globals.moved
 		};
@@ -832,6 +836,7 @@ class CModule {
 					declarations: declarationBytes,
 					environment: cache.environment(),
 					inlineAllocation: inlineAllocation,
+					debugLocals: debugLocals,
 					code: CEmitTables.snapshot(code),
 					functionSlots: CEmitTables.functionSlots(code),
 					globalSymbols: globalSymbols,

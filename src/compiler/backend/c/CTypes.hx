@@ -10,6 +10,9 @@ import runtime.ValueText;
 typedef HlcField = {
 	final index:Int;
 	final name:String;
+
+	/** The field's name in its struct (`CSourceNames`): the Haxe name, numbered where C or another field has it. */
+	final cName:String;
 	final type:Int;
 }
 
@@ -184,17 +187,30 @@ class CTypes {
 		if (cached != null)
 			return cached;
 		var result:Array<HlcField> = [];
-		switch code.types[index] {
+		var own = switch code.types[index] {
 			case Object(_, base, _, own, _, _, _, _):
 				if (base >= 0)
 					result = flatten(base).copy();
-				for (field in own)
-					result.push({index: result.length, name: code.strings[field.name], type: field.type});
+				own;
 			case Structure(_, _, own, _, _, _):
-				for (field in own)
-					result.push({index: result.length, name: code.strings[field.name], type: field.type});
+				own;
 			default:
 				throw new InternalError('HashLink type $index is not an object');
+		}
+		// The header's and the empty struct's members, then the bases' fields, which keep the names they have there.
+		var taken:Map<String, Bool> = ["t" => true, "empty" => true];
+		for (field in result)
+			taken.set(field.cName, true);
+		for (field in own) {
+			var name = code.strings[field.name];
+			result.push({
+				index: result.length,
+				name: name,
+				// A field of the runtime's own without a name is numbered.
+				cName: CSourceNames.unique(name.isEmpty() ? 'f${result.length}' : CSourceNames.identifier(name), taken,
+					false),
+				type: field.type
+			});
 		}
 		fieldCache.set(index, result);
 		return result;
@@ -239,13 +255,10 @@ class CTypes {
 				buffer.add("\thl_type *t;\n");
 			for (field in objectFields)
 				if (!isVoid(field.type)) {
-					buffer.add("\t")
-						.add(cType(field.type, target))
-						.add(" f")
-						.int(field.index)
-						.add("; /* ")
-						.add(field.name)
-						.add(" */\n");
+					buffer.add("\t").add(cType(field.type, target)).add(" ").add(field.cName).add(";");
+					if (field.cName != field.name)
+						buffer.add(" /* ").add(field.name).add(" */");
+					buffer.add("\n");
 					empty = false;
 				}
 			// A struct with no fields takes a byte, as `hl_get_obj_rt` gives it: C has no empty struct.

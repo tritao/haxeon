@@ -104,6 +104,7 @@ typedef CEmitState = {
 	final environment:BackendUnitFingerprint;
 
 	final inlineAllocation:Bool;
+	final debugLocals:Bool;
 	/** The module's tables without its functions (`CEmitTables.snapshot`). */
 	final code:HlCode;
 

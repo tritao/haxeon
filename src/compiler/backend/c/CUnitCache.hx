@@ -38,7 +38,7 @@ typedef HlcCachedUnit = {
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
 class CUnitCache {
-	public static inline final FORMAT = "hlc-unit-v7";
+	public static inline final FORMAT = "hlc-unit-v8";
 
 	final module:CModule;
 	var envFirst = 0;
@@ -406,6 +406,7 @@ class CUnitCache {
 	function digestEnvironment(d:WideDigest):Void {
 		d.string(FORMAT);
 		d.bool(module.inlineAllocation);
+		d.bool(module.debugLocals);
 		var pureNames = [for (id in module.pureCalls.keys()) compiler.ir.IrSymbol.at(id).name];
 		std.Comparison.sort(pureNames);
 		d.int(pureNames.length);

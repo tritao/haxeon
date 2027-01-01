@@ -337,8 +337,8 @@ class CImage {
 					buffer.int(field.index)
 						.add(",(int)offsetof(")
 						.add(types.structName(index, null))
-						.add(",f")
-						.int(field.index)
+						.add(",")
+						.add(field.cName)
 						.add("),");
 				buffer.add("\n");
 			}

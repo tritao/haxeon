@@ -653,12 +653,21 @@ hxon = { target = "demo" }
 		var gcc = generate(arm64, Paths.join([tmpRoot, "fake-gcc"])),
 			clang = generate(arm64, "clang"),
 			clangCl = generate(windows, "clang-cl");
-		expectContains(gcc, NativeCompilerSpec.aotModuleFlags(false, false, TargetArch.Arm64).join(" "),
+		expectContains(gcc, NativeCompilerSpec.aotModuleFlags(false, false, TargetArch.Arm64, false).join(" "),
 			"GCC arm64 flags");
 		expectContains(gcc, "-fno-schedule-fusion", "GCC arm64 keeps fields apart");
 		expectContains(clang, NativeCompilerSpec.AOT_GNU_FLAGS.join(" "), "Clang flags");
 		expectNotContains(clang, "-fno-crossjumping", "Clang has no GCC flags");
 		expectContains(clangCl, NativeCompilerSpec.AOT_CLANG_CL_FLAGS.join(" "), "clang-cl flags");
+		// A release keeps line tables only; a development build has the variables and types too.
+		expectContains(clang, "-O2 -g1 ", "release flags");
+		for (compiler in [false, true]) {
+			var development = NativeCompilerSpec.aotModuleFlags(false, compiler, TargetArch.X64, true);
+			expect(development.indexOf("-g") >= 0 && development.indexOf("-g1") < 0,
+				"development has full debug information");
+		}
+		expect(NativeCompilerSpec.aotModuleFlags(true, true, TargetArch.X64, true).indexOf("-gline-tables-only") < 0,
+			"clang-cl development keeps the variables");
 	}
 
 	/** Checks the words of each `set(name ...)` and `list(APPEND name ...)` of `cmake` against `expected`. */

@@ -23,7 +23,7 @@ import std.bytes.BytesWriter;
  * files directly without touching `StoredBackendUnits` or dirtying the query store.
  */
 class CBuildManifest {
-	public static inline final FORMAT = "hlc-manifest-v5";
+	public static inline final FORMAT = "hlc-manifest-v6";
 
 	public final format:String;
 	public final digest:BackendUnitFingerprint;
@@ -85,11 +85,13 @@ class CBuildManifest {
 	}
 
 	/** Computes the 128-bit process-independent structural digest of every non-body input `CBackendSession.assemble` reads. */
-	public static function computeDigest(ir:IrProgram, inlineAllocation:Bool, sourcesKey:String,
+	public static function computeDigest(ir:IrProgram, inlineAllocation:Bool, debugLocals:Bool,
+			sourcesKey:String,
 			lifetimeGroups:Map<String, String>):BackendUnitFingerprint {
 		var d = new WideDigest();
 		d.string(FORMAT);
 		d.bool(inlineAllocation);
+		d.bool(debugLocals);
 		d.string(sourcesKey);
 		digestStringMap(d, lifetimeGroups);
 		d.bytes(CanonicalIrCodec.encodeTables(ir));

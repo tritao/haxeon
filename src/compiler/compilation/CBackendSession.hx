@@ -57,7 +57,8 @@ class CBackendSession implements CodegenBackendSession {
 			hlCaches = compiler.compilation.AllBackendsRegistry.AllBackendSessionCaches.of(session),
 			manifestStore = hlCaches == null ? null : hlCaches.storedHlcManifest;
 		var manifestDigest = manifestStore != null ? CBuildManifest.computeDigest(ir,
-			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
+			context.options.inlineAllocation, context.developmentMetadata, context.sourcesKey(),
+			context.state.lifetimeGroups) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
 		var manifestHit = (previousManifest != null && manifestDigest != null
 			&& previousManifest.matches(manifestDigest, ir.functions)) ? previousManifest : null;
@@ -107,7 +108,7 @@ class CBackendSession implements CodegenBackendSession {
 		if (program == null)
 			throw new compiler.core.InternalError("The HashLink assembly kept no program for the C backend");
 		var hlcModule = new CModule(assembly.module, assembler.symbols, program, assembly.functionIndices,
-			context.options.inlineAllocation);
+			context.options.inlineAllocation, context.developmentMetadata);
 		// A session keeps the files for its next build (`reuse`, the stored manifest); without one nothing reads them again.
 		var directory = session == null ? context.cDirectory : null;
 		var files = hlcModule.emit(hlCaches == null ? null : hlCaches.storedHlcUnits, context.options.checkReuse,

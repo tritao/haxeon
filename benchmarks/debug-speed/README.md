@@ -30,7 +30,7 @@ The [Debugger speed workflow](../../.github/workflows/debug-speed.yml) runs it o
 | Name | Program built with | Adapter |
 |---|---|---|
 | `haxeon` | `haxeon run`, development | `haxeon debug-adapter` (HashLink JIT) |
-| `haxeon-aot-gdb` | `haxeon dev aot --development --no-inline --c-flag=-g` | `gdb -i=dap` |
+| `haxeon-aot-gdb`, `haxeon-aot-lldb` | `haxeon dev aot --development` | `gdb -i=dap`, `lldb-dap` |
 | `c-gdb`, `c-lldb` | `gcc -g -O0`, `clang -g -O0` | `gdb -i=dap`, `lldb-dap` |
 | `rust-gdb`, `rust-lldb` | `rustc -g -C opt-level=0` | `rust-gdb -i=dap`, `lldb-dap` with Rust's formatters |
 | `zig-gdb` | `zig build-exe -O Debug -fllvm` | `gdb -i=dap` |
@@ -73,7 +73,8 @@ and 95th percentiles, after one discarded session (`--warmup`).
   DAP allows. Delve speaks DAP over TCP only.
 - The compile server a Haxeon build leaves running is neither counted as a session's memory nor as a leak.
 - `inspect_ms` is what each debugger shows, which is not the same amount of data. The AOT build's debugger sees C:
-  dozens of numbered locals, a struct behind a pointer (one more `variables` request) and an array as its header.
+  the Haxe locals beside the numbered values they are copies of, a struct behind a pointer (one more `variables` request)
+  and an array as its header.
 
 ## What is checked
 
@@ -82,7 +83,7 @@ A metric has a number only when the answers behind it were right; otherwise it h
 - The first stop is at the marked line in `main`. Every `next` stays in `main`'s loop, and the lines advance.
 - Every `continue` stops at the marked line with `i` one greater than before.
 - The stack has at least 4 frames, the struct shows its 4 fields, the array expands, and
-  `snapshot.id + window[2]` (written for C's names in the AOT build) evaluates to 11.
+  `snapshot.id + window[2]` (written in C for the AOT build) evaluates to 11.
 - Every request is answered once, and no process is left after `disconnect`.
 
 ## Torture
@@ -109,9 +110,7 @@ Found by this suite on Linux x86_64, and reported as they are:
 - `haxeon` `s2`: what cannot be evaluated answers `success: true` with the error as the value, and an expression of one
   NUL byte gets no answer.
 - `haxeon` `bp_hit_ms`: `continue` only sets a flag that a 16 ms timer acts on.
-- `haxeon-aot-gdb`: `haxeon dev aot --development` compiles C with `-g1` and inlines in the IR, so it needs `--c-flag=-g`
-  and `--no-inline` here; locals are numbered (ADR 0026 is not implemented).
-- `c-lldb`, `rust-lldb` `s4`: lldb-dap 18 can leave before answering once its debuggee is killed.
+- `c-lldb`, `rust-lldb`, `haxeon-aot-lldb` `s4`: lldb-dap 18 can leave before answering once its debuggee is killed.
 
 ## Reading the results
 

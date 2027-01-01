@@ -36,7 +36,8 @@ typedef AotLinkOptions = {
  * Windows) with this checkout's compiler and SDK, without a project: the compiler writes its C at PATH.c/, which Ninja
  * builds in PATH.build/ (`AotNinjaBuilder`).
  *
- *   --release, --development   optimized (the default), or quickly built with the JIT's exact frames
+ *   --release, --development   optimized (the default), or built to be debugged (ADR 0026): nothing inlined, every Haxe
+ *                              local a C variable of its name, and full debug information
  *   --exports                  keeps and exports the whole VM, for native libraries that find it in the executable
  *   --toolchain=NAME           the C compiler; without it CC or the platform's, clang-cl for an SDK built with MSVC
  *   --target=TRIPLE            the SDK's libraries to link (lib/TRIPLE), the host's by default
@@ -105,7 +106,8 @@ class AotProgram {
 				'--entry=$entry',
 				"--target=hlc",
 				'--output=$path'
-			].concat(compilerArguments), CompilerClient.runtimeLibraryEnvironment(sdk), directory);
+			].concat(development ? ["--no-inline"] : []).concat(compilerArguments),
+				CompilerClient.runtimeLibraryEnvironment(sdk), directory);
 			if (status != 0)
 				return status;
 		}
