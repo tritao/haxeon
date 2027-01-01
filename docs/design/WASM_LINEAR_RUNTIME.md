@@ -29,7 +29,7 @@ Haxeon links it; the output stays one module and embedders change nothing.
 
 - `native/wasm/*.c` builds with clang (`--target=wasm32 -O2 -nostdlib
   -mbulk-memory`, `--import-memory`, `--no-entry`) into
-  `stdlib/haxeon/wasm/linear-runtime.wasm`, which is committed: the native build's
+  `stdlib/runtime/wasm/linear-runtime.wasm`, which is committed: the native build's
   `haxeon-wasm-runtime` target rebuilds it when a wasm32 clang is configured
   (`HAXEON_WASM_CLANG`; `cmake/haxeon-wasm-runtime.cmake`). The build checks that
   the module has no data segments, globals, table or stack
@@ -74,6 +74,25 @@ Clang is needed only to rebuild the runtime, not to compile Haxe programs.
      every eighth major, so it finds missing barriers as well as missing roots.
    - A module with a memory contract has no generations: its memory has no room
      for their tables.
+
+## Block header
+
+Every heap block starts with two words, so payloads are 8-byte aligned. A block is at least 16 bytes.
+
+| Offset | Allocated block | Free block |
+|---|---|---|
+| `+0` | size including the header (a multiple of 8) \| `allocated` 1, `marked` 2, `scan references` 4 | size |
+| `+4` | the payload's own address, with bit 0 set on a reference array's backing block | next block on the free list, or 0 |
+| `+8` | payload | |
+
+The collector traces conservatively in places, so before it marks the block a word points into it checks that the
+word is 8-aligned and inside the heap, that the header says allocated and unmarked and holds a size that fits, and that
+the word at `+4` is that very address. The last test is what keeps a number that looks like a reference from writing a
+mark into other data, which is why the header has no room to shrink further without another way to tell.
+
+An array's backing block also has to say which array owns it, so that tracing stops at the array's length. Its last
+word does: the guest allocates 4 bytes beyond the elements for it, sets bit 0 of the word at `+4` and stores the array
+there (`WasmLinearGc.appendGcContainerOwner`). Scalar arrays are not scanned and reserve nothing.
 
 ## Long term: HashLink's object model
 
@@ -137,7 +156,7 @@ on HashLink, `wasm32`, and `wasm-gc`. The implementation lives in
 C ABI. It owns no persistent state and leaves the input unchanged.
 
 The same target also builds the committed
-`stdlib/haxeon/wasm/crypto-runtime.wasm`. `WasmCryptoRuntime` links it only when a
+`stdlib/runtime/wasm/crypto-runtime.wasm`. `WasmCryptoRuntime` links it only when a
 crypto function is used, through `HaxeonCrypto.hxi` and the existing C ABI bridge.
 The resulting application needs no JavaScript crypto imports or asynchronous API.
 On `wasm-gc`, the bridge copies managed bytes into temporary linear memory and

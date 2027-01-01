@@ -1077,20 +1077,20 @@ async function run(name, target, program = name) {
 	const leaf = (await WebAssembly.instantiate(leafBytes, {haxeon_runtime: runtime, std})).instance.exports;
 	const victim = leaf["PointerGcLeafCensus.make"]();
 	leaf["PointerGcLeafCensus.hold"](victim);
-	// Linear heap block headers are 16 bytes; flags occupy the second word and bit 0 means allocated.
-	const beforeLeaf = new DataView(leaf.memory.buffer).getInt32(victim - 12, true);
+	// Linear heap block headers are 8 bytes; the first word holds the size and flags, and bit 0 means allocated.
+	const beforeLeaf = new DataView(leaf.memory.buffer).getInt32(victim - 8, true);
 	// Generational --wasm-gc-stress runs a major GC every 8th collection; run enough collections to sweep old gen.
 	for (let c = 0; c < 8; c++) leaf["PointerGcLeafCensus.collect"]();
-	const afterLeaf = new DataView(leaf.memory.buffer).getInt32(victim - 12, true);
+	const afterLeaf = new DataView(leaf.memory.buffer).getInt32(victim - 8, true);
 	if ((beforeLeaf & 1) === 0 || (afterLeaf & 1) !== 0)
 	  failures.push(`raw pointer box retained a managed object (wasm32, inline=${inline}, before=${beforeLeaf}, after=${afterLeaf})`);
 	else console.log(`PASS: raw pointer box is a GC leaf on wasm32, inline=${inline}`);
 	const callbackLeaf = (await WebAssembly.instantiate(leafBytes, {haxeon_runtime: runtime, std})).instance.exports;
 	const callbackVictim = callbackLeaf["CallbackGcLeafCensus.make"]();
 	callbackLeaf["CallbackGcLeafCensus.hold"](callbackVictim);
-	const beforeCallback = new DataView(callbackLeaf.memory.buffer).getInt32(callbackVictim - 12, true);
+	const beforeCallback = new DataView(callbackLeaf.memory.buffer).getInt32(callbackVictim - 8, true);
 	for (let c = 0; c < 8; c++) callbackLeaf["CallbackGcLeafCensus.collect"]();
-	const afterCallback = new DataView(callbackLeaf.memory.buffer).getInt32(callbackVictim - 12, true);
+	const afterCallback = new DataView(callbackLeaf.memory.buffer).getInt32(callbackVictim - 8, true);
 	if ((beforeCallback & 1) === 0 || (afterCallback & 1) !== 0)
 	  failures.push(`native callback box retained a managed object (wasm32, inline=${inline}, before=${beforeCallback}, after=${afterCallback})`);
 	else console.log(`PASS: native callback box is a GC leaf on wasm32, inline=${inline}`);

@@ -100,17 +100,21 @@ class WasmLayout {
 	public static inline final ROOT_COUNT_OFFSET = 4;
 	public static inline final ROOT_VALUES_OFFSET = 8;
 	public static inline final ROOT_RESERVE = 65536;
-	public static inline final GC_BLOCK_HEADER_SIZE = 16;
-	public static inline final GC_BLOCK_SIZE_OFFSET = 0;
-	public static inline final GC_BLOCK_FLAGS_OFFSET = 4;
-	public static inline final GC_BLOCK_OWNER_OFFSET = 8;
-	public static inline final GC_BLOCK_LINK_OFFSET = 12;
-	public static inline final GC_BLOCK_MAGIC = 0x48470000;
-	public static inline final GC_BLOCK_MAGIC_MASK = -65536;
+	public static inline final GC_BLOCK_HEADER_SIZE = 8;
+	/** The block's size including the header, a multiple of 8, with the flags below in its three low bits. */
+	public static inline final GC_BLOCK_SIZE_FLAGS_OFFSET = 0;
+	/**
+		An allocated block's payload address, with `GC_BLOCK_OWNED_ARRAY` set on a reference array's backing block,
+		whose last word then holds the owning array. A free block links to the next one here.
+	 **/
+	public static inline final GC_BLOCK_OWNER_OFFSET = 4;
+	public static inline final GC_BLOCK_SIZE_MASK = -8;
+	public static inline final GC_BLOCK_OWNED_ARRAY = 1;
+	/** What an array backing block is allocated with beyond its elements, for the owning array. */
+	public static inline final GC_BLOCK_OWNER_WORD_SIZE = 4;
 	public static inline final GC_BLOCK_ALLOCATED = 1;
 	public static inline final GC_BLOCK_MARKED = 2;
 	public static inline final GC_BLOCK_SCAN_REFERENCES = 4;
-	public static inline final GC_BLOCK_CLEAR_MARKED_MASK = -3;
 	public static inline final GC_BLOCK_CLEAR_SCAN_MASK = -5;
 	public static inline final GC_MIN_ALLOCATION_BUDGET = 262144;
 

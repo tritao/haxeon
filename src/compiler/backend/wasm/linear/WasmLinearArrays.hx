@@ -75,15 +75,11 @@ class WasmLinearArrays {
 		builder.localGet(capacity);
 		builder.i32Const(stride);
 		builder.emit(I32Mul);
+		builder.i32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
+		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(data);
-		builder.localGet(data);
-		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
-		builder.i32Sub();
-		builder.i32Const(WasmLayout.GC_BLOCK_LINK_OFFSET);
-		builder.i32Add();
-		builder.localGet(copy);
-		builder.emit(I32Store(0));
+		WasmLinearGc.appendGcContainerOwner(builder.body, data, copy);
 		builder.localGet(copy);
 		builder.localGet(data);
 		builder.emit(I32Store(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -197,15 +193,11 @@ class WasmLinearArrays {
 		builder.i32Add();
 		builder.i32Const(stride);
 		builder.emit(I32Mul);
+		builder.i32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
+		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(data);
-		builder.localGet(data);
-		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
-		builder.i32Sub();
-		builder.i32Const(WasmLayout.GC_BLOCK_LINK_OFFSET);
-		builder.i32Add();
-		builder.localGet(result);
-		builder.emit(I32Store(0));
+		WasmLinearGc.appendGcContainerOwner(builder.body, data, result);
 		builder.localGet(result);
 		builder.localGet(data);
 		builder.emit(I32Store(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -227,6 +219,8 @@ class WasmLinearArrays {
 
 	public static function addArrayConcat(module:WasmModule, name:String, element:IrType, allocator:Int):Int {
 		var stride = WasmLayout.arrayStride(element);
+		var ownBacking:Array<WasmInstruction> = [];
+		WasmLinearGc.appendGcContainerOwner(ownBacking, 5, 4);
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]},
 			[for (_ in 0...4) {
 				type: I32
@@ -266,15 +260,11 @@ class WasmLinearArrays {
 				I32Add,
 				I32Const(stride),
 				I32Mul,
-				Call(allocator),
-				LocalSet(5),
-				LocalGet(5),
-				I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
-				I32Sub,
-				I32Const(WasmLayout.GC_BLOCK_LINK_OFFSET),
+				I32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE),
 				I32Add,
-				LocalGet(4),
-				I32Store(0),
+				Call(allocator),
+				LocalSet(5)
+			].concat(ownBacking).concat([
 				LocalGet(4),
 				LocalGet(5),
 				I32Store(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
@@ -298,7 +288,7 @@ class WasmLinearArrays {
 				MemoryCopy,
 				LocalGet(4),
 				Return
-			]));
+			])));
 	}
 
 	public static function addArrayPush(module:WasmModule, name:String, element:IrType,
@@ -335,15 +325,11 @@ class WasmLinearArrays {
 			builder.localGet(capacity);
 			builder.i32Const(stride);
 			builder.emit(I32Mul);
+			builder.i32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
+			builder.i32Add();
 			builder.call(builder.functionRef(allocator));
 			builder.localSet(data);
-			builder.localGet(data);
-			builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
-			builder.i32Sub();
-			builder.i32Const(WasmLayout.GC_BLOCK_LINK_OFFSET);
-			builder.i32Add();
-			builder.localGet(array);
-			builder.emit(I32Store(0));
+			WasmLinearGc.appendGcContainerOwner(builder.body, data, array);
 			builder.localGet(data);
 			builder.localGet(array);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -452,15 +438,11 @@ class WasmLinearArrays {
 				builder.localGet(newCapacity);
 				builder.i32Const(stride);
 				builder.emit(I32Mul);
+				builder.i32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
+				builder.i32Add();
 				builder.call(builder.functionRef(allocator));
 				builder.localSet(newData);
-				builder.localGet(newData);
-				builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
-				builder.i32Sub();
-				builder.i32Const(WasmLayout.GC_BLOCK_LINK_OFFSET);
-				builder.i32Add();
-				builder.localGet(array);
-				builder.emit(I32Store(0));
+				WasmLinearGc.appendGcContainerOwner(builder.body, newData, array);
 				builder.localGet(newData);
 				builder.localGet(array);
 				builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -602,15 +584,11 @@ class WasmLinearArrays {
 		builder.i32Add();
 		builder.i32Const(stride);
 		builder.emit(I32Mul);
+		builder.i32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
+		builder.i32Add();
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(removedData);
-		builder.localGet(removedData);
-		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
-		builder.i32Sub();
-		builder.i32Const(WasmLayout.GC_BLOCK_LINK_OFFSET);
-		builder.i32Add();
-		builder.localGet(removed);
-		builder.emit(I32Store(0));
+		WasmLinearGc.appendGcContainerOwner(builder.body, removedData, removed);
 		builder.localGet(removed);
 		builder.localGet(removedData);
 		builder.emit(I32Store(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
@@ -684,27 +662,14 @@ class WasmLinearArrays {
 			LocalGet(2),
 			I32Const(stride),
 			I32Mul,
+			I32Const(holdsNoReferences(element) ? 0 : WasmLayout.GC_BLOCK_OWNER_WORD_SIZE),
+			I32Add,
 			Call(allocator),
 			LocalSet(3)
 		];
 		// Scalar storage holds no references: the collector need not scan it. Strings and every other reference are scanned.
 		if (holdsNoReferences(element))
-			body = body.concat([
-				LocalGet(3),
-				I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
-				I32Sub,
-				I32Const(WasmLayout.GC_BLOCK_FLAGS_OFFSET),
-				I32Add,
-				LocalGet(3),
-				I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
-				I32Sub,
-				I32Const(WasmLayout.GC_BLOCK_FLAGS_OFFSET),
-				I32Add,
-				I32Load(0),
-				I32Const(WasmLayout.GC_BLOCK_CLEAR_SCAN_MASK),
-				I32And,
-				I32Store(0)
-			]);
+			WasmLinearGc.appendGcClearScanReferences(body, 3);
 		else
 			WasmLinearGc.appendGcContainerOwner(body, 3, 1);
 		body = body.concat([

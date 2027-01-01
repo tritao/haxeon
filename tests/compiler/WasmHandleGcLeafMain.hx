@@ -81,9 +81,9 @@ class WasmHandleGcLeafMain {
 		HostFiles.writeBytes(path, wasm);
 		var script = 'const fs=require("fs"), m=new WebAssembly.Module(fs.readFileSync(process.argv[1])); '
 			+ 'for(const hold of ["holdType","holdCallback"]) { const e=new WebAssembly.Instance(m).exports, victim=e.make(); '
-			+ 'e[hold](victim); const before=new DataView(e.memory.buffer).getInt32(victim-12,true); '
+			+ 'e[hold](victim); const before=new DataView(e.memory.buffer).getInt32(victim-8,true); '
 			+ 'for(let i=0;i<8;i++) e.collect(); '
-			+ 'const after=new DataView(e.memory.buffer).getInt32(victim-12,true); '
+			+ 'const after=new DataView(e.memory.buffer).getInt32(victim-8,true); '
 			+ 'if(!(before&1) || (after&1)) throw Error(hold+" retained the victim: "+before+" / "+after); }';
 		var process = new TestProcess("node", ["-e", script, path]),
 			error = process.stderr.text(),

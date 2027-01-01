@@ -46,19 +46,37 @@ const mapArtifact = process.argv[4];
 		const view = new DataView(exports.memory.buffer);
 		const end = exports["haxeon.memory.heap_top"]();
 		let cursor = exports["haxeon.memory.heap_base"]();
+		if (cursor % 8 !== 0)
+			throw new Error(`GC heap base ${cursor} leaves payloads unaligned`);
+		// A block is two header words: size and flags, then the payload's address (low bit set on an array backing
+		// block) or, when free, the next block of its list.
+		const free = new Set(), links = [];
 		while (cursor < end) {
-			const size = view.getUint32(cursor, true);
-			const flags = view.getUint32(cursor + 4, true);
-			if (size < 16 || size % 8 !== 0 || cursor + size > end)
+			const word = view.getUint32(cursor, true);
+			const size = (word & ~7) >>> 0;
+			const owner = view.getUint32(cursor + 4, true);
+			if (size < 16 || cursor + size > end)
 				throw new Error(`Invalid inline GC block size ${size} at ${cursor}`);
-			if ((flags & 0xffff0000) !== 0x48470000)
-				throw new Error(`Invalid inline GC block tag at ${cursor}`);
-			if ((flags & 1) !== 0 && view.getUint32(cursor + 8, true) !== cursor + 16)
-				throw new Error(`Invalid inline GC block owner at ${cursor}`);
-			if ((flags & 1) === 0 && view.getUint32(cursor + 8, true) !== 0)
-				throw new Error(`Free GC block retained an owner at ${cursor}`);
+			if ((word & 1) !== 0) {
+				if ((owner & ~1) >>> 0 !== cursor + 8)
+					throw new Error(`Invalid inline GC block owner at ${cursor}`);
+				if ((owner & 1) !== 0) {
+					const array = view.getUint32(cursor + size - 4, true);
+					if (array % 8 !== 0 || array < exports["haxeon.memory.heap_base"]() + 8 || array >= end)
+						throw new Error(`Array backing block at ${cursor} names no array: ${array}`);
+				}
+			} else {
+				if (word !== size)
+					throw new Error(`Free GC block kept flags at ${cursor}`);
+				free.add(cursor);
+				if (owner !== 0)
+					links.push(owner);
+			}
 			cursor += size;
 		}
+		for (const link of links)
+			if (!free.has(link))
+				throw new Error(`Free list links to ${link}, which is no free block`);
 		if (cursor !== end)
 			throw new Error(`GC block walk ended at ${cursor}, expected heap_top ${end}`);
 	};

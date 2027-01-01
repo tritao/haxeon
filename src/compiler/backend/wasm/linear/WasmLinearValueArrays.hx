@@ -87,24 +87,12 @@ class WasmLinearValueArrays {
 		],
 			failure.instructions(NullAccess, results), failure.instructions(IndexOutOfBounds, results));
 
-	/** Clears the GC scan flag on a raw scalar payload block so the collector does not scan scalar bytes as pointers. */
-	static function clearScalarScanFlag(scalarLocal:Int):Array<WasmInstruction>
-		return [
-			LocalGet(scalarLocal),
-			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
-			I32Sub,
-			I32Const(WasmLayout.GC_BLOCK_FLAGS_OFFSET),
-			I32Add,
-			LocalGet(scalarLocal),
-			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
-			I32Sub,
-			I32Const(WasmLayout.GC_BLOCK_FLAGS_OFFSET),
-			I32Add,
-			I32Load(0),
-			I32Const(WasmLayout.GC_BLOCK_CLEAR_SCAN_MASK),
-			I32And,
-			I32Store(0)
-		];
+	/** Stops the collector scanning a raw scalar payload block, whose bytes are no pointers. */
+	static function clearScalarScanFlag(scalarLocal:Int):Array<WasmInstruction> {
+		var body:Array<WasmInstruction> = [];
+		WasmLinearGc.appendGcClearScanReferences(body, scalarLocal);
+		return body;
+	}
 
 	/** Pushes `ceil(bitsExpr / 32) * 4` in i64 (32-bit aligned byte count). */
 	static function alignedBytesI64(bitsExpr:Array<WasmInstruction>):Array<WasmInstruction>
@@ -473,6 +461,8 @@ class WasmLinearValueArrays {
 				I32Eqz,
 				If(null),
 				LocalGet(refBytes),
+				I32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE),
+				I32Add,
 				Call(allocator),
 				LocalSet(references)
 			]));
@@ -620,6 +610,8 @@ class WasmLinearValueArrays {
 				I32Eqz,
 				If(null),
 				LocalGet(refBytes),
+				I32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE),
+				I32Add,
 				Call(allocator),
 				LocalSet(references)
 			]));

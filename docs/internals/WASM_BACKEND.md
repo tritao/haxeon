@@ -54,10 +54,10 @@ uses UTF-16 match positions and consumes whole Unicode scalars.
 
 Wasm32 modules export `main` and `memory` by default. The runtime uses a
 non-moving mark/sweep collector with precise static and shadow-frame roots.
-Each aligned heap block has an inline 16-byte header containing its physical
-size, state and trace flags, payload-owner pointer, and auxiliary link. For
-reference-bearing array or map storage, the link identifies the owner while
-the block is allocated; for free blocks it links the free list. Marking
+Each aligned heap block has an inline 8-byte header: its size with the state and
+trace flags in the low bits, then the payload's address or, when free, the next
+block of its free list ([layout](../design/WASM_LINEAR_RUNTIME.md#block-header)).
+A reference array's backing block names its owner in its last word. Marking
 resolves a pointer directly to its header. Sweeping walks the heap, merges
 adjacent dead blocks, and rebuilds the free list without an out-of-line
 allocation metadata table.

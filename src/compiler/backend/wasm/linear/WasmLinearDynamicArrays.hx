@@ -1140,22 +1140,8 @@ class WasmLinearDynamicArrays {
 				builder.emit(I32Mul);
 				builder.call(builder.functionRef(allocator));
 				builder.localSet(data);
-				// Primitive storage holds no references: record the owner and stop scanning it.
-				builder.localGet(data);
-				builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE - WasmLayout.GC_BLOCK_LINK_OFFSET);
-				builder.i32Sub();
-				builder.localGet(array);
-				builder.emit(I32Store(0));
-				builder.localGet(data);
-				builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE - WasmLayout.GC_BLOCK_FLAGS_OFFSET);
-				builder.i32Sub();
-				builder.localGet(data);
-				builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE - WasmLayout.GC_BLOCK_FLAGS_OFFSET);
-				builder.i32Sub();
-				builder.emit(I32Load(0));
-				builder.i32Const(WasmLayout.GC_BLOCK_CLEAR_SCAN_MASK);
-				builder.emit(I32And);
-				builder.emit(I32Store(0));
+				// Primitive storage holds no references: stop scanning it.
+				WasmLinearGc.appendGcClearScanReferences(builder.body, data);
 				forEachElement(builder, builder -> {
 					// Validation admitted only null-free numeric boxes for primitive storage.
 					builder.localGet(value);

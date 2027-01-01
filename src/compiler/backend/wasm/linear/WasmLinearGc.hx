@@ -459,25 +459,28 @@ class WasmLinearGc {
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
 		builder.localTee(header);
-		builder.emit(I32Load(WasmLayout.GC_BLOCK_FLAGS_OFFSET));
+		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_FLAGS_OFFSET));
 		builder.localTee(flags);
-		builder.i32Const(WasmLayout.GC_BLOCK_MAGIC_MASK | WasmLayout.GC_BLOCK_ALLOCATED | WasmLayout.GC_BLOCK_MARKED);
+		builder.i32Const(WasmLayout.GC_BLOCK_ALLOCATED | WasmLayout.GC_BLOCK_MARKED);
 		builder.emit(I32And);
-		builder.i32Const(WasmLayout.GC_BLOCK_MAGIC | WasmLayout.GC_BLOCK_ALLOCATED);
+		builder.i32Const(WasmLayout.GC_BLOCK_ALLOCATED);
 		builder.emit(I32Eq);
 		builder.i32Eqz();
 		builder.if_(builder -> builder.return_());
 
 		builder.localGet(header);
 		builder.emit(I32Load(WasmLayout.GC_BLOCK_OWNER_OFFSET));
+		builder.i32Const(~WasmLayout.GC_BLOCK_OWNED_ARRAY);
+		builder.emit(I32And);
 		builder.localGet(value);
 		builder.emit(I32Eq);
 		builder.i32Eqz();
 		builder.if_(builder -> builder.return_());
 
-		// The size is a multiple of 8, holds the header and ends inside the heap: one unsigned test of each.
-		builder.localGet(header);
-		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_OFFSET));
+		// The block holds the header and ends inside the heap: one unsigned test.
+		builder.localGet(flags);
+		builder.i32Const(WasmLayout.GC_BLOCK_SIZE_MASK);
+		builder.emit(I32And);
 		builder.localSet(size);
 		builder.localGet(top);
 		builder.localGet(value);
@@ -486,15 +489,9 @@ class WasmLinearGc {
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
 		builder.emit(I32LtU);
-		builder.localGet(size);
-		builder.i32Const(7);
-		builder.emit(I32And);
-		builder.emit(I32Or);
 		builder.if_(builder -> builder.return_());
 
 		builder.localGet(header);
-		builder.i32Const(WasmLayout.GC_BLOCK_FLAGS_OFFSET);
-		builder.i32Add();
 		builder.localGet(flags);
 		builder.i32Const(WasmLayout.GC_BLOCK_MARKED);
 		builder.emit(I32Or);
@@ -558,13 +555,19 @@ class WasmLinearGc {
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
 		builder.localSet(header);
-		// Array backing blocks keep their owner in the auxiliary block
-		// link while allocated. Trace only the active logical entries.
+		// Array backing blocks keep their owner in their last word. Trace only the active logical entries.
 		builder.localGet(header);
-		builder.emit(I32Load(WasmLayout.GC_BLOCK_LINK_OFFSET));
-		builder.localTee(backingOwner);
-		builder.i32Eqz();
-		builder.ifElse(_ -> {}, builder -> {
+		builder.emit(I32Load(WasmLayout.GC_BLOCK_OWNER_OFFSET));
+		builder.i32Const(WasmLayout.GC_BLOCK_OWNED_ARRAY);
+		builder.emit(I32And);
+		builder.if_(builder -> {
+			builder.localGet(header);
+			loadBlockSize(builder, header);
+			builder.i32Add();
+			builder.i32Const(WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
+			builder.i32Sub();
+			builder.emit(I32Load(0));
+			builder.localSet(backingOwner);
 			appendGcBackingTraceCase(builder, backingOwner, context.module.runtimeTypeId(Array(Dyn)),
 				builder -> {
 					appendGcArrayContents(builder, value, backingOwner, entryCount, entryIndex, mark);
@@ -773,8 +776,10 @@ class WasmLinearGc {
 		builder.localGet(backing);
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
-		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_OFFSET));
-		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
+		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_FLAGS_OFFSET));
+		builder.i32Const(WasmLayout.GC_BLOCK_SIZE_MASK);
+		builder.emit(I32And);
+		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE + WasmLayout.GC_BLOCK_OWNER_WORD_SIZE);
 		builder.i32Sub();
 		builder.i32Const(2);
 		builder.emit(I32ShrU);
@@ -813,8 +818,7 @@ class WasmLinearGc {
 	static function appendGcConservativeTrace(builder:WasmFunctionBuilder, value:WasmLocalRef, header:WasmLocalRef,
 			entryCount:WasmLocalRef,
 			entryIndex:WasmLocalRef, mark:Int):Void {
-		builder.localGet(header);
-		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_OFFSET));
+		loadBlockSize(builder, header);
 		builder.i32Const(WasmLayout.GC_BLOCK_HEADER_SIZE);
 		builder.i32Sub();
 		builder.localSet(entryCount);
@@ -955,15 +959,57 @@ class WasmLinearGc {
 		module.setFunction(context.collectorFunction, builder.finish());
 	}
 
+	/** Pushes the size of the block whose header is at `header`, including it. */
+	static function loadBlockSize(builder:WasmFunctionBuilder, header:WasmLocalRef):Void {
+		builder.localGet(header);
+		builder.emit(I32Load(WasmLayout.GC_BLOCK_SIZE_FLAGS_OFFSET));
+		builder.i32Const(WasmLayout.GC_BLOCK_SIZE_MASK);
+		builder.emit(I32And);
+	}
+
+	/**
+		Makes the block at local `backing` an array backing block of the array in local `owner`. It must have been
+		allocated with `GC_BLOCK_OWNER_WORD_SIZE` bytes beyond what the elements take, and since then nothing may
+		have collected.
+	 **/
 	public static function appendGcContainerOwner(body:Array<WasmInstruction>, backing:Int, owner:Int):Void {
+		WasmLinearRuntime.append(body, [
+			LocalGet(backing),
+			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE - WasmLayout.GC_BLOCK_OWNER_OFFSET),
+			I32Sub,
+			LocalGet(backing),
+			I32Const(WasmLayout.GC_BLOCK_OWNED_ARRAY),
+			I32Or,
+			I32Store(0),
+			// The block's last word.
+			LocalGet(backing),
+			LocalGet(backing),
+			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
+			I32Sub,
+			I32Load(WasmLayout.GC_BLOCK_SIZE_FLAGS_OFFSET),
+			I32Const(WasmLayout.GC_BLOCK_SIZE_MASK),
+			I32And,
+			I32Add,
+			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE + WasmLayout.GC_BLOCK_OWNER_WORD_SIZE),
+			I32Sub,
+			LocalGet(owner),
+			I32Store(0)
+		]);
+	}
+
+	/** Stops the collector scanning the block at local `backing`, whose payload holds no references. */
+	public static function appendGcClearScanReferences(body:Array<WasmInstruction>, backing:Int):Void {
 		WasmLinearRuntime.append(body, [
 			LocalGet(backing),
 			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
 			I32Sub,
-			I32Const(WasmLayout.GC_BLOCK_LINK_OFFSET),
-			I32Add,
-			LocalGet(owner),
-			I32Store(0)
+			LocalGet(backing),
+			I32Const(WasmLayout.GC_BLOCK_HEADER_SIZE),
+			I32Sub,
+			I32Load(WasmLayout.GC_BLOCK_SIZE_FLAGS_OFFSET),
+			I32Const(WasmLayout.GC_BLOCK_CLEAR_SCAN_MASK),
+			I32And,
+			I32Store(WasmLayout.GC_BLOCK_SIZE_FLAGS_OFFSET)
 		]);
 	}
 }
