@@ -127,7 +127,7 @@ class TrimTablesMain {
 	/** The tables a session keeps from its last trim stand for a program only while the trim would read the same of it. */
 	static function testKeptTables(program:IrProgram):Void {
 		var uses = ["N:calledNative", "C:Named"], trimmed = program.copy();
-		var tables = new HlTrimmedTables(trimmed, uses);
+		var tables = new HlTrimmedTables(trimmed, uses, 0);
 		IrReachability.trimTablesFromSummary(trimmed, uses);
 		tables.made(trimmed);
 		var next = program.copy();

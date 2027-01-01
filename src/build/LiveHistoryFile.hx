@@ -1,11 +1,11 @@
-package compiler.compilation;
+package build;
 
 import compiler.core.DiskFiles;
 import std.bytes.Bytes;
 
 /**
  * The history of a live module recorded beside it (`<output>.live.state`, written by `CompilerSession.recordLiveState`), as the CLI
- * asks for it. Apart from the session, whose whole compiler would otherwise be in the CLI's bytecode, which every command loads.
+ * asks for it. Kept in `build` rather than `compiler.compilation` so the CLI stays free of the compiler pipeline (`cli-boundary`).
  */
 class LiveHistoryFile {
 	/**

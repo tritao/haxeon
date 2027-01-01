@@ -49,7 +49,7 @@ class HlPlainBuild {
 	 * last trim's, or to check (`checkReuse`).
 	 */
 	static function trimToUses(program:IrProgram, revision:Int, checkReuse:Bool, queries:HlFunctionQueries):Void {
-		var summary = queries.plainTableUses, last = queries.trimmedTables, uses:Null<Array<String>> = null;
+		var summary = queries.plainTableUses, last = queries.trimmedTables;
 		if (last != null && revision != 0 && revision == last.usesRevision && !checkReuse) {
 			if (last.readsSame(program)) {
 				summary.readSet(queries.database);

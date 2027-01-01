@@ -11,7 +11,7 @@ import build.execution.ExecutionPlan;
 import build.native.NativeCache;
 import build.provider.GeneratorProvider;
 import build.provider.ShaderProvider;
-import compiler.compilation.LiveHistoryFile;
+import build.LiveHistoryFile;
 import compiler.core.InternalError;
 import compiler.core.ReportStyle;
 import compiler.core.Verbosity;
