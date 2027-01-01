@@ -3,9 +3,9 @@ package compiler.ir.passes.objects;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
-import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.reuse.IrContributionKey;
@@ -231,7 +231,53 @@ class IrOwnedRecordSummary {
 			default: false;
 		};
 
-	static function mapKeysOrEmpty(map:Map<String, Bool>):Array<String> {
+	/**
+	 * Whether `fn` contains any `FieldGet` or `FieldSet` on an object receiver whose field type could be a candidate
+	 * owned record (`Obj`, `Nullable(Obj)`, `SharedRef`, `Dyn`). Functions without one never touch a flattened field,
+	 * so `IrOwnedRecordFlattening` can skip them without running `transform`.
+	 */
+	public static function hasCandidateFieldAccess(fn:IrFunction):Bool {
+		if (!fn.mayContain(IrOpcode.FieldGet) && !fn.mayContain(IrOpcode.FieldSet))
+			return false;
+		var body = fn.encodedBody();
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var op = body.opcode(row);
+				if (op == IrOpcode.FieldGet && body.operandCount(row) >= 1) {
+					var out = body.output(row);
+					if (out.exists() && objOrNullableName(body.valueType(body.operand(row, 0))) != null
+						&& isCandidateFieldType(body.valueType(out)))
+						return true;
+				} else if (op == IrOpcode.FieldSet && body.operandCount(row) >= 2) {
+					if (objOrNullableName(body.valueType(body.operand(row, 0))) != null) {
+						var val = body.operand(row, 1);
+						if (val.exists()) {
+							var valType = body.valueType(val);
+							if (isCandidateFieldType(valType))
+								return true;
+							var def = body.definingRow(val);
+							if (def >= 0
+								&& (body.opcode(def) == IrOpcode.ToDyn || body.opcode(def) == IrOpcode.ConstNull))
+								return true;
+						}
+					}
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
+	static function marked(set:Null<Map<String, Bool>>, key:String):Map<String, Bool> {
+		var result:Map<String, Bool> = set ?? new Map<String, Bool>();
+		result.set(key, true);
+		return result;
+	}
+
+	static function mapKeysOrEmpty(map:Null<Map<String, Bool>>):Array<String> {
+		if (map == null)
+			return EMPTY.touchedFields;
 		var out:Null<Array<String>> = null;
 		for (k in map.keys()) {
 			if (out == null)
@@ -241,7 +287,9 @@ class IrOwnedRecordSummary {
 		return out ?? EMPTY.touchedFields;
 	}
 
-	static function mapPairsOrEmpty(map:Map<String, String>):Array<String> {
+	static function mapPairsOrEmpty(map:Null<Map<String, String>>):Array<String> {
+		if (map == null)
+			return EMPTY.touchedFields;
 		var out:Null<Array<String>> = null;
 		for (k => v in map) {
 			if (out == null)
@@ -252,7 +300,7 @@ class IrOwnedRecordSummary {
 		return out ?? EMPTY.touchedFields;
 	}
 
-	public static function summarizeFunction(fn:IrFunction, builder:IrBodyBuilder):IrOwnedRecordSummary {
+	public static function summarizeFunction(fn:IrFunction, uses:IrOwnedRecordUses):IrOwnedRecordSummary {
 		var hasStruct = fn.mayContain(IrOpcode.StructureGet) || fn.mayContain(IrOpcode.StructureSet);
 		if (!hasStruct
 			&& !fn.mayContain(IrOpcode.NewObject)
@@ -269,75 +317,51 @@ class IrOwnedRecordSummary {
 		var summary = new IrOwnedRecordSummary();
 		summary.hasStructureOps = hasStruct;
 
-		var touchedSet = new Map<String, Bool>();
-		var newOwnerSet = new Map<String, Bool>();
-		var invalidFieldSet = new Map<String, Bool>();
-		var invalidOwnerSet = new Map<String, Bool>();
-		var invalidOwnerLayoutSet = new Map<String, Bool>();
-		var invalidOwnerStructSet = new Map<String, Bool>();
-		var invalidRecordSet = new Map<String, Bool>();
-		var invalidRecordLayoutSet = new Map<String, Bool>();
-		var invalidSharedRecordSet = new Map<String, Bool>();
-		var sharedRecMap = new Map<String, String>();
-		var sharedCastMap = new Map<String, String>();
+		var touchedSet:Null<Map<String, Bool>> = null;
+		var newOwnerSet:Null<Map<String, Bool>> = null;
+		var invalidFieldSet:Null<Map<String, Bool>> = null;
+		var invalidOwnerSet:Null<Map<String, Bool>> = null;
+		var invalidOwnerLayoutSet:Null<Map<String, Bool>> = null;
+		var invalidOwnerStructSet:Null<Map<String, Bool>> = null;
+		var invalidRecordSet:Null<Map<String, Bool>> = null;
+		var invalidRecordLayoutSet:Null<Map<String, Bool>> = null;
+		var invalidSharedRecordSet:Null<Map<String, Bool>> = null;
+		var sharedRecMap:Null<Map<String, String>> = null;
+		var sharedCastMap:Null<Map<String, String>> = null;
 
-		var valueCount = body.valueLimit();
-		var defRow = [for (_ in 0...valueCount) -1];
-		var defBlock = [for (_ in 0...valueCount) -1];
-		var useRows:Array<Null<Array<Int>>> = [for (_ in 0...valueCount) null];
-		var useBlocks:Array<Null<Array<Int>>> = [for (_ in 0...valueCount) null];
-		var useOpIndex:Array<Null<Array<Int>>> = [for (_ in 0...valueCount) null];
+		uses.start(body.valueLimit());
 
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var op = body.opcode(row);
 				var out = body.output(row);
-				if (out.exists()) {
-					var outRaw:Int = out;
-					defRow[outRaw] = row;
-					defBlock[outRaw] = block;
-				}
+				if (out.exists())
+					uses.define(out, row, block);
 				var opCount = body.operandCount(row);
 				for (i in 0...opCount) {
 					var operand = body.operand(row, i);
 					if (!operand.exists())
 						continue;
-					var raw:Int = operand;
 					var vt = body.valueType(operand);
-					var name = objOrNullableName(vt);
-					if (name != null || vt == IrType.SharedRef || vt == IrType.Dyn) {
-						var rows = useRows[raw];
-						var blocks = useBlocks[raw];
-						var opIndices = useOpIndex[raw];
-						if (rows == null || blocks == null || opIndices == null) {
-							rows = [];
-							blocks = [];
-							opIndices = [];
-							useRows[raw] = rows;
-							useBlocks[raw] = blocks;
-							useOpIndex[raw] = opIndices;
-						}
-						rows.push(row);
-						blocks.push(block);
-						opIndices.push(i);
-					}
+					if (objOrNullableName(vt) != null || vt == IrType.SharedRef || vt == IrType.Dyn)
+						uses.add(operand, row, block, i);
 				}
 				if (op == IrOpcode.TypeValue) {
 					var name = objOrNullableName(body.typeOperand(row));
 					if (name != null) {
-						invalidOwnerLayoutSet.set(name, true);
-						invalidRecordLayoutSet.set(name, true);
+						invalidOwnerLayoutSet = marked(invalidOwnerLayoutSet, name);
+						invalidRecordLayoutSet = marked(invalidRecordLayoutSet, name);
 					}
 				} else if (op == IrOpcode.TypeDescriptor) {
 					var name = body.symbol(row).name;
-					invalidOwnerLayoutSet.set(name, true);
-					invalidRecordLayoutSet.set(name, true);
+					invalidOwnerLayoutSet = marked(invalidOwnerLayoutSet, name);
+					invalidRecordLayoutSet = marked(invalidRecordLayoutSet, name);
 				} else if (op == IrOpcode.ToVirtual && opCount > 0) {
 					var name = objOrNullableName(body.valueType(body.operand(row, 0)));
 					if (name != null) {
-						invalidOwnerSet.set(name, true);
-						invalidRecordSet.set(name, true);
+						invalidOwnerSet = marked(invalidOwnerSet, name);
+						invalidRecordSet = marked(invalidRecordSet, name);
 					}
 				} else if (op == IrOpcode.ToDyn && opCount > 0) {
 					var srcType = body.valueType(body.operand(row, 0));
@@ -345,21 +369,21 @@ class IrOwnedRecordSummary {
 					if (name != null) {
 						var isSharedBox = out.exists()
 							&& (body.valueType(out) == IrType.SharedRef || body.valueType(out) == IrType.Dyn);
-						invalidRecordSet.set(name, true);
+						invalidRecordSet = marked(invalidRecordSet, name);
 						if (!isSharedBox)
-							invalidSharedRecordSet.set(name, true);
+							invalidSharedRecordSet = marked(invalidSharedRecordSet, name);
 						if (out.exists() && body.valueType(out) == IrType.Dyn)
-							invalidOwnerStructSet.set(name, true);
+							invalidOwnerStructSet = marked(invalidOwnerStructSet, name);
 					}
 				} else if (op == IrOpcode.SafeCast && opCount > 0 && out.exists()) {
 					var name = objOrNullableName(body.valueType(body.operand(row, 0)));
 					var target = body.valueType(out);
 					if (name != null) {
-						invalidRecordSet.set(name, true);
-						invalidSharedRecordSet.set(name, true);
+						invalidRecordSet = marked(invalidRecordSet, name);
+						invalidSharedRecordSet = marked(invalidSharedRecordSet, name);
 						switch target {
-							case Structure(_), Virtual(_): invalidOwnerSet.set(name, true);
-							case Dyn: invalidOwnerLayoutSet.set(name, true);
+							case Structure(_), Virtual(_): invalidOwnerSet = marked(invalidOwnerSet, name);
+							case Dyn: invalidOwnerLayoutSet = marked(invalidOwnerLayoutSet, name);
 							default:
 						}
 					}
@@ -369,7 +393,7 @@ class IrOwnedRecordSummary {
 		}
 
 		// Per-owner valid init intersection across all `NewObject(owner)` in this function.
-		var ownerInits = new Map<String, Map<String, {record:String, isSharedRef:Bool}>>();
+		var ownerInits:Null<Map<String, Map<String, {record:String, isSharedRef:Bool}>>> = null;
 
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -381,13 +405,15 @@ class IrOwnedRecordSummary {
 						var ownerName = exactObjName(body.valueType(out));
 						if (ownerName != null) {
 							var cRaw:Int = out;
-							var thisInits = collectOwnerInits(body, block, row, cRaw, ownerName, defRow, defBlock,
-								useRows, useBlocks, useOpIndex);
-							if (!newOwnerSet.exists(ownerName)) {
-								newOwnerSet.set(ownerName, true);
-								ownerInits.set(ownerName, thisInits);
+							var thisInits = collectOwnerInits(body, block, row, cRaw, ownerName, uses);
+							var inits = ownerInits;
+							if (inits == null)
+								ownerInits = inits = new Map<String, Map<String, {record:String, isSharedRef:Bool}>>();
+							if (newOwnerSet == null || !newOwnerSet.exists(ownerName)) {
+								newOwnerSet = marked(newOwnerSet, ownerName);
+								inits.set(ownerName, thisInits);
 							} else {
-								var existing = ownerInits.get(ownerName);
+								var existing = inits.get(ownerName);
 								if (existing != null) {
 									var drop:Array<String> = [];
 									for (fieldName => info in existing) {
@@ -408,14 +434,14 @@ class IrOwnedRecordSummary {
 					if (ownerName != null) {
 						var val = body.operand(row, 1);
 						var valType = val.exists() ? body.valueType(val) : IrType.Void;
-						var valDef = val.exists() ? defRow[val] : -1;
+						var valDef = val.exists() ? uses.definingRow(val) : -1;
 						if (isCandidateFieldType(valType)
 							|| (valDef >= 0 && (body.opcode(valDef) == IrOpcode.ToDyn
 							|| body.opcode(valDef) == IrOpcode.ConstNull))) {
 							var fieldSym = body.aux(row);
 							var fieldName = IrSymbol.at(fieldSym).name;
 							var key = ownerName + "." + fieldName;
-							touchedSet.set(key, true);
+							touchedSet = marked(touchedSet, key);
 							if (valType == IrType.SharedRef || valType == IrType.Dyn
 								|| (valDef >= 0 && body.opcode(valDef) == IrOpcode.ToDyn)) {
 								var inferred = "";
@@ -425,13 +451,12 @@ class IrOwnedRecordSummary {
 									if (innerName != null && innerName != ownerName)
 										inferred = innerName;
 								}
-								recordSharedHint(sharedRecMap, key, inferred);
+								sharedRecMap = recordSharedHint(sharedRecMap, key, inferred);
 							}
-							var recvRaw:Int = recv;
-							var recvDef = defRow[recvRaw];
+							var recvDef = uses.definingRow(recv);
 							if (recvDef < 0 || body.opcode(recvDef) != IrOpcode.NewObject
-								|| defBlock[recvRaw] != block) {
-								invalidFieldSet.set(key, true);
+								|| uses.definingBlock(recv) != block) {
+								invalidFieldSet = marked(invalidFieldSet, key);
 							}
 						}
 					}
@@ -444,9 +469,9 @@ class IrOwnedRecordSummary {
 						var fieldSym = body.aux(row);
 						var fieldName = IrSymbol.at(fieldSym).name;
 						var key = ownerName + "." + fieldName;
-						touchedSet.set(key, true);
-						var recvRaw:Int = recv;
-						var recvIsNew = defRow[recvRaw] >= 0 && body.opcode(defRow[recvRaw]) == IrOpcode.NewObject;
+						touchedSet = marked(touchedSet, key);
+						var recvDef = uses.definingRow(recv);
+						var recvIsNew = recvDef >= 0 && body.opcode(recvDef) == IrOpcode.NewObject;
 						var recvIsNullable = switch recvType {
 							case Nullable(_): true;
 							default: false;
@@ -454,11 +479,11 @@ class IrOwnedRecordSummary {
 						var outType = body.valueType(out);
 						var isShared = outType == IrType.SharedRef || outType == IrType.Dyn;
 						var castRecord = checkFieldGetUses(body, block, row, out, recvIsNew, recvIsNullable,
-							isShared, useRows, useBlocks, useOpIndex);
+							isShared, uses);
 						if (castRecord == INVALID_USE) {
-							invalidFieldSet.set(key, true);
+							invalidFieldSet = marked(invalidFieldSet, key);
 						} else if (isShared && castRecord != null) {
-							recordSharedHint(sharedCastMap, key, castRecord);
+							sharedCastMap = recordSharedHint(sharedCastMap, key, castRecord);
 						}
 					}
 				}
@@ -472,10 +497,10 @@ class IrOwnedRecordSummary {
 		var initFields:Null<Array<String>> = null;
 		var initRecords:Null<Array<String>> = null;
 		var initShared:Null<Array<Bool>> = null;
-		for (ownerName => map in ownerInits)
-			for (fieldName => info in map) {
+		if (ownerInits != null)
+			for (ownerName => map in ownerInits) for (fieldName => info in map) {
 				var key = ownerName + "." + fieldName;
-				if (!invalidFieldSet.exists(key)) {
+				if (invalidFieldSet == null || !invalidFieldSet.exists(key)) {
 					if (initOwners == null || initFields == null || initRecords == null || initShared == null) {
 						initOwners = [];
 						initFields = [];
@@ -507,41 +532,40 @@ class IrOwnedRecordSummary {
 		return summary.isEmpty() ? EMPTY : summary;
 	}
 
-	static function recordSharedHint(map:Map<String, String>, key:String, value:String):Void {
-		var existing = map.get(key);
+	static function recordSharedHint(map:Null<Map<String, String>>, key:String, value:String):Map<String, String> {
+		var result:Map<String, String> = map ?? new Map<String, String>();
+		var existing = result.get(key);
 		if (existing == null)
-			map.set(key, value);
+			result.set(key, value);
 		else if (existing != value)
-			map.set(key, "");
+			result.set(key, "");
+		return result;
 	}
 
 	static function collectOwnerInits(body:IrBody, block:Int, newRow:Int, cRaw:Int, ownerName:String,
-			defRow:Array<Int>, defBlock:Array<Int>, useRows:Array<Null<Array<Int>>>,
-			useBlocks:Array<Null<Array<Int>>>,
-			useOpIndex:Array<Null<Array<Int>>>):Map<String, {
+			uses:IrOwnedRecordUses):Map<String, {
 				record:String,
 				isSharedRef:Bool
 			}> {
 		var result = new Map<String, {record:String, isSharedRef:Bool}>();
-		var rows = useRows[cRaw];
-		var blocks = useBlocks[cRaw];
-		var opIndices = useOpIndex[cRaw];
-		if (rows == null || blocks == null || opIndices == null)
+		if (uses.first(cRaw) < 0)
 			return result;
 
 		// Gather candidate init stores `FieldSet(c, f, val)` in this block.
 		var storeRows = new Map<Int, Int>();
 		var storeDup = new Map<Int, Bool>();
-		for (i in 0...rows.length) {
-			var uRow = rows[i];
-			if (body.opcode(uRow) == IrOpcode.FieldSet && opIndices[i] == 0) {
+		var use = uses.first(cRaw);
+		while (use >= 0) {
+			var uRow = uses.row(use);
+			if (body.opcode(uRow) == IrOpcode.FieldSet && uses.operand(use) == 0) {
 				var fieldSym = body.aux(uRow);
-				if (blocks[i] != block || storeRows.exists(fieldSym)) {
+				if (uses.block(use) != block || storeRows.exists(fieldSym)) {
 					storeDup.set(fieldSym, true);
 				} else {
 					storeRows.set(fieldSym, uRow);
 				}
 			}
+			use = uses.next(use);
 		}
 
 		for (fieldSym => initRow in storeRows) {
@@ -580,52 +604,49 @@ class IrOwnedRecordSummary {
 			// Determine exact vs SharedRef/Dyn box.
 			var boxRow = -1;
 			var recRaw = initValRaw;
-			var valDef = defRow[initValRaw];
+			var valDef = uses.definingRow(initValRaw);
 			var isSharedRef = false;
 			if (valDef >= 0 && body.opcode(valDef) == IrOpcode.ToDyn && body.operandCount(valDef) == 1) {
 				var outType = body.valueType(initVal);
 				if (outType != IrType.SharedRef && outType != IrType.Dyn)
 					continue;
-				if (defBlock[initValRaw] != block)
+				if (uses.definingBlock(initValRaw) != block)
 					continue;
-				var boxRows = useRows[initValRaw];
-				var boxBlocks = useBlocks[initValRaw];
-				var boxOps = useOpIndex[initValRaw];
-				if (boxRows == null || boxBlocks == null || boxOps == null || boxRows.length != 1
-					|| boxRows[0] != initRow || boxOps[0] != 1 || boxBlocks[0] != block)
+				var box = uses.first(initValRaw);
+				if (box < 0 || uses.next(box) >= 0 || uses.row(box) != initRow || uses.operand(box) != 1
+					|| uses.block(box) != block)
 					continue;
 				var inner = body.operand(valDef, 0);
 				if (!inner.exists())
 					continue;
 				boxRow = valDef;
 				recRaw = inner;
-				valDef = defRow[recRaw];
+				valDef = uses.definingRow(recRaw);
 				isSharedRef = true;
 			}
-			if (valDef < 0 || body.opcode(valDef) != IrOpcode.NewObject || defBlock[recRaw] != block)
+			if (valDef < 0 || body.opcode(valDef) != IrOpcode.NewObject || uses.definingBlock(recRaw) != block)
 				continue;
 			var recName = exactObjName(body.valueType(IrValueId.of(recRaw)));
 			if (recName == null || recName == ownerName)
 				continue;
 
-			var valRows = useRows[recRaw];
-			var valBlocks = useBlocks[recRaw];
-			var valOps = useOpIndex[recRaw];
-			if (valRows == null || valBlocks == null || valOps == null)
+			var recUse = uses.first(recRaw);
+			if (recUse < 0)
 				continue;
 			var okUses = true;
-			for (i in 0...valRows.length) {
-				if (valBlocks[i] != block) {
+			while (recUse >= 0) {
+				if (uses.block(recUse) != block) {
 					okUses = false;
 					break;
 				}
-				var uRow = valRows[i];
-				if (!isSharedRef && uRow == initRow && valOps[i] == 1)
+				var uRow = uses.row(recUse);
+				var k = uses.operand(recUse);
+				recUse = uses.next(recUse);
+				if (!isSharedRef && uRow == initRow && k == 1)
 					continue;
-				if (isSharedRef && uRow == boxRow && valOps[i] == 0)
+				if (isSharedRef && uRow == boxRow && k == 0)
 					continue;
 				var uOp = body.opcode(uRow);
-				var k = valOps[i];
 				if ((uOp == IrOpcode.FieldGet || uOp == IrOpcode.FieldSet) && k == 0) {
 					// Field access on fresh record allocation.
 				} else if (isReceiverCheck(body, uRow)) {
@@ -645,9 +666,8 @@ class IrOwnedRecordSummary {
 		return result;
 	}
 
-	static function checkCastTargetUses(body:IrBody, block:Int, castOut:IrValueId,
-			useRows:Array<Null<Array<Int>>>, useBlocks:Array<Null<Array<Int>>>,
-			useOpIndex:Array<Null<Array<Int>>>, castRawSet:Map<Int, Bool>):{
+	static function checkCastTargetUses(body:IrBody, block:Int, castOut:IrValueId, uses:IrOwnedRecordUses,
+			castRawSet:Map<Int, Bool>):{
 				accesses:Int,
 				recordName:Null<String>
 			} {
@@ -658,18 +678,14 @@ class IrOwnedRecordSummary {
 			return {accesses: -1, recordName: null};
 		var castRaw:Int = castOut;
 		castRawSet.set(castRaw, true);
-		var cRows = useRows[castRaw];
-		var cBlocks = useBlocks[castRaw];
-		var cOps = useOpIndex[castRaw];
-		if (cRows == null || cBlocks == null || cOps == null)
-			return {accesses: 0, recordName: recName};
-		var accesses = 0;
-		for (j in 0...cRows.length) {
-			if (cBlocks[j] != block)
+		var accesses = 0, use = uses.first(castRaw);
+		while (use >= 0) {
+			if (uses.block(use) != block)
 				return {accesses: -1, recordName: null};
-			var cuRow = cRows[j];
+			var cuRow = uses.row(use);
 			var cuOp = body.opcode(cuRow);
-			var ck = cOps[j];
+			var ck = uses.operand(use);
+			use = uses.next(use);
 			if ((cuOp == IrOpcode.FieldGet || cuOp == IrOpcode.FieldSet) && ck == 0) {
 				accesses++;
 			} else if (isReceiverCheck(body, cuRow)) {} else if (isNullCompare(body, cuRow, castRaw)) {} else {
@@ -680,29 +696,24 @@ class IrOwnedRecordSummary {
 	}
 
 	static function checkFieldGetUses(body:IrBody, block:Int, getRow:Int, rRaw:Int, recvIsNew:Bool,
-			recvIsNullable:Bool, isSharedRef:Bool, useRows:Array<Null<Array<Int>>>,
-			useBlocks:Array<Null<Array<Int>>>, useOpIndex:Array<Null<Array<Int>>>):Null<String> {
-		var rows = useRows[rRaw];
-		if (rows == null || rows.length == 0)
+			recvIsNullable:Bool, isSharedRef:Bool, uses:IrOwnedRecordUses):Null<String> {
+		var use = uses.first(rRaw);
+		if (use < 0)
 			return recvIsNew ? null : INVALID_USE;
-		var blocks = useBlocks[rRaw];
-		var opIndices = useOpIndex[rRaw];
-		if (blocks == null || opIndices == null)
-			return INVALID_USE;
 		var sawFieldAccess = false;
 		var inferredCastRecord:Null<String> = null;
 		var checkRawSet = new Map<Int, Bool>();
 		var castRawSet = new Map<Int, Bool>();
 
-		for (i in 0...rows.length) {
-			if (blocks[i] != block)
+		while (use >= 0) {
+			if (uses.block(use) != block)
 				return INVALID_USE;
-			var uRow = rows[i];
+			var uRow = uses.row(use);
 			var uOp = body.opcode(uRow);
-			var k = opIndices[i];
+			var k = uses.operand(use);
+			use = uses.next(use);
 			if (isSharedRef && uOp == IrOpcode.SafeCast && k == 0) {
-				var res = checkCastTargetUses(body, block, body.output(uRow), useRows, useBlocks, useOpIndex,
-					castRawSet);
+				var res = checkCastTargetUses(body, block, body.output(uRow), uses, castRawSet);
 				if (res.accesses < 0 || res.recordName == null)
 					return INVALID_USE;
 				if (inferredCastRecord == null)
@@ -717,18 +728,14 @@ class IrOwnedRecordSummary {
 					return INVALID_USE;
 				var chkRaw:Int = chkOut;
 				checkRawSet.set(chkRaw, true);
-				var kRows = useRows[chkRaw];
-				var kBlocks = useBlocks[chkRaw];
-				var kOps = useOpIndex[chkRaw];
-				if (kRows == null || kBlocks == null || kOps == null)
-					continue;
-				for (m in 0...kRows.length) {
-					if (kBlocks[m] != block)
+				var checked = uses.first(chkRaw);
+				while (checked >= 0) {
+					if (uses.block(checked) != block)
 						return INVALID_USE;
-					var kuRow = kRows[m];
-					if (body.opcode(kuRow) == IrOpcode.SafeCast && kOps[m] == 0) {
-						var res = checkCastTargetUses(body, block, body.output(kuRow), useRows, useBlocks,
-							useOpIndex, castRawSet);
+					var kuRow = uses.row(checked), kuOperand = uses.operand(checked);
+					checked = uses.next(checked);
+					if (body.opcode(kuRow) == IrOpcode.SafeCast && kuOperand == 0) {
+						var res = checkCastTargetUses(body, block, body.output(kuRow), uses, castRawSet);
 						if (res.accesses < 0 || res.recordName == null)
 							return INVALID_USE;
 						if (inferredCastRecord == null)
@@ -825,4 +832,77 @@ class IrOwnedRecordSummary {
 		var def = body.definingRow(value);
 		return def >= 0 && body.opcode(def) == IrOpcode.ConstNull;
 	}
+}
+
+/**
+ * The definitions and uses of one body's values, as `IrOwnedRecordSummary.summarizeFunction` reads them, in flat tables that one
+ * worker's summaries share: a summary is made of every function of a program.
+ */
+class IrOwnedRecordUses {
+	static inline final STRIDE = 4;
+	static inline final NEXT = 0;
+	static inline final ROW = 1;
+	static inline final BLOCK = 2;
+	static inline final OPERAND = 3;
+
+	/** By value: the row and block that define it, or -1, and the first and last of its entries in `entries`, or -1. */
+	final rows:Array<Int> = [];
+
+	final blocks:Array<Int> = [];
+	final heads:Array<Int> = [];
+	final tails:Array<Int> = [];
+
+	/** `STRIDE` integers per use; a use is named by where it starts. */
+	final entries:Array<Int> = [];
+
+	public function new() {}
+
+	public function start(values:Int):Void {
+		IrPassScratch.filledInts(rows, values, -1);
+		IrPassScratch.filledInts(blocks, values, -1);
+		IrPassScratch.filledInts(heads, values, -1);
+		IrPassScratch.filledInts(tails, values, -1);
+		entries.resize(0);
+	}
+
+	public inline function define(value:Int, row:Int, block:Int):Void {
+		rows[value] = row;
+		blocks[value] = block;
+	}
+
+	public inline function definingRow(value:Int):Int
+		return rows[value];
+
+	public inline function definingBlock(value:Int):Int
+		return blocks[value];
+
+	/** Adds a use of `value`, after those it has. */
+	public function add(value:Int, row:Int, block:Int, operand:Int):Void {
+		var use = entries.length;
+		entries.push(-1);
+		entries.push(row);
+		entries.push(block);
+		entries.push(operand);
+		if (heads[value] < 0)
+			heads[value] = use;
+		else
+			entries[tails[value] + NEXT] = use;
+		tails[value] = use;
+	}
+
+	/** The first use of `value`, in the order the rows were walked, or -1. */
+	public inline function first(value:Int):Int
+		return heads[value];
+
+	public inline function next(use:Int):Int
+		return entries[use + NEXT];
+
+	public inline function row(use:Int):Int
+		return entries[use + ROW];
+
+	public inline function block(use:Int):Int
+		return entries[use + BLOCK];
+
+	public inline function operand(use:Int):Int
+		return entries[use + OPERAND];
 }

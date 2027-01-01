@@ -514,40 +514,81 @@ class HlWriter {
 	}
 
 	/**
+	 * Writes anchored opcode source spans into `this` and, when any function has inline frames or inline variables, writes
+	 * section 5:2 into `framesWriter` in the same pass — validating span groups and laying out each function body once.
+	 * Returns whether `framesWriter` received any inline frames.
+	 */
+	public function writeAnchoredSpanGroupsAndInlineFrames(groups:Array<HlOpcodeSourceSpanGroup>,
+			framesWriter:HlWriter):Bool {
+		var ordered = orderedSpanGroups(groups);
+		var s = scratch(), frameSet = s.inlineFrames;
+		frameSet.reset();
+		writeUnsignedIndex(ordered.length);
+		for (group in ordered) {
+			var positions = startSpanGroup(group);
+			var hasInlined = group.inlineVariables != null && group.inlineVariables.length > 0;
+			var previousInlined = -1;
+			for (index in 0...group.locations.length) {
+				if (positions[index + 1] == positions[index])
+					continue;
+				var location = group.locations[index];
+				if (!hasInlined && location.toInt() != previousInlined) {
+					previousInlined = location.toInt();
+					if (location.isInlined())
+						hasInlined = true;
+				}
+				writeUnsignedIndex(positions[index]);
+				writeUnsignedIndex(anchorFiles[location.anchor]);
+				writeSpanPlace(location, 0, 0);
+				writeUnsignedIndex(location.flags << 1 | (location.generatedText ? 1 : 0));
+			}
+			if (hasInlined)
+				frameSet.collect(group.index, group.locations, group.inlineVariables ?? NO_INLINE_VARS, positions);
+		}
+		if (frameSet.groupCount() == 0)
+			return false;
+		framesWriter.anchorFiles = anchorFiles;
+		framesWriter.writeAnchoredInlineFrameSet(frameSet, s);
+		return true;
+	}
+
+	@:processWide("immutable empty inline variable list sentinel, never mutated")
+	static final NO_INLINE_VARS:std.collections.ReadonlyArray<Int> = [];
+
+	/**
 	 * The inline frames of `groups` as a dense module holds them (section 5:1); empty bytes when no function has any. The
 	 * functions and their opcodes are numbered as their source spans number them.
 	 */
 	public static function encodeInlineFrames(groups:Array<HlOpcodeSourceSpanGroup>, sources:SourceAnchors):HaxeBytes {
 		var writer = new HlWriter();
 		writer.sources = sources;
-		var frames = writer.inlineFramesOf(groups);
-		if (frames.length == 0)
+		var s = writer.scratch(), frameSet = s.inlineFrames;
+		writer.collectInlineFrames(groups, frameSet);
+		if (frameSet.groupCount() == 0)
 			return HaxeBytes.alloc(0);
-		var names = inlineNames(frames), files:Array<String> = [], fileIndices:Map<String, Int> = [];
-		for (group in frames)
-			for (frame in group.frames)
-				if (frame.call.located) {
-					var file = sources.path(frame.call.anchor);
-					if (!fileIndices.exists(file)) {
-						if (file == "")
-							throw new InternalError("Invalid HLB inline call site");
-						fileIndices.set(file, files.length);
-						files.push(file);
-					}
+		writer.collectInlineNames(frameSet, s);
+		var files:Array<String> = [], fileIndices:Map<String, Int> = [];
+		var frames = frameSet.frames, at = 0;
+		while (at < frames.length) {
+			var call = HlDebugLocation.fromInt(frames[at + 2]);
+			if (call.located) {
+				var file = sources.path(call.anchor);
+				if (!fileIndices.exists(file)) {
+					if (file == "")
+						throw new InternalError("Invalid HLB inline call site");
+					fileIndices.set(file, files.length);
+					files.push(file);
 				}
-		writer.writeInlineNames(names.list);
+			}
+			at += HlInlineFrames.FRAME_STRIDE;
+		}
+		writer.writeInlineNames(s.inlineNameList);
 		writer.writeUnsignedIndex(files.length);
 		for (file in files)
 			writer.writeSizedString(file);
-		writer.writeUnsignedIndex(frames.length);
-		for (group in frames)
-			writer.writeInlineGroup(group, names.indices, call -> {
-				var anchor = call.anchor;
-				writer.writeUnsignedIndex(1);
-				writer.writeUnsignedIndex(cast fileIndices.get(sources.path(anchor)));
-				writer.writeSpanPlace(call, sources.offset(anchor), sources.line(anchor));
-				writer.output.writeInt32(call.generatedText ? 0 : sources.hash(anchor));
-			});
+		writer.writeUnsignedIndex(frameSet.groupCount());
+		for (group in 0...frameSet.groupCount())
+			writer.writeDenseInlineGroup(frameSet, group, s.inlineNameIndices, fileIndices, sources);
 		return writer.bytes();
 	}
 
@@ -557,65 +598,76 @@ class HlWriter {
 	 * Returns whether any function has one: when none has, nothing is written.
 	 */
 	public function writeAnchoredInlineFrames(groups:Array<HlOpcodeSourceSpanGroup>):Bool {
-		var frames = inlineFramesOf(groups);
-		if (frames.length == 0)
+		var s = scratch(), frameSet = s.inlineFrames;
+		collectInlineFrames(groups, frameSet);
+		if (frameSet.groupCount() == 0)
 			return false;
-		var names = inlineNames(frames);
-		writeInlineNames(names.list);
-		writeUnsignedIndex(frames.length);
-		for (group in frames)
-			writeInlineGroup(group, names.indices, call -> {
-				writeUnsignedIndex(call.generatedText ? 3 : 1);
-				writeUnsignedIndex(anchorFiles[call.anchor]);
-				writeSpanPlace(call, 0, 0);
-			});
+		writeAnchoredInlineFrameSet(frameSet, s);
 		return true;
 	}
 
-	/** The inline frames of the functions of `groups` that have any, by rising function index. */
-	function inlineFramesOf(groups:Array<HlOpcodeSourceSpanGroup>):Array<HlInlineFrames> {
-		var result:Array<HlInlineFrames> = [];
+	function writeAnchoredInlineFrameSet(frameSet:HlInlineFrames, s:HlFunctionScratch):Void {
+		collectInlineNames(frameSet, s);
+		writeInlineNames(s.inlineNameList);
+		writeUnsignedIndex(frameSet.groupCount());
+		for (group in 0...frameSet.groupCount())
+			writeAnchoredInlineGroup(frameSet, group, s.inlineNameIndices);
+	}
+
+	/** Collects the inline frames of the functions of `groups` that have any, by rising function index, into `frameSet`. */
+	function collectInlineFrames(groups:Array<HlOpcodeSourceSpanGroup>, frameSet:HlInlineFrames):Void {
+		frameSet.reset();
 		for (group in orderedSpanGroups(groups)) {
 			var variables = group.inlineVariables,
 				inlined = variables != null && variables.length > 0,
 				previous = -1;
-			for (location in group.locations)
-				if (location.toInt() != previous) {
-					previous = location.toInt();
-					if (location.isInlined()) {
-						inlined = true;
-						break;
+			if (!inlined)
+				for (location in group.locations)
+					if (location.toInt() != previous) {
+						previous = location.toInt();
+						if (location.isInlined()) {
+							inlined = true;
+							break;
+						}
 					}
-				}
 			if (!inlined)
 				continue;
 			var positions = scratch().positions;
 			layoutBodyInto(group.body, positions, scratch().labelIndices, scratch().loopHeads);
-			var frames = HlInlineFrames.of(group.index, group.locations, variables ?? [], positions);
-			if (frames != null)
-				result.push(frames);
+			frameSet.collect(group.index, group.locations, variables ?? NO_INLINE_VARS, positions);
 		}
-		return result;
 	}
 
-	/** The names `groups` name, and each one's index, by `IrSymbol` id, in order of first use. */
-	static function inlineNames(groups:Array<HlInlineFrames>):{list:Array<String>, indices:Map<Int, Int>} {
-		var list:Array<String> = [], indices:Map<Int, Int> = [];
-		function add(symbol:Int):Void
-			if (!indices.exists(symbol)) {
-				indices.set(symbol, list.length);
-				list.push(compiler.ir.IrSymbol.at(symbol).name);
+	/** Populates `s.inlineNameList` and `s.inlineNameIndices` with every `IrSymbol` named by `frameSet`, in order of first use. */
+	function collectInlineNames(frameSet:HlInlineFrames, s:HlFunctionScratch):Void {
+		var list = s.inlineNameList, indices = s.inlineNameIndices;
+		list.truncate(0);
+		indices.clear();
+		var frames = frameSet.frames, variables = frameSet.variables;
+		for (group in 0...frameSet.groupCount()) {
+			var fStart = frameSet.groupFrameStarts[group],
+				fEnd = fStart + frameSet.groupFrameCounts[group] * HlInlineFrames.FRAME_STRIDE;
+			var at = fStart;
+			while (at < fEnd) {
+				var symbol = frames[at + 1];
+				if (!indices.exists(symbol)) {
+					indices.set(symbol, list.length);
+					list.push(compiler.ir.IrSymbol.at(symbol).name);
+				}
+				at += HlInlineFrames.FRAME_STRIDE;
 			}
-		for (group in groups) {
-			for (frame in group.frames)
-				add(frame.name);
-			var at = 1;
-			while (at < group.variables.length) {
-				add(group.variables[at]);
+			var vStart = frameSet.groupVarStarts[group],
+				vEnd = vStart + frameSet.groupVarCounts[group] * HlInlineFrames.VARIABLE_STRIDE;
+			at = vStart + 1;
+			while (at < vEnd) {
+				var symbol = variables[at];
+				if (!indices.exists(symbol)) {
+					indices.set(symbol, list.length);
+					list.push(compiler.ir.IrSymbol.at(symbol).name);
+				}
 				at += HlInlineFrames.VARIABLE_STRIDE;
 			}
 		}
-		return {list: list, indices: indices};
 	}
 
 	function writeInlineNames(names:Array<String>):Void {
@@ -624,25 +676,72 @@ class HlWriter {
 			writeSizedString(name);
 	}
 
-	/** A function's frames, runs and variables; `writeCall` writes a located call's flags and place, an unlocated one is 0. */
-	function writeInlineGroup(group:HlInlineFrames, names:Map<Int, Int>, writeCall:(HlDebugLocation) -> Void):Void {
-		writeUnsignedIndex(group.index);
-		writeUnsignedIndex(group.frames.length);
-		for (frame in group.frames) {
-			writeUnsignedIndex(frame.parent);
-			writeUnsignedIndex(cast names.get(frame.name));
-			if (frame.call.located)
-				writeCall(frame.call);
-			else
+	function writeAnchoredInlineGroup(frameSet:HlInlineFrames, group:Int, names:Map<Int, Int>):Void {
+		writeUnsignedIndex(frameSet.groupIndices[group]);
+		var fCount = frameSet.groupFrameCounts[group],
+			fAt = frameSet.groupFrameStarts[group],
+			frames = frameSet.frames;
+		writeUnsignedIndex(fCount);
+		for (_ in 0...fCount) {
+			writeUnsignedIndex(frames[fAt]);
+			writeUnsignedIndex(cast names.get(frames[fAt + 1]));
+			var call = HlDebugLocation.fromInt(frames[fAt + 2]);
+			if (call.located) {
+				writeUnsignedIndex(call.generatedText ? 3 : 1);
+				writeUnsignedIndex(anchorFiles[call.anchor]);
+				writeSpanPlace(call, 0, 0);
+			} else
 				writeUnsignedIndex(0);
+			fAt += HlInlineFrames.FRAME_STRIDE;
 		}
-		writeUnsignedIndex(Math.trunc(group.ranges.length / HlInlineFrames.RANGE_STRIDE));
-		for (value in group.ranges)
-			writeUnsignedIndex(value);
-		writeUnsignedIndex(Math.trunc(group.variables.length / HlInlineFrames.VARIABLE_STRIDE));
-		for (index in 0...group.variables.length)
-			writeUnsignedIndex(index % HlInlineFrames.VARIABLE_STRIDE == 1
-				? cast names.get(group.variables[index]) : group.variables[index]);
+		writeInlineRangesAndVars(frameSet, group, names);
+	}
+
+	function writeDenseInlineGroup(frameSet:HlInlineFrames, group:Int, names:Map<Int, Int>,
+			fileIndices:Map<String, Int>, sources:SourceAnchors):Void {
+		writeUnsignedIndex(frameSet.groupIndices[group]);
+		var fCount = frameSet.groupFrameCounts[group],
+			fAt = frameSet.groupFrameStarts[group],
+			frames = frameSet.frames;
+		writeUnsignedIndex(fCount);
+		for (_ in 0...fCount) {
+			writeUnsignedIndex(frames[fAt]);
+			writeUnsignedIndex(cast names.get(frames[fAt + 1]));
+			var call = HlDebugLocation.fromInt(frames[fAt + 2]);
+			if (call.located) {
+				var anchor = call.anchor;
+				writeUnsignedIndex(1);
+				writeUnsignedIndex(cast fileIndices.get(sources.path(anchor)));
+				writeSpanPlace(call, sources.offset(anchor), sources.line(anchor));
+				output.writeInt32(call.generatedText ? 0 : sources.hash(anchor));
+			} else
+				writeUnsignedIndex(0);
+			fAt += HlInlineFrames.FRAME_STRIDE;
+		}
+		writeInlineRangesAndVars(frameSet, group, names);
+	}
+
+	function writeInlineRangesAndVars(frameSet:HlInlineFrames, group:Int, names:Map<Int, Int>):Void {
+		var rCount = frameSet.groupRangeCounts[group],
+			rStart = frameSet.groupRangeStarts[group],
+			rEnd = rStart + rCount * HlInlineFrames.RANGE_STRIDE,
+			ranges = frameSet.ranges;
+		writeUnsignedIndex(rCount);
+		var at = rStart;
+		while (at < rEnd) {
+			writeUnsignedIndex(ranges[at++]);
+		}
+		var vCount = frameSet.groupVarCounts[group],
+			vAt = frameSet.groupVarStarts[group],
+			variables = frameSet.variables;
+		writeUnsignedIndex(vCount);
+		for (_ in 0...vCount) {
+			writeUnsignedIndex(variables[vAt]);
+			writeUnsignedIndex(cast names.get(variables[vAt + 1]));
+			writeUnsignedIndex(variables[vAt + 2]);
+			writeUnsignedIndex(variables[vAt + 3]);
+			vAt += HlInlineFrames.VARIABLE_STRIDE;
+		}
 	}
 
 	/** Writes a group's function and opcode count; returns the position of each of its instructions. */
@@ -1539,6 +1638,9 @@ private class HlFunctionScratch {
 	public final labelIndices:Array<Int> = [];
 	public final loopHeads:Array<Bool> = [];
 	public final located:Array<HlDebugLocation> = [];
+	public final inlineFrames = new HlInlineFrames();
+	public final inlineNameList:Array<String> = [];
+	public final inlineNameIndices:Map<Int, Int> = [];
 
 	public function new() {}
 

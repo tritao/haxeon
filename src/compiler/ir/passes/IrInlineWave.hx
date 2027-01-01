@@ -307,7 +307,8 @@ class IrInlineWave {
 			budget.take();
 			if (IrInlinePolicy.isStraightLine(callee)) {
 				var before = body.previousRow(call);
-				scratch.callExpansion.splice(body, index, call, callee, inliner.needsReceiverCheck(body, call));
+				scratch.callExpansion.splice(body, index, call, callee, inliner.needsReceiverCheck(body, call),
+					inliner.profile.inlineRecords);
 				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
 				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
 				if (budget.spent())
@@ -315,7 +316,7 @@ class IrInlineWave {
 				continue;
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				inliner.needsReceiverCheck(body, call));
+				inliner.needsReceiverCheck(body, call), inliner.profile.inlineRecords);
 			budget.onExpand();
 			expanded = true;
 			index++;
@@ -627,7 +628,7 @@ class IrInlineWave {
 			if (IrInlinePolicy.isStraightLine(callee)) {
 				var before = body.previousRow(call);
 				scratch.callExpansion.splice(body, index, call, callee,
-					IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable));
+					IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable), inliner.profile.inlineRecords);
 				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
 				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
 				if (budget.spent())
@@ -635,7 +636,7 @@ class IrInlineWave {
 				continue;
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable));
+				IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable), inliner.profile.inlineRecords);
 			budget.onExpand();
 			expanded = true;
 			index++;

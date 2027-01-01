@@ -10,6 +10,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
+import compiler.ir.pipeline.TargetProfile.InlineRecords;
 
 /**
  * Inlining one call of a body in place, by the rows of a straight-line callee (`splice`) or by a copy of a branching one
@@ -18,7 +19,8 @@ import compiler.ir.IrVerifier;
  *
  * The rows it copies take the callee's name and the call's position into their positions (`IrPosition.inlinedInto`), and the
  * callee's variables go into the caller's body as inline bindings, which is what a debugger shows as the callee's frame (ADR
- * 0026, decision 4). A callee that is a template of a pass's own making is no function of the program and records neither.
+ * 0026, decision 4), each only as the target's `InlineRecords` asks. A callee that is a template of a pass's own making is no
+ * function of the program and records neither (`Unrecorded`).
  */
 class IrBodyCallExpansion {
 	/** The tables of one expansion: by callee value id its value here, by callee block id its block id here. */
@@ -32,6 +34,12 @@ class IrBodyCallExpansion {
 	final successorIds:Array<Int> = [];
 	final returnedValues:Array<Int> = [];
 	final returnedBlocks:Array<Int> = [];
+
+	/** Single-entry cache for `copyRow`'s `inlinedInto` within one expansion, plus cached `"inline-variable"` base position. */
+	var lastSourcePos = -1;
+
+	var lastMappedPos = -1;
+	var inlineVariableBasePos = -1;
 
 	public function new() {}
 
@@ -79,11 +87,12 @@ class IrBodyCallExpansion {
 	 * receiver check and upcasts, its instructions, and a `ConstVoid` for a void call; otherwise the call's output stands for
 	 * the value the callee returned (an alias, swept after the last call is inlined).
 	 */
-	public function splice(body:IrBody, block:Int, call:Int, callee:IrBody, checkReceiver:Bool):Void {
+	public function splice(body:IrBody, block:Int, call:Int, callee:IrBody, checkReceiver:Bool,
+			records:InlineRecords):Void {
 		var where = body.position(call),
 			output = body.output(call),
 			rows = madeRows,
-			from = IrSymbol.of(callee.name).id;
+			from = records == Unrecorded ? -1 : IrSymbol.of(callee.name).id;
 		rows.truncate(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (checkReceiver) {
@@ -98,11 +107,13 @@ class IrBodyCallExpansion {
 			row = callee.nextRow(row);
 		}
 		row = callee.firstRow(0);
+		lastSourcePos = -1;
 		while (row >= 0 && row != terminator) {
 			rows.push(copyRow(body, callee, row, values, null, from, where));
 			row = callee.nextRow(row);
 		}
-		bindCalleeVariables(body, callee, values, from, where);
+		if (records == FramesAndVariables)
+			bindCalleeVariables(body, callee, values, from, where);
 		if (terminator < 0 || callee.opcode(terminator) != IrOpcode.Return)
 			throw new InternalError("A straight-line callee must return");
 		var returned = calleeValue(values, callee.operand(terminator, 0));
@@ -124,13 +135,13 @@ class IrBodyCallExpansion {
 	 * Gives the next free block id.
 	 */
 	public function expand(body:IrBody, head:Int, call:Int, callee:IrBody, nextBlock:Int, checkReceiver:Bool,
-			record:Bool = true):Int {
+			records:InlineRecords):Int {
 		var voidType = body.typeId(Void);
 		var where = body.position(call),
 			output = body.output(call),
 			headId = body.blockId(head),
 			rows = madeRows,
-			from = record ? IrSymbol.of(callee.name).id : -1;
+			from = records == Unrecorded ? -1 : IrSymbol.of(callee.name).id;
 		rows.truncate(0);
 		var values = IrPassScratch.filledInts(calleeValues, callee.valueLimit(), -1);
 		if (checkReceiver) {
@@ -191,6 +202,7 @@ class IrBodyCallExpansion {
 		body.addBlock(after, continuation);
 		returnedValues.truncate(0);
 		returnedBlocks.truncate(0);
+		lastSourcePos = -1;
 		for (block in 0...count) {
 			var into = head + 1 + block;
 			if (callee.terminatorRow(block) < 0 && callee.firstRow(block) >= 0)
@@ -203,13 +215,13 @@ class IrBodyCallExpansion {
 					body.beginRow();
 					var at = callee.position(row);
 					body.linkBefore(into, -1, body.endRow(IrOpcode.Jump, IrValueId.of(-1), continuation,
-						from < 0 ? at : at.inlinedInto(from, where)));
+						from < 0 ? at : mapInlinedPosition(at, from, where)));
 				} else
 					body.linkBefore(into, -1, copyRow(body, callee, row, values, blocks, from, where));
 				row = callee.nextRow(row);
 			}
 		}
-		if (from >= 0)
+		if (records == FramesAndVariables)
 			bindCalleeVariables(body, callee, values, from, where);
 		// The continuation defines the call's output, if it has one, then runs whatever followed the call.
 		var tail = body.nextRow(call);
@@ -238,12 +250,22 @@ class IrBodyCallExpansion {
 		return nextBlock;
 	}
 
+	inline function mapInlinedPosition(at:IrPosition, from:Int, where:IrPosition):IrPosition {
+		var raw = at.toInt();
+		if (raw == lastSourcePos)
+			return IrPosition.ofInt(lastMappedPos);
+		var mapped = at.inlinedInto(from, where);
+		lastSourcePos = raw;
+		lastMappedPos = mapped.toInt();
+		return mapped;
+	}
+
 	/** A copy of the callee's row, unlinked, inlined from the function `from` at `where` (`from` -1: recorded nowhere). */
-	static inline function copyRow(body:IrBody, callee:IrBody, row:Int, values:Array<Int>, blocks:Null<Array<Int>>,
+	inline function copyRow(body:IrBody, callee:IrBody, row:Int, values:Array<Int>, blocks:Null<Array<Int>>,
 			from:Int, where:IrPosition):Int {
 		var copy = body.copyRow(callee, row, values, blocks);
 		if (from >= 0)
-			body.setRowPosition(copy, body.position(copy).inlinedInto(from, where));
+			body.setRowPosition(copy, mapInlinedPosition(body.position(copy), from, where));
 		return copy;
 	}
 
@@ -251,10 +273,22 @@ class IrBodyCallExpansion {
 	 * Binds, in the caller, the callee's variables whose values it now has: its own as variables of the frame of the function
 	 * `from` called at `where`, and those of functions already inlined into it as that much deeper.
 	 */
-	static function bindCalleeVariables(body:IrBody, callee:IrBody, values:Array<Int>, from:Int,
+	function bindCalleeVariables(body:IrBody, callee:IrBody, values:Array<Int>, from:Int,
 			where:IrPosition):Void {
+		var count = callee.bindingCount();
+		if (count == 0)
+			return;
+		var toAdd = 0;
+		for (index in 0...count) {
+			var value:Int = callee.bindingValue(index);
+			if (value < values.length && values[value] >= 0 && callee.bindingName(index) != "_")
+				toAdd++;
+		}
+		if (toAdd == 0)
+			return;
+		body.reserveBindings(toAdd);
 		var own:Null<IrPosition> = null;
-		for (index in 0...callee.bindingCount()) {
+		for (index in 0...count) {
 			var value:Int = callee.bindingValue(index);
 			if (value >= values.length || values[value] < 0 || callee.bindingName(index) == "_")
 				continue;
@@ -262,8 +296,11 @@ class IrBodyCallExpansion {
 			if (callee.isInlineBinding(index))
 				marker = callee.inlineBindingMarker(index).inlinedInto(from, where);
 			else {
-				if (own == null)
-					own = IrPosition.generated("inline-variable").inlinedFrom(from, where);
+				if (own == null) {
+					if (inlineVariableBasePos < 0)
+						inlineVariableBasePos = IrPosition.generated("inline-variable").toInt();
+					own = IrPosition.ofInt(inlineVariableBasePos).inlinedFrom(from, where);
+				}
 				marker = own;
 			}
 			body.addInlineBinding(callee.bindingIdentity(index), callee.bindingName(index), marker,

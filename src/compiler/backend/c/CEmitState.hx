@@ -104,6 +104,9 @@ typedef CImageRecord = {
 
 	/** The inline frames' table `image.c` holds, or null for none. */
 	final inlineTable:Null<Bytes>;
+
+	/** The per-slot inline sites `inlineTable` was encoded from, to skip re-encoding when unchanged. */
+	final inlineSites:Map<Int, Array<CInlineSite>>;
 }
 
 /** What one build leaves for the next to compare its own tables with and take again (`CModule.emit`). */

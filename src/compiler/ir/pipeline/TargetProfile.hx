@@ -11,6 +11,21 @@ enum TargetKind {
 }
 
 /**
+ * What the inliner records of the calls it inlines (ADR 0026, decision 4): nothing where nothing reads it, as it costs an
+ * interned position per inlined row and call chain, and a binding per inlined variable.
+ */
+enum InlineRecords {
+	/** No reader: HashLink release builds write no inline frames, and the Wasm backends write none in any build. */
+	Unrecorded;
+
+	/** The inlined function and call site on each copied row's position: C, whose image's table the stack traces read. */
+	Frames;
+
+	/** `Frames`, and the inlined functions' variables, which the HashLink debugger shows in them. */
+	FramesAndVariables;
+}
+
+/**
  * What the IR passes need to know about the target, as one immutable value that is passed to them. A build holds one; there is
  * no ambient target state. IR generation reads none of it (ADR 0003 layer 4): what a target makes of generated IR is the target
  * lowering's (`IrTargetLowering`), the first of the passes.
@@ -57,6 +72,8 @@ class TargetProfile {
 	 */
 	public final cInlinesCalls:Bool;
 
+	public final inlineRecords:InlineRecords;
+
 	/** The function/native name that converts an `I32` to a String without boxing, or null if disabled. */
 	public final intToStringName:Null<String>;
 
@@ -69,7 +86,7 @@ class TargetProfile {
 	function new(kind:TargetKind, packedValueFields:Bool, headerlessValueClasses:Bool, dynamicObjectLiterals:Bool,
 			nativeArrayChecks:Bool, uniformReferenceStorage:Bool, nativeStringFastPaths:Bool,
 			nativeReflectionDispatch:Bool, intToStringName:Null<String>, int64ToStringName:Null<String>,
-			floatToStringName:Null<String>, cInlinesCalls = false) {
+			floatToStringName:Null<String>, inlineRecords:InlineRecords, cInlinesCalls = false) {
 		this.kind = kind;
 		this.packedValueFields = packedValueFields;
 		this.headerlessValueClasses = headerlessValueClasses;
@@ -81,17 +98,20 @@ class TargetProfile {
 		this.intToStringName = intToStringName;
 		this.int64ToStringName = int64ToStringName;
 		this.floatToStringName = floatToStringName;
+		this.inlineRecords = inlineRecords;
 		this.cInlinesCalls = cInlinesCalls;
 	}
 
 	public static final hashLink:TargetProfile = new TargetProfile(TargetKind.HashLink, true, true, true, true, true,
-		true, false, "__string_from_int", "__int64_to_string", "__string_from_f64");
+		true, false, "__string_from_int", "__int64_to_string", "__string_from_f64", FramesAndVariables);
+	/** HashLink in a build that writes no debug sections, which records nothing of what it inlines. */
+	public static final hashLinkRelease:TargetProfile = hashLink.withInlineRecords(Unrecorded);
 	/** HashLink's layout and runtime, as C (`--target=hlc`). */
-	public static final c:TargetProfile = hashLink.withCInlinedCalls(true);
+	public static final c:TargetProfile = hashLink.withCInlinedCalls(true).withInlineRecords(Frames);
 
 	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, false,
 		true, StdlibNames.WASM_STRINGS_INT_TO_STRING, StdlibNames.WASM_STRINGS_INT64_TO_STRING,
-		StdlibNames.FLOAT_TEXT_FORMAT);
+		StdlibNames.FLOAT_TEXT_FORMAT, Unrecorded);
 
 	/** The portable IR `Frontend.compile` builds for tests that run no backend: HashLink's layout, with the runtime-specific fast paths off. */
 	public static final portable:TargetProfile = hashLink.withNativeArrayChecks(false).withNativeStringFastPaths(false);
@@ -99,18 +119,23 @@ class TargetProfile {
 	public function withNativeArrayChecks(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals, enabled,
 			uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch, intToStringName,
-			int64ToStringName, floatToStringName, cInlinesCalls);
+			int64ToStringName, floatToStringName, inlineRecords, cInlinesCalls);
 
 	public function withCInlinedCalls(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals,
 			nativeArrayChecks, uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch,
-			intToStringName, int64ToStringName, floatToStringName, enabled);
+			intToStringName, int64ToStringName, floatToStringName, inlineRecords, enabled);
 
 	public function withNativeStringFastPaths(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals,
 			nativeArrayChecks, uniformReferenceStorage, enabled, nativeReflectionDispatch,
 			enabled ? intToStringName : null, enabled ? int64ToStringName : null,
-			enabled ? floatToStringName : null, cInlinesCalls);
+			enabled ? floatToStringName : null, inlineRecords, cInlinesCalls);
+
+	public function withInlineRecords(records:InlineRecords):TargetProfile
+		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals,
+			nativeArrayChecks, uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch,
+			intToStringName, int64ToStringName, floatToStringName, records, cInlinesCalls);
 
 	/** The function/native name that converts a scalar (`I32`, `I64`, `F64`) to a String without boxing, or null if disabled. */
 	public function scalarToStringName(type:IrType):Null<String>
@@ -131,6 +156,7 @@ class TargetProfile {
 			nativeStringFastPaths,
 			nativeReflectionDispatch,
 			cInlinesCalls
-		].map(flag -> flag ? "1" : "0").join("") + ":" + (intToStringName ?? "") + ":" + (int64ToStringName ?? "")
-			+ ":" + (floatToStringName ?? "");
+		].map(flag -> flag ? "1" : "0").join("") + ":" + ValueText.of(inlineRecords) + ":" + (intToStringName
+			?? "") + ":"
+			+ (int64ToStringName ?? "") + ":" + (floatToStringName ?? "");
 }

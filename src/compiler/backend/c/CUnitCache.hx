@@ -309,11 +309,24 @@ class CUnitCache {
 
 	/** Whether two functions' inline sites are the same. */
 	public static function sameSites(left:Null<Array<CInlineSite>>, right:Null<Array<CInlineSite>>):Bool {
-		var a = new BytesWriter(), b = new BytesWriter();
-		writeSites(a, left);
-		writeSites(b, right);
-		var first = a.toBytes(), second = b.toBytes();
-		return first.length == second.length && first.compare(second) == 0;
+		if (left == right)
+			return true;
+		if (left == null || right == null || left.length != right.length)
+			return false;
+		for (index in 0...left.length) {
+			var a = left[index], b = right[index];
+			if (a == b)
+				continue;
+			if (a.line != b.line || a.column != b.column || a.file != b.file
+				|| a.calls.length != b.calls.length)
+				return false;
+			for (callIndex in 0...a.calls.length) {
+				var ca = a.calls[callIndex], cb = b.calls[callIndex];
+				if (ca.line != cb.line || ca.name != cb.name || ca.file != cb.file)
+					return false;
+			}
+		}
+		return true;
 	}
 
 	/** Decodes a cached function unit's bytes. */

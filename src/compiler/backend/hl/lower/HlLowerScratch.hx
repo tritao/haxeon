@@ -66,6 +66,9 @@ class HlLowerScratch {
 
 	/** For each of `inlineVariables`, in `debugAssignments`' shape: 0, the opcode that sets it or -1, and -1. */
 	public final inlinePositions:Array<Int> = [];
+
+	/** Scratch list of sorted opcode positions in `HlFunctionLower.trackInlineVariables`. */
+	public final inlineTrackPositions:Array<Int> = [];
 	public final scopeEnds:Array<Int> = [];
 
 	/**

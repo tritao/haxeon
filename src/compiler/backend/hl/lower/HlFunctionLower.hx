@@ -506,7 +506,8 @@ class HlFunctionLower {
 	 * no debugger shows. Assignments stay in position order.
 	 */
 	static function trackInlineVariables(lower:HlLower, assignments:Null<Array<Int>>):Null<Array<Int>> {
-		var positions:Array<Int> = [], variables = lower.scratch.inlinePositions.length;
+		var positions = lower.scratch.inlineTrackPositions, variables = lower.scratch.inlinePositions.length;
+		positions.truncate(0);
 		var at = 1;
 		while (at < variables) {
 			var position = lower.scratch.inlinePositions[at];
@@ -519,7 +520,8 @@ class HlFunctionLower {
 		std.Comparison.sort(positions);
 		var name = HlSymbolLower.internString(lower, HlFunction.INLINE_ASSIGNMENT),
 			result:Array<Int> = [],
-			own:Array<Int> = assignments == null ? [] : assignments,
+			own:Null<Array<Int>> = assignments,
+			ownLen = own == null ? 0 : own.length,
 			next = 0,
 			last = -1;
 		for (position in positions) {
@@ -527,19 +529,23 @@ class HlFunctionLower {
 				continue;
 			last = position;
 			// arguments and captures come first, at negative positions
-			while (next < own.length && own[next + 1] < position) {
-				for (offset in 0...3)
-					result.push(own[next + offset]);
-				next += 3;
+			if (own != null) {
+				while (next < ownLen && own[next + 1] < position) {
+					result.push(own[next]);
+					result.push(own[next + 1]);
+					result.push(own[next + 2]);
+					next += 3;
+				}
+				if (next < ownLen && own[next + 1] == position)
+					continue;
 			}
-			if (next < own.length && own[next + 1] == position)
-				continue;
 			result.push(name);
 			result.push(position);
 			result.push(-1);
 		}
-		while (next < own.length)
-			result.push(own[next++]);
+		if (own != null)
+			while (next < ownLen)
+				result.push(own[next++]);
 		return result;
 	}
 

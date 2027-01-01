@@ -2194,6 +2194,16 @@ class IrBody extends AtomicIntSpan {
 	 * (`IrPosition.isInlined`). Such a binding describes the value to a debugger and no more: no pass may keep a value or
 	 * change a row for it, and it may be left naming a value that no row makes any more.
 	 */
+	/** Ensures room for `extra` more bindings so a batch of inline bindings grows the slab at most once. */
+	public function reserveBindings(extra:Int):Void {
+		if (extra <= 0)
+			return;
+		overwriting();
+		var required = bindingsLength + extra * BINDING_STRIDE;
+		if (required > capacity(BINDINGS))
+			grow(BINDINGS, required);
+	}
+
 	public function addInlineBinding(identity:String, name:String, marker:IrPosition, value:IrValueId):Void {
 		overwriting();
 		ownBindingNames();

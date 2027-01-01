@@ -2310,7 +2310,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (IrInlinePolicy.isStraightLine(callee)) {
 				var before = body.previousRow(call);
 				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
-				passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
+				passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call),
+					profile.inlineRecords);
 				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
 				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
 				if (budget.spent())
@@ -2318,7 +2319,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				continue;
 			}
 			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				needsReceiverCheck(body, call));
+				needsReceiverCheck(body, call), profile.inlineRecords);
 			budget.onExpand();
 			expanded = true;
 			// Continue with the first inlined block, which holds no call site of the caller's own.

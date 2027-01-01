@@ -13,6 +13,7 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.passes.objects.IrOwnedRecordSummary.IrOwnedRecordUses;
 import compiler.ir.passes.scalars.IrStoreNormalization;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
@@ -20,6 +21,8 @@ import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageQueries;
+import compiler.ir.reuse.IrStepKey;
+import compiler.ir.reuse.IrWalkMemo;
 
 /**
  * Whole-program owned-record field flattening for closed non-escaping record fields, implemented as a
@@ -44,6 +47,12 @@ import compiler.ir.reuse.IrStageQueries;
 class IrOwnedRecordFlattening extends IrFunctionPass {
 	public static inline final STAGE = "owned-record-flattening";
 
+	/** Whole-program owned-record flattening choice, cached across builds while tables and summaries hold. */
+	@:processWide("a step's declaration, only ever read")
+	public static final CHOICE =
+		new IrStepKey<IrOwnedRecordSummary, OwnedRecordPlan>("owned-record-flattening-choice",
+		IrOwnedRecordSummary.same);
+
 	static inline final MAX_FIELDS = 8;
 
 	/** Fact kind: 1 when any owned-record field is flattened, 0 otherwise. */
@@ -54,13 +63,16 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 	final stageMemos:Null<IrStageMemos>;
 	final onObjectsChanged:Null<(IrProgram) -> Void>;
 
-	var activeByOwner:Map<String, Map<Int, OwnedFieldCandidate>> = new Map();
-	var activeByOwnerField:Map<String, Bool> = new Map();
-	var activeByOwnerFieldName:Map<String, Map<String, OwnedFieldCandidate>> = new Map();
+	var activeByOwner:Map<String, Map<Int, OwnedFieldCandidate>> = OwnedRecordPlan.EMPTY.activeByOwner;
+	var activeByOwnerField:Map<String, Bool> = OwnedRecordPlan.EMPTY.activeByOwnerField;
+	var activeByOwnerFieldName:Map<String, Map<String, OwnedFieldCandidate>> =
+		OwnedRecordPlan.EMPTY.activeByOwnerFieldName;
 	var activeCount = 0;
 	var activeSignature = "";
+	var activePlan:OwnedRecordPlan = OwnedRecordPlan.EMPTY;
 	var projected:Null<IrProgram> = null;
 	var coldSummaries:Null<Map<Int, IrOwnedRecordSummary>> = null;
+	var stageRun:Null<IrStageRun> = null;
 
 	public function new(program:IrProgram, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>,
 			?onObjectsChanged:(IrProgram) -> Void) {
@@ -85,11 +97,24 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 		return made;
 	}
 
+	/** `transform` rewrites field accesses alone, so a function without one is handed on as it is. */
+	override public function rewrites():Null<Array<IrOpcode>>
+		return [IrOpcode.FieldGet, IrOpcode.FieldSet];
+
 	override public function hasSummary():Bool
-		return false;
+		return true;
+
+	override public function skipsEmptySummary():Bool
+		return true;
 
 	override public function summarize(fn:IrFunction):Int
-		return 0;
+		return IrOwnedRecordSummary.hasCandidateFieldAccess(fn) ? 1 : 0;
+
+	override public function parallelSummarize():Bool
+		return true;
+
+	override public function parallelMemoizedSummarize():Bool
+		return true;
 
 	override public function usesParallelIndex():Bool
 		return false;
@@ -112,20 +137,50 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
 			run:IrStageRun):Void {
+		stageRun = run;
 		prepare(functions, summaries, names);
+		stageRun = null;
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:IrFunctionIndex):Void {
-		activeByOwner = new Map();
-		activeByOwnerField = new Map();
-		activeByOwnerFieldName = new Map();
-		activeCount = 0;
-		activeSignature = "";
+		var known = stageMemos, usesLayouts = IrObjectReflection.usedByProgram(program);
+		var plan:OwnedRecordPlan;
+		if (known == null) {
+			plan = computePlan(functions, usesLayouts, null);
+		} else {
+			var memo = CHOICE.of(known),
+				store = IrOwnedRecordSummary.SUMMARIES.of(known),
+				uses = new IrOwnedRecordUses(),
+				given = [usesLayouts ? "1" : "0"],
+				kept = memo.kept(known.database, program, functions, given, [],
+					fn -> store.made(fn, fn -> IrOwnedRecordSummary.summarizeFunction(fn, uses)), stageRun);
+			if (kept != null) {
+				plan = kept;
+				if (known.checks) {
+					var fresh = computePlan(functions, usesLayouts, null);
+					if (fresh.activeSignature != kept.activeSignature)
+						throw new InternalError('--check-reuse: owned-record-flattening reused a choice that differs from computing now');
+				}
+			} else {
+				memo.begin(known.database);
+				plan = computePlan(functions, usesLayouts, memo);
+				memo.end(known.database, plan);
+			}
+		}
+		activePlan = plan;
+		activeByOwner = plan.activeByOwner;
+		activeByOwnerField = plan.activeByOwnerField;
+		activeByOwnerFieldName = plan.activeByOwnerFieldName;
+		activeCount = plan.activeCount;
+		activeSignature = plan.activeSignature;
+	}
 
+	function computePlan(functions:Array<IrFunction>, usesLayouts:Bool,
+			memo:Null<IrWalkMemo<IrOwnedRecordSummary, OwnedRecordPlan>>):OwnedRecordPlan {
 		var objects = program.objects;
 		if (objects.length == 0 || functions.length == 0)
-			return;
+			return OwnedRecordPlan.EMPTY;
 
 		var objectsByName = new Map<String, IrObject>();
 		var hasSubclass = new Map<String, Bool>();
@@ -202,11 +257,10 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 		}
 
 		if (candidates.length == 0 && sharedPending.length == 0)
-			return;
+			return OwnedRecordPlan.EMPTY;
 
 		// Step 2: obtain memoized per-function summaries (decoding only uncached functions).
-		var fnSummaries = collectSummaries(functions);
-		var usesLayouts = IrObjectReflection.usedByProgram(program);
+		var fnSummaries = collectSummaries(functions, memo);
 		var programUsesStructureOps = false;
 		for (summary in fnSummaries) {
 			if (summary.hasStructureOps) {
@@ -289,7 +343,7 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 		}
 
 		if (candidates.length == 0)
-			return;
+			return OwnedRecordPlan.EMPTY;
 
 		// Step 4: global soundness resolution in O(summaries touching candidates).
 		var blockStructOwnerDyn = usesLayouts || programUsesStructureOps;
@@ -339,8 +393,8 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 					var ownerMap = byOwner.get(ownerName);
 					if (ownerMap == null)
 						continue;
-					var key = ownerName + "." + summary.validInitFields[i];
-					var cand = byOwnerField.get(key);
+					var fieldSym = SymbolTable.known(summary.validInitFields[i]);
+					var cand = fieldSym.isNone() ? null : ownerMap.get(fieldSym.toInt());
 					if (cand == null || !cand.valid)
 						continue;
 					if (summary.validInitRecords[i] == cand.record.name
@@ -375,61 +429,80 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 			}
 		}
 
+		var nextActiveByOwner = new Map<String, Map<Int, OwnedFieldCandidate>>();
+		var nextActiveByOwnerField = new Map<String, Bool>();
+		var nextActiveByOwnerFieldName = new Map<String, Map<String, OwnedFieldCandidate>>();
+		var nextActiveCount = 0;
 		var sigParts:Array<String> = [];
 		for (cand in candidates) {
 			if (!cand.valid || !cand.sawInit)
 				continue;
-			activeCount++;
+			nextActiveCount++;
 			var key = cand.owner + "." + cand.fieldName;
-			activeByOwnerField.set(key, true);
-			var symMap = activeByOwner.get(cand.owner);
+			nextActiveByOwnerField.set(key, true);
+			var symMap = nextActiveByOwner.get(cand.owner);
 			if (symMap == null) {
 				symMap = new Map<Int, OwnedFieldCandidate>();
-				activeByOwner.set(cand.owner, symMap);
+				nextActiveByOwner.set(cand.owner, symMap);
 			}
 			symMap.set(cand.fieldSym.toInt(), cand);
-			var nameMap = activeByOwnerFieldName.get(cand.owner);
+			var nameMap = nextActiveByOwnerFieldName.get(cand.owner);
 			if (nameMap == null) {
 				nameMap = new Map<String, OwnedFieldCandidate>();
-				activeByOwnerFieldName.set(cand.owner, nameMap);
+				nextActiveByOwnerFieldName.set(cand.owner, nameMap);
 			}
 			nameMap.set(cand.fieldName, cand);
 			sigParts.push(key + "->" + cand.record.name + (cand.isSharedRef ? ":s" : ""));
 		}
 
-		if (activeCount == 0)
-			return;
+		if (nextActiveCount == 0)
+			return OwnedRecordPlan.EMPTY;
 
 		std.Comparison.sort(sigParts);
-		activeSignature = sigParts.join(";");
+		return new OwnedRecordPlan(nextActiveByOwner, nextActiveByOwnerField, nextActiveByOwnerFieldName,
+			nextActiveCount, sigParts.join(";"));
 	}
 
-	function collectSummaries(functions:Array<IrFunction>):Array<IrOwnedRecordSummary> {
+	function collectSummaries(functions:Array<IrFunction>,
+			memo:Null<IrWalkMemo<IrOwnedRecordSummary, OwnedRecordPlan>>):Array<IrOwnedRecordSummary> {
 		var memos = stageMemos;
 		var result:Array<IrOwnedRecordSummary> = [];
 		result.resize(functions.length, IrOwnedRecordSummary.EMPTY);
 		if (memos != null) {
 			var store = IrOwnedRecordSummary.SUMMARIES.of(memos);
 			var missing:Array<IrFunction> = [];
-			for (fn in functions)
-				if (!store.has(fn))
-					missing.push(fn);
+			if (memo != null) {
+				for (fn in memo.unsummarized(functions))
+					if (!store.has(fn))
+						missing.push(fn);
+			} else {
+				for (fn in functions)
+					if (!store.has(fn))
+						missing.push(fn);
+			}
 			if (missing.length > 0)
 				store.readAhead(missing, memos, () -> {
-					var own = new IrBodyBuilder();
+					var own = new IrOwnedRecordUses();
 					fn -> IrOwnedRecordSummary.summarizeFunction(fn, own);
 				});
-			for (i in 0...functions.length) {
-				var fn = functions[i];
-				result[i] = store.made(fn, fn -> IrOwnedRecordSummary.summarizeFunction(fn, builder));
+			if (memo != null) {
+				for (i in 0...functions.length)
+					result[i] = memo.summary(functions[i]);
+			} else {
+				var uses = new IrOwnedRecordUses();
+				for (i in 0...functions.length) {
+					var fn = functions[i];
+					result[i] = store.made(fn, fn -> IrOwnedRecordSummary.summarizeFunction(fn, uses));
+				}
 			}
 			return result;
 		}
 		var map = new Map<Int, IrOwnedRecordSummary>();
 		coldSummaries = map;
+		var uses = new IrOwnedRecordUses();
 		for (i in 0...functions.length) {
 			var fn = functions[i];
-			var s = IrOwnedRecordSummary.summarizeFunction(fn, builder);
+			var s = IrOwnedRecordSummary.summarizeFunction(fn, uses);
 			result[i] = s;
 			map.set(fn.version, s);
 		}
@@ -462,35 +535,40 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 			return functions;
 		}
 		var objects = program.objects;
-		var nextObjects = objects.copy();
-		var changedObjects = false;
-		for (i in 0...nextObjects.length) {
-			var object = nextObjects[i];
-			var nameMap = activeByOwnerFieldName.get(object.name);
-			if (nameMap == null)
-				continue;
-			changedObjects = true;
-			var nextFields:Array<IrObjectField> = [];
-			for (field in object.fields) {
-				var cand = nameMap.get(field.name);
-				if (cand == null) {
-					nextFields.push(field);
-				} else {
-					for (subIndex in 0...cand.record.fields.length) {
-						var sub = cand.record.fields[subIndex];
-						nextFields.push({
-							name: cand.flatNames[subIndex],
-							type: sub.type,
-							nativeLayout: null
-						});
+		var nextObjects = activePlan.flattenedObjectsFor(objects);
+		if (nextObjects == null) {
+			var built = objects.copy();
+			var changedObjects = false;
+			for (i in 0...built.length) {
+				var object = built[i];
+				var nameMap = activeByOwnerFieldName.get(object.name);
+				if (nameMap == null)
+					continue;
+				changedObjects = true;
+				var nextFields:Array<IrObjectField> = [];
+				for (field in object.fields) {
+					var cand = nameMap.get(field.name);
+					if (cand == null) {
+						nextFields.push(field);
+					} else {
+						for (subIndex in 0...cand.record.fields.length) {
+							var sub = cand.record.fields[subIndex];
+							nextFields.push({
+								name: cand.flatNames[subIndex],
+								type: sub.type,
+								nativeLayout: null
+							});
+						}
 					}
 				}
+				built[i] = IrObjectTools.withFields(object, nextFields);
 			}
-			nextObjects[i] = IrObjectTools.withFields(object, nextFields);
-		}
-		if (!changedObjects) {
-			projected = program;
-			return functions;
+			if (!changedObjects) {
+				projected = program;
+				return functions;
+			}
+			nextObjects = built;
+			activePlan.cacheFlattenedObjects(objects, nextObjects);
 		}
 		var result = new IrProgram(program.entryPoint);
 		result.natives = program.natives;
@@ -899,6 +977,50 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 		var newRow = body.endRow(IrOpcode.ConstBool, body.output(row), 0, body.position(row));
 		body.linkBefore(block, row, newRow);
 		removed.set(row, true);
+	}
+}
+
+private class OwnedRecordPlan {
+	@:processWide("immutable empty flattening plan singleton, only ever read")
+	public static final EMPTY = new OwnedRecordPlan(new Map(), new Map(), new Map(), 0, "");
+
+	public final activeByOwner:Map<String, Map<Int, OwnedFieldCandidate>>;
+	public final activeByOwnerField:Map<String, Bool>;
+	public final activeByOwnerFieldName:Map<String, Map<String, OwnedFieldCandidate>>;
+	public final activeCount:Int;
+	public final activeSignature:String;
+
+	var cachedSourceObjects:Null<Array<IrObject>> = null;
+	var cachedFlattenedObjects:Null<Array<IrObject>> = null;
+
+	public function new(activeByOwner:Map<String, Map<Int, OwnedFieldCandidate>>,
+			activeByOwnerField:Map<String, Bool>,
+			activeByOwnerFieldName:Map<String, Map<String, OwnedFieldCandidate>>, activeCount:Int,
+			activeSignature:String) {
+		this.activeByOwner = activeByOwner;
+		this.activeByOwnerField = activeByOwnerField;
+		this.activeByOwnerFieldName = activeByOwnerFieldName;
+		this.activeCount = activeCount;
+		this.activeSignature = activeSignature;
+	}
+
+	public function flattenedObjectsFor(objects:Array<IrObject>):Null<Array<IrObject>> {
+		var source = cachedSourceObjects, flat = cachedFlattenedObjects;
+		if (source == null || flat == null)
+			return null;
+		if (source == objects)
+			return flat;
+		if (source.length != objects.length)
+			return null;
+		for (i in 0...source.length)
+			if (source[i] != objects[i])
+				return null;
+		return flat;
+	}
+
+	public function cacheFlattenedObjects(source:Array<IrObject>, flattened:Array<IrObject>):Void {
+		cachedSourceObjects = source;
+		cachedFlattenedObjects = flattened;
 	}
 }
 

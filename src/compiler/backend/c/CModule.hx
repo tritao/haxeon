@@ -943,7 +943,14 @@ class CModule {
 			allocations = sortedKeys(allocationTypes);
 		var paths = [for (pathId in sourcePaths.keys()) pathId.name()];
 		std.Comparison.sort(paths);
-		var inlineTable = CInlineTable.encode([for (slot in inlineSites.keys()) slot], cNames, inlineSites);
+		var prevImage = previous == null ? null : previous.image;
+		var keptSites = prevImage != null && tablesSame
+			&& CModuleReuse.sameInlineSites(prevImage.inlineSites, inlineSites);
+		var inlineTable = prevImage != null && keptSites && !checkReuse
+			? prevImage.inlineTable
+			: CInlineTable.encode([for (slot in inlineSites.keys()) slot], cNames, inlineSites);
+		if (keptSites && checkReuse && prevImage != null && !CModuleReuse.sameTable(prevImage.inlineTable, inlineTable))
+			throw new InternalError("--check-reuse: kept HLC inline table differs from a fresh one");
 		var kept = CModuleReuse.keptImage(this, previous, tablesSame, settled, directory, usedTypes, usedGlobals,
 			usedNatives, allocations, paths, inlineTable);
 		if (kept != null && !checkReuse)
@@ -963,7 +970,8 @@ class CModule {
 			usedNatives: usedNatives,
 			allocationTypes: allocations,
 			sourcePaths: paths,
-			inlineTable: inlineTable
+			inlineTable: inlineTable,
+			inlineSites: inlineSites
 		};
 	}
 

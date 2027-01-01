@@ -203,7 +203,7 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 				row = edited.nextRow(row);
 			}
 			if (callee != null)
-				nextBlock = scratch.callExpansion.expand(edited, index, call, callee, nextBlock, false);
+				nextBlock = scratch.callExpansion.expand(edited, index, call, callee, nextBlock, false, Unrecorded);
 			// Scan the cloned body too: push, insert, and unshift helpers call other boundary helpers.
 			index++;
 		}

@@ -15,39 +15,67 @@ typedef HlInlineFrame = {
 }
 
 /**
- * The inline frames of one function (ADR 0026, decision 4), in the positions its opcodes are written at: its frames, each after
- * the frame its call is in; the runs of opcodes by their innermost frame; and the variables of the inlined functions.
+ * Reusable flat collector for the inline frames of one module or section (ADR 0026, decision 4), in the positions each
+ * function's opcodes are written at (`HlWriter.layoutBody`). Packs every function's frames, opcode ranges and inline variables
+ * into flat integer arrays reused across sections so section encoding allocates no per-frame strings, structs or maps.
  */
 class HlInlineFrames {
+	/** The integers per frame of `frames`: `parent`, `name` (`IrSymbol` id), and `call` (`HlDebugLocation` id). */
+	public static inline final FRAME_STRIDE = 3;
+
 	/** The integers per run of `ranges`: the first opcode, how many, and the index of the innermost frame. */
 	public static inline final RANGE_STRIDE = 3;
 
 	/** The integers per variable of `variables`: its frame's index, its name's `IrSymbol` id, its register, and the opcode that sets it plus one (0: set on entry). */
 	public static inline final VARIABLE_STRIDE = 4;
 
-	/** The function's index, as its opcode spans name it. */
-	public final index:Int;
+	/** Per function with inline frames: its function index and the `[start, count)` slice in `frames`, `ranges`, `variables`. */
+	public final groupIndices:Array<Int> = [];
 
-	public final frames:Array<HlInlineFrame> = [];
+	public final groupFrameStarts:Array<Int> = [];
+	public final groupFrameCounts:Array<Int> = [];
+	public final groupRangeStarts:Array<Int> = [];
+	public final groupRangeCounts:Array<Int> = [];
+	public final groupVarStarts:Array<Int> = [];
+	public final groupVarCounts:Array<Int> = [];
+
+	public final frames:Array<Int> = [];
 	public final ranges:Array<Int> = [];
 	public final variables:Array<Int> = [];
 
-	/** By a call's fields, its frame's index. */
-	final known:Map<String, Int> = [];
-
-	/** By location, the index of its innermost frame. */
+	/** Scratch per-function dedup tables, cleared on each function with inline frames. */
 	final byLocation:Map<Int, Int> = [];
 
-	function new(index:Int)
-		this.index = index;
+	final frameBuckets:Map<Int, Int> = [];
+	final frameNext:Array<Int> = [];
+
+	public function new() {}
+
+	public function reset():Void {
+		groupIndices.truncate(0);
+		groupFrameStarts.truncate(0);
+		groupFrameCounts.truncate(0);
+		groupRangeStarts.truncate(0);
+		groupRangeCounts.truncate(0);
+		groupVarStarts.truncate(0);
+		groupVarCounts.truncate(0);
+		frames.truncate(0);
+		ranges.truncate(0);
+		variables.truncate(0);
+	}
+
+	public inline function groupCount():Int
+		return groupIndices.length;
 
 	/**
-	 * The inline frames of the function `index`, whose opcodes have `locations` and are written at `positions`
-	 * (`HlWriter.layoutBody`), with the variables `variables` (`HlFunction.inlineVariables`); null when it has none.
+	 * Collects the inline frames of the function `index`, whose opcodes have `locations` and are written at `positions`
+	 * (`HlWriter.layoutBody`), with the variables `inlineVariables` (`HlFunction.inlineVariables`). Does nothing when the
+	 * function has no inlined opcodes and no inline variables.
 	 */
-	public static function of(index:Int, locations:std.collections.ReadonlyArray<HlDebugLocation>,
-			variables:std.collections.ReadonlyArray<Int>, positions:Array<Int>):Null<HlInlineFrames> {
-		var result:Null<HlInlineFrames> = null;
+	public function collect(index:Int, locations:std.collections.ReadonlyArray<HlDebugLocation>,
+			inlineVariables:std.collections.ReadonlyArray<Int>, positions:Array<Int>):Void {
+		var frameStart = frames.length, rangeStart = ranges.length, varStart = variables.length;
+		var started = false;
 		var run = -1, from = 0, previous = -1, frame = -1;
 		for (opcode in 0...locations.length) {
 			if (positions[opcode + 1] == positions[opcode])
@@ -57,61 +85,102 @@ class HlInlineFrames {
 				previous = location.toInt();
 				frame = -1;
 				if (location.isInlined()) {
-					var made = result;
-					if (made == null)
-						result = made = new HlInlineFrames(index);
-					frame = made.frameOf(location);
+					if (!started) {
+						started = true;
+						byLocation.clear();
+						frameBuckets.clear();
+						frameNext.truncate(0);
+					}
+					frame = frameOf(location, frameStart);
 				}
 			}
 			if (frame != run) {
-				if (run >= 0)
-					addRange(cast result, from, positions[opcode], run);
+				if (run >= 0) {
+					ranges.push(from);
+					ranges.push(positions[opcode] - from);
+					ranges.push(run);
+				}
 				run = frame;
 				from = positions[opcode];
 			}
 		}
-		if (run >= 0)
-			addRange(cast result, from, positions[locations.length], run);
+		if (run >= 0) {
+			ranges.push(from);
+			ranges.push(positions[locations.length] - from);
+			ranges.push(run);
+		}
 		var at = 0;
-		while (at < variables.length) {
-			var marker = HlDebugLocation.fromInt(variables[at]), position = variables[at + 3];
-			var made = result;
-			if (made == null)
-				result = made = new HlInlineFrames(index);
-			made.variables.push(made.frameOf(marker));
-			made.variables.push(variables[at + 1]);
-			made.variables.push(variables[at + 2]);
-			made.variables.push(position < 0 ? 0 : positions[position] + 1);
+		while (at < inlineVariables.length) {
+			if (!started) {
+				started = true;
+				byLocation.clear();
+				frameBuckets.clear();
+				frameNext.truncate(0);
+			}
+			var marker = HlDebugLocation.fromInt(inlineVariables[at]), position = inlineVariables[at + 3];
+			variables.push(frameOf(marker, frameStart));
+			variables.push(inlineVariables[at + 1]);
+			variables.push(inlineVariables[at + 2]);
+			variables.push(position < 0 ? 0 : positions[position] + 1);
 			at += HlFunction.INLINE_VARIABLE_STRIDE;
 		}
-		return result;
+		if (!started)
+			return;
+		groupIndices.push(index);
+		groupFrameStarts.push(frameStart);
+		groupFrameCounts.push(Math.trunc((frames.length - frameStart) / FRAME_STRIDE));
+		groupRangeStarts.push(rangeStart);
+		groupRangeCounts.push(Math.trunc((ranges.length - rangeStart) / RANGE_STRIDE));
+		groupVarStarts.push(varStart);
+		groupVarCounts.push(Math.trunc((variables.length - varStart) / VARIABLE_STRIDE));
 	}
 
-	static function addRange(frames:HlInlineFrames, from:Int, to:Int, frame:Int):Void {
-		frames.ranges.push(from);
-		frames.ranges.push(to - from);
-		frames.ranges.push(frame);
-	}
-
-	/** The index of the innermost frame of `location`, which is inlined, adding it and the frames around it when new. */
-	function frameOf(location:HlDebugLocation):Int {
-		var found = byLocation.get(location.toInt());
+	/** The index of the innermost frame of `location` within the current function, adding it and its parents when new. */
+	function frameOf(location:HlDebugLocation, frameStart:Int):Int {
+		var locId = location.toInt();
+		var found = byLocation.get(locId);
 		if (found != null)
 			return found;
 		var call = location.inlinedAt(),
 			name = location.inlinedFunction(),
-			parent = call.isInlined() ? frameOf(call) + 1 : 0;
-		var text = '$parent:$name';
-		if (call.located)
-			for (field in [call.anchor, call.start, call.end, call.line, call.column, call.endLine, call.endColumn])
-				text += ':$field';
-		var index = known.get(text);
-		if (index == null) {
-			index = frames.length;
-			known.set(text, index);
-			frames.push({parent: parent, name: name, call: call});
+			parent = call.isInlined() ? frameOf(call, frameStart) + 1 : 0;
+		var hash = parent * 31 + name;
+		if (call.located) {
+			hash = (hash * 31 + call.anchor) * 31 + call.start;
+			hash = (hash * 31 + call.end) * 31 + call.line;
+			hash = (hash * 31 + call.column) * 31 + call.endLine;
+			hash = hash * 31 + call.endColumn;
 		}
-		byLocation.set(location.toInt(), index);
+		var candidate = frameBuckets.get(hash);
+		while (candidate != null) {
+			var at = frameStart + candidate * FRAME_STRIDE;
+			if (frames[at] == parent && frames[at + 1] == name
+				&& sameCall(HlDebugLocation.fromInt(frames[at + 2]), call)) {
+				byLocation.set(locId, candidate);
+				return candidate;
+			}
+			var next = frameNext[candidate];
+			candidate = next < 0 ? null : next;
+		}
+		var index = Math.trunc((frames.length - frameStart) / FRAME_STRIDE);
+		var head = frameBuckets.get(hash);
+		frameNext.push(head == null ? -1 : head);
+		frameBuckets.set(hash, index);
+		frames.push(parent);
+		frames.push(name);
+		frames.push(call.toInt());
+		byLocation.set(locId, index);
 		return index;
+	}
+
+	static inline function sameCall(a:HlDebugLocation, b:HlDebugLocation):Bool {
+		if (a == b)
+			return true;
+		if (a.located != b.located)
+			return false;
+		if (!a.located)
+			return true;
+		return a.anchor == b.anchor && a.start == b.start && a.end == b.end && a.line == b.line
+			&& a.column == b.column && a.endLine == b.endLine && a.endColumn == b.endColumn;
 	}
 }

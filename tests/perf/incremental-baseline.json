@@ -58,9 +58,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_stage_rewrites": {
-			"value": 21,
+			"value": 22,
 			"tolerance_abs": 0,
-			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged."
+			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged.",
+			"raise_reason": "6242111f9 added the owned-record-flattening release IR stage, adding +1 per-function transform check for edited functions that access candidate object fields"
 		},
 		"signature_edit_allocated_bytes": {
 			"value": 1599429944,
@@ -78,9 +79,10 @@
 			"why": "Deterministic; the slack absorbs new callers."
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 36261,
+			"value": 38202,
 			"tolerance": 0.02,
-			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped."
+			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
+			"raise_reason": "6242111f9 added the owned-record-flattening release IR stage, adding per-function transform checks for regenerated functions that access candidate object fields"
 		},
 		"late_body_edit_allocated_bytes": {
 			"value": 54591992,
@@ -93,9 +95,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"late_body_edit_stage_rewrites": {
-			"value": 21,
+			"value": 22,
 			"tolerance_abs": 0,
-			"why": "As body_edit_stage_rewrites, after the signature edit."
+			"why": "As body_edit_stage_rewrites, after the signature edit.",
+			"raise_reason": "6242111f9 added the owned-record-flattening release IR stage, adding +1 per-function transform check for edited functions that access candidate object fields"
 		},
 		"server_live_bytes": {
 			"value": 499227034,

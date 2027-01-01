@@ -35,7 +35,8 @@ class CInlineTable {
 	final files:Array<Int> = [];
 	final fileIndexes:Map<String, Int> = [];
 	final frames:Array<Int> = [];
-	final frameKeys:Map<String, Int> = [];
+	final frameBuckets:Map<Int, Int> = [];
+	final frameNext:Array<Int> = [];
 
 	function new() {}
 
@@ -44,28 +45,53 @@ class CInlineTable {
 			sites:Map<Int, Array<CInlineSite>>):Null<Bytes> {
 		if (slots.length == 0)
 			return null;
-		var table = new CInlineTable(), functions:Array<Int> = [], rows:Array<Array<Int>> = [];
+		var table = new CInlineTable(), functions:Array<Int> = [];
+		var rowLines:Array<Int> = [], rowFiles:Array<Int> = [], rowColumns:Array<Int> = [], rowFrames:Array<Int> = [];
+		var ownLines:Array<Int> = [], ownFiles:Array<Int> = [], ownColumns:Array<Int> = [], ownFrames:Array<Int> = [];
+		var order:Array<Int> = [];
 		slots.sort((a, b) -> a - b);
 		for (slot in slots) {
 			functions.push(slot);
 			functions.push(table.text(names[slot]));
-			functions.push(rows.length);
+			functions.push(rowLines.length);
 			var of = sites.get(slot);
-			if (of == null)
+			if (of == null || of.length == 0)
 				continue;
-			var own:Array<Array<Int>> = [
-				for (site in of)
-					[site.line, table.file(site.file), site.column, table.frame(site.calls, 0)]
-			];
-			own.sort((a, b) -> a[0] != b[0] ? a[0] - b[0] : a[1] != b[1] ? a[1] - b[1] : a[2] - b[2]);
-			for (row in own)
-				rows.push(row);
+			if (of.length == 1) {
+				var site = of[0];
+				rowLines.push(site.line);
+				rowFiles.push(table.file(site.file));
+				rowColumns.push(site.column);
+				rowFrames.push(table.frame(site.calls, 0));
+				continue;
+			}
+			ownLines.truncate(0);
+			ownFiles.truncate(0);
+			ownColumns.truncate(0);
+			ownFrames.truncate(0);
+			order.truncate(0);
+			for (i in 0...of.length) {
+				var site = of[i];
+				ownLines.push(site.line);
+				ownFiles.push(table.file(site.file));
+				ownColumns.push(site.column);
+				ownFrames.push(table.frame(site.calls, 0));
+				order.push(i);
+			}
+			order.sort((a, b) -> ownLines[a] != ownLines[b] ? ownLines[a] - ownLines[b]
+				: ownFiles[a] != ownFiles[b] ? ownFiles[a] - ownFiles[b] : ownColumns[a] - ownColumns[b]);
+			for (i in order) {
+				rowLines.push(ownLines[i]);
+				rowFiles.push(ownFiles[i]);
+				rowColumns.push(ownColumns[i]);
+				rowFrames.push(ownFrames[i]);
+			}
 		}
-		var out = new BytesBuffer(), frameCount = Math.trunc(table.frames.length / 4);
+		var out = new BytesBuffer(), frameCount = Math.trunc(table.frames.length / 4), rowCount = rowLines.length;
 		number(out, Math.trunc(functions.length / 3));
 		number(out, table.files.length);
 		number(out, frameCount);
-		number(out, rows.length);
+		number(out, rowCount);
 		for (value in functions)
 			number(out, value);
 		for (value in table.files)
@@ -78,18 +104,18 @@ class CInlineTable {
 			number(out, parent < 0 ? 0 : frame - parent);
 		}
 		var last = 0;
-		for (row in rows) {
-			number(out, row[0] - last);
-			last = row[0];
+		for (value in rowLines) {
+			number(out, value - last);
+			last = value;
 		}
-		for (row in rows)
-			number(out, row[2]);
-		for (row in rows)
-			number(out, row[1]);
+		for (value in rowColumns)
+			number(out, value);
+		for (value in rowFiles)
+			number(out, value);
 		last = 0;
-		for (row in rows) {
-			number(out, row[3] - last);
-			last = row[3];
+		for (value in rowFrames) {
+			number(out, value - last);
+			last = value;
 		}
 		out.addBytes(table.strings.rawBytes(), 0, table.strings.length);
 		return out.getBytes();
@@ -141,17 +167,24 @@ class CInlineTable {
 		if (first >= calls.length)
 			return -1;
 		var call = calls[first], parent = frame(calls, first + 1);
-		var name = text(call.name), file = call.file == "" ? -1 : text(call.file);
-		var key = '$name:$file:${call.line}:$parent';
-		var found = frameKeys.get(key);
-		if (found == null) {
-			found = Math.trunc(frames.length / 4);
-			frameKeys.set(key, found);
-			frames.push(name);
-			frames.push(file);
-			frames.push(call.line);
-			frames.push(parent);
+		var name = text(call.name), file = call.file == "" ? -1 : text(call.file), line = call.line;
+		var hash = (((name * 31 + file) * 31 + line) * 31 + parent);
+		var candidate = frameBuckets.get(hash);
+		while (candidate != null) {
+			var at = candidate * 4;
+			if (frames[at] == name && frames[at + 1] == file && frames[at + 2] == line && frames[at + 3] == parent)
+				return candidate;
+			var next = frameNext[candidate];
+			candidate = next < 0 ? null : next;
 		}
+		var found = Math.trunc(frames.length / 4);
+		var head = frameBuckets.get(hash);
+		frameNext.push(head == null ? -1 : head);
+		frameBuckets.set(hash, found);
+		frames.push(name);
+		frames.push(file);
+		frames.push(line);
+		frames.push(parent);
 		return found;
 	}
 }

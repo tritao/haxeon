@@ -7,6 +7,7 @@ import compiler.backend.c.CEmitState.CFunctionSource;
 import compiler.backend.c.CEmitState.CGroupRecord;
 import compiler.backend.c.CEmitState.CImageRecord;
 import compiler.backend.c.CEmitState.CSettledNames;
+import compiler.backend.c.CInlineSites.CInlineSite;
 import compiler.backend.c.CModule.HlcEmitInputs;
 import compiler.backend.c.CModule.HlcModuleGroup;
 import compiler.backend.c.CModule.HlcModuleGroupResult;
@@ -177,6 +178,20 @@ class CModuleReuse {
 		if (left == null || right == null)
 			return left == right;
 		return left.length == right.length && left.compare(right) == 0;
+	}
+
+	/** Whether two builds' per-slot inline sites match (pointer-equal on kept groups, structural on rebuilt ones). */
+	static function sameInlineSites(left:Map<Int, Array<CInlineSite>>, right:Map<Int, Array<CInlineSite>>):Bool {
+		var count = 0;
+		for (slot => sites in right) {
+			count++;
+			var prev = left.get(slot);
+			if (prev == null || (prev != sites && !CUnitCache.sameSites(prev, sites)))
+				return false;
+		}
+		for (_ in left.keys())
+			count--;
+		return count == 0;
 	}
 
 	/**

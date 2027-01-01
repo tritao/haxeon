@@ -221,6 +221,7 @@ class IrPipeline {
 			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
 			IrScalarArguments.CHOICE,
 			IrScalarClosures.CHOICE,
+			IrOwnedRecordFlattening.CHOICE,
 			IrRuntimeSurface.NEEDS_STEP,
 			compiler.ir.analysis.IrFunctionEffects.SOLVED
 		];

@@ -1477,6 +1477,7 @@ private class SectionEncoder {
 	 * and the lists a section's payloads are written from: kept for every section, so that their buffers are grown once.
 	 */
 	final debugWriter = new HlWriter();
+	final inlineFramesWriter = new HlWriter();
 
 	final spanGroups:Array<compiler.backend.hl.HlWriter.HlOpcodeSourceSpanGroup> = [];
 	final lifetimeGroups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes> = [];
@@ -2531,23 +2532,17 @@ private class SectionEncoder {
 		}
 		var carried = writer.spans && snapshots.length > 0;
 		var payload = debugWriter;
-		// The frames first, into a buffer of their own: only whether there is any says how many sub-sections follow.
-		var frames:Null<Bytes> = null;
+		var hasFrames = false;
 		if (spans.length > 0) {
 			payload.anchorFiles = anchorIndices;
-			if (payload.writeAnchoredInlineFrames(spans))
-				frames = payload.output.takeBytes();
+			hasFrames = payload.writeAnchoredSpanGroupsAndInlineFrames(spans, inlineFramesWriter);
 		}
-		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (frames != null ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0)
+		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (hasFrames ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0)
 			+ (carried ? 1 : 0));
-		if (spans.length > 0) {
-			payload.writeAnchoredSpanGroups(spans);
+		if (spans.length > 0)
 			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 4);
-		}
-		if (frames != null) {
-			payload.output.add(frames);
-			writeDebugSection(w, HlWriter.INLINE_FRAMES, 2);
-		}
+		if (hasFrames)
+			writeDebugSectionFrom(w, inlineFramesWriter, HlWriter.INLINE_FRAMES, 2);
 		if (lifetimes.length > 0) {
 			payload.writeLifetimes(lifetimes, type -> local.types[type]);
 			writeDebugSection(w, HlWriter.LIFETIME_GROUPS, 1);
@@ -2562,13 +2557,16 @@ private class SectionEncoder {
 	}
 
 	/** One debug section of `w`: its kind and version, then the payload `debugWriter` holds, which is left empty for the next. */
-	function writeDebugSection(w:HlWriter, kind:Int, version:Int):Void {
-		var payload = debugWriter.output;
+	function writeDebugSection(w:HlWriter, kind:Int, version:Int):Void
+		writeDebugSectionFrom(w, debugWriter, kind, version);
+
+	function writeDebugSectionFrom(w:HlWriter, source:HlWriter, kind:Int, version:Int):Void {
+		var payload = source.output;
 		w.writeUnsignedIndex(kind);
 		w.writeUnsignedIndex(version);
 		w.writeUnsignedIndex(0);
 		w.writeUnsignedIndex(payload.length);
-		debugWriter.moveInto(w);
+		source.moveInto(w);
 	}
 
 	/** The types of the section (`HlSectionTables.types`) with its indices, made once for its reads and its encoding. */

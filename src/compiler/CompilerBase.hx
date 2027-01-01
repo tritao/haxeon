@@ -1268,7 +1268,9 @@ class CompilerBase {
 		return switch backendTarget {
 			case WasmGc | Wasm32 | Wasm64: compiler.ir.pipeline.TargetProfile.wasm;
 			case HashLinkC: compiler.ir.pipeline.TargetProfile.c;
-			case HashLink: compiler.ir.pipeline.TargetProfile.hashLink;
+			// The builds that write debug sections (`HashLinkBackendSession`) are the ones that read inline records.
+			case HashLink: developmentMetadata || livePatching
+				? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.hashLinkRelease;
 		};
 
 	public function moduleIdBytes():Bytes

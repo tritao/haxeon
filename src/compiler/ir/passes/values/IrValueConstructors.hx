@@ -474,7 +474,7 @@ class IrValueConstructors extends IrFunctionPass {
 				index++;
 				continue;
 			}
-			nextBlock = expander.expand(edited, index, call, callee, nextBlock, false);
+			nextBlock = expander.expand(edited, index, call, callee, nextBlock, false, Unrecorded);
 			changes++;
 			// Visit the continuation, not the cloned callee: recursive constructors
 			// stay calls, while every independent call site can be expanded.
