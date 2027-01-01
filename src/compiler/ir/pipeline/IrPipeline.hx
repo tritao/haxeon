@@ -731,23 +731,13 @@ class IrPipeline {
 			facts = assembly.generator.facts,
 			objects = assembly.objects,
 			cache = memos != null ? memos.genericOwnerErasureCache.active(memos.checks) : null;
-		var received = changes == null ? 0 : changes.producer,
-			told = changes != null && changes.previous != 0 && changes.previousPositions == null
-				? changes.current : null,
-			toldPrevious = changes == null ? 0 : changes.previous,
-			toldPrefix = changes == null ? 0 : changes.prefix;
-		if (cache != null && memos != null && changes != null && changes.tablesUnchanged
-			&& !compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.intersects(changes.impact,
-			compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.TABLES
-			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.SIGNATURES
-			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.GENERIC_OWNERS)
-			&& told != null && toldPrevious == cache.received && toldPrefix == functions.length
-			&& cache.functionsIn.length == functions.length
+		var received = changes == null ? 0 : changes.producer;
+		if (cache != null && memos != null && changes != null
+			&& changes.unchangedForCache(compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.GENERIC_OWNERS,
+			cache.received, cache.functionsIn.length, functions.length)
 			&& ProgramFacts.sameGenericOwnerOrigins(cache.facts, facts)) {
 			memos.genericOwnerErasureCache.changeInPlace();
-			var prevFns = cache.functionsIn;
-			for (i in told)
-				prevFns[i] = functions[i];
+			changes.overlayDirty(functions, cache.functionsIn);
 			cache.received = received;
 			var db = memos.database;
 			if (cache.derivedSlots.length > 0) {

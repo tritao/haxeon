@@ -320,17 +320,13 @@ class IrInterfaceDispatch {
 					memos.overlaid("interface-dispatch", changes, places, made, start);
 			}
 		var cache = memos != null ? memos.interfaceDispatchCache.active(memos.checks) : null;
-		if (cache != null && memos != null && changes != null && changes.tablesUnchanged
-			&& !compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.intersects(changes.impact,
-			compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.TABLES
-			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.SIGNATURES
-			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.INTERFACE_DISPATCH)
+		if (cache != null && memos != null && changes != null && told != null
+			&& changes.unchangedForCache(compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.INTERFACE_DISPATCH,
+			cache.received, cache.functionsIn.length, functions.length)
 			&& cache.ofProgram == idsProveClasses
 			&& cache.classIds == classIds
 			&& cache.foreignObjects == foreignObjects
-			&& cache.spliced == spliced
-			&& told != null && toldPrevious == cache.received && toldPrefix == functions.length
-			&& cache.functionsIn.length == functions.length) {
+			&& cache.spliced == spliced) {
 			var prevIn = cache.functionsIn;
 			var safe = true;
 			for (i in told) {
@@ -341,8 +337,7 @@ class IrInterfaceDispatch {
 			}
 			if (safe) {
 				memos.interfaceDispatchCache.changeInPlace();
-				for (i in told)
-					prevIn[i] = functions[i];
+				changes.overlayDirty(functions, prevIn);
 				cache.received = received;
 				if (cache.asked.length == 0) {
 					overlaid(NO_PLACES, NO_FUNCTIONS);

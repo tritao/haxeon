@@ -208,6 +208,49 @@ class IrStageChanges {
 			this.impact = IrChangeImpact.NONE;
 	}
 
+	/**
+	 * Calls `produced(...)` while preserving the current `impact` bitmask when `previous != 0` and
+	 * `current` is non-empty. Keeps `ALL` when a cache has no prior sent run (`previous == 0`).
+	 */
+	public inline function producedKeepingImpact(producer:Int, previous:Int, current:Null<Array<Int>>,
+			prefix:Int):Void {
+		var saved = impact;
+		produced(producer, previous, current, prefix);
+		if (previous != 0 && current != null && current.length > 0)
+			impact = saved;
+	}
+
+	/**
+	 * Whether declaration tables are unchanged, the function list kept the same layout with a known
+	 * dirty list (`previous != 0 && current != null && previousPositions == null`), and `impact`
+	 * does not intersect `mask` (`TABLES | SIGNATURES` is always included).
+	 */
+	public inline function unchangedFor(mask:Int):Bool
+		return tablesUnchanged && previous != 0 && current != null && previousPositions == null
+			&& !IrChangeImpact.intersects(impact, IrChangeImpact.TABLES | IrChangeImpact.SIGNATURES | mask);
+
+	/**
+	 * Same as `unchangedFor(mask)`, plus checks that this change is against a cache's `received`
+	 * run with matching `prefix` and `functionsLength`.
+	 */
+	public inline function unchangedForCache(mask:Int, cacheReceived:Int, cacheLength:Int,
+			functionsLength:Int):Bool
+		return unchangedFor(mask) && previous == cacheReceived && prefix == functionsLength
+			&& cacheLength == functionsLength;
+
+	/** Copies the `current` dirty function references from `functions` into `prevIn` (and optionally `out`). */
+	public inline function overlayDirty(functions:Array<IrFunction>, prevIn:Array<IrFunction>,
+			?out:Array<IrFunction>):Void {
+		var dirty = current;
+		if (dirty != null)
+			for (i in dirty) {
+				var fn = functions[i];
+				prevIn[i] = fn;
+				if (out != null)
+					out[i] = fn;
+			}
+	}
+
 	/** The functions are the output of run `producer` with structural insertions/removals mapped by `previousPositions`. */
 	public function producedStructural(producer:Int, previous:Int, current:Null<Array<Int>>,
 			previousPositions:Null<Array<Int>>, prefix:Int):Void {
