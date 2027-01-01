@@ -278,6 +278,87 @@ function compactThenGrow():Bool {
 	return true;
 }
 
+/**
+ * Steady eviction at several sizes: every step removes the oldest or a middle key and adds a new one, so tables fill with
+ * tombstones and compact many times. Order and lookups must match the model.
+ */
+function steadyChurn():Bool {
+	for (size in [3, 5, 8, 9, 100, 257]) {
+		var map = new HashMap<Int, Int>(), model = new Model(), seed = 3, next = 0;
+		for (_ in 0...size) {
+			map.set(next, next);
+			model.set(next, next);
+			next++;
+		}
+		for (step in 0...size * 40) {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			var victim = model.keys[step % 3 == 0 ? 0 : (seed >> 4) % size];
+			if (!map.remove(victim) || !model.remove(victim))
+				return false;
+			map.set(next, step);
+			model.set(next, step);
+			next++;
+			if (map.exists(victim) || map.get(next - 1) != step)
+				return false;
+			if (step % 101 == 0 && !sameEntries(map, model))
+				return false;
+		}
+		if (!sameEntries(map, model))
+			return false;
+	}
+	return true;
+}
+
+/**
+ * Churn inside a `Map` loop, enough to grow and compact the table under the walk: the loop removes the current, earlier
+ * and later entries, adds entries it must not visit, and visits every surviving original entry once, in order.
+ */
+function churnDuringWalks():Bool {
+	var map:Map<Int, Score> = [];
+	for (key in 0...100)
+		map.set(key, new Score(key));
+	var visited = [], next = 1000;
+	for (key => value in map) {
+		if (value.points != key)
+			return false;
+		visited.push(key);
+		// The current entry, an earlier one (already gone for most) and the one after the next.
+		if (key % 10 == 0) {
+			map.remove(key);
+			map.remove(key - 5);
+			map.remove(key + 2);
+		}
+		for (_ in 0...30) {
+			map.set(next, new Score(next));
+			if (next >= 1040)
+				map.remove(next - 40);
+			next++;
+		}
+	}
+	var expected = [for (key in 0...100) if (key % 10 != 2) key];
+	if (visited.join(",") != expected.join(","))
+		return false;
+	// 95 stays: no entry 100 removes it.
+	var kept = [for (key in 0...100) if (key % 10 != 0 && key % 10 != 2 && (key % 10 != 5 || key == 95)) key];
+	for (key in next - 40...next)
+		kept.push(key);
+	var order = [for (key => _ in map) key];
+	if (order.join(",") != kept.join(",") || map.size() != kept.length)
+		return false;
+	// A clear in the middle of a churned walk ends it.
+	var seen = 0;
+	for (key => _ in map) {
+		seen++;
+		map.remove(key);
+		map.set(next++, new Score(0));
+		if (seen == 20) {
+			map.clear();
+			map.set(next++, new Score(0));
+		}
+	}
+	return seen == 20 && map.size() == 1;
+}
+
 function tableHints():Bool {
 	var map = new HashMap<Int, Int>(), model = new Model();
 	for (hint in [-1, 0, 4, 0x7fffffff]) map.reserveTable(hint);
@@ -306,4 +387,5 @@ function tableHints():Bool {
 
 function main():Int
 	return randomOperations() && churnBesideOneKey() && edgeKeysAndOrder() && mapWalks()
-		&& smallMaps() && smallMapWalks() && sparseSnapshots() && compactThenGrow() && tableHints() ? 42 : 1;
+		&& smallMaps() && smallMapWalks() && sparseSnapshots() && compactThenGrow() && tableHints()
+		&& steadyChurn() && churnDuringWalks() ? 42 : 1;
