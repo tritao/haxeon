@@ -21,6 +21,7 @@ import compiler.backend.wasm.WasmModule.WasmExport;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmModule.WasmCustomSection;
 import compiler.backend.wasm.incremental.WasmUnitCache;
+import compiler.backend.wasm.WasmIndexPlan.WasmElementRun;
 import std.bytes.BytesBuffer;
 
 /**
@@ -42,7 +43,7 @@ class WasmEncoder {
 			module.importTypeIndex(imported.type);
 		for (fn in module.functions)
 			module.signatureIndex(fn);
-		var tableMin = module.tableMin,
+		var tableMin = plan == null || plan.needsTable ? module.tableMin : null,
 			memoryMin = module.memoryMin,
 			tagType = module.exceptionTagType,
 			startFunction = module.start,
@@ -100,10 +101,17 @@ class WasmEncoder {
 			writeStart(output, functionOf(startFunction, plan));
 			output.insertSize(start);
 		}
-		if (tableMin != null && module.tableElements.length > 0) {
-			start = beginSection(output, 9);
-			writeElements(output, module.tableElements, plan);
-			output.insertSize(start);
+		if (tableMin != null) {
+			var runs = plan == null ? (module.tableElements.length == 0 ? [] : [{
+				offset: 0,
+				functions: module.tableElements
+			}])
+				: plan.elementRuns;
+			if (runs.length > 0) {
+				start = beginSection(output, 9);
+				writeElements(output, runs);
+				output.insertSize(start);
+			}
 		}
 		// Instructions that name a data segment require the data count section before the code.
 		if (module.data.any(segment -> segment.passive == true)) {
@@ -256,15 +264,18 @@ class WasmEncoder {
 		writeU32(body, minimum);
 	}
 
-	static function writeElements(body:BytesBuffer, elements:Array<Int>, plan:Null<WasmIndexPlan>):Void {
-		writeU32(body, 1);
-		body.writeByte(0);
-		body.writeByte(0x41);
-		writeS32(body, 0);
-		body.writeByte(0x0b);
-		writeU32(body, elements.length);
-		for (element in elements)
-			writeU32(body, functionOf(element, plan));
+	/** One active segment of table 0 for each run, whose functions are named as written. */
+	static function writeElements(body:BytesBuffer, runs:Array<WasmElementRun>):Void {
+		writeU32(body, runs.length);
+		for (run in runs) {
+			body.writeByte(0);
+			body.writeByte(0x41);
+			writeS32(body, run.offset);
+			body.writeByte(0x0b);
+			writeU32(body, run.functions.length);
+			for (index in run.functions)
+				writeU32(body, index);
+		}
 	}
 
 	static function writeExports(body:BytesBuffer, exports:Array<WasmExport>, exportMemory:Bool,

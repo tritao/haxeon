@@ -180,8 +180,8 @@ class WasmModulePipeline {
 
 	/**
 	 * Runs the passes over a lowered module, in this order, and encodes it: compaction, `stages.afterCompaction`, exception
-	 * lowering, `stages.afterExceptionLowering`, the unit cache, failure outlining, function folding, the census and data
-	 * coalescing.
+	 * lowering, `stages.afterExceptionLowering`, the unit cache, constant calls, failure outlining, function folding, the
+	 * census and data coalescing.
 	 */
 	public static function finalizeAndEncode(module:WasmModule, options:BackendOptions,
 			deferredCompaction:Map<Int, Bool>, unitCache:Null<WasmUnitCache>, runtimeTypeIds:WasmTypeIdPlan,
@@ -194,6 +194,8 @@ class WasmModulePipeline {
 		stages.afterExceptionLowering(module);
 		if (unitCache != null)
 			unitCache.finalize(module);
+		if (options.developmentMetadata == false)
+			WasmOptimizer.propagateConstantCalls(module);
 		// One buffer for every encoding of the module's functions: to compare them, then for the module itself.
 		var scratch = new std.bytes.BytesBuffer();
 		WasmFailureOutlining.run(module);
