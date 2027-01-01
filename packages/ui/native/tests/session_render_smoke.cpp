@@ -1188,13 +1188,17 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             }
             auto shared_tree = transaction(width, height);
             shared_tree.nodes[1].visual_kind = NKUI_LAYOUT_VISUAL_CUSTOM;
+            nkui_layout_session_stats shared_stats{};
             if (!result && (nkcanvas_display_list_submit(expand_list, expand_commands.data(),
                                 static_cast<uint32_t>(expand_commands.size())) != NKCANVAS_OK ||
                             fixture::submit_published(shared_session, shared_tree, &frame) != NKCANVAS_OK ||
                             nkui_layout_session_set_custom_paint(shared_session, 2, expand_list) != NKCANVAS_OK ||
                             nkui_layout_session_render_frame(renderer, shared_session, surface,
-                                                             &frame_info, 0) != NKCANVAS_OK)) {
-                std::fprintf(stderr, "shared glyph atlas expansion during custom paint failed\n");
+                                                             &frame_info, 0) != NKCANVAS_OK ||
+                            nkui_layout_session_get_stats(shared_session, &shared_stats) != NKCANVAS_OK ||
+                            shared_stats.render_plan_compiles != 1)) {
+                std::fprintf(stderr, "shared glyph atlas expansion during custom paint failed (compiles=%llu)\n",
+                             static_cast<unsigned long long>(shared_stats.render_plan_compiles));
                 result = 64;
             }
             for (const auto layout_res : expand_layouts)

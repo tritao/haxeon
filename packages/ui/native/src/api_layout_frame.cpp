@@ -326,14 +326,38 @@ static nkcanvas_result layout_session_render_frame(nkcanvas_renderer renderer,
     PlanResourceStorage prepared;
     bool sealable = false;
     nkcanvas::TextEngine *session_text_engine = nullptr;
+    if (session_state->scene->needs_rebuild()) session_state->ensure_order();
+    if (!session_state->scene->ensure(nkcanvas::LayoutNodeView(session_state->ordered_nodes),
+                                      session_state->snapshot_width, session_state->snapshot_height))
+        return NKCANVAS_ERROR_INVALID_TRANSACTION;
+    // Settle custom-paint text layouts into their shared glyph atlases before the layout pass
+    // compiles, so even band rebuilds or evictions settle in Phase 1 instead of compiling twice.
+    for (const auto &[node_id, custom_plan] : custom_plan_storage) {
+        if (!custom_plan) continue;
+        const auto *node = session_state->scene->find(node_id);
+        if (!node || !node->record) continue;
+        const auto world = session_state->scene->world(*node);
+        const auto &bounds = node->record->placement.bounds;
+        const float scale = frame_info->pixel_scale;
+        const std::array<float, 6> node_transform{
+            world.a * scale,
+            world.b * scale,
+            world.c * scale,
+            world.d * scale,
+            (world.a * bounds.x + world.c * bounds.y + world.tx) * scale,
+            (world.b * bounds.x + world.d * bounds.y + world.ty) * scale};
+        scope.settle_plan_text_atlases(*custom_plan, node_transform, *frame_info);
+    }
     for (int attempt = 0; attempt < 4; ++attempt) {
         plan_dependencies.clear();
         prepared = {};
         nkcanvas::LayoutRenderCompileError compile_error{};
-        if (session_state->scene->needs_rebuild()) session_state->ensure_order();
-        if (!session_state->scene->ensure(nkcanvas::LayoutNodeView(session_state->ordered_nodes),
-                                          session_state->snapshot_width, session_state->snapshot_height))
-            return NKCANVAS_ERROR_INVALID_TRANSACTION;
+        if (attempt > 0) {
+            if (session_state->scene->needs_rebuild()) session_state->ensure_order();
+            if (!session_state->scene->ensure(nkcanvas::LayoutNodeView(session_state->ordered_nodes),
+                                              session_state->snapshot_width, session_state->snapshot_height))
+                return NKCANVAS_ERROR_INVALID_TRANSACTION;
+        }
         if (!session_state->compiler.compile(*session_state->scene, compile_target, frame_info->pixel_scale,
                                              session_state->frame, &compile_error, load_existing != 0, &custom_plans,
                                              &raster_paint_nodes, &custom_composites, true, verify_render)) {

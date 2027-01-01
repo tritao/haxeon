@@ -1938,7 +1938,10 @@ int main() {
             return fonts->add_font(NKUI_TEST_FONT_PATH) ? fonts : nullptr;
         };
         if (retained) {
-            // A label that grows the atlas while the others are drawn from their runs: their coordinates are stale.
+            // In-place atlas page growth inside the same size band preserves texel UVs, so retained
+            // runs stay current and atlas_generation_key() remains unchanged while still referencing
+            // the grown page. Adding a label in a new size band allocates a new AtlasTextureId and
+            // changes atlas_generation_key().
             const auto repacked_fonts = compact_fonts();
             if (!repacked_fonts) return 173;
             Tree repacked(repacked_fonts, {labels[0], labels[1]}, 2000.0f, 720.0f);
@@ -1949,9 +1952,16 @@ int main() {
             };
             if (!repacked.submit() || !compile_repacked()) return 174;
             const auto atlas_before = repacked.scene.text_engine()->atlas_generation_key();
-            repacked.nodes = labels;
+            repacked.nodes.assign(labels.begin(), labels.begin() + 12); // font sizes 16..36 (same band)
             if (!repacked.submit(true) || !compile_repacked()) return 175;
-            if (repacked.scene.text_engine()->atlas_generation_key() == atlas_before) return 176;
+            if (repacked.scene.text_engine()->atlas_generation_key() != atlas_before) return 176;
+            bool repacked_grew = false;
+            for (const auto &upload : repacked.scene.text_engine()->atlas_uploads(true))
+                repacked_grew = repacked_grew || upload.texture_width > 256 || upload.texture_height > 256;
+            if (!repacked_grew) return 177;
+            repacked.nodes = labels; // includes font sizes 40..46 (new size band / AtlasTextureId)
+            if (!repacked.submit(true) || !compile_repacked()) return 178;
+            if (repacked.scene.text_engine()->atlas_generation_key() == atlas_before) return 179;
         }
         const auto growing_fonts = compact_fonts();
         if (!growing_fonts) return 109;
@@ -1970,7 +1980,7 @@ int main() {
         unsigned bindings = 0;
         uint64_t emitted_batches = 0;
         for (const auto &upload : uploads)
-            grew = grew || upload.generation > 1;
+            grew = grew || upload.texture_width > 256 || upload.texture_height > 256;
         for (const auto &pass : growing_frame.plan().passes) {
             for (const auto &command : drawn(pass)) {
                 if (command.kind != RenderCommandKind::GlyphBatch)
@@ -1993,8 +2003,11 @@ int main() {
         if (!grew || bindings != labels.size() - 1)
             return 68;
         // Atlas preparation must not allocate geometry for discarded early drafts.
-        // Each label's batches are generated exactly once, after all atlas growth.
-        if (growing_frame.text_engine()->stats().prepared_batch_count - batches_before_growth != emitted_batches)
+        // With in-place atlas page growth preserving texel UVs, the first label prepared in
+        // frame 1 stays current and is reused without re-preparation, so only the newly added
+        // labels (emitted_batches - 1) are prepared once after atlas growth.
+        if (growing_frame.text_engine()->stats().prepared_batch_count - batches_before_growth !=
+            emitted_batches - 1)
             return 70;
         // Kept runs are drawn again only for retained nodes, whose records carry revisions.
         if (!compiler.compile(growing.scene, main_target, 1.0f, growing_frame, &compile_error, false, nullptr,
