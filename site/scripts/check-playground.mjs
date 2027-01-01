@@ -7,7 +7,7 @@
 // - the prebuilt counter responds to clicks in the canvas, survives Symbols, restarts and closes
 // - lazy IntersectionObserver embed mode on /language/#try
 import assert from 'node:assert/strict';
-import { existsSync, globSync, statSync } from 'node:fs';
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchChrome, origin, screenshot, serveDirectory } from './browser.mjs';
@@ -18,6 +18,7 @@ const maxAssetBytes = 25 * 1024 * 1024;
 const maxLspWasmGzBytes = 6 * 1024 * 1024;
 const maxStdlibPackGzBytes = 1 * 1024 * 1024;
 const maxAtlasTextures = 2;
+const maxWebAtlasPages = 8;
 const maxColdReadyMs = 30_000;
 
 assert.ok(
@@ -147,7 +148,85 @@ async function checkCounter(page) {
   await waitForSnapshot(page, (s) => s.previewFrames > initial.delivered, 'Add one frame', 15_000);
   await counterPixels(page, (pixels) => !same(pixels), 'after Add one');
 
+  // Verify the hidden <input> IME/mobile focus bridge activates when the preview is focused,
+  // forwards composed/direct text without duplication, and preserves Playground global shortcuts.
+  const imeLocator = page.locator('input[aria-label="Live UI preview keyboard input"]');
+  assert.equal(await imeLocator.count(), 1, 'Hidden preview IME input bridge exists');
+  const focusedStats = await stats();
+  assert.equal(focusedStats.focused, true, 'Preview has focus after clicking Add one');
+  assert.equal(focusedStats.imeActive, true, 'Hidden preview IME input receives DOM focus');
+
+  const imeBefore = focusedStats.textInputs;
+  const imeResult = await page.evaluate(() => {
+    const el = document.querySelector('input[aria-label="Live UI preview keyboard input"]');
+    if (!el) throw new Error('Missing preview IME input');
+    const attrs = {
+      autocomplete: el.getAttribute('autocomplete'),
+      autocorrect: el.getAttribute('autocorrect'),
+      autocapitalize: el.getAttribute('autocapitalize'),
+      spellcheck: el.getAttribute('spellcheck'),
+    };
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'にほん', bubbles: true }));
+    // Keydown while composing must be suppressed (no duplicate text emitted).
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', keyCode: 229, isComposing: true, bubbles: true }));
+    el.value = '日本語';
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '日本語', bubbles: true }));
+    // Safari fires a trailing insertFromComposition input event right after compositionend.
+    el.dispatchEvent(
+      new InputEvent('input', {
+        inputType: 'insertFromComposition',
+        data: '日本語',
+        bubbles: true,
+      }),
+    );
+    const afterComposition = {
+      value: el.value,
+      stats: window.haxeonPlayground.previewStats(),
+    };
+    // Direct mobile/accented input event after composition clears.
+    el.value = 'é';
+    el.dispatchEvent(
+      new InputEvent('input', {
+        inputType: 'insertText',
+        data: 'é',
+        bubbles: true,
+      }),
+    );
+    return {
+      attrs,
+      afterComposition,
+      afterInput: {
+        value: el.value,
+        stats: window.haxeonPlayground.previewStats(),
+      },
+    };
+  });
+  assert.equal(imeResult.attrs.autocomplete, 'off');
+  assert.equal(imeResult.attrs.autocorrect, 'off');
+  assert.equal(imeResult.attrs.autocapitalize, 'off');
+  assert.equal(imeResult.attrs.spellcheck, 'false');
+  assert.equal(imeResult.afterComposition.value, '', 'IME input cleared immediately after compositionend');
+  assert.equal(
+    imeResult.afterComposition.stats.textInputs,
+    imeBefore + 1,
+    'compositionend emits exactly one text event (suppressing composing keydown and trailing input)',
+  );
+  assert.equal(imeResult.afterComposition.stats.lastText, '日本語');
+  assert.equal(imeResult.afterInput.value, '', 'IME input cleared immediately after input event');
+  assert.equal(imeResult.afterInput.stats.textInputs, imeBefore + 2, 'direct input event forwards text');
+  assert.equal(imeResult.afterInput.stats.lastText, 'é');
+
   await waitForSnapshot(page, (s) => s.lspReady, 'counter LSP');
+
+  // Playground global shortcut (Ctrl+Shift+O) must still reach #canvas while the hidden IME input has focus.
+  assert.equal((await stats()).imeActive, true, 'IME input still focused before Ctrl+Shift+O');
+  await page.keyboard.press('Control+Shift+O');
+  await waitForSnapshot(page, (s) => s.outlineOpen, 'Ctrl+Shift+O from focused preview IME input', 10_000);
+  assert.equal((await stats()).imeActive, false, 'IME input blurs when Outline opens');
+  await page.keyboard.press('Escape');
+  await waitForSnapshot(page, (s) => !s.outlineOpen, 'dismiss Ctrl+Shift+O Outline', 10_000);
+
   await page.mouse.click(418, 27); // Symbols
   await waitForSnapshot(page, (s) => s.outlineOpen, 'Symbols over preview', 10_000);
   await assertLive();
@@ -159,15 +238,194 @@ async function checkCounter(page) {
   await waitForSnapshot(page, (s) => s.previewFrames > before.delivered, 'restarted preview', 30_000);
   await counterPixels(page, same, 'after Restart');
   await assertLive();
+
+  // Focus preview again, then Close and verify IME input blurs and returns focus to #canvas.
+  await page.mouse.click(1147, 279);
+  await waitForSnapshot(page, (s) => s.previewFrames > before.delivered + 1, 'refocus before close', 15_000);
+  assert.equal((await stats()).imeActive, true, 'IME input re-focused after Restart');
   await page.mouse.click(1396, 127); // Close
   await waitForSnapshot(page, (s) => s.activeTab === 'output', 'close preview', 10_000);
-  assert.equal((await stats()).running, false);
+  const closedStats = await stats();
+  assert.equal(closedStats.running, false);
+  assert.equal(closedStats.imeActive, false, 'IME input blurs when preview closes');
   assert.deepEqual(runtimeErrors, []);
+}
+
+const workerAtlasHook = `
+(function () {
+  if (typeof WebGL2RenderingContext === 'undefined') return;
+  const proto = WebGL2RenderingContext.prototype;
+  const bc = typeof BroadcastChannel === 'function' ? new BroadcastChannel('nk-worker-atlas') : null;
+  const live = new Set();
+  const seen = new Set();
+  let created = 0;
+  let deleted = 0;
+  let full1024Uploads = 0;
+  let peakLive = 0;
+  function isSingleChannel(gl, internalformat, format) {
+    return (
+      internalformat === gl.R8 ||
+      internalformat === gl.RED ||
+      internalformat === gl.LUMINANCE ||
+      internalformat === gl.ALPHA ||
+      format === gl.RED ||
+      format === gl.LUMINANCE ||
+      format === gl.ALPHA
+    );
+  }
+  function publish() {
+    if (!bc) return;
+    bc.postMessage({ created, deleted, live: live.size, peakLive, full1024Uploads });
+  }
+  function trackUpload(gl, internalformat, width, height, format) {
+    if (width === 1024 && height === 1024 && isSingleChannel(gl, internalformat, format)) {
+      full1024Uploads++;
+      const tex = gl.getParameter(gl.TEXTURE_BINDING_2D);
+      if (tex && !seen.has(tex)) {
+        seen.add(tex);
+        live.add(tex);
+        created++;
+        if (live.size > peakLive) peakLive = live.size;
+        publish();
+      }
+    }
+  }
+  const origTexImage2D = proto.texImage2D;
+  proto.texImage2D = function (...args) {
+    if (args.length >= 7 && args[0] === this.TEXTURE_2D) {
+      trackUpload(this, args[2], args[3], args[4], args[6]);
+    }
+    return origTexImage2D.apply(this, args);
+  };
+  const origTexStorage2D = proto.texStorage2D;
+  if (typeof origTexStorage2D === 'function') {
+    proto.texStorage2D = function (...args) {
+      if (args.length >= 5 && args[0] === this.TEXTURE_2D) {
+        trackUpload(this, args[2], args[3], args[4], args[2]);
+      }
+      return origTexStorage2D.apply(this, args);
+    };
+  }
+  const origDeleteTexture = proto.deleteTexture;
+  proto.deleteTexture = function (tex) {
+    if (tex && live.delete(tex)) {
+      deleted++;
+      publish();
+    }
+    return origDeleteTexture.call(this, tex);
+  };
+})();
+`;
+
+async function checkWebAtlasEviction(page) {
+  const workerSource = readFileSync(join(appDir, 'preview-worker.js'), 'utf8');
+  const routeHandler = async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/javascript; charset=utf-8',
+      body: workerAtlasHook + '\n' + workerSource,
+    });
+  };
+  await page.route('**/preview-worker.js*', routeHandler);
+  try {
+    const atlasSnippet = [
+      'import haxeon.ui.*;',
+      'import haxeon.ui.TextStyle.TextWrap;',
+      'import haxeon.ui.core.TextStyleOverride;',
+      'import haxeon.ui.host.*;',
+      'import haxeon.ui.theme.*;',
+      'import haxeon.ui.widgets.*;',
+      'import haxeon.ui.widgets.controls.*;',
+      'import haxeon.ui.widgets.layout.*;',
+      'import haxeon.ui.widgets.text.*;',
+      'import std.reactive.Signal;',
+      '',
+      'function main():Void {',
+      '\tfinal step = Signal(0);',
+      '\tfinal style = LayoutStyle {',
+      '\t\twidth = LayoutAxis.grow(),',
+      '\t\theight = LayoutAxis.grow(),',
+      '\t\tpadding = Insets(8, 8, 8, 8),',
+      '\t\tchildGap = 2',
+      '\t};',
+      '\tUiHost.runView("Atlas", ui -> {',
+      '\t\tfinal base = step.value * 4;',
+      '\t\tfinal rows:Array<Keyed> = [',
+      '\t\t\tKeyed("next", Button(\'Next ${step.value}\', null, () -> step.value = step.value + 1))',
+      '\t\t];',
+      '\t\tfor (i in 0...4) {',
+      '\t\t\tfinal sz = 110.0 + ((base + i) % 32) * 1.5;',
+      '\t\t\trows.push(Keyed(\'r$i\', Text(\'MMMMMM${base + i}\',',
+      '\t\t\t\ttextStyle: TextStyleOverride(fontSize: Length.px(sz), wrap: TextWrap.None))));',
+      '\t\t}',
+      '\t\treturn Column(rows, style);',
+      '\t}, null, Theme.light());',
+      '}',
+      '',
+    ].join('\n');
+
+    const atlasUrl = `${origin}/playground/app/index.html?autorun=1${encodeCodeHash(
+      [{ path: 'Main.hx', code: atlasSnippet }],
+      'web-atlas-eviction',
+    )}`;
+    assert.equal((await page.goto(atlasUrl)).status(), 200);
+    await page.locator('#canvas').waitFor({ state: 'visible', timeout: 30_000 });
+
+    await waitForSnapshot(
+      page,
+      (s) => s.previewInCanvas && s.previewFrames > 0,
+      'web-atlas-eviction initial preview frame',
+      90_000,
+    );
+
+    const preview = await page.evaluate(() => window.haxeonPlayground.previewStats());
+    assert.ok(preview.rect && preview.rect.width > 100 && preview.rect.height > 100, 'Preview rect reported');
+    const clickX = preview.rect.x + 48;
+    const clickY = preview.rect.y + 24;
+
+    let stepsRun = 0;
+    let workerAtlas = await page.evaluate(() => window.__nkWorkerAtlasStats);
+    const maxSteps = 24;
+    while (stepsRun < maxSteps && workerAtlas.created <= maxWebAtlasPages + 2) {
+      const beforeFrames = (await readSnapshot(page))?.previewFrames ?? 0;
+      await page.mouse.click(clickX, clickY);
+      await waitForSnapshot(
+        page,
+        (s) => s.previewFrames > beforeFrames,
+        `web-atlas-eviction step ${stepsRun + 1}`,
+        15_000,
+      );
+      stepsRun++;
+      workerAtlas = await page.evaluate(() => window.__nkWorkerAtlasStats);
+    }
+
+    assert.ok(
+      workerAtlas.created > maxWebAtlasPages,
+      `Expected > ${maxWebAtlasPages} cumulative 1024x1024 atlas textures to trigger 8-page eviction, got ${JSON.stringify(workerAtlas)} after ${stepsRun} steps`,
+    );
+    assert.ok(
+      workerAtlas.live <= maxWebAtlasPages,
+      `Expected live WebGL2 1024x1024 atlas textures <= ${maxWebAtlasPages}, got ${JSON.stringify(workerAtlas)}`,
+    );
+    assert.ok(
+      workerAtlas.peakLive <= maxWebAtlasPages + 1,
+      `Expected peak transient live WebGL2 atlas textures <= ${maxWebAtlasPages + 1}, got ${JSON.stringify(workerAtlas)}`,
+    );
+    assert.ok(
+      workerAtlas.deleted >= workerAtlas.created - maxWebAtlasPages,
+      `Expected evicted WebGL2 atlas textures to be reclaimed via deleteTexture, got ${JSON.stringify(workerAtlas)}`,
+    );
+    assert.deepEqual(runtimeErrors, []);
+    return { ...workerAtlas, stepsRun };
+  } finally {
+    await page.unroute('**/preview-worker.js*', routeHandler);
+  }
 }
 
 const browser = await launchChrome();
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await serveDirectory(context, dist);
   const page = await context.newPage();
 
@@ -178,12 +436,36 @@ try {
   });
 
   await page.addInitScript(() => {
+    window.__clipboardWrites = [];
+    if (typeof Clipboard !== 'undefined' && typeof Clipboard.prototype.writeText === 'function') {
+      const origProtoWriteText = Clipboard.prototype.writeText;
+      Clipboard.prototype.writeText = function (text) {
+        window.__clipboardWrites.push(String(text));
+        return origProtoWriteText.call(this, text).catch(() => {});
+      };
+    } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      const origWriteText = navigator.clipboard.writeText.bind(navigator.clipboard);
+      navigator.clipboard.writeText = (text) => {
+        window.__clipboardWrites.push(String(text));
+        return origWriteText(text).catch(() => {});
+      };
+    }
+
     const stats = {
       full1024Uploads: 0,
       unique1024Textures: new Set(),
+      live1024Textures: new Set(),
+      deleted1024Textures: 0,
       formats: [],
     };
     window.__nkAtlasStats = stats;
+    window.__nkWorkerAtlasStats = { created: 0, deleted: 0, live: 0, peakLive: 0, full1024Uploads: 0 };
+    if (typeof BroadcastChannel === 'function') {
+      const workerAtlasChannel = new BroadcastChannel('nk-worker-atlas');
+      workerAtlasChannel.onmessage = (event) => {
+        window.__nkWorkerAtlasStats = event.data;
+      };
+    }
 
     if (typeof WebGL2RenderingContext === 'undefined') return;
     const proto = WebGL2RenderingContext.prototype;
@@ -210,7 +492,10 @@ try {
         if (width === 1024 && height === 1024 && isSingleChannel(this, internalformat, format)) {
           stats.full1024Uploads += 1;
           const tex = this.getParameter(this.TEXTURE_BINDING_2D);
-          if (tex) stats.unique1024Textures.add(tex);
+          if (tex) {
+            stats.unique1024Textures.add(tex);
+            stats.live1024Textures.add(tex);
+          }
           if (!stats.formats.includes(internalformat)) stats.formats.push(internalformat);
         }
       }
@@ -226,11 +511,24 @@ try {
           const height = args[4];
           if (width === 1024 && height === 1024 && isSingleChannel(this, internalformat, internalformat)) {
             const tex = this.getParameter(this.TEXTURE_BINDING_2D);
-            if (tex) stats.unique1024Textures.add(tex);
+            if (tex) {
+              stats.unique1024Textures.add(tex);
+              stats.live1024Textures.add(tex);
+            }
             if (!stats.formats.includes(internalformat)) stats.formats.push(internalformat);
           }
         }
         return origTexStorage2D.apply(this, args);
+      };
+    }
+
+    const origDeleteTexture = proto.deleteTexture;
+    if (typeof origDeleteTexture === 'function') {
+      proto.deleteTexture = function (tex) {
+        if (tex && stats.live1024Textures.delete(tex)) {
+          stats.deleted1024Textures += 1;
+        }
+        return origDeleteTexture.call(this, tex);
       };
     }
   });
@@ -340,6 +638,42 @@ try {
   assert.equal(consoleWasmInfo.gzipBytes, runSnap.wasmGzipBytes, 'Host wasmInfo.gzipBytes matches guest snapshot');
 
   await screenshot(page, 'playground-desktop');
+
+  // Verify real mouse drag-select across multiple Console Output lines + Ctrl+C copies multi-line text.
+  await frame.evaluate(() => {
+    window.__clipboardWrites.length = 0;
+  });
+  const dragStartX = box.x + box.width - 348;
+  const dragStartY = box.y + 225;
+  const dragEndX = box.x + box.width - 60;
+  const dragEndY = box.y + 268;
+  await page.mouse.move(dragStartX, dragStartY);
+  await page.mouse.down();
+  await page.mouse.move(dragEndX, dragEndY, { steps: 14 });
+  await page.mouse.up();
+  await page.keyboard.press('Control+c');
+  const dragCopyDeadline = Date.now() + 5_000;
+  let dragSelectedText = '';
+  while (Date.now() < dragCopyDeadline) {
+    dragSelectedText = await frame.evaluate(async () => {
+      const writes = window.__clipboardWrites || [];
+      if (writes.length > 0) return writes[writes.length - 1];
+      if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+        try {
+          return await navigator.clipboard.readText();
+        } catch (_) {}
+      }
+      return '';
+    });
+    if (dragSelectedText.length > 0) break;
+    await page.waitForTimeout(50);
+  }
+  assert.ok(
+    dragSelectedText.includes('\n') &&
+      dragSelectedText.includes('start == moved: false') &&
+      dragSelectedText.includes('lookup(3, 2): target'),
+    `Expected multi-line mouse drag-select + Ctrl+C in Console Output to capture lines 1..2+, got: ${JSON.stringify(dragSelectedText)}`,
+  );
 
   // Verify 1-click Output Copy, Download .wasm, IR Copy, and Output Clear buttons.
   await page.mouse.click(box.x + box.width - 107, box.y + 125); // Output Copy
@@ -556,6 +890,9 @@ try {
 
   await checkCounter(page);
 
+  // --- 3b. Web Glyph-Atlas 8-Page Eviction Browser Gate ---
+  const webAtlasEviction = await checkWebAtlasEviction(page);
+
   // --- 4. Embed Mode on /language/#try ---
   assert.equal((await page.goto(`${origin}/language/`)).status(), 200);
   const embedHost = page.locator('#try haxeon-playground');
@@ -601,11 +938,13 @@ try {
       `codeLens=${lensSnap.codeLensCount}`,
       `autoImport="${importSnap.toast}" (${cmpSnap.completions} item${cmpSnap.completions === 1 ? '' : 's'})`,
       `embed=${embedSnap.embedMode}`,
-      'counter=in-canvas, 0 iframes, Add one/Symbols/Restart/Close passed',
+      'counter=in-canvas, 0 iframes, IME/mobile bridge + Add one/Symbols/Restart/Close passed',
+      `webAtlasEviction=created=${webAtlasEviction.created}/deleted=${webAtlasEviction.deleted}/live=${webAtlasEviction.live}/peak=${webAtlasEviction.peakLive} (${webAtlasEviction.stepsRun} steps)`,
       `wasmConsole=${runSnap.wasmSizeLabel}`,
       `wasmUiPrebuilt=${uiSnap.wasmSizeLabel}`,
       `download=${dlSnap.toast}`,
       `copyOut=${copyOutSnap.toast}`,
+      `dragSelect=${dragSelectedText.split('\n').length} lines`,
       `autoRun=${autoRunSnap.autoRunCount}`,
       `prebuiltUiSample=${sampleReadyMs}ms`,
       `${runSnap.runStatus} (${runSnap.outputCount} output lines, IR ready).`,
