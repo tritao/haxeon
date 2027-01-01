@@ -206,9 +206,7 @@ class AotCompiler {
 	public static function sourcesDigest(home:String, compilerSource:String, ?digests:ContentDigestCache):String {
 		if (digests == null)
 			digests = new ContentDigestCache();
-		var roots = CompilerSources.roots(compilerSource)
-			.concat(CompilerSources.packageRoots(compilerSource))
-			.concat([Sdk.stdlib(home)]),
+		var roots = sourceRoots(home, compilerSource),
 			// Windows lets a writer put a directory's times back unnoticed, so there the trees are always listed.
 			snapshot = HostSystem.isWindows() ? null : new SourceTreeSnapshot(digests,
 				'compiler tree of $home\n$compilerSource', 'format $FORMAT\n' + roots.join("\n"));
@@ -254,6 +252,30 @@ class AotCompiler {
 		if (snapshot != null)
 			snapshot.keep(directories.concat(filePaths), digest, listedAt);
 		return digest;
+	}
+
+	/** The directories whose files `sourcesDigest` is of. */
+	static function sourceRoots(home:String, compilerSource:String):Array<String>
+		return CompilerSources.roots(compilerSource)
+			.concat(CompilerSources.packageRoots(compilerSource))
+			.concat([Sdk.stdlib(home)]);
+
+	/** Every directory and file `sourcesDigest` is of: a change to any of them, or in one of the directories, may change it. */
+	public static function sourceTree(home:String, compilerSource:String):Array<String>
+		return [
+			for (root in sourceRoots(home, compilerSource))
+				for (path in tree(root))
+				path
+		];
+
+	/** `root` and every directory and file below it. */
+	public static function tree(root:String):Array<String> {
+		var lines:Array<String> = [], paths:Array<Null<String>> = [], directories:Array<String> = [];
+		listTree(root, "", lines, paths, directories);
+		for (path in paths)
+			if (path != null)
+				directories.push(path);
+		return directories;
 	}
 
 	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>,

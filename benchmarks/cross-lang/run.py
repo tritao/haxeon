@@ -77,7 +77,9 @@ def find(local, name):
 
 
 def tool_env():
-    return dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
+    # DOTNET_PROCESSOR_COUNT: C# runs on one core, as `taskset` holds every language to on Linux; macOS and Windows have
+    # no `taskset`, and there C#'s spectral-norm would otherwise use every core while the others use one.
+    return dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1", DOTNET_PROCESSOR_COUNT="1",
                 DOTNET_ROOT=str(TOOLS / "dotnet"), NUGET_PACKAGES=str(TOOLS / "nuget"),
                 HOME=os.environ.get("HOME", ""))
 
@@ -400,7 +402,7 @@ def build_csharp(lang, src, work, spec):
             raise Skip(f"NativeAOT unavailable: {reason[1]}")
         raise
     if aot:
-        return [str(work / "pub" / f"app{EXE}")], None
+        return [str(work / "pub" / f"app{EXE}")], tool_env()
     return [dotnet, str(work / "pub" / "app.dll")], tool_env()
 
 

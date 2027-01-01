@@ -238,7 +238,7 @@ class CliDocAndFormatCommands {
 			standardLibrary: options.standardLibrary
 		};
 		var webHost = webHostOf(project, target);
-		var started = CliBuildCommands.announceBuild(options, project,
+		var started = CliBuildCommands.announceBuild(options, project.rootPackage.name,
 			target.isWasm() ? target.toString() : (target.isAndroid() ? "android" : "host"),
 			options.buildMode, true),
 			status = checkBuild(options, project, target, resolutionMs, api, null, webHost);
@@ -287,7 +287,7 @@ class CliDocAndFormatCommands {
 			warnings: options.warnings,
 			warningsAsErrors: options.warningsAsErrors,
 			buildCache: options.buildCache,
-			jobs: options.jobs,
+			jobs: options.jobs ?? CliBuildOptions.defaultBuildJobs(),
 			timings: options.timings,
 			resolutionMs: resolutionMs,
 			scope: Check,

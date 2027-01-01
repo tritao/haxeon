@@ -329,20 +329,19 @@ class ContentDigestCache {
 
 	/** Stats every `slices`th path from `slice`, so that each slice has its share of every directory. */
 	static function statSlice(paths:Array<String>, into:Array<Null<StattedPath>>, slice:Int, slices:Int):Void {
-		var index = slice;
+		var index = slice, stat = new FileStats();
 		while (index < paths.length) {
-			try {
-				var path = paths[index], stat = HostFiles.status(path);
+			var path = paths[index];
+			if (stat.read(path))
 				into[index] = {
 					index: index,
 					path: path,
-					modified: stat.modifiedMilliseconds,
-					changed: stat.changedMilliseconds,
-					size: stat.size,
-					inode: stat.ino,
-					device: stat.dev
+					modified: stat.modified() * 1000.0,
+					changed: stat.changed() * 1000.0,
+					size: stat.size(),
+					inode: stat.inode(),
+					device: stat.device()
 				};
-			} catch (_:Exception) {}
 			index += slices;
 		}
 	}

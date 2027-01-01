@@ -38,6 +38,25 @@ private class FingerprintFields {
 
 /** Conservative project-local fingerprints for process actions. */
 class ActionFingerprint {
+	/** The environment variables a command takes from the process, which its fingerprint names. */
+	public static final INHERITED_ENVIRONMENT = [
+		"PATH",
+		"CC",
+		"CXX",
+		"AR",
+		"CFLAGS",
+		"CPPFLAGS",
+		"LDFLAGS",
+		"CPATH",
+		"C_INCLUDE_PATH",
+		"LIBRARY_PATH",
+		"INCLUDE",
+		"LIB",
+		"LIBPATH",
+		"SDKROOT",
+		"MACOSX_DEPLOYMENT_TARGET"
+	];
+
 	public static function compute(action:ExecutionAction, buildRoot:String, target:String,
 			dependencies:Array<Null<String>>,
 			?digests:ContentDigestCache, compiledInputs:Bool = false):String {
@@ -361,7 +380,8 @@ class ActionFingerprint {
 		return true;
 	}
 
-	static function recordPath(buildRoot:String, action:ExecutionAction):String
+	/** Where `save` keeps the fingerprint of `action`. */
+	public static function recordPath(buildRoot:String, action:ExecutionAction):String
 		return Paths.join([buildRoot, ".haxeon", "actions", TextDigest.sha256(action.id.key()) + ".json"]);
 
 	/**
@@ -444,23 +464,7 @@ class ActionFingerprint {
 		if (HostFiles.exists(executable) && !HostFiles.isDirectory(executable))
 			fields.add('tool-content:${digests.file(executable)}');
 		appendArguments(fields, arguments);
-		for (name in [
-			"PATH",
-			"CC",
-			"CXX",
-			"AR",
-			"CFLAGS",
-			"CPPFLAGS",
-			"LDFLAGS",
-			"CPATH",
-			"C_INCLUDE_PATH",
-			"LIBRARY_PATH",
-			"INCLUDE",
-			"LIB",
-			"LIBPATH",
-			"SDKROOT",
-			"MACOSX_DEPLOYMENT_TARGET"
-		]) {
+		for (name in INHERITED_ENVIRONMENT) {
 			var value = Environment.variable(name);
 			if (value != null)
 				fields.add('inherited:$name=$value');
