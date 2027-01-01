@@ -10,11 +10,22 @@ import compiler.backend.wasm.WasmTypes.WasmSubtype;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
+import std.text.StringBuilder;
+
+/** A run of the table that an element segment fills: the function written in each slot from `offset` on. */
+typedef WasmElementRun = {
+	final offset:Int;
+	final functions:Array<Int>;
+}
 
 /**
  * The order a release module's functions and types are written in, and so the indices code names them by: the most used first, as
  * an index below 128 takes one byte (below 64 for a reference's type) and one above it two, and none that nothing uses. The module in memory
  * keeps its own numbering; `WasmEncoder` translates each index as it writes it, so renumbering makes no new instructions.
+ *
+ * A table slot keeps its number, which code and data hold, but is filled only when reached code has a `call_indirect` that
+ * could call its function: one of the function's type or of a supertype of it. Any other call of the slot traps as it did.
+ * So being in the table keeps no function alive by itself, and a module without `call_indirect` has no table.
  *
  * Imports keep the first function indices. A development module is written in its own order, which its patches and tools follow.
  */
@@ -29,6 +40,14 @@ class WasmIndexPlan {
 	final functionIndices:Array<Int> = [];
 
 	final typeIndices:Array<Int> = [];
+
+	/** The table's filled runs, in order, and whether the module needs its table at all. */
+	public final elementRuns:Array<WasmElementRun> = [];
+
+	public var needsTable(default, null) = false;
+
+	/** Each type's number among the types the engine tells apart: structurally equal types have one (`numberTypes`). */
+	final canonicalTypes:Array<Int> = [];
 
 	final module:WasmModule;
 	final functionUses:Array<Int>;
@@ -49,6 +68,7 @@ class WasmIndexPlan {
 			module.signatureIndex(fn);
 		functionUses = [for (_ in 0...module.functionCount()) 0];
 		typeUses = [for (_ in 0...module.typeCount()) 0];
+		numberTypes();
 		orderFunctions();
 		orderTypes();
 	}
@@ -67,7 +87,79 @@ class WasmIndexPlan {
 		return written;
 	}
 
-	/** Counts the uses in every function that exports, the start function, the table or another such function reach. */
+	/**
+	 * Numbers types as Wasm GC compares them: two are one when their groups are written alike and they are at the same place in
+	 * them. A group refers only to earlier groups, by their numbers, and to itself, by place.
+	 */
+	function numberTypes():Void {
+		var groups:Map<String, Int> = [], count = 0;
+		for (group in module.types) {
+			var members = switch group {
+				case Single(type): [type];
+				case RecGroup(members): members;
+			};
+			var start = canonicalTypes.length,
+				end = start + members.length,
+				key = new StringBuilder();
+			function reference(type:Int):Void
+				key.append(type >= start && type < end ? '@${type - start};' : '${canonicalTypes[type]};');
+			for (member in members)
+				appendTypeKey(key, member, reference);
+			var text = key.toString(),
+				first = groups.get(text);
+			if (first == null) {
+				first = count;
+				count += members.length;
+				groups.set(text, first);
+			}
+			for (place in 0...members.length)
+				canonicalTypes.push(first + place);
+		}
+	}
+
+	static function appendTypeKey(key:StringBuilder, type:WasmSubtype, reference:(Int) -> Void):Void {
+		key.append(type.finalType ? "f" : "o");
+		for (supertype in type.supertypes)
+			reference(supertype);
+		function value(value:WasmValueType):Void
+			switch value {
+				case Ref({nullable: nullable, heap: Type(index)}):
+					key.append(nullable ? "?" : "!");
+					reference(index);
+				default:
+					key.append(WasmModule.valueTypeKey(value));
+			}
+		function field(field:WasmFieldType):Void {
+			key.append(field.mutable ? "m" : "c");
+			switch field.type {
+				case Value(type):
+					value(type);
+				case I8:
+					key.append("b");
+				case I16:
+					key.append("h");
+			}
+		}
+		switch type.composite {
+			case Func(signature):
+				key.append("F");
+				for (parameter in signature.parameters)
+					value(parameter);
+				key.append("R");
+				for (result in signature.results)
+					value(result);
+			case Struct(fields):
+				key.append("S");
+				for (member in fields)
+					field(member);
+			case Array(member):
+				key.append("A");
+				field(member);
+		}
+		key.append("|");
+	}
+
+	/** Counts the uses in every function that exports, the start function or another such function reach, by call or table. */
 	function orderFunctions():Void {
 		var imports = module.imports.length,
 			reached = [for (_ in 0...module.functions.length) false],
@@ -84,12 +176,55 @@ class WasmIndexPlan {
 				use(entry.functionIndex);
 		if (module.start != null)
 			use(module.start);
-		for (element in module.tableElements)
-			use(element);
+		var elements = module.tableElements,
+			live = [for (_ in elements) false],
+			// By canonical type: the slots no reached `call_indirect` can call yet, which a call of that type would.
+			waiting:Map<Int, Array<Int>> = [],
+			called:Map<Int, Bool> = [];
+		function fill(slot:Int):Void
+			if (!live[slot]) {
+				live[slot] = true;
+				use(elements[slot]);
+			}
+		function callIndirect(type:Int):Void {
+			needsTable = true;
+			var canonical = canonicalTypes[type];
+			if (called.exists(canonical))
+				return;
+			called.set(canonical, true);
+			var slots = waiting.get(canonical);
+			if (slots != null)
+				for (slot in slots)
+					fill(slot);
+		}
+		// The host may call any slot of an exported table.
+		if (module.exportTable) {
+			needsTable = true;
+			for (slot in 0...elements.length)
+				fill(slot);
+		} else
+			for (slot in 0...elements.length) {
+				var index = elements[slot],
+					declared = index < imports ? module.importTypeIndex(module.imports[index].type)
+						: module.signatureIndex(module.functions[index - imports]);
+				var types = [declared];
+				while (types.length > 0) {
+					var type = types[types.length - 1];
+					types.truncate(types.length - 1);
+					var canonical = canonicalTypes[type],
+						slots = waiting.get(canonical);
+					if (slots == null)
+						waiting.set(canonical, [slot]);
+					else
+						slots.push(slot);
+					for (supertype in module.typeAt(type).supertypes)
+						types.push(supertype);
+				}
+			}
 		while (pending.length > 0) {
 			var position = pending[pending.length - 1];
 			pending.truncate(pending.length - 1);
-			countFunction(module.functions[position], use);
+			countFunction(module.functions[position], use, callIndirect);
 		}
 		for (position in 0...reached.length)
 			if (reached[position])
@@ -102,16 +237,41 @@ class WasmIndexPlan {
 			functionIndices.push(index < imports ? index : -1);
 		for (index in 0...functions.length)
 			functionIndices[imports + functions[index]] = imports + index;
+		fillElementRuns(live);
 	}
 
-	function countFunction(fn:WasmFunction, use:(Int) -> Void):Void {
+	/** A gap this wide costs more as repeated slots than as the header of another segment. */
+	static inline final MAX_ELEMENT_GAP = 5;
+
+	/** The runs of the live slots; a narrow gap between two is filled with the first one's function, which nothing calls there. */
+	function fillElementRuns(live:Array<Bool>):Void {
+		var run:Null<WasmElementRun> = null;
+		for (slot in 0...live.length) {
+			if (!live[slot])
+				continue;
+			var written = functionIndex(module.tableElements[slot]);
+			if (run != null && slot - run.offset - run.functions.length <= MAX_ELEMENT_GAP) {
+				while (run.offset + run.functions.length < slot)
+					run.functions.push(run.functions[0]);
+				run.functions.push(written);
+			} else {
+				run = {offset: slot, functions: [written]};
+				elementRuns.push(run);
+			}
+		}
+	}
+
+	function countFunction(fn:WasmFunction, use:(Int) -> Void, callIndirect:(Int) -> Void):Void {
 		useType(module.signatureIndex(fn));
 		var references = fn.encodedReferences;
 		if (references != null)
 			for (reference in references)
-				if (reference.type)
+				if (reference.type) {
 					useType(reference.index);
-				else
+					// A linked body does not say what it names a function type for, so it may be for a `call_indirect`.
+					if (module.typeAt(reference.index).composite.match(Func(_)))
+						callIndirect(reference.index);
+				} else
 					use(reference.index);
 		for (local in fn.locals)
 			useValue(local.type);
@@ -119,6 +279,9 @@ class WasmIndexPlan {
 			switch instruction {
 				case Call(index):
 					use(index);
+				case CallIndirect(type):
+					useType(type);
+					callIndirect(type);
 				default:
 					countTypes(instruction);
 			}
@@ -126,7 +289,7 @@ class WasmIndexPlan {
 
 	function countTypes(instruction:WasmInstruction):Void
 		switch instruction {
-			case CallIndirect(type) | StructNew(type) | StructNewDefault(type) | StructGet(type, _)
+			case StructNew(type) | StructNewDefault(type) | StructGet(type, _)
 				| StructGetSigned(type, _) | StructGetUnsigned(type, _) | StructSet(type, _) | ArrayNew(type)
 				| ArrayNewDefault(type) | ArrayNewData(type, _) | ArrayGet(type) | ArrayGetSigned(type)
 				| ArrayGetUnsigned(type) | ArraySet(type) | ArrayFill(type):

@@ -254,7 +254,66 @@ class WasmLocalCompactionMain {
 			throw 'A local was cleared on the way out of a loop: $leaving';
 	}
 
+	/**
+	 * A release module fills only the table slots a reached `call_indirect` could call, by the types an engine tells apart,
+	 * and has no table without one.
+	 */
+	static function tableSlots():Void {
+		function build(calls:Bool):WasmModule {
+			var module = new WasmModule(),
+				nullary:WasmFunctionType = {parameters: [], results: [I32]},
+				unary:WasmFunctionType = {parameters: [I32], results: [I32]},
+				twins = [for (_ in 0...2) module.addType({finalType: true, supertypes: [], composite: Struct([])})],
+				takesFirst:WasmFunctionType = {parameters: [Ref({nullable: true, heap: Type(twins[0])})], results: []},
+				takesSecond:WasmFunctionType = {parameters: [Ref({nullable: true, heap: Type(twins[1])})], results: []},
+				called = module.addFunction(new WasmFunction("called", unary, [], [LocalGet(0)])),
+				uncalled = module.addFunction(new WasmFunction("uncalled", nullary, [], [I32Const(2)])),
+				twin = module.addFunction(new WasmFunction("twin", takesSecond, [], [])),
+				body:Array<WasmInstruction> = [I32Const(0)];
+			if (calls)
+				body = [
+					RefNull(Type(twins[0])), I32Const(2), CallIndirect(module.typeIndex(takesFirst)), I32Const(1),
+					I32Const(0), CallIndirect(module.typeIndex(unary))
+				];
+			module.exports.push({
+				name: "main",
+				functionIndex: module.addFunction(new WasmFunction("main", nullary, [], body))
+			});
+			for (index in [called, uncalled, twin])
+				module.tableElements.push(index);
+			module.tableMin = 3;
+			return module;
+		}
+		var without = new WasmIndexPlan(build(false)), with = new WasmIndexPlan(build(true));
+		if (without.needsTable || without.elementRuns.length != 0 || without.functions.length != 1)
+			throw "A table without a call_indirect was kept";
+		// The uncalled slot lies in a narrow gap, which repeats a function already in the run.
+		if (!with.needsTable || with.functions.length != 3 || with.elementRuns.length != 1
+			|| with.elementRuns[0].functions.length != 3
+			|| with.elementRuns[0].functions[1] != with.elementRuns[0].functions[0])
+			throw 'Unexpected table of ${with.functions.length} functions: ${with.elementRuns}';
+		WasmEncoder.encode(build(false), null, without);
+		WasmEncoder.encode(build(true), null, with);
+	}
+
+	/** A call of a function that only answers a constant gives way to it, and so do the branches the constant decides. */
+	static function constantCalls():Void {
+		var module = new WasmModule(),
+			nullary:WasmFunctionType = {parameters: [], results: [I32]},
+			length = module.addFunction(new WasmFunction("length", nullary, [], [I32Const(0)])),
+			reader = module.addFunction(new WasmFunction("reader", nullary, [{type: I32}], [
+				Call(length), LocalTee(0), If(null), Unreachable, End, LocalGet(0), Return
+			]));
+		WasmOptimizer.propagateConstantCalls(module);
+		var body = module.functionAt(reader).body;
+		if (body.any(instruction -> instruction.match(Call(_)) || instruction.match(If(_))
+			|| instruction == Unreachable))
+			throw 'A constant call was not propagated: $body';
+	}
+
 	static function main():Void {
+		tableSlots();
+		constantCalls();
 		deadReferences();
 		var locals:Array<WasmLocal> = [{type: I32}, {type: I32}, {type: I32}],
 			body:Array<WasmInstruction> = [

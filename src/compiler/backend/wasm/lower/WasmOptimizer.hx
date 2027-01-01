@@ -189,6 +189,56 @@ class WasmOptimizer {
 	}
 
 	/**
+	 * Replaces each call of a function that takes nothing and only answers a constant with that constant, and optimizes the
+	 * bodies that had one, which drops the branches it decides: without `wasmHostStacks` a host stack has no bytes, and what
+	 * reads and names one goes. For a release module alone, as a patch may give the function another body; and after the unit
+	 * cache stored the bodies, which it keys by what their own function says, not by what a callee answers.
+	 */
+	public static function propagateConstantCalls(module:WasmModule):Void {
+		var imports = module.imports.length, constants:Map<Int, WasmInstruction> = [];
+		for (index in 0...module.functions.length) {
+			var fn = module.functions[index];
+			if (fn.encodedBody != null || fn.type.parameters.length != 0 || fn.type.results.length != 1)
+				continue;
+			if (fn.body.length == 1 || (fn.body.length == 2 && fn.body[1] == Return))
+				switch fn.body[0] {
+					case I32Const(_) | I64Const(_) | F32Const(_) | F64Const(_):
+						constants.set(imports + index, fn.body[0]);
+					default:
+				}
+		}
+		for (index in 0...module.functions.length) {
+			var fn = module.functions[index];
+			if (fn.encodedBody != null || !fn.body.any(instruction -> switch instruction {
+				case Call(target): constants.exists(target);
+				default: false;
+			}))
+				continue;
+			var body:Array<WasmInstruction> = [], position = 0;
+			while (position < fn.body.length) {
+				var instruction = fn.body[position++];
+				switch instruction {
+					case Call(target) if (constants.exists(target)):
+						var constant = constants.get(target);
+						body.push(constant);
+						// A condition kept in a local too is tested as the constant itself, which the optimizer decides.
+						if (position + 1 < fn.body.length && fn.body[position + 1].match(If(_)))
+							switch fn.body[position] {
+								case LocalTee(local):
+									body.push(LocalSet(local));
+									body.push(constant);
+									position++;
+								default:
+							}
+					default:
+						body.push(instruction);
+				}
+			}
+			module.setFunction(imports + index, new WasmFunction(fn.name, fn.type, fn.locals, optimize(body)));
+		}
+	}
+
+	/**
 	 * Drops each `ref.cast` of a value whose static type is already the one it casts to, answers each `ref.test` that the
 	 * instruction producing its value already satisfies, and names the null of a struct or array type `none`, their common
 	 * null, whose type index is one byte.
