@@ -432,42 +432,11 @@ class IrStageList {
 		}
 		if (memos != null) {
 			program.functions = memos.detachBorrowed(program.functions);
-			var prevObj = memos.prevFinalObjects,
-				prevEnum = memos.prevFinalEnums,
-				prevIface = memos.prevFinalInterfaces,
-				prevStat = memos.prevFinalStatics,
-				prevNat = memos.prevFinalNatives,
-				prevCNat = memos.prevFinalCNatives;
-			var sameObj = !memos.checks && prevObj != null
-				&& compiler.ir.IrDeclarationEquality.sameObjects(prevObj, program.objects);
-			var sameEnum = !memos.checks && prevEnum != null
-				&& compiler.ir.IrDeclarationEquality.sameEnums(prevEnum, program.enums);
-			var sameIface = !memos.checks && prevIface != null
-				&& compiler.ir.IrDeclarationEquality.sameInterfaces(prevIface, program.interfaces);
-			var sameStat = !memos.checks && prevStat != null
-				&& compiler.ir.IrDeclarationEquality.sameStaticFields(prevStat, program.staticFields);
-			var sameNat = !memos.checks && prevNat != null
-				&& compiler.ir.IrDeclarationEquality.sameNatives(prevNat, program.natives);
-			var sameCNat = !memos.checks && prevCNat != null
-				&& compiler.ir.IrDeclarationEquality.sameCNatives(prevCNat, program.cNatives);
-			changes.tablesUnchanged = !memos.checks
-				&& memos.prevFinalClassIds == program.classIds.ids
-				&& sameObj && sameEnum && sameIface && sameStat && sameNat && sameCNat;
-			if (!memos.checks) {
-				if (!sameObj)
-					memos.prevFinalObjects = program.objects.copy();
-				if (!sameEnum)
-					memos.prevFinalEnums = program.enums.copy();
-				if (!sameIface)
-					memos.prevFinalInterfaces = program.interfaces.copy();
-				if (!sameStat)
-					memos.prevFinalStatics = program.staticFields.copy();
-				if (!sameNat)
-					memos.prevFinalNatives = program.natives.copy();
-				if (!sameCNat)
-					memos.prevFinalCNatives = program.cNatives.copy();
+			var sameTables = memos.prevFinalTables.sync(program.objects, program.enums, program.interfaces,
+				program.staticFields, program.natives, program.cNatives, memos.checks);
+			changes.tablesUnchanged = sameTables && memos.prevFinalClassIds == program.classIds.ids;
+			if (!memos.checks)
 				memos.prevFinalClassIds = program.classIds.ids;
-			}
 			memos.finalChanges = changes;
 			memos.finalChangesProgram = program;
 		}
@@ -593,31 +562,10 @@ class IrAssemblyStageList {
 		if (memos != null) {
 			var meter = context.meter, before = meter == null ? null : meter.start();
 			memos.startBuild(assembly.functions, context.options.checkReuse, changes);
-			var prevObj = memos.prevAssemblyObjects,
-				prevEnum = memos.prevAssemblyEnums,
-				prevIface = memos.prevAssemblyInterfaces,
-				prevStat = memos.prevAssemblyStatics,
-				prevNat = memos.prevAssemblyNatives,
-				prevCNat = memos.prevAssemblyCNatives;
-			changes.tablesUnchanged = !memos.checks
-				&& prevObj != null && prevEnum != null && prevIface != null
-				&& prevStat != null && prevNat != null && prevCNat != null
-				&& compiler.ir.IrDeclarationEquality.sameObjects(prevObj, assembly.objects)
-				&& compiler.ir.IrDeclarationEquality.sameEnums(prevEnum, assembly.enums)
-				&& compiler.ir.IrDeclarationEquality.sameInterfaces(prevIface, assembly.interfaces)
-				&& compiler.ir.IrDeclarationEquality.sameStaticFields(prevStat, assembly.staticFields)
-				&& compiler.ir.IrDeclarationEquality.sameNatives(prevNat, assembly.natives)
-				&& compiler.ir.IrDeclarationEquality.sameCNatives(prevCNat, assembly.cNatives);
+			changes.tablesUnchanged = memos.prevAssemblyTables.sync(assembly.objects, assembly.enums,
+				assembly.interfaces, assembly.staticFields, assembly.natives, assembly.cNatives, memos.checks);
 			if (!changes.tablesUnchanged)
 				changes.impact = compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.ALL;
-			if (!memos.checks) {
-				memos.prevAssemblyObjects = assembly.objects.copy();
-				memos.prevAssemblyEnums = assembly.enums.copy();
-				memos.prevAssemblyInterfaces = assembly.interfaces.copy();
-				memos.prevAssemblyStatics = assembly.staticFields.copy();
-				memos.prevAssemblyNatives = assembly.natives.copy();
-				memos.prevAssemblyCNatives = assembly.cNatives.copy();
-			}
 			if (meter != null && before != null)
 				meter.stop(INPUT, before);
 			IrStageHooks.mark(INPUT);

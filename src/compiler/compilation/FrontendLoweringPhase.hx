@@ -163,7 +163,7 @@ class FrontendLoweringPhase {
 			count = functions.length,
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		build.touchedModules = [];
-		build.typedByName = new std.collections.HashMap();
+		build.typedByName = [];
 		var generatedIr:Array<IrFunction> = [];
 		if (canDemandLower(build)) {
 			FrontendIrAssemblyPhase.prepareDemandTables(build);
@@ -423,7 +423,7 @@ class FrontendLoweringPhase {
 			lintUnits = build.lintUnits,
 			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
-			typedByName = new std.collections.HashMap<String, compiler.types.TypedAst.TypedFunction>(),
+			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
 			ownedGeneratedModules:Map<String, Bool> = [],
 			queries = context.state.queries,
 			lowering = context.state.loweringFacts,
@@ -1820,8 +1820,7 @@ class FrontendLoweringPhase {
 	 * for a shared helper's subject), followed through the functions generated functions are made for.
 	 */
 	static function resolveFunctionModule(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction,
-			owners:Map<String, String>,
-			typedByName:std.collections.HashMap<String, compiler.types.TypedAst.TypedFunction>,
+			owners:Map<String, String>, typedByName:Map<String, compiler.types.TypedAst.TypedFunction>,
 			visiting:Null<Map<String, Bool>>, ?classes:Array<compiler.types.TypedAst.TypedClass>):String {
 		var existing = build.ownerOf(fn.name);
 		if (existing != null)

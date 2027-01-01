@@ -265,8 +265,7 @@ class FrontendBuild {
 	/** The value objects' layouts on the canonical ABI, by name, which the inline enum lowering reads (`publishObjects`). */
 	public var canonicalObjects:Map<String, IrObject> = [];
 	public var allocationAfterObjects:AllocationSnapshot = EMPTY_ALLOCATION;
-	public var typedByName:std.collections.HashMap<String, compiler.types.TypedAst.TypedFunction> =
-		new std.collections.HashMap();
+	public var typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [];
 
 	/**
 	 * Function owners resolved during publication or pruning, kept separate from `semanticAssembly.owners` so adding generated
@@ -1076,7 +1075,7 @@ class FrontendCompilation {
 			if (semantic != null)
 				semantic.declarations.bindReads(null);
 			// Nothing reads the typed bodies past the tables; live patching still reads the semantic program's parameter defaults.
-			build.typedByName = new std.collections.HashMap();
+			build.typedByName = [];
 			build.extraOwners = null;
 			build.keptPruneLedger = null;
 			build.keptPruneOwners = null;

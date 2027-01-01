@@ -134,20 +134,11 @@ class IrStageMemos {
 	public var finalChangesProgram:Null<compiler.ir.Ir.IrProgram> = null;
 
 	/** Last build's assembly input declaration table snapshots for O(N_tables) `ProgramChange.tablesUnchanged` detection. */
-	public var prevAssemblyObjects:Null<Array<compiler.ir.Ir.IrObject>> = null;
-	public var prevAssemblyEnums:Null<Array<compiler.ir.Ir.IrEnum>> = null;
-	public var prevAssemblyInterfaces:Null<Array<compiler.ir.Ir.IrInterface>> = null;
-	public var prevAssemblyStatics:Null<Array<compiler.ir.Ir.IrStaticField>> = null;
-	public var prevAssemblyNatives:Null<Array<compiler.ir.Ir.IrNative>> = null;
-	public var prevAssemblyCNatives:Null<Array<compiler.ir.Ir.IrCNative>> = null;
+	public final prevAssemblyTables = new IrTablesSnapshot();
 
 	/** Last build's final declaration table snapshots for O(N_tables) `ProgramChange.tablesUnchanged` detection. */
-	public var prevFinalObjects:Null<Array<compiler.ir.Ir.IrObject>> = null;
-	public var prevFinalEnums:Null<Array<compiler.ir.Ir.IrEnum>> = null;
-	public var prevFinalInterfaces:Null<Array<compiler.ir.Ir.IrInterface>> = null;
-	public var prevFinalStatics:Null<Array<compiler.ir.Ir.IrStaticField>> = null;
-	public var prevFinalNatives:Null<Array<compiler.ir.Ir.IrNative>> = null;
-	public var prevFinalCNatives:Null<Array<compiler.ir.Ir.IrCNative>> = null;
+	public final prevFinalTables = new IrTablesSnapshot();
+
 	public var prevFinalClassIds:Null<Map<String, Int>> = null;
 
 	public var columnsTaken = false;
@@ -294,18 +285,8 @@ class IrStageMemos {
 	/** Estimated bytes retained by non-database auxiliary table caches (`SessionMemoryReport`). */
 	public function auxiliaryTablesBytes():Int {
 		var bytes = startInputs.retainedBytes()
-			+ (prevAssemblyObjects == null ? 0 : prevAssemblyObjects.length * 8)
-			+ (prevAssemblyEnums == null ? 0 : prevAssemblyEnums.length * 8)
-			+ (prevAssemblyInterfaces == null ? 0 : prevAssemblyInterfaces.length * 8)
-			+ (prevAssemblyStatics == null ? 0 : prevAssemblyStatics.length * 8)
-			+ (prevAssemblyNatives == null ? 0 : prevAssemblyNatives.length * 8)
-			+ (prevAssemblyCNatives == null ? 0 : prevAssemblyCNatives.length * 8)
-			+ (prevFinalObjects == null ? 0 : prevFinalObjects.length * 8)
-			+ (prevFinalEnums == null ? 0 : prevFinalEnums.length * 8)
-			+ (prevFinalInterfaces == null ? 0 : prevFinalInterfaces.length * 8)
-			+ (prevFinalStatics == null ? 0 : prevFinalStatics.length * 8)
-			+ (prevFinalNatives == null ? 0 : prevFinalNatives.length * 8)
-			+ (prevFinalCNatives == null ? 0 : prevFinalCNatives.length * 8)
+			+ prevAssemblyTables.retainedBytes()
+			+ prevFinalTables.retainedBytes()
 			+ closedTagNames.length * 8
 			+ closedChanging.length * 4
 			+ typeDescriptors.descriptors.length * 128
@@ -798,12 +779,8 @@ class IrStageMemos {
 		assemblyChangesProgram = null;
 		finalChanges = null;
 		finalChangesProgram = null;
-		prevFinalObjects = null;
-		prevFinalEnums = null;
-		prevFinalInterfaces = null;
-		prevFinalStatics = null;
-		prevFinalNatives = null;
-		prevFinalCNatives = null;
+		prevAssemblyTables.clear();
+		prevFinalTables.clear();
 		prevFinalClassIds = null;
 		startInputs.forget();
 		stageFacts.clearSources();
@@ -844,12 +821,8 @@ class IrStageMemos {
 		assemblyChangesProgram = null;
 		finalChanges = null;
 		finalChangesProgram = null;
-		prevFinalObjects = null;
-		prevFinalEnums = null;
-		prevFinalInterfaces = null;
-		prevFinalStatics = null;
-		prevFinalNatives = null;
-		prevFinalCNatives = null;
+		prevAssemblyTables.clear();
+		prevFinalTables.clear();
 		prevFinalClassIds = null;
 		livenessByWalk.clear();
 		lastClosedReflectable = null;

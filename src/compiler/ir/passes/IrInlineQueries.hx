@@ -348,13 +348,19 @@ class IrInlineQueries {
 	public var outImpure:Array<Bool> = [];
 	public var callersOfImpure:Array<Int> = [];
 
-	/** Releases transient inliner scratch buffers between requests. */
-	public function releaseScratch():Void
+	/** Releases transient inliner scratch buffers and committed rollback logs between requests. */
+	public function releaseScratch():Void {
 		scratch.release();
+		undoEdgeRun = null;
+		undoEdgeIds.truncate(0);
+		undoOldEdges.truncate(0);
+		undoOldSources.truncate(0);
+	}
 
 	/** Estimated transient scratch bytes retained by `IrInlineQueries` outside `QueryDatabase`. */
 	public function scratchBytes():Int
-		return formsToPack.length * 8 + scratch.transientBytes();
+		return formsToPack.length * 8 + scratch.transientBytes()
+			+ (undoOldEdges.length + undoOldSources.length) * 8;
 
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
