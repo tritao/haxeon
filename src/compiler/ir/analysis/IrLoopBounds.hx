@@ -174,7 +174,7 @@ class IrLoopBounds {
 		for (native in natives)
 			if (native.library == "haxeon_runtime") {
 				switch native.symbol {
-					case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
+					case "__math_sqrt", "__math_abs", "__math_min", "__math_max",
 						"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
 						var scalar = IrEffectQueries.isScalar(native.result);
 						for (argument in native.arguments)

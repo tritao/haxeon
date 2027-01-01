@@ -833,11 +833,7 @@ class WasmGcModuleBuilder {
 				&& !functions.exists(native.name)
 				&& (hasSymbol(addressed, native.name)
 				|| isOutlinedGcNative(native.symbol)
-				|| native.name == "__math_ceil"
-				|| native.name == "__math_floor"
 				|| native.name == "__math_round"
-				|| native.name == "__math_sqrt"
-				|| native.name == "__math_abs"
 				|| native.name == "__math_min"
 				|| native.name == "__math_max")) {
 				var functionType = plan.wasmFunctionType(native.arguments, native.result),
@@ -994,8 +990,8 @@ class WasmGcModuleBuilder {
 				"fun_compare", "__reflect_is_function",
 				"__reflect_is_enum", "__haxeon_varargs_call", "__reflect_object_field", "__reflect_object_set_field",
 				"__reflect_object_field_count",
-				"__reflect_object_field_name", "__reflect_object_delete_field", "__f64_to_i64_bits",
-				"__i64_to_f64_bits", "__float_to_f32_bits", "__f32_bits_to_float",
+				"__reflect_object_field_name", "__reflect_object_delete_field",
+				"__float_to_f32_bits", "__f32_bits_to_float",
 				"__bytes_alloc", "__bytes_of_string", "__string_byte_slice",
 				"__string_byte_find",
 				"__string_byte_find_last", "__string_byte_matches_at",

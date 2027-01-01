@@ -103,13 +103,9 @@ class WasmRuntimeSupport {
 	public static function scalarMathExpression(symbol:String, arg0:Int, arg1:Int = -1):Null<Array<WasmInstruction>>
 		return switch symbol {
 			case "__std_int_f64": [LocalGet(arg0), I32FromF64];
-			case "__math_floor": [LocalGet(arg0), F64Floor, I32FromF64];
-			case "__math_ceil": [LocalGet(arg0), F64Ceil, I32FromF64];
 			case "__math_round": [LocalGet(arg0), F64Const(0.5), F64Add, F64Floor, I32FromF64];
 			case "__math_is_finite": [LocalGet(arg0), F64Abs, F64Const(MAX_FINITE_F64), F64Le];
 			case "__math_is_nan": [LocalGet(arg0), LocalGet(arg0), F64Eq, I32Eqz];
-			case "__math_sqrt": [LocalGet(arg0), F64Sqrt];
-			case "__math_abs": [LocalGet(arg0), F64Abs];
 			case "__math_min": [LocalGet(arg0), LocalGet(arg1), F64Min];
 			case "__math_max": [LocalGet(arg0), LocalGet(arg1), F64Max];
 			default: null;
@@ -121,10 +117,8 @@ class WasmRuntimeSupport {
 		if (expression == null)
 			return null;
 		var type:WasmFunctionType = switch symbol {
-			case "__std_int_f64", "__math_floor", "__math_ceil", "__math_round", "__math_is_finite", "__math_is_nan":
+			case "__std_int_f64", "__math_round", "__math_is_finite", "__math_is_nan":
 				{parameters: [F64], results: [I32]};
-			case "__math_sqrt", "__math_abs":
-				{parameters: [F64], results: [F64]};
 			case "__math_min", "__math_max":
 				{parameters: [F64, F64], results: [F64]};
 			default:
@@ -142,7 +136,7 @@ class WasmRuntimeSupport {
 		if (expression == null)
 			return UseDefault;
 		var expectedResult:IrType = switch name {
-			case "__std_int_f64", "__math_floor", "__math_ceil", "__math_round": I32;
+			case "__std_int_f64", "__math_round": I32;
 			case "__math_is_finite", "__math_is_nan": Bool;
 			default: F64;
 		};
@@ -174,22 +168,6 @@ class WasmRuntimeSupport {
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
 			return [LocalGet(argumentLocals[0]), F32ReinterpretI32, F64PromoteF32, LocalSet(outputLocal)];
-		}
-		if (name == "__f64_to_i64_bits") {
-			if (!IrVerifier.sameType(output.type, I64)
-				|| arguments.length != 1
-				|| !IrVerifier.sameType(arguments[0].type, F64)
-				|| argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm FloatBits.toInt64 signature");
-			return [LocalGet(argumentLocals[0]), I64ReinterpretF64, LocalSet(outputLocal)];
-		}
-		if (name == "__i64_to_f64_bits") {
-			if (!IrVerifier.sameType(output.type, F64)
-				|| arguments.length != 1
-				|| !IrVerifier.sameType(arguments[0].type, I64)
-				|| argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm FloatBits.fromInt64 signature");
-			return [LocalGet(argumentLocals[0]), F64ReinterpretI64, LocalSet(outputLocal)];
 		}
 		return UseDefault;
 	}

@@ -93,7 +93,7 @@ class IrEffectQueries {
 	/** Whether `Call` at `row` to `name` is a pure scalar math runtime helper. */
 	public static function isPureScalarMathCall(body:IrBody, row:Int, name:String, resolved:Bool = false):Bool {
 		switch name {
-			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
+			case "__math_sqrt", "__math_abs", "__math_min", "__math_max",
 				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
 				var out = body.output(row);
 				if (out.exists() && !isScalar(body.valueType(out)))

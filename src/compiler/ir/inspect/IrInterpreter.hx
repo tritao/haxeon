@@ -600,10 +600,6 @@ class IrInterpreter {
 			case "__string_to_upper_case": '${arguments[0]}'.toUpperCase();
 			case "__float_to_f32_bits": runtime.FloatBits.toInt32(arguments[0]);
 			case "__f32_bits_to_float": runtime.FloatBits.fromInt32(arguments[0]);
-			case "__f64_to_i64_bits": runtime.FloatBits.toInt64(arguments[0]);
-			case "__i64_to_f64_bits":
-				var bits:Int64 = cast arguments[0];
-				runtime.FloatBits.fromInt64(std.Int64.make(bits.high, bits.low));
 			case "__int64_make": std.Int64.make(arguments[0], arguments[1]);
 			case "__int64_of_int": std.Int64.ofInt(arguments[0]);
 			case "__int64_ushr": std.Int64.ushr(cast arguments[0], Math.trunc(arguments[1]));
@@ -615,8 +611,6 @@ class IrInterpreter {
 			case "__int64_compare": std.Int64.compare(cast arguments[0], cast arguments[1]);
 			case "__std_int_f64": Math.trunc(arguments[0]);
 			case "__std_int_dynamic": Math.trunc(arguments[0]);
-			case "__math_ceil": Math.trunc(Math.ceil(arguments[0]));
-			case "__math_floor": Math.trunc(Math.floor(arguments[0]));
 			case "__std_string": '${arguments[0]}';
 			case "__dynamic_equal": dynamicEqual(arguments[0], arguments[1]);
 			case "__array_reserve": null;

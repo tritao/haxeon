@@ -387,6 +387,16 @@ class IrBodyCallLowering {
 				};
 				gen.sameIrType(arg.type, outType) ? builder.floatUnary(floatOp, arg)
 					: builder.call(name, [arg], outType);
+			case FloatFloorInt | FloatCeilInt if (argsCount == 1):
+				var outType = gen.lowerType(exprType);
+				if (!outType.match(I32))
+					return null;
+				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				if (builder.isTerminated())
+					return arg;
+				arg.type.match(F64)
+					? builder.floatToInt(builder.floatUnary(lowering == FloatFloorInt ? Floor : Ceil, arg))
+					: builder.call(name, [arg], outType);
 			case BitCastF64ToI64 | BitCastI64ToF64 | BitCastF32ToI32 | BitCastI32ToF32 if (argsCount == 1):
 				var outType = gen.lowerType(exprType);
 				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);

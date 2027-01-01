@@ -37,8 +37,6 @@ class IrCopyElision {
 		"__string_from_int",
 		"__int64_to_string",
 		"__string_from_f64",
-		"__math_ceil",
-		"__math_floor",
 		"__math_fmod",
 		"__std_int_f64"
 	];

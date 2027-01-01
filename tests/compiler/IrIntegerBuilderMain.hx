@@ -78,9 +78,9 @@ class IrIntegerBuilderMain {
 		var owner = b.newObject("WideDefault");
 		checks.push(b.equal(b.fieldGet(owner, "word", I64), b.constInt(0, I64)));
 		for (floating in [-12.5, -0.0, Math.NaN]) {
-			var bits = b.call("__f64_to_i64_bits", [b.constFloat(floating)], I64);
-			var restored = b.call("__i64_to_f64_bits", [bits], F64);
-			checks.push(b.equal(b.call("__f64_to_i64_bits", [restored], I64), bits));
+			var bits = b.bitCast(b.constFloat(floating), I64);
+			var restored = b.bitCast(bits, F64);
+			checks.push(b.equal(b.bitCast(restored, I64), bits));
 		}
 		var failed = b.createBlock();
 		for (check in checks) {
@@ -119,20 +119,6 @@ class IrIntegerBuilderMain {
 				symbol: "__dynamic_equal",
 				arguments: [Dyn, Dyn],
 				result: Bool
-			},
-			{
-				name: "__f64_to_i64_bits",
-				library: "haxeon_runtime",
-				symbol: "__f64_to_i64_bits",
-				arguments: [F64],
-				result: I64
-			},
-			{
-				name: "__i64_to_f64_bits",
-				library: "haxeon_runtime",
-				symbol: "__i64_to_f64_bits",
-				arguments: [I64],
-				result: F64
 			},
 			{name: "__exit", library: "std", symbol: "sys_exit", arguments: [I32], result: Void}
 		];
