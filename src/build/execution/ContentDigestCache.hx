@@ -18,6 +18,13 @@ typedef DigestEntry = {
 	final hashedAt:Float;
 }
 
+private typedef CombinedSignature = {
+	final signature:String;
+	final modified:Float;
+	final changed:Float;
+	final last:Int;
+}
+
 private typedef PendingHash = {
 	final path:String;
 	final key:String;
@@ -170,6 +177,49 @@ class ContentDigestCache {
 		var hashedAt = clock(), statted = statAll(paths);
 		if (statted.length != paths.length)
 			return make(resolve(paths.length, statted, hashedAt, 8).digests);
+		var combined = combine(inputs, statted, inputsNamePaths),
+			signature = combined.signature,
+			modified = combined.modified,
+			changed = combined.changed,
+			last = combined.last,
+			kept = find(key, combined);
+		if (kept != null)
+			return kept;
+		if (decide != null && last >= 0) {
+			var decided = decide(last, file(paths[last]));
+			if (decided != null)
+				return decided;
+		}
+		var found = resolve(paths.length, statted, hashedAt, 8), made = make(found.digests);
+		if (found.settled && settledTimes(modified, changed, hashedAt))
+			put(key, signature, modified, changed, made, hashedAt);
+		return made;
+	}
+
+	/**
+	 * The value `keep` kept under `key` for `inputs` and `paths` (files or directories), while every one still has the stat
+	 * signature it had then; else null. `inputs` must determine `paths`, names and order. It costs one `stat()` per path.
+	 */
+	public function recall(key:String, inputs:String, paths:Array<String>):Null<String> {
+		var statted = statAll(paths);
+		return statted.length != paths.length ? null : find(key, combine(inputs, statted, true));
+	}
+
+	/**
+	 * Keeps `value` for `recall`, when every path can be stat'd and had settled before `since` (seconds since the epoch), when the
+	 * caller began to read what the value is made of: whatever changes after that moves a time past the margin. It reads no file.
+	 */
+	public function keep(key:String, inputs:String, paths:Array<String>, value:String, since:Float):Void {
+		var statted = statAll(paths);
+		if (statted.length != paths.length)
+			return;
+		var combined = combine(inputs, statted, true);
+		if (settledTimes(combined.modified, combined.changed, since))
+			put(key, combined.signature, combined.modified, combined.changed, value, since);
+	}
+
+	/** One signature of `inputs` and of what was stat'd, with the newest times among it and the file changed last. */
+	static function combine(inputs:String, statted:Array<StattedPath>, inputsNamePaths:Bool):CombinedSignature {
 		var modified = 0.0, changed = 0.0, last = -1, digest = new WideDigest();
 		digest.string(inputs);
 		for (item in statted) {
@@ -190,7 +240,17 @@ class ContentDigestCache {
 			}
 		}
 		digest.finish();
-		var signature = 'derived:${digest.first}:${digest.second}:${digest.third}:${digest.fourth}';
+		return {
+			signature: 'derived:${digest.first}:${digest.second}:${digest.third}:${digest.fourth}',
+			modified: modified,
+			changed: changed,
+			last: last
+		};
+	}
+
+	/** The value kept under `key`, here or in the store, when its signature is that of `combined`, else null. */
+	function find(key:String, combined:CombinedSignature):Null<String> {
+		var signature = combined.signature, modified = combined.modified, changed = combined.changed;
 		acquire();
 		try {
 			var entry = entries.get(key);
@@ -206,25 +266,24 @@ class ContentDigestCache {
 			throw error;
 		}
 		unlock();
-		if (decide != null && last >= 0) {
-			var decided = decide(last, file(paths[last]));
-			if (decided != null)
-				return decided;
-		}
-		var found = resolve(paths.length, statted, hashedAt, 8), made = make(found.digests);
-		if (found.settled && settledTimes(modified, changed, hashedAt)) {
-			acquire();
-			try {
-				entries.set(key, {signature: signature, digest: made, hashedAt: hashedAt});
-				store.record(key, signature, modified, changed, made, hashedAt, racyMarginSeconds);
-			} catch (error:Exception) {
-				unlock();
-				throw error;
-			}
-			unlock();
-		}
-		return made;
+		return null;
 	}
+
+	function put(key:String, signature:String, modified:Float, changed:Float, value:String, hashedAt:Float):Void {
+		acquire();
+		try {
+			entries.set(key, {signature: signature, digest: value, hashedAt: hashedAt});
+			store.record(key, signature, modified, changed, value, hashedAt, racyMarginSeconds);
+		} catch (error:Exception) {
+			unlock();
+			throw error;
+		}
+		unlock();
+	}
+
+	/** A file kept beside the store, for what a caller must remember between processes besides a digest. */
+	public function besideStore(name:String):String
+		return store.beside(name);
 
 	/** As many paths as one more thread is worth: `stat()` takes about a microsecond, and a thread tens of them to start. */
 	static inline final STATS_PER_THREAD = 256;

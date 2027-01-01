@@ -128,6 +128,7 @@ class BuildSystemMain {
 		testPersistentDigestCache();
 		testDigestStore();
 		testDerivedDigests();
+		testSourceTreeSnapshot();
 		testPublishedFile();
 		testTreeRemoval();
 		testServerResponses();
@@ -1302,6 +1303,83 @@ class BuildSystemMain {
 		expectThrows(() -> PublishedFile.replace(from, directory), "a file is not published over a directory");
 		expect(HostFiles.readText(from) == "staged" && HostFiles.isDirectory(directory),
 			"a refused publication leaves both in place");
+		FileTree.removeAll(root).unwrap();
+	}
+
+	/**
+	 * A checkout's compiler sources are checked against the listing kept from the last build (`build.SourceTreeSnapshot`): it
+	 * answers only while every directory and file is as it was, so each change to the trees gives the digest of the new ones.
+	 */
+	static function testSourceTreeSnapshot():Void {
+		var root = temporaryDirectory("source-tree-snapshot"),
+			home = Paths.join([root, "home"]),
+			source = Paths.join([root, "compiler"]),
+			nested = Paths.join([source, "nested"]),
+			one = Paths.join([source, "A.hx"]),
+			two = Paths.join([nested, "B.hx"]),
+			storePath = Paths.join([root, "digests"]);
+		HostFiles.createDirectory(Paths.join([home, "stdlib"]));
+		HostFiles.writeText(Paths.join([home, Sdk.MANIFEST]), '[roots]\nstdlib = "stdlib"\n');
+		HostFiles.createDirectory(nested);
+		HostFiles.writeText(one, "class A {}\n");
+		HostFiles.writeText(two, "class B {}\n");
+		// A process of its own each time, with a clock far enough ahead that what is on disk has settled.
+		function cache():ContentDigestCache {
+			var made = new ContentDigestCache(false, new DigestStore(storePath)), now = Clock.unixTime() + 60.0;
+			made.clock = () -> now;
+			return made;
+		}
+		function digest():String {
+			var digests = cache(), value = build.AotCompiler.sourcesDigest(home, source, digests);
+			digests.save();
+			return value;
+		}
+		// What the trees' digest is without anything kept.
+		function fresh():String
+			return build.AotCompiler.sourcesDigest(home, source,
+				new ContentDigestCache(false, new DigestStore(Paths.join([root, "none-kept"]))));
+		var last = digest();
+		function changed(what:String):Void {
+			var next = digest();
+			expect(next != last && next == fresh(), 'the compiler sources\' digest follows $what');
+			last = next;
+			expect(digest() == last, 'the compiler sources\' digest stays after $what');
+		}
+		var unhashed = cache();
+		expect(build.AotCompiler.sourcesDigest(home, source, unhashed) == last && unhashed.hashes == 0,
+			"unchanged compiler sources are not read again");
+		// The status change time is in whole seconds: let an edit fall in a later one than the snapshot's.
+		Clock.sleep(1.1);
+		var before = HostFiles.status(one);
+		HostFiles.writeText(one, "class Z {}\n");
+		expect(HostFiles.status(one).size == before.size, "the edit keeps the file's size");
+		changed("a same-size edit");
+		HostFiles.writeText(two, "class B { var x:Int; }\n");
+		changed("an edit in a nested directory");
+		Clock.sleep(1.1);
+		HostFiles.writeText(Paths.join([nested, "C.hx"]), "class C {}\n");
+		changed("an added file");
+		Clock.sleep(1.1);
+		HostFiles.deleteFile(Paths.join([nested, "C.hx"]));
+		changed("a deleted file");
+		Clock.sleep(1.1);
+		HostFiles.rename(two, Paths.join([nested, "D.hx"]));
+		changed("a renamed file");
+		Clock.sleep(1.1);
+		HostFiles.createDirectory(Paths.join([source, "added"]));
+		HostFiles.writeText(Paths.join([source, "added", "E.hx"]), "class E {}\n");
+		changed("an added directory");
+		Clock.sleep(1.1);
+		HostFiles.writeText(Paths.join([home, "stdlib", "F.hx"]), "class F {}\n");
+		changed("an added standard library file");
+
+		// A content input asked late enters the fingerprint as one given with the action does.
+		function fingerprint(content:String):String
+			return ActionFingerprint.compute(ExecutionAction.create(new ActionId("deferred"), [], [], [], "",
+				ExecutionAction.ActionKind.InProcess([], () -> false),
+				new ActionFlags().deferred(() -> content)), root, "host", []);
+		expect(fingerprint("sources:one") != fingerprint("sources:two"),
+			"a deferred content input enters the fingerprint");
 		FileTree.removeAll(root).unwrap();
 	}
 
