@@ -72,6 +72,13 @@ class JitAllocationProbe {
 		if (allocate(1000) != 42000.0 || Hooks.count() != 1000)
 			throw "callback guard";
 		Hooks.mode(0);
+		// Between samples compiled code allocates inline, and must count what it allocates there.
+		Hooks.mode(4);
+		var sampledResult = allocate(70000);
+		var sampled = Hooks.count();
+		if (sampledResult != 2940000.0 || sampled < 9990 || sampled > 10010)
+			throw "sampled callback: " + sampled;
+		Hooks.mode(0);
 		if (allocate(17) != 714.0)
 			throw "ready census run";
 		Hooks.mode(2);

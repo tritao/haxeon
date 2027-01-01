@@ -1,6 +1,6 @@
 #define HL_NAME(n) jitbox_##n
 #include <hl.h>
-HL_API void hl_gc_set_profile_allocation_callback(void (*callback)(hl_type*,int,int,void*));
+HL_API void hl_gc_set_profile_allocation_callback(void (*callback)(hl_type*,int,int,void*), int interval);
 HL_API void hl_gc_census_start(int every);
 HL_API void hl_gc_census_stop(void);
 static int observed, census, tracking;
@@ -17,8 +17,9 @@ static void callback(hl_type *type,int size,int allocated,void *caller) {
 HL_PRIM void HL_NAME(mode)(int mode) {
  hl_track_init(); hl_track_set_bits(0,false); tracking=0;
  if(census) { hl_gc_census_dump(getenv("HL_JIT_BOX_CENSUS")); census=0; }
- hl_gc_set_profile_allocation_callback(NULL); hl_gc_census_stop();
- if(mode==1) hl_gc_set_profile_allocation_callback(callback);
+ hl_gc_set_profile_allocation_callback(NULL,0); hl_gc_census_stop();
+ if(mode==1) hl_gc_set_profile_allocation_callback(callback,1);
+ if(mode==4) hl_gc_set_profile_allocation_callback(callback,7);
  if(mode==2) { hl_gc_census_start(0); census=1; }
  if(mode==3) { hl_track_reset(); hl_track_set_bits(1,false); tracking=1; }
  observed=0;
