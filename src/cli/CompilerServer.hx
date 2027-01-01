@@ -558,7 +558,7 @@ class CompilerServer {
 			var description = request.apiJsonOutput;
 			if (description != null && HostFiles.exists(description + stagingSuffix))
 				CompilerDriver.replaceFile(description + stagingSuffix, description);
-			return {retyped: retyped, afterReply: fullModule.write};
+			return {retyped: retyped, afterReply: fullModule.pending ? fullModule.run : null};
 		}
 		var markerDestination = request.output + ".live.full";
 		if (request.output != null && HostFiles.exists(markerDestination))
@@ -583,16 +583,14 @@ class CompilerServer {
 			unwritten = [];
 		}
 		promote();
-		var finish = fullModule.write;
-		if (finish == null || (request.output != null && !HostFiles.exists(request.output))) {
-			if (finish != null) {
-				finish();
+		if (!fullModule.pending || (request.output != null && !HostFiles.exists(request.output))) {
+			if (fullModule.pending) {
+				fullModule.run();
 				promote();
 			}
 			session.confirmPublishedOutput(request.output);
 			return {retyped: retyped, afterReply: written};
 		}
-		var runFinish:() -> Void = finish;
 		// The requester's patch is published and applied without these files: they are written after it has its answer. A
 		// failure leaves the marker absent, so no host reloads a module the published description does not describe, and the
 		// next build, finding no intact output, writes them all again.
@@ -600,7 +598,7 @@ class CompilerServer {
 			afterReply: () -> {
 				var started = Clock.unixTime();
 				try {
-					runFinish();
+					fullModule.run();
 					promote();
 					written();
 					session.confirmPublishedOutput(request.output);

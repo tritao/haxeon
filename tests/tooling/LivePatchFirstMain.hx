@@ -83,8 +83,7 @@ class LivePatchFirstMain {
 			hliBytes = HostFiles.readBytes(output + ".hli");
 		var third = build(3, true);
 		expect(third.patchAvailable == true && third.requiresReload == false, "a second body edit must patch");
-		var finish = deferred.write;
-		expect(finish != null, "a patch must hand its full module's writes to the taker");
+		expect(deferred.pending, "a patch must hand its full module's writes to the taker");
 		expect(HostFiles.readText(output + ".live.stamp") == third.moduleIdentity + ":" + ValueText.of(third.revision),
 			"the stamp must be published when the compile returns");
 		expect(!HostFiles.exists(output + ".live.full"), "the marker must stay absent until the module is written");
@@ -95,8 +94,8 @@ class LivePatchFirstMain {
 		var thirdDescription = LiveHost.readDescription(output);
 		expect(LiveHost.readFullModule(output, thirdDescription, true) == null,
 			"LiveHost must not load a stale module while .live.stamp exists and .live.full is absent");
-		if (finish != null)
-			finish();
+		deferred.run();
+		expect(!deferred.pending, "writes that ran must not stay with their taker");
 		expect(HostFiles.readBytes(output).compare(moduleBytes) != 0
 			&& HostFiles.readText(output + ".build-id") != buildId
 			&& HostFiles.readBytes(output + ".hli").compare(hliBytes) != 0,

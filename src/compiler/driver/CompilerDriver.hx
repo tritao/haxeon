@@ -339,7 +339,7 @@ class CompilerDriver {
 						DiskFiles.readText(request.output + ".live.full"));
 			}
 			if (deferFullModule && finishLater != null)
-				finishLater.write = writeFullModule;
+				finishLater.leave(writeFullModule);
 			else
 				writeFullModule();
 			if (finishLater == null)
@@ -580,11 +580,11 @@ class CompilerDriver {
 		else if (request.queryStore.match(ReadWrite(_))) {
 			if (finishLater != null) {
 				final names = result.moduleNames;
-				finishLater.write = () -> {
+				finishLater.leave(() -> {
 					var deferredKey = compilerSession.checkKey(request);
 					if (deferredKey != null)
 						compilerSession.recordCheck(request, deferredKey, names);
-				};
+				});
 			} else {
 				var warmKey = compilerSession.checkKey(request);
 				if (warmKey != null)
@@ -1007,8 +1007,27 @@ private typedef DriverRun = {
 
 /** The full module's writes a live patch leaves to its caller (`CompilerDriver.compile`'s `finishLater`). */
 class FullModuleWrite {
-	/** The writes the compile left; null until it leaves them, and when it wrote everything itself. */
-	public var write:Null<() -> Void> = null;
+	var write:Null<() -> Void> = null;
+
+	/** Whether the compile left writes that have not run: false before it does, and when it wrote everything itself. */
+	public var pending(get, never):Bool;
 
 	public function new() {}
+
+	function get_pending():Bool
+		return write != null;
+
+	public function leave(@:escaping write:() -> Void):Void
+		this.write = write;
+
+	/**
+	 * Runs the writes left, if any, and lets go of them first: they hold the compile's whole result, which a server waiting for
+	 * its next request must not keep through a reference to this, on its stack or elsewhere.
+	 */
+	public function run():Void {
+		var pending = write;
+		write = null;
+		if (pending != null)
+			pending();
+	}
 }

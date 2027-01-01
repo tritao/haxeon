@@ -12,22 +12,46 @@ class PruneEntry {
 	/** The generated functions it keeps, which the module owns; null for none. */
 	public final kept:Null<Array<String>>;
 
-	/**
-	 * `PruneIndex.generation` when a build checked every function of `kept` and indexed them, else 0: a later build that types and
-	 * invalidates none of them, nor any of their origins, need not look at them one by one.
-	 */
-	public final indexedIn:Int;
+	/** Whether a build has checked every function of `kept` and sorted them (`certify`). */
+	public final certified:Bool;
 
-	/** Of `kept`, those that depend on the program's units: members, specializations and shared helpers. */
+	/**
+	 * Once `certified`, those of `kept` that depend on more than the module's own units: members, specializations, shared
+	 * helpers, and those made from a declaration elsewhere; null for none. A later build that types and invalidates no unit of
+	 * the module has the others as the certifying build checked them.
+	 */
 	public final special:Null<Array<String>>;
 
-	public function new(parseVersion:Int, units:UnitVersion, kept:Null<Array<String>>, indexedIn:Int = 0,
+	public function new(parseVersion:Int, units:UnitVersion, kept:Null<Array<String>>, certified:Bool = false,
 			?special:Array<String>) {
 		this.parseVersion = parseVersion;
 		this.units = units;
 		this.kept = kept;
-		this.indexedIn = indexedIn;
+		this.certified = certified;
 		this.special = special;
+	}
+
+	/** This entry once checked against `units`, the module's; itself when a function of `kept` has no origin. */
+	public function certify(units:ModuleUnits):PruneEntry {
+		var kept = this.kept;
+		if (kept == null)
+			return new PruneEntry(parseVersion, this.units, null, true);
+		var special:Null<Array<String>> = null;
+		for (name in kept) {
+			var fn = units.typed(name);
+			if (fn == null)
+				return this;
+			var origin = fn.origin;
+			if (origin == null)
+				return this;
+			if (fn.physicalOwner != null || fn.originKind == FunctionOriginKind.Specialization
+				|| ModuleFunctionEdges.shared(fn) || !units.hasTyped(origin)) {
+				if (special == null)
+					special = [];
+				special.push(name);
+			}
+		}
+		return new PruneEntry(parseVersion, this.units, kept, true, special);
 	}
 }
 
@@ -85,82 +109,5 @@ class PruneLedger {
 			if (next[index] != names[index])
 				return false;
 		return true;
-	}
-}
-
-/**
- * By a kept function's name or its origin, the modules whose entry keeps it: a build looks up the few names it typed or
- * invalidated, instead of each kept function among them.
- *
- * A cache of the session, not state: it may name a module for a name its entry no longer keeps, which only has the module
- * checked in full, so neither a build that is not taken nor a rolled back one needs it undone.
- */
-class PruneIndex {
-	/** Changes when the index is emptied, so entries indexed before count as unindexed (`PruneEntry.indexedIn`). */
-	public var generation(default, null) = 1;
-
-	var byName:Map<String, Array<String>> = [];
-
-	/** By module, the names its entry last indexed, and their sum: what of `size` some entry may still keep. */
-	var heldBy:Map<String, Int> = [];
-
-	var held = 0;
-	var size = 0;
-
-	public function new() {}
-
-	/** `entry` of `module`, whose units keep the functions of `entry.kept`, indexed; `entry` itself when one has no origin. */
-	public function index(module:String, entry:PruneEntry, units:ModuleUnits):PruneEntry {
-		var kept = entry.kept;
-		if (kept == null)
-			return new PruneEntry(entry.parseVersion, entry.units, null, generation);
-		var special:Array<String> = [];
-		for (name in kept) {
-			var fn = units.typed(name);
-			if (fn == null)
-				return entry;
-			var origin = fn.origin;
-			if (origin == null)
-				return entry;
-			add(name, module);
-			add(origin, module);
-			if (fn.physicalOwner != null || fn.originKind == FunctionOriginKind.Specialization
-				|| ModuleFunctionEdges.shared(fn))
-				special.push(name);
-		}
-		var names = kept.length * 2;
-		held += names - (heldBy.get(module) ?? 0);
-		heldBy.set(module, names);
-		return new PruneEntry(entry.parseVersion, entry.units, kept, generation, special);
-	}
-
-	/** Adds to `affected` the modules indexed with `name`. */
-	public function affectedBy(name:String, affected:Map<String, Bool>):Void {
-		var known = byName.get(name);
-		if (known != null)
-			for (module in known)
-				affected.set(module, true);
-	}
-
-	/** Names later prunes dropped stay behind: start over once they are most of the index. */
-	public function trim():Void {
-		if (size <= 1024 || size <= held * 4)
-			return;
-		byName = [];
-		heldBy = [];
-		held = 0;
-		size = 0;
-		generation++;
-	}
-
-	function add(name:String, module:String):Void {
-		var known = byName.get(name);
-		if (known == null)
-			byName.set(name, [module]);
-		else if (known[known.length - 1] != module)
-			known.push(module);
-		else
-			return;
-		size++;
 	}
 }

@@ -63,15 +63,9 @@ class FrontendPrunePhase {
 		var reached = programUnits(build);
 		dropUnaskedMembers(build, reached);
 		var fresh = context.options.checkReuse ? freshPrune(build, reached) : null;
-		var index = context.state.pruneIndex,
-			ledger = context.state.pruneLedger.placedFor(names),
+		var ledger = context.state.pruneLedger.placedFor(names),
 			unitsHeld = delta.unitsUnchanged && ledger.units == before;
-		index.trim();
-		var affected:Map<String, Bool> = [];
-		for (name in build.semanticAssembly.invalidated.keys())
-			index.affectedBy(name, affected);
-		for (name in build.typedByName.keys())
-			index.affectedBy(name, affected);
+		var written = writtenNames(build);
 		var changed = modulesChangedForPrune(build),
 			derived:Null<Map<String, Array<String>>> = null,
 			entries:Map<Int, Null<PruneEntry>> = [];
@@ -88,8 +82,8 @@ class FrontendPrunePhase {
 				continue;
 			}
 			if (settled && entry != null) {
-				var taken = keepsPrune(build, state, entry, reached, unitsHeld && !affected.exists(name),
-					affected.exists(name));
+				var affected = holdsAny(state, written),
+					taken = keepsPrune(build, state, entry, reached, unitsHeld && !affected, affected);
 				if (taken != null) {
 					if (taken != entry)
 						entries.set(place, taken);
@@ -112,6 +106,35 @@ class FrontendPrunePhase {
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = FrontendCompilation.uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
+	}
+
+	/** Past this many names typed or invalidated, looking each up in every module costs more than checking the modules. */
+	static inline final MAX_WRITTEN_NAMES = 32;
+
+	/** The functions the build typed or invalidated; null when they are too many to look up. */
+	static function writtenNames(build:FrontendBuild):Null<Array<String>> {
+		var names:Array<String> = [];
+		for (name in build.semanticAssembly.invalidated.keys()) {
+			if (names.length == MAX_WRITTEN_NAMES)
+				return null;
+			names.push(name);
+		}
+		for (name in build.typedByName.keys()) {
+			if (names.length == MAX_WRITTEN_NAMES)
+				return null;
+			names.push(name);
+		}
+		return names;
+	}
+
+	/** Whether module `state` holds a function of one of `written` (`writtenNames`), or may: too many to tell. */
+	static function holdsAny(state:ModuleState, written:Null<Array<String>>):Bool {
+		if (written == null)
+			return true;
+		for (name in written)
+			if (state.units.hasTyped(name))
+				return true;
+		return false;
 	}
 
 	/**
@@ -203,9 +226,9 @@ class FrontendPrunePhase {
 	 * the entry to keep for the next build; null when the module must be pruned again. Gives the module the owners of the kept
 	 * functions, which each build needs restored.
 	 *
-	 * Once an entry is indexed (`PruneIndex`), a build that typed and invalidated none of its functions, nor their origins
-	 * (`affected`), has them as the last build checked them, but for those that depend on the program's units. With the very units
-	 * of the last build (`held`) those stay too.
+	 * Once an entry is certified (`PruneEntry.certify`), a build that typed and invalidated no function of the module
+	 * (`affected`) has them as the last build checked them, but for the `special` ones. With the very units of the last build
+	 * (`held`) those stay too.
 	 */
 	static function keepsPrune(build:FrontendBuild, state:ModuleState, entry:PruneEntry,
 			reached:ProgramUnits.ProgramUnitsMark, held:Bool, affected:Bool):Null<PruneEntry> {
@@ -213,25 +236,23 @@ class FrontendPrunePhase {
 		if (entry.parseVersion != state.parseVersion || entry.units != state.units.versionStamp()
 			|| (build.lowerToIr && state.units.anyPending()))
 			return null;
-		var index = build.context.state.pruneIndex,
-			indexed = entry.indexedIn == index.generation,
+		var certified = entry.certified,
 			kept = entry.kept;
-		if (held && indexed) {
+		if (held && certified) {
 			if (build.context.options.checkReuse && !verdictHolds(build, state, kept, reached))
 				throw new InternalError('--check-reuse: the prune of module "${state.name}" was taken with the program\'s '
 					+ "units unchanged, which checking it does not allow");
 		} else {
-			var special = entry.special;
-			if (indexed && !affected) {
-				if (!verdictHolds(build, state, special, reached))
+			if (certified && !affected) {
+				if (!verdictHolds(build, state, entry.special, reached))
 					return null;
 				if (build.context.options.checkReuse && !verdictHolds(build, state, kept, reached))
-					throw new InternalError('--check-reuse: the indexed prune of module "${state.name}" kept a function '
+					throw new InternalError('--check-reuse: the certified prune of module "${state.name}" kept a function '
 						+ "which checking it drops");
 			} else if (!verdictHolds(build, state, kept, reached))
 				return null;
-			if (!indexed)
-				entry = index.index(state.name, entry, state.units);
+			if (!certified)
+				entry = entry.certify(state.units);
 		}
 		if (kept != null) {
 			var owners = build.semanticAssembly.owners;
