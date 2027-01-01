@@ -332,11 +332,11 @@ class CSharp(Target):
 
     def env(self):
         root = str(Path(self.dotnet()).parent)
-        return cs.base_env(DOTNET_ROOT=root, PATH=f"{root}:{os.environ['PATH']}")
+        return cs.base_env(DOTNET_ROOT=root, PATH=f"{root}:{os.environ['PATH']}", DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER="1")
 
     def build(self):
         self.netcoredbg()
-        run_checked([self.dotnet(), "build", "-c", "Debug", "--nologo", "-o", "bin-debug"], self.work, self.env())
+        run_checked([self.dotnet(), "build", "-c", "Debug", "--nologo", "-p:UseSharedCompilation=false", "-nr:false", "-o", "bin-debug"], self.work, self.env())
         self.binary = self.work / "bin-debug" / "debugspeed.dll"
 
     def adapter(self):
