@@ -283,9 +283,6 @@ class SessionState {
 	/** The settled prunes of the last build that pruned (`FrontendPrunePhase`). */
 	public var pruneLedger:PruneLedger;
 
-	/** Which modules' settled prunes keep a function by a name (`PruneIndex`), shared by the states of a session. */
-	public var pruneIndex(default, null):PruneLedger.PruneIndex;
-
 	/**
 	 * The backend of this session (`BackendSession`): what turns the final IR into the artifact, with the state it keeps between
 	 * builds (the HashLink assembler and lowered functions).
@@ -628,7 +625,6 @@ class SessionState {
 			aliasUniverse = sharing.aliasUniverse;
 			canonicalProvider = sharing.canonicalProvider;
 		}
-		pruneIndex = sharing == null ? new PruneLedger.PruneIndex() : sharing.pruneIndex;
 		pruneLedger = sharing == null ? PruneLedger.EMPTY : sharing.pruneLedger;
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		programObjectOrder = sharing == null
