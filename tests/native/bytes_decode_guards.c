@@ -8,7 +8,7 @@ typedef struct {
 	int length;
 } bytes_prefix;
 
-HL_API void hl_gc_set_profile_allocation_callback(void (*callback)(hl_type*,int,int,void*));
+HL_API void hl_gc_set_profile_allocation_callback(void (*callback)(hl_type*,int,int,void*), int interval);
 static bytes_prefix *source;
 static int calls;
 
@@ -17,7 +17,7 @@ static void mutate_source(hl_type *type, int size, int allocated, void *caller) 
 	if (source != NULL) {
 		source->data[0] = 'Z';
 		calls++;
-		hl_gc_set_profile_allocation_callback(NULL);
+		hl_gc_set_profile_allocation_callback(NULL,0);
 		hl_remove_root((void**)&source);
 		source = NULL;
 	}
@@ -29,11 +29,11 @@ HL_PRIM void HL_NAME(arm)(bytes_prefix *bytes) {
 	source = bytes;
 	calls = 0;
 	hl_add_root((void**)&source);
-	hl_gc_set_profile_allocation_callback(mutate_source);
+	hl_gc_set_profile_allocation_callback(mutate_source,1);
 }
 
 HL_PRIM int HL_NAME(disarm)(void) {
-	hl_gc_set_profile_allocation_callback(NULL);
+	hl_gc_set_profile_allocation_callback(NULL,0);
 	if (source != NULL) {
 		hl_remove_root((void**)&source);
 		source = NULL;

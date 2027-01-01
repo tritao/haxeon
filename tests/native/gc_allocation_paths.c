@@ -4,7 +4,7 @@
 
 HL_API int hl_gc_get_flags(void);
 HL_API void hl_gc_set_flags(int flags);
-HL_API void hl_gc_set_profile_allocation_callback(void (*callback)(hl_type*,int,int,void*));
+HL_API void hl_gc_set_profile_allocation_callback(void (*callback)(hl_type*,int,int,void*), int interval);
 HL_API void hl_gc_profile_stats(unsigned long long*,unsigned long long*,unsigned long long*,unsigned long long*,unsigned long long*);
 HL_API void hl_gc_census_start(int every);
 HL_API void hl_gc_census_stop(void);
@@ -75,10 +75,16 @@ int main(int argc, char **argv) {
 	if(!check(hl_gc_alloc_gen(NULL,0,MEM_KIND_RAW)==NULL,"zero size")) goto done;
 	/* Warm this size class, then enable the callback while a run is still ready. */
 	hl_gc_alloc_gen(NULL,17,MEM_KIND_NOPTR|MEM_ZERO);
-	hl_gc_set_profile_allocation_callback(allocation_callback);
+	hl_gc_set_profile_allocation_callback(allocation_callback,1);
 	for(int i=0;i<100;i++) hl_gc_alloc_gen(NULL,17,MEM_KIND_NOPTR|MEM_ZERO);
-	hl_gc_set_profile_allocation_callback(NULL);
+	hl_gc_set_profile_allocation_callback(NULL,0);
 	if(!check(callback_count==100 && callback_bad==0,"allocation callback observes every allocation")) goto done;
+	/* A longer interval leaves the others in the buffers, and counts them all the same. */
+	callback_count=0;
+	hl_gc_set_profile_allocation_callback(allocation_callback,7);
+	for(int i=0;i<70000;i++) hl_gc_alloc_gen(NULL,17,MEM_KIND_NOPTR|MEM_ZERO);
+	hl_gc_set_profile_allocation_callback(NULL,0);
+	if(!check(callback_count==10000 && callback_bad==0,"allocation callback observes every seventh allocation")) goto done;
 	owned=hl_gc_alloc_gen_owner(NULL,17,MEM_KIND_RAW|MEM_ZERO,&owner);
 	hl_add_root(&owned);
 	{
@@ -103,7 +109,7 @@ int main(int argc, char **argv) {
 	hl_gc_census_stop();
 	result=0;
 done:
-	hl_gc_set_profile_allocation_callback(NULL);
+	hl_gc_set_profile_allocation_callback(NULL,0);
 	hl_gc_set_flags(flags);
 	for(int i=0;i<10;i++) hl_remove_root(&anchors[i]);
 	hl_global_free();

@@ -231,9 +231,12 @@ class ProfileCapture {
 
 	/** Waits up to seconds for process to exit, then stops it; returns its exit status, or null when it was stopped. */
 	static function waitOrStop(process:Child, seconds:Float):Null<Int> {
-		var deadline = Clock.unixTime() + seconds, status:Null<Int> = null;
-		while ((status = ProcessStatus.poll(process)) == null && Clock.unixTime() < deadline)
-			Clock.sleep(0.05);
+		var deadline = Clock.unixTime() + seconds, status:Null<Int> = null, pause = 0.001;
+		// Most exports of a short run take a few milliseconds, and a long one should not be polled that often.
+		while ((status = ProcessStatus.poll(process)) == null && Clock.unixTime() < deadline) {
+			Clock.sleep(pause);
+			pause = Math.min(pause * 2, 0.025);
+		}
 		if (status == null) {
 			// On Windows the process runs under cmd.exe, so the whole tree must be stopped.
 			if (HostSystem.isWindows()) {
