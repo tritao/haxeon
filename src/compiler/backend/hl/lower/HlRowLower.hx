@@ -521,23 +521,18 @@ class HlRowLower {
 				var array = body.operand(row, 0),
 					index = body.operand(row, 1),
 					destination = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-					narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array));
+					narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array)),
+					unchecked = IrBoundsCheckElimination.unchecked(body.aux(row))
+						|| lower.arrayBounds.isProven(array, index),
+					op = unchecked ? HlOp.ArrayGetUnchecked : HlOp.ArrayGet;
 				if (narrow == null) {
-					if ((IrBoundsCheckElimination.unchecked(body.aux(row)) || lower.arrayBounds.isProven(array, index))
-						&& lower.arrayBounds.inLoop(block))
-						HlArrayLower.lowerUncheckedArrayRead(lower, array, index, destination, body.valueType(output),
-							instructions, registers, registerTypes);
-					else {
-						instructions.emit(HlOp.ArrayGet, destination,
-							HlSymbolLower.requireRegister(lower, array, registers),
-							HlSymbolLower.requireRegister(lower, index, registers));
-						lower.arrayBounds.prove(array, index);
-					}
+					instructions.emit(op, destination, HlSymbolLower.requireRegister(lower, array, registers),
+						HlSymbolLower.requireRegister(lower, index, registers));
 				} else {
 					// HashLink reads an element at the register's width: read it narrow, then extend it as its type says.
 					var stored = HlSymbolLower.temporaryRegisterType(lower, narrow, registerTypes),
 						element = HlArrayLower.arrayStorageElement(body.valueType(array));
-					instructions.emit(HlOp.ArrayGet, stored, HlSymbolLower.requireRegister(lower, array, registers),
+					instructions.emit(op, stored, HlSymbolLower.requireRegister(lower, array, registers),
 						HlSymbolLower.requireRegister(lower, index, registers));
 					instructions.emit(HlOp.ToInt, destination, stored);
 					if (compiler.ir.IrTypeTools.storageSigned(element)) {
@@ -548,27 +543,26 @@ class HlRowLower {
 						instructions.emit(HlOp.ShiftRight, destination, destination, shift);
 					}
 				}
+				lower.arrayBounds.prove(array, index);
 			case IrOpcode.ArraySet:
-				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
-				var narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array));
+				var array = body.operand(row, 0),
+					index = body.operand(row, 1),
+					value = body.operand(row, 2),
+					narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array)),
+					unchecked = IrBoundsCheckElimination.unchecked(body.aux(row))
+						|| lower.arrayBounds.isProven(array, index),
+					op = unchecked ? HlOp.ArraySetUnchecked : HlOp.ArraySet;
 				if (narrow != null) {
 					// A value is in its element's range already; the write keeps its low bytes.
 					var stored = HlSymbolLower.temporaryRegisterType(lower, narrow, registerTypes);
 					instructions.emit(HlOp.ToInt, stored, HlSymbolLower.requireRegister(lower, value, registers));
-					instructions.emit(HlOp.ArraySet, HlSymbolLower.requireRegister(lower, array, registers),
+					instructions.emit(op, HlSymbolLower.requireRegister(lower, array, registers),
 						HlSymbolLower.requireRegister(lower, index, registers), stored);
-				} else if ((IrBoundsCheckElimination.unchecked(body.aux(row))
-					|| lower.arrayBounds.isProven(array, index))
-					&& lower.arrayBounds.inLoop(block))
-					HlArrayLower.lowerUncheckedArrayWrite(lower, array, index,
-						HlSymbolLower.requireRegister(lower, value, registers), body.valueType(value), instructions,
-						registers, registerTypes);
-				else {
-					instructions.emit(HlOp.ArraySet, HlSymbolLower.requireRegister(lower, array, registers),
+				} else
+					instructions.emit(op, HlSymbolLower.requireRegister(lower, array, registers),
 						HlSymbolLower.requireRegister(lower, index, registers),
 						HlSymbolLower.requireRegister(lower, value, registers));
-					lower.arrayBounds.prove(array, index);
-				}
+				lower.arrayBounds.prove(array, index);
 			case IrOpcode.ArraySize:
 				instructions.emit(HlOp.ArraySize, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));

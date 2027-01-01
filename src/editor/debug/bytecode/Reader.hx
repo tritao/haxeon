@@ -336,6 +336,9 @@ class Reader {
 			case 104: OStackArea(args[0], args[1]);
 			case 105: OStructGet(args[0], args[1], args[2], args[3], args[4], args[5]);
 			case 106: OStructSet(args[0], args[1], args[2], args[3], args[4], args[5]);
+			case 107: OGetArrayUnchecked(args[0], args[1], args[2]);
+			case 108: OSetArrayUnchecked(args[0], args[1], args[2]);
+			case 109: OSelect(args[0], args[1], args[2], args[3]);
 			default: throw new Exception("Unknown opcode " + op);
 		}
 
@@ -604,6 +607,10 @@ class Reader {
 		// OStructGet
 		6,
 		6,
+		// OGetArrayUnchecked, OSetArrayUnchecked, OSelect
+		3,
+		3,
+		4,
 	];
 
 }

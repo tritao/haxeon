@@ -791,6 +791,9 @@ enum HlInstruction {
 	FieldSet(object:Int, field:Int, source:Int);
 	ArrayGet(destination:Int, array:Int, index:Int);
 	ArraySet(array:Int, index:Int, source:Int);
+	ArrayGetUnchecked(destination:Int, array:Int, index:Int);
+	ArraySetUnchecked(array:Int, index:Int, source:Int);
+	Select(destination:Int, condition:Int, whenTrue:Int, whenFalse:Int);
 	GetI8(destination:Int, pointer:Int, offset:Int);
 	GetI16(destination:Int, pointer:Int, offset:Int);
 	GetMem(destination:Int, pointer:Int, offset:Int);

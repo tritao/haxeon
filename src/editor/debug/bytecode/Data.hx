@@ -221,4 +221,7 @@ enum Opcode {
 	// through the function `fallback`, called with the object and the field's name, the global `name`.
 	OStructGet(dst:Reg, obj:Reg, fallback:Index<FunTable>, record:Index<HLType>, field:Int, name:Index<Global>);
 	OStructSet(obj:Reg, value:Reg, fallback:Index<FunTable>, record:Index<HLType>, field:Int, name:Index<Global>);
+	OGetArrayUnchecked(dst:Reg, a:Reg, b:Reg);
+	OSetArrayUnchecked(a:Reg, b:Reg, c:Reg);
+	OSelect(dst:Reg, cond:Reg, whenTrue:Reg, whenFalse:Reg);
 }

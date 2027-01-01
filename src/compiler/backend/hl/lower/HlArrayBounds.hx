@@ -198,12 +198,6 @@ class HlArrayBounds {
 	public function provenByLoop(array:IrValueId, index:IrValueId, blockId:Int):Bool
 		return functionLoops().proven(array, index, blockId);
 
-	/** Whether block `blockId` lies inside a loop in the current function's CFG. */
-	public function inLoop(blockId:Int):Bool {
-		var current = graph;
-		return current != null && current.loopForest().loopOf(blockId) >= 0;
-	}
-
 	function find(array:IrValueId, index:IrValueId):Int {
 		var id:Int = array;
 		if (id >= heads.length || headBlocks[id] != block)

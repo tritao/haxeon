@@ -333,11 +333,17 @@ class HlValidator {
 						throw new InternalError('Invalid stack area size $f1');
 				case HlOp.RefOffset | HlOp.Add | HlOp.Sub | HlOp.Mul | HlOp.Div | HlOp.Mod | HlOp.BitAnd | HlOp.BitXor
 					| HlOp.BitOr | HlOp.ShiftLeft | HlOp.ShiftRight | HlOp.UnsignedShiftRight | HlOp.UnsignedDiv
-					| HlOp.UnsignedMod | HlOp.ArrayGet | HlOp.ArraySet | HlOp.GetI8 | HlOp.GetI16 | HlOp.GetMem
+					| HlOp.UnsignedMod | HlOp.ArrayGet | HlOp.ArraySet | HlOp.ArrayGetUnchecked | HlOp.ArraySetUnchecked
+					| HlOp.GetI8 | HlOp.GetI16 | HlOp.GetMem
 					| HlOp.SetI8 | HlOp.SetI16 | HlOp.SetMem:
 					requireRegister(fn, f0);
 					requireRegister(fn, f1);
 					requireRegister(fn, f2);
+				case HlOp.Select:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					requireRegister(fn, f2);
+					requireRegister(fn, f3);
 				case HlOp.Trap:
 					requireRegister(fn, f0);
 					if (!labels.exists(f1))

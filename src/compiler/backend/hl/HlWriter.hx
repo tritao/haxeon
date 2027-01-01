@@ -1356,6 +1356,15 @@ class HlWriter {
 			case HlOp.ArraySet:
 				put3(f0, f1, f2);
 				HlOpcode.SetArray;
+			case HlOp.ArrayGetUnchecked:
+				put3(f0, f1, f2);
+				HlOpcode.GetArrayUnchecked;
+			case HlOp.ArraySetUnchecked:
+				put3(f0, f1, f2);
+				HlOpcode.SetArrayUnchecked;
+			case HlOp.Select:
+				put4(f0, f1, f2, f3);
+				HlOpcode.Select;
 			case HlOp.GetI8:
 				put3(f0, f1, f2);
 				HlOpcode.GetI8;

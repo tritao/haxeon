@@ -42,15 +42,20 @@ class HlRegisters {
 				reads.push(body.c[index]);
 			case HlOp.RefOffset, HlOp.Add, HlOp.Sub, HlOp.Mul, HlOp.Div, HlOp.Mod, HlOp.BitAnd, HlOp.BitXor, HlOp.BitOr,
 				HlOp.ShiftLeft, HlOp.ShiftRight, HlOp.UnsignedShiftRight, HlOp.UnsignedDiv, HlOp.UnsignedMod,
-				HlOp.ArrayGet, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem:
+				HlOp.ArrayGet, HlOp.ArrayGetUnchecked, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem:
 				reads.push(body.b[index]);
 				reads.push(body.c[index]);
+				return body.a[index];
+			case HlOp.Select:
+				reads.push(body.b[index]);
+				reads.push(body.c[index]);
+				reads.push(body.d[index]);
 				return body.a[index];
 			case HlOp.Call2:
 				reads.push(body.c[index]);
 				reads.push(body.d[index]);
 				return body.a[index];
-			case HlOp.ArraySet, HlOp.SetI8, HlOp.SetI16, HlOp.SetMem:
+			case HlOp.ArraySet, HlOp.ArraySetUnchecked, HlOp.SetI8, HlOp.SetI16, HlOp.SetMem:
 				reads.push(body.a[index]);
 				reads.push(body.b[index]);
 				reads.push(body.c[index]);
@@ -94,11 +99,16 @@ class HlRegisters {
 				body.c[index] = mapping[body.c[index]];
 			case HlOp.RefOffset, HlOp.Add, HlOp.Sub, HlOp.Mul, HlOp.Div, HlOp.Mod, HlOp.BitAnd, HlOp.BitXor, HlOp.BitOr,
 				HlOp.ShiftLeft, HlOp.ShiftRight, HlOp.UnsignedShiftRight, HlOp.UnsignedDiv, HlOp.UnsignedMod,
-				HlOp.ArrayGet, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem, HlOp.ArraySet, HlOp.SetI8, HlOp.SetI16,
-				HlOp.SetMem:
+				HlOp.ArrayGet, HlOp.ArrayGetUnchecked, HlOp.GetI8, HlOp.GetI16, HlOp.GetMem, HlOp.ArraySet,
+				HlOp.ArraySetUnchecked, HlOp.SetI8, HlOp.SetI16, HlOp.SetMem:
 				body.a[index] = mapping[body.a[index]];
 				body.b[index] = mapping[body.b[index]];
 				body.c[index] = mapping[body.c[index]];
+			case HlOp.Select:
+				body.a[index] = mapping[body.a[index]];
+				body.b[index] = mapping[body.b[index]];
+				body.c[index] = mapping[body.c[index]];
+				body.d[index] = mapping[body.d[index]];
 			case HlOp.Call2:
 				body.a[index] = mapping[body.a[index]];
 				body.c[index] = mapping[body.c[index]];

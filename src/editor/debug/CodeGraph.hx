@@ -625,6 +625,19 @@ class CodeGraph {
 			case OStructSet(o, v, _, _, _, _):
 				read(o);
 				read(v);
+			case OGetArrayUnchecked(d, a, b):
+				read(a);
+				read(b);
+				write(d);
+			case OSetArrayUnchecked(a, b, c):
+				read(a);
+				read(b);
+				read(c);
+			case OSelect(d, c, t, f):
+				read(c);
+				read(t);
+				read(f);
+				write(d);
 		}
 	}
 

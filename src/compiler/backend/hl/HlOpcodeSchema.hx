@@ -35,12 +35,13 @@ class HlOpcodeSchema {
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.UDiv, HlOpcode.UMod,
 				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And,
 				HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1, HlOpcode.InstanceClosure, HlOpcode.Field, HlOpcode.SetField,
-				HlOpcode.DynGet, HlOpcode.GetArray, HlOpcode.SetArray,
+				HlOpcode.DynGet, HlOpcode.GetArray, HlOpcode.SetArray, HlOpcode.GetArrayUnchecked,
+				HlOpcode.SetArrayUnchecked,
 				HlOpcode.GetI8, HlOpcode.GetI16, HlOpcode.GetMem, HlOpcode.SetI8, HlOpcode.SetI16, HlOpcode.SetMem,
 				HlOpcode.JSLt, HlOpcode.JSLte,
 				HlOpcode.JULt, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JSGte,
 				HlOpcode.JSGt, HlOpcode.JUGte, HlOpcode.RefOffset: 3;
-			case HlOpcode.Call2, HlOpcode.EnumField: 4;
+			case HlOpcode.Call2, HlOpcode.EnumField, HlOpcode.Select: 4;
 			case HlOpcode.Call3: 5;
 			case HlOpcode.Call4, HlOpcode.StructGet, HlOpcode.StructSet: 6;
 			case HlOpcode.CallN, HlOpcode.CallMethod, HlOpcode.CallThis, HlOpcode.CallClosure,
@@ -77,8 +78,9 @@ class HlOpcodeSchema {
 				HlOpcode.JUGte,
 				HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.GetI8, HlOpcode.GetI16,
 				HlOpcode.GetMem, HlOpcode.GetArray, HlOpcode.SetI8, HlOpcode.SetI16, HlOpcode.SetMem, HlOpcode.SetArray,
+				HlOpcode.GetArrayUnchecked, HlOpcode.SetArrayUnchecked,
 				HlOpcode.SetEnumField, HlOpcode.RefOffset, HlOpcode.Prefetch, HlOpcode.Asm: 3;
-			case HlOpcode.Call2, HlOpcode.EnumField: 4;
+			case HlOpcode.Call2, HlOpcode.EnumField, HlOpcode.Select: 4;
 			case HlOpcode.Call3: 5;
 			case HlOpcode.Call4, HlOpcode.StructGet, HlOpcode.StructSet: 6;
 			case HlOpcode.CallN, HlOpcode.CallMethod, HlOpcode.CallThis, HlOpcode.CallClosure,
@@ -104,7 +106,7 @@ class HlOpcodeSchema {
 		"OSetMem", "OSetArray", "ONew", "OArraySize", "OType", "OGetType", "OGetTID", "ORef", "OUnref", "OSetref",
 		"OMakeEnum", "OEnumAlloc", "OEnumIndex", "OEnumField", "OSetEnumField", "OAssert", "ORefData", "ORefOffset",
 		"ONop", "OPrefetch", "OAsm", "OCatch", "OCleanupTrap", "OEndCleanupTrap",
-		"OStackArea", "OStructGet", "OStructSet"
+		"OStackArea", "OStructGet", "OStructSet", "OGetArrayUnchecked", "OSetArrayUnchecked", "OSelect"
 	];
 
 	public static function validate(opcode:Int, operands:Array<Int>):Void {

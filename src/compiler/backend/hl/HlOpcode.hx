@@ -99,6 +99,11 @@ enum abstract HlOpcode(Int) from Int to Int {
 	/** A field of a structure value, in place on its shape's record, else through a reader or writer (the fork's own). */
 	var StructGet = 105;
 	var StructSet = 106;
+	/** Unchecked array element read/write: same layout as GetArray/SetArray, skipping bounds check. */
+	var GetArrayUnchecked = 107;
+	var SetArrayUnchecked = 108;
+	/** Conditional value select: p1 = p2 ? p3 : p4. */
+	var Select = 109;
 
 	// Opcodes Haxeon does not emit; HlModuleReader decodes them in modules other compilers wrote.
 	var Bytes = 4;
