@@ -254,7 +254,7 @@ class IrArgEscapeSummary {
 		switch body.opcode(def) {
 			case IrOpcode.MakeEnum:
 				tag = body.auxInt(def, 1);
-			case IrOpcode.Call:
+			case IrOpcode.NewArray:
 				length = body.aux(body.definingRow(body.resolve(body.operand(def, 0))));
 			default:
 				return true;

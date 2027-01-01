@@ -428,11 +428,11 @@ class WasmGcTypePlan {
 	public function arrayWrapperType(element:IrType):Int
 		return arrayPlan(element).wrapperTypeIndex;
 
-	/** Whether this module can ever set `array.forward` (via `__array_check_cast` or `__value_array_retype`). */
+	/** Whether this module can ever set `array.forward` (via `__array_check_cast` or value-array retyping). */
 	public function canForwardArrays():Bool {
 		if (arrayAnyWrapperTypeIndex < 0)
 			return false;
-		if (usedNatives == null)
+		if (usedNatives == null || valueArrayWrapperTypeIndex >= 0)
 			return true;
 		return usedNatives.exists("__array_check_cast") || usedNatives.exists("__value_array_retype");
 	}

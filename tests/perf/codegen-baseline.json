@@ -39,7 +39,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in numeric; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_numeric_hl_call_ops": {
-			"value": 56,
+			"value": 53,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in numeric; guards inlining and devirtualization."
 		},
