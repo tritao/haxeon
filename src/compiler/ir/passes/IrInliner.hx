@@ -10,7 +10,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
-import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -21,17 +20,13 @@ import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.inspect.IrInstrumentation;
 import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
+import compiler.ir.passes.IrInlinePolicy.IrInlineBudget;
 import compiler.ir.passes.IrInlineQueries.IrInlinerScratch;
 import compiler.ir.passes.cleanup.IrCopyElision;
 import compiler.ir.passes.cleanup.IrDeadTryRegions;
-import compiler.ir.passes.cleanup.IrDeadPureValues;
-import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
-import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
 import compiler.ir.passes.objects.IrTypedDispatch;
-import compiler.ir.passes.scalars.IrEscapeSroa;
-import compiler.ir.passes.scalars.IrResultAreaPromotion;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValuePhiScalarization;
@@ -380,330 +375,13 @@ class IrInlineLayout {
 }
 
 /**
- * How much one caller may grow by inlining (docs/design/INLINING_AND_VALUE_TYPES.md, "The caller's budget"). A callee no larger than
- * the call it replaces is always admitted, however large the caller is: leaving it a call would make the caller larger. Others share
- * the room, which follows the caller's own size, so a small cold function does not become many times itself and a large one
- * (a panel's builder) does not grow at all. It reads the caller and the callees alone, so every build decides the same.
- */
-private class IrInlineBudget {
-	/** The most calls of a caller that may be inlined, not counting those that do not grow it. */
-	static inline final MaxInlines = 48;
-
-	/** A caller this large takes no callee that grows it. */
-	static inline final MaxInstructions = 3000;
-
-	/** The growth every caller may have; a larger caller may have one instruction for every `GrowthDivisor` of its own. */
-	static inline final MinGrowth = 96;
-
-	static inline final GrowthDivisor = 2;
-
-	final room:Int;
-	var instructions:Int;
-	var growth = 0;
-	var loopGrowth = 0;
-	var inlines = 0;
-	var lastKind = 0;
-	var lastSize = 0;
-	var loopBlocksChecked = false;
-	var loopBlocks:Null<Array<Bool>> = null;
-
-	/** The build is C (`TargetProfile.cInlinesCalls`), whose compiler takes some calls (`IrInliner.leftToC`). */
-	final cInlinesCalls:Bool;
-
-	public function new(caller:IrBody, cInlinesCalls:Bool) {
-		this.cInlinesCalls = cInlinesCalls;
-		instructions = caller.instructionCount();
-		var own = Math.trunc(instructions / GrowthDivisor);
-		room = own > MinGrowth ? own : MinGrowth;
-	}
-
-	/** Whether nothing that grows the caller is admitted any more. */
-	public inline function spent():Bool
-		return inlines >= MaxInlines || instructions >= MaxInstructions;
-
-	/**
-	 * Whether the call at `row` of `body` (in block `blockIndex`) may take `callee`, a form that may be spliced there.
-	 * `closure`: the call was one of a closure made in this body; `moves`: its only use, so inlining a lambda there moves its
-	 * body rather than copying it. Inlining a known closure or a callee given a fresh
-	 * local object or closure removes an allocation or indirect closure call that scalar replacement or devirtualization
-	 * then takes apart, so only the absolute limits hold for it and it does not burn the ordinary caller-growth room.
-	 * A callee declared `inline` is likewise admitted past `room`, while still charging `growth` so callers with many
-	 * `@:inline` expansions do not also pull in unbounded ordinary callees; tiny `inline` leaf accessors remain
-	 * eligible past `MaxInlines` while still charging `growth` and respecting `MaxInstructions`. Small callees inside
-	 * natural loops get a dedicated `loopGrowth` reserve so earlier cold/hinted inlines do not starve hot loops.
-	 */
-	public function admits(body:IrBody, blockIndex:Int, row:Int, callee:IrBody, closure:Bool, moves:Bool):Bool {
-		// A lambda's only calls are those of its closure, each made direct here.
-		if (IrInliner.isLambda(callee)) {
-			// Only a lambda that moves gets the room of an `inline` function: a closure called twice, or kept, would copy it.
-			if (!moves && !IrInliner.fitsCopied(callee))
-				return false;
-			closure = true;
-		}
-		if (cInlinesCalls && !closure && leftToC(body, row, callee))
-			return false;
-		var size = callee.instructionCount();
-		if (replacesCall(body, row, callee, size)) {
-			lastKind = 0;
-			lastSize = size;
-			return true;
-		}
-		if (instructions >= MaxInstructions)
-			return false;
-		if (inlines >= MaxInlines) {
-			if (isTinyLeafInline(callee, size)) {
-				lastKind = 2;
-				lastSize = size;
-				return true;
-			}
-			return false;
-		}
-		if (closure || hasFreshLocalArgument(body, row)) {
-			lastKind = 1;
-			lastSize = size;
-			return true;
-		}
-		if (callee.inlineHint || growth + size <= room) {
-			lastKind = 2;
-			lastSize = size;
-			return true;
-		}
-		if (size <= IrInliner.SmallBudget && callee.blockCount() == 1 && loopGrowth + size <= room
-			&& isInLoop(body, blockIndex)) {
-			lastKind = 3;
-			lastSize = size;
-			return true;
-		}
-		return false;
-	}
-
-	/** Clears cached loop-block marks after a multi-block callee splits blocks in `body`. */
-	public inline function onExpand():Void {
-		loopBlocksChecked = false;
-		loopBlocks = null;
-	}
-
-	/** Lazily marks blocks belonging to a natural loop so only callers hitting `room` pay for loop analysis. */
-	function isInLoop(body:IrBody, blockIndex:Int):Bool {
-		if (!loopBlocksChecked) {
-			loopBlocksChecked = true;
-			if (body.blockCount() > 1 && body.mayContain(IrOpcode.Jump)) {
-				var scratch = IrPassScratch.worker();
-				var graph = scratch.bodyGraph.reset(body);
-				var loops = new compiler.ir.analysis.IrLoopForest(body, graph);
-				if (loops.count() > 0) {
-					var maxId = 0;
-					for (b in 0...body.blockCount()) {
-						var id = body.blockId(b);
-						if (id >= maxId)
-							maxId = id + 1;
-					}
-					var marks = [for (_ in 0...maxId) false];
-					for (li in 0...loops.count())
-						for (id in graph.order)
-							if (loops.contains(li, id) && id < maxId)
-								marks[id] = true;
-					loopBlocks = marks;
-				}
-			}
-		}
-		var marks = loopBlocks;
-		if (marks == null)
-			return false;
-		var id = body.blockId(blockIndex);
-		return id >= 0 && id < marks.length && marks[id];
-	}
-
-	/**
-	 * Whether the call at `row` of `body` to `callee` only saves a call, which the C compiler does itself, recording the inline
-	 * frame a debugger shows (ADR 0026, decision 3, and its step 0 measurements). It must be able to, and lose nothing by it:
-	 *
-	 * - `callee` is in the caller's source file, so in its C file: the C compiler inlines nothing across files;
-	 * - it is small and straight-line, which GCC and Clang inline at `-O2` unasked, and was not declared `inline`, which the C
-	 *   compiler is not told;
-	 * - no later pass can rewrite what inlining it would show it: it makes no object, enum, closure or box, casts nothing and
-	 *   calls no method or closure, and is passed no fresh object, enum, closure or box;
-	 * - it returns no reference: a call is trusted to give the non-null its declared type says (ADR 0041), where inlining
-	 *   shows later passes the value itself, and with it the null checks it needs.
-	 *
-	 * Arguments that are constants do not count: the C compiler folds them.
-	 */
-	static function leftToC(body:IrBody, row:Int, callee:IrBody):Bool {
-		if (callee.inlineHint || callee.blockCount() != 1 || callee.instructionCount() > IrInliner.CCalleeBudget)
-			return false;
-		var made = callee.firstRow(0);
-		while (made >= 0) {
-			switch callee.opcode(made) {
-				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
-					IrOpcode.InstanceClosure, IrOpcode.ToDyn, IrOpcode.ToVirtual, IrOpcode.SafeCast,
-					IrOpcode.MethodCall, IrOpcode.CallClosure:
-					return false;
-				default:
-			}
-			made = callee.nextRow(made);
-		}
-		for (index in 0...body.operandCount(row)) {
-			var value = body.resolve(body.operand(row, index));
-			var def = (value:Int) < body.valueLimit() ? body.definingRow(value) : -1;
-			if (def >= 0)
-				switch body.opcode(def) {
-					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
-						IrOpcode.InstanceClosure, IrOpcode.ToDyn, IrOpcode.ToVirtual:
-						return false;
-					default:
-				}
-		}
-		if (hasFreshLocalArgument(body, row))
-			return false;
-		var result = body.output(row);
-		if (result.exists() && !isPrimitive(body.valueType(result)))
-			return false;
-		// The call row and the callee's own return are at their function's source, whatever was inlined into either.
-		var from = sourcePath(body, row),
-			to = sourcePath(callee, callee.terminatorRow(0));
-		return from != null && from == to;
-	}
-
-	static function isPrimitive(type:compiler.ir.Ir.IrType):Bool
-		return switch type {
-			case Void, Bool, I8, U8, I16, U16, U32, U64, I32, I64, F32, F64: true;
-			default: false;
-		};
-
-	/** The source file of the row, or null for a row of no source. */
-	static function sourcePath(body:IrBody, row:Int):Null<String> {
-		if (row < 0)
-			return null;
-		var position = body.position(row);
-		return position.located() ? compiler.core.SourceAnchor.at(position.anchor()).path : null;
-	}
-
-	static function hasFreshLocalArgument(body:IrBody, row:Int):Bool {
-		for (index in 0...body.operandCount(row)) {
-			var operand = body.operand(row, index);
-			var fresh = IrArgEscapeSummary.freshAllocation(body, operand, IrEscapeSroa.MAX_ARRAY_LEN);
-			if (fresh.exists() && IrArgEscapeSummary.staysLocalBut(body, fresh, row))
-				return true;
-			if (isFreshLocalClosure(body, operand, row))
-				return true;
-		}
-		return false;
-	}
-
-	/**
-	 * Whether `value` is a closure created in `body` (seen through transparent casts) that stays local to `row`, so inlining
-	 * `row` lets the inliner devirtualize its call and drop the closure allocation and any adapter.
-	 */
-	static function isFreshLocalClosure(body:IrBody, value:IrValueId, row:Int):Bool {
-		var current = body.resolve(value);
-		while (true) {
-			var def = (current:Int) < body.valueLimit() ? body.definingRow(current) : -1;
-			if (def < 0)
-				return false;
-			switch body.opcode(def) {
-				case IrOpcode.Upcast, IrOpcode.ExactCast if (body.operandCount(def) == 1):
-					current = body.resolve(body.operand(def, 0));
-				case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
-					return IrArgEscapeSummary.staysLocalBut(body, current, row);
-				default:
-					return false;
-			}
-		}
-	}
-
-	/**
-	 * Whether `callee` is no larger than the call at `row`: a field's getter or setter, a constant, one operation
-	 * on the arguments, or a 1-call constant-argument tail wrapper (like `HashMap.set` forwarding to `setEntry(..., true)`).
-	 * `ConstVoid` emits zero instructions on every backend and is not counted. Allocations, checked casts, and
-	 * non-trivial wrappers are excluded.
-	 */
-	static function replacesCall(body:IrBody, row:Int, callee:IrBody, size:Int):Bool {
-		if (callee.blockCount() != 1)
-			return false;
-		var operands = body.operandCount(row);
-		var limit = operands > 1 ? operands : 1;
-		// At most `limit` real ops + 1 ConstVoid, or 1 Call + 2 scalar constants + 1 ConstVoid.
-		var maxRows = (limit > 3 ? limit : 3) + 1;
-		if (size > maxRows)
-			return false;
-		var constOps = 0, otherOps = 0, directCalls = 0, indirectCalls = 0;
-		var term = callee.terminatorRow(0);
-		var made = callee.firstRow(0);
-		while (made >= 0 && made != term) {
-			switch callee.opcode(made) {
-				case IrOpcode.ConstVoid:
-				case IrOpcode.ConstBool, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
-					IrOpcode.ConstNull:
-					constOps++;
-				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
-					IrOpcode.InstanceClosure, IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual,
-					IrOpcode.CNativeCall:
-					return false;
-				case IrOpcode.Call:
-					directCalls++;
-				case IrOpcode.MethodCall, IrOpcode.CallClosure:
-					indirectCalls++;
-				default:
-					otherOps++;
-			}
-			made = callee.nextRow(made);
-		}
-		if (indirectCalls > 0)
-			return indirectCalls == 1 && directCalls == 0 && otherOps == 0 && constOps == 0;
-		if (directCalls > 0)
-			return directCalls == 1 && otherOps == 0 && constOps <= 2;
-		return constOps + otherOps <= limit;
-	}
-
-	/**
-	 * A tiny single-block `inline`-hinted leaf accessor (e.g. `IrBody.output`, `IrBody.aux`, `TypedBody.poolAt`):
-	 * zero calls, allocations, or casts, with at most 3 non-constant ops and 3 scalar constants. Still charges
-	 * `growth` and respects `MaxInstructions`, so it never unlocks unrelated non-hint callees.
-	 */
-	static function isTinyLeafInline(callee:IrBody, size:Int):Bool {
-		if (!callee.inlineHint || callee.blockCount() != 1 || size > 7)
-			return false;
-		var constOps = 0, otherOps = 0;
-		var term = callee.terminatorRow(0);
-		var made = callee.firstRow(0);
-		while (made >= 0 && made != term) {
-			switch callee.opcode(made) {
-				case IrOpcode.ConstVoid:
-				case IrOpcode.ConstBool, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
-					IrOpcode.ConstNull:
-					constOps++;
-				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
-					IrOpcode.InstanceClosure, IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual,
-					IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure, IrOpcode.CNativeCall:
-					return false;
-				default:
-					otherOps++;
-			}
-			made = callee.nextRow(made);
-		}
-		return otherOps <= 3 && constOps <= 3;
-	}
-
-	/** Counts the last admitted callee as inlined, before its rows are the caller's. */
-	public function take():Void {
-		if (lastKind == 0)
-			return;
-		inlines++;
-		instructions += lastSize;
-		if (lastKind == 2)
-			growth += lastSize;
-		else if (lastKind == 3)
-			loopGrowth += lastSize;
-	}
-}
-
-/**
  * Inlines small callees into their callers. See docs/design/INLINING_AND_VALUE_TYPES.md.
  *
  * The pass never mutates a function it was given: cached IR is shared between compiles and transaction snapshots, so a
  * caller that changes is rebuilt as a new IrFunction and unchanged callers keep their identity. Decisions depend only
  * on IR content, never on the order of `program.functions`, so an incremental build matches a clean one.
  */
+@:allow(compiler.ir.passes)
 class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCopyElision.IrCopyElisionCallees {
 	/** What each function's source calls (`IrCallEdges`), which the call graph's components read. */
 	@:processWide("a contribution's declaration, only ever read")
@@ -1018,7 +696,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			this.visiting = localVisiting;
 			// What every function's inlining depends on whatever it looks at. Each object's own description is not here: a memo records
 			// the objects it consulted (`OBJECT`), so a change to one object does not invalidate the rest.
-			this.settings = settingsText(entryPoint, profile, allowInline, loadStoreForwarding, strengthReduction);
+			this.settings = IrInlinePolicy.settingsText(entryPoint, profile, allowInline, loadStoreForwarding,
+				strengthReduction);
 			this.objects = localObjects;
 			this.subclasses = localSubclasses;
 			this.table = new IrObjectTable(localObjects, localSubclasses);
@@ -1030,16 +709,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		}
 	}
-
-	static function settingsText(entryPoint:String, profile:TargetProfile, allowInline:Bool,
-			loadStoreForwarding:Bool, strengthReduction:Bool):String
-		return [
-			entryPoint,
-			"profile=" + profile.key(),
-			"inline=" + allowInline,
-			"loadstore=" + loadStoreForwarding,
-			"strength=" + strengthReduction
-		].join(";");
 
 	/** Puts what a caller reads of each function before its form (`IrInlineQueries.callees`), as this compile has it. */
 	function putCallees(database:QueryDatabase, kind:ComputedQueryKind<IrInlineCallee>):Void {
@@ -1317,79 +986,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return labels;
 	}
 
-	/**
-	 * Whether the inliner reads the same of the classes `now` as of `last`: the same classes in the same order, each described alike
-	 * (`describe`), so that every class fact has the value it had. A class that gains a field the description leaves out is alike.
-	 */
-	static function describedAlike(last:Array<IrObject>, now:Array<IrObject>):Bool {
-		if (last.length != now.length)
-			return false;
-		for (index in 0...now.length) {
-			var before = last[index], object = now[index];
-			if (before != object
-				&& !compiler.ir.Ir.IrObjectTools.sameShape(before, object) && describe(before) != describe(object))
-				return false;
-		}
-		return true;
-	}
-
-	/** Include every field storage fact consulted by scalar replacement and load/store forwarding. */
-	static function describe(object:IrObject):String {
-		var out = new StringBuilder();
-		out.append(object.name);
-		out.appendChar("<".code);
-		out.append('${object.base}');
-		out.appendChar(":".code);
-		out.append(object.isValue ? "true" : "false");
-		out.appendChar(":".code);
-		for (index in 0...object.methods.length) {
-			if (index > 0)
-				out.appendChar(",".code);
-			var method = object.methods[index];
-			out.append(method.name);
-			out.appendChar("=".code);
-			out.append('${method.functionName}');
-		}
-		out.appendChar(":".code);
-		var wroteField = false;
-		for (field in object.fields) {
-			if (object.isValue
-				|| field.nativeLayout != null
-				|| IrTypeTools.declaresWidth(field.type)
-				|| (switch (IrTypeTools.valueType(field.type)) {
-					case F32: true;
-					default: false;
-				})) {
-				if (wroteField)
-					out.appendChar(",".code);
-				wroteField = true;
-				out.append(field.name);
-				out.appendChar("=".code);
-				out.append(IrTypeIdentity.text(field.type));
-				var native = field.nativeLayout;
-				if (native != null) {
-					out.append(":native=");
-					out.append('${native.offset}');
-					out.appendChar(":".code);
-					out.append('${native.size}');
-					out.appendChar(":".code);
-					out.append('${native.alignment}');
-					out.appendChar(":".code);
-					out.append('${native.signed}');
-					out.appendChar(":".code);
-					out.append('${native.inlineRecord}');
-				}
-			}
-		}
-		return out.toString();
-	}
-
 	/** What an object fact says of `name`: its description and its direct subclasses; an object not in the program has its own. */
 	function objectText(name:String):String {
 		var object = objects.get(name);
 		if (object == null)
 			return "absent " + name;
-		var text = describe(object), children = subclasses.get(name);
+		var text = IrInlinePolicy.describe(object), children = subclasses.get(name);
 		if (children != null) {
 			var sorted = children.copy();
 			std.Comparison.sort(sorted);
@@ -1440,9 +1042,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		if (!inliner.memoizes && unique && inputFunctions.length >= 64)
-			inliner.finishColdWaves(threads);
+			IrInlineWave.finishColdWaves(inliner, threads);
 		else if (inliner.memoizes && unique && threads > 1 && inputFunctions.length >= 64)
-			inliner.finishMemoizedWaves(threads);
+			IrInlineWave.finishMemoizedWaves(inliner, threads);
 		for (id in 0...inliner.functions.length)
 			inliner.finish(id);
 		var preCleaned:Null<Array<Null<IrFunction>>> = null;
@@ -1634,11 +1236,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (layout == null || count == 0 || last.sources.length != count || !layout.slotsHeld(queries)
 			|| queries.forms.hasGrown() || queries.callees.hasGrown())
 			return null;
-		var wantSettings = settingsText(program.entryPoint, profile, options.inlining, options.loadStoreForwarding,
-			options.strengthReduction);
+		var wantSettings = IrInlinePolicy.settingsText(program.entryPoint, profile, options.inlining,
+			options.loadStoreForwarding, options.strengthReduction);
 		if (layout.settings != wantSettings
 			|| !sameEnumArray(layout.enums, program.enums)
-			|| !describedAlike(layout.objects, program.objects))
+			|| !IrInlinePolicy.describedAlike(layout.objects, program.objects))
 			return null;
 		var maxDirty = count >> 4;
 		if (maxDirty < 16)
@@ -2019,36 +1621,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return IrFunction.ofBody(cleaned == null ? inlined : cleaned, fn);
 	}
 
-	/** Cleanup after keeping an inline form. Freezing may have kept the working body itself.
-	 * Edit a thaw in that case, and reuse the kept form when cleanup changes nothing. */
-	static function cleanUpKept(working:IrBody, scratch:IrPassScratch):Null<IrBody> {
-		var body = working.forEditing(scratch.bodyBuilder), before = body.edits;
-		cleanUpPasses(body, scratch);
-		if (body.edits != before) {
-			var kept = body.freeze(true, scratch.bodyBuilder);
-			// A thaw the cleanup edited is done with once a compacted copy of it is what is kept.
-			if (kept != body && body != working)
-				body.recycle();
-			return kept;
-		}
-		if (body != working)
-			body.release(); // The unused thaw must give up its loan on the kept form.
-		return null;
-	}
+	/** Cleanup after keeping an inline form. Delegated to `IrInlinePolicy.cleanUpKept`. */
+	static inline function cleanUpKept(working:IrBody, scratch:IrPassScratch):Null<IrBody>
+		return IrInlinePolicy.cleanUpKept(working, scratch);
 
-	static function cleanUpPasses(body:IrBody, scratch:IrPassScratch):Void {
-		IrJumpThreading.threadConstantBranchesBody(body, scratch);
-		IrResultAreaPromotion.runBody(body, scratch);
-		IrDeadPureValues.runBody(body, scratch);
-		IrReceiverCheckElision.runBody(body, scratch);
-		IrJumpThreading.runBody(body, scratch);
-	}
+	static inline function cleanUpPasses(body:IrBody, scratch:IrPassScratch):Void
+		IrInlinePolicy.cleanUpPasses(body, scratch);
 
 	/** Run cleanup without publishing a result. Null means the original function can be reused. */
 	function cleanUpUnfrozen(fn:IrFunction, inlined:IrBody, scratch:IrPassScratch):Null<IrBody> {
 		var body = inlined.forEditing(scratch.bodyBuilder),
 			before = body.edits;
-		cleanUpPasses(body, scratch);
+		IrInlinePolicy.cleanUpPasses(body, scratch);
 		var id = idOfKey(fn.symbol.givenFunctionKey());
 		if (id >= 0 && sourceUnchanged[id] && body.edits == before)
 			return null;
@@ -2121,7 +1705,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				for (site in record.sites) {
 					var target = if (site >= 0) functionId(site) else {
 						var method = -site - 1,
-							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
+							callee = IrInlineWave.resolveMethodReadOnly(resolved, record.receivers[method],
+								record.methods[method]);
 						callee == null ? -1 : idOfName(callee);
 					};
 					if (target >= 0 && !needed[target]) {
@@ -2231,103 +1816,38 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return known;
 	}
 
-	/**
-	 * Whether `form` gets the budget of an `inline` function, and may be spliced with its branches: one declared `inline`, and a
-	 * lambda, whose only calls are those of its closure made direct in the body that made it, where inlining removes the
-	 * closure and its environment (ADR 0028, decision 3).
-	 */
+	/** Whether `form` gets the budget of an `inline` function (`IrInlinePolicy.hinted`). */
 	public static inline function hinted(form:IrBody):Bool
-		return form.inlineHint || isLambda(form);
+		return IrInlinePolicy.hinted(form);
 
-	/** Whether `form` is a lambda of the source, or its copy in another call ABI. */
+	/** Whether `form` is a lambda of the source, or its copy in another call ABI (`IrInlinePolicy.isLambda`). */
 	public static inline function isLambda(form:IrBody):Bool
-		return IrFunction.declarationOf(form.kind) == SourceLambda;
+		return IrInlinePolicy.isLambda(form);
 
-	/** Whether a lambda `form` is small enough to copy where its closure stays: as any other function is spliced. */
-	public static function fitsCopied(form:IrBody):Bool
-		return form.inlineHint || (fitsWithin(form, MaxBlocks, SmallBudget) && isStraightLine(form));
+	/** Whether a lambda `form` is small enough to copy where its closure stays (`IrInlinePolicy.fitsCopied`). */
+	public static inline function fitsCopied(form:IrBody):Bool
+		return IrInlinePolicy.fitsCopied(form);
 
-	/** Which calls may splice `form`, an inlined form (`splices`). */
-	public static function spliceRuleOf(form:IrBody):Int {
-		if (spliceableForm(form))
-			return 1;
-		var mask = allocationMaskOf(form);
-		return mask != 0 ? -mask : 2;
-	}
+	/** Which calls may splice `form`, an inlined form (`IrInlinePolicy.spliceRuleOf`). */
+	public static inline function spliceRuleOf(form:IrBody):Int
+		return IrInlinePolicy.spliceRuleOf(form);
 
-	/** The rule of `splices` for `form`, a finished form. */
 	static inline function ruleOfForm(form:IrInlinedForm):Int
-		return form.splices ? 1 : form.allocationMask != 0 ? -form.allocationMask : 2;
+		return IrInlinePolicy.ruleOfForm(form);
 
-	/**
-	 * A negative rule requires a fresh allocation that will stay local once the call is spliced. Check both
-	 * directions: a result used locally by the caller, or an argument used locally by the callee.
-	 */
-	static function splicesAt(rule:Int, form:Null<IrBody>, body:IrBody, row:Int):Bool {
-		if (rule == 1)
-			return true;
-		if (rule >= 0 || form == null)
-			return false;
-		var mask = -rule, count = body.operandCount(row);
-		if (mask & FreshResult != 0 && body.output(row).exists()
-			&& IrArgEscapeSummary.staysLocalBut(body, body.output(row), row))
-			return true;
-		for (index in 0...(count < IrArgEscapeSummary.MAX_ARGUMENTS ? count : IrArgEscapeSummary.MAX_ARGUMENTS)) {
-			if (mask & (1 << index) == 0)
-				continue;
-			if (form.valueType(form.argument(index)).match(Function(_, _))) {
-				if (closureDefinition(body, body.operand(row, index)) >= 0)
-					return true;
-				continue;
-			}
-			var allocation = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index),
-				IrEscapeSroa.MAX_ARRAY_LEN);
-			if (allocation.exists() && passesOnlyFor(body, row, allocation, mask)
-				&& IrArgEscapeSummary.fitsUses(form, index, body, allocation)
-				&& IrArgEscapeSummary.staysLocalBut(body, allocation, row))
-				return true;
-		}
-		return false;
-	}
+	static inline function splicesAt(rule:Int, form:Null<IrBody>, body:IrBody, row:Int):Bool
+		return IrInlinePolicy.splicesAt(rule, form, body, row);
 
-	/** Whether the call at `row` of `body` passes `allocation` only for parameters of `mask`. */
-	static function passesOnlyFor(body:IrBody, row:Int, allocation:IrValueId, mask:Int):Bool {
-		for (index in 0...body.operandCount(row)) {
-			if (index < IrArgEscapeSummary.MAX_ARGUMENTS && mask & (1 << index) != 0)
-				continue;
-			var passed = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index), IrEscapeSroa.MAX_ARRAY_LEN);
-			if (passed == allocation)
-				return false;
-		}
-		return true;
-	}
-
-	/** Whether some call may splice a form of splice rule `rule` (`splices`), so the memo keeps its body. */
 	static inline function mayKeepForm(rule:Int):Bool
-		return rule == 1 || rule < 0;
+		return IrInlinePolicy.mayKeepForm(rule);
 
-	/**
-	 * Within the allocation budget, record which arguments stay local (fresh allocations or non-escaping
-	 * invoked closure parameters) and whether the only escape of a fresh object is its return. A form declared
-	 * `inline` already has its own larger budget.
-	 */
-	public static function allocationMaskOf(form:IrBody):Int {
-		if (hinted(form) || !fitsWithin(form, MaxBlocks, AllocationBudget, true))
-			return 0;
-		// A form with a `try` region is spliced only for a closure it calls: that removes the closure and its environment, and
-		// can remove the region, where the caller would otherwise only gain a handler.
-		if (form.mayContain(IrOpcode.BeginTry) || form.mayContain(IrOpcode.Catch))
-			return IrArgEscapeSummary.invokedClosureArgMask(form);
-		var mask = IrArgEscapeSummary.noEscapeArgMask(form) | IrArgEscapeSummary.invokedClosureArgMask(form);
-		return IrArgEscapeSummary.returnsFreshObject(form) ? mask | FreshResult : mask;
-	}
+	/** Within the allocation budget, records which arguments stay local (`IrInlinePolicy.allocationMaskOf`). */
+	public static inline function allocationMaskOf(form:IrBody):Int
+		return IrInlinePolicy.allocationMaskOf(form);
 
-	/**
-	 * Whether a caller may splice `form`, an inlined form: it fits the budget, and is straight-line or marked inline (HashLink's
-	 * JIT keeps registers only inside a basic block, so a branching body costs more spliced in than called).
-	 */
-	public static function spliceableForm(form:IrBody):Bool
-		return fits(form) && (isStraightLine(form) || hinted(form));
+	/** Whether a caller may splice `form`, an inlined form (`IrInlinePolicy.spliceableForm`). */
+	public static inline function spliceableForm(form:IrBody):Bool
+		return IrInlinePolicy.spliceableForm(form);
 
 	/** Whether function `id` may be spliced at all, by its name and its source alone. */
 	inline function isCandidate(id:Int):Bool
@@ -2629,7 +2149,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (!isCandidate(id) || original.arguments.length != count)
 			return null;
 		for (index in 0...count)
-			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
+			if (!IrInlinePolicy.bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
 				return null;
 		finish(id);
 		var queries = this.queries, memos = this.memos;
@@ -2702,52 +2222,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return edgesOf(id).inlinable && functions[id].name != entryPoint;
 
 	static inline function fits(fn:IrBody):Bool
-		return hinted(fn) ? fitsWithin(fn, HintMaxBlocks, HintBudget, true) : fitsWithin(fn, MaxBlocks, SmallBudget);
+		return IrInlinePolicy.fits(fn);
 
-	/**
-	 * The splice rule of `form` (`spliceRuleOf`) when a memo keeps it for its callers, as it keeps a form some call may splice or
-	 * one that fits the budget; else 0.
-	 */
-	static function keptRule(form:IrBody):Int {
-		var rule = spliceRuleOf(form);
-		return rule != 2 || fits(form) ? rule : 0;
-	}
-
-	/**
-	 * Whether `fn` has at most `maxBlocks` blocks and `budget` instructions, returns, and, unless `handlers`, has no
-	 * exception handler.
-	 */
-	static function fitsWithin(fn:IrBody, maxBlocks:Int, budget:Int, handlers = false):Bool {
-		if (fn.blockCount() > maxBlocks || fn.instructionCount() > budget)
-			return false;
-		var returns = 0;
-		for (block in 0...fn.blockCount()) {
-			var row = fn.firstRow(block);
-			if (!handlers)
-				while (row >= 0) {
-					switch fn.opcode(row) {
-						case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
-							return false;
-						default:
-					}
-					row = fn.nextRow(row);
-				}
-			var terminator = fn.terminatorRow(block);
-			if (terminator < 0) {
-				if (fn.firstRow(block) >= 0)
-					return false;
-			} else if (fn.opcode(terminator) == IrOpcode.Return)
-				returns++;
-		}
-		return returns > 0;
-	}
-
-	static function isStraightLine(fn:IrBody):Bool {
-		if (fn.blockCount() != 1)
-			return false;
-		var terminator = fn.terminatorRow(0);
-		return terminator >= 0 && fn.opcode(terminator) == IrOpcode.Return;
-	}
+	static inline function keptRule(form:IrBody):Int
+		return IrInlinePolicy.keptRule(form);
 
 	/**
 	 * Inlines the calls of `body` in place: a straight-line callee's rows are spliced in place of the call, a branching one's
@@ -2779,7 +2257,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				var row = body.firstRow(block);
 				while (row >= 0 && !found) {
 					switch body.opcode(row) {
-						case IrOpcode.CallClosure if (closureTarget(body, row) >= 0):
+						case IrOpcode.CallClosure if (IrInlinePolicy.closureTarget(body, row) >= 0):
 							found = true;
 						case IrOpcode.ValueInit:
 							var object =
@@ -2809,10 +2287,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			while (row >= 0) {
 				var made = false, moves = false;
 				if (body.opcode(row) == IrOpcode.CallClosure) {
-					var def = closureTarget(body, row);
+					var def = IrInlinePolicy.closureTarget(body, row);
 					if (def >= 0) {
-						moves = usedOnce(body, body.output(def));
-						row = devirtualizeClosureCall(body, index, row, def);
+						moves = IrInlinePolicy.usedOnce(body, body.output(def));
+						row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
 						made = true;
 					}
 				}
@@ -2829,7 +2307,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				continue;
 			}
 			budget.take();
-			if (isStraightLine(callee)) {
+			if (IrInlinePolicy.isStraightLine(callee)) {
 				var before = body.previousRow(call);
 				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
 				passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
@@ -2847,8 +2325,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			index++;
 		}
 		body.sweepAliases();
-		foldClosureNullTests(body);
-		var removedInstanceClosure = removeDeadClosures(body, passScratch);
+		IrInlinePolicy.foldClosureNullTests(body);
+		var removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, passScratch);
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, table, phiLayout(), packetNames(), passScratch);
 		takeApart(body, table, passScratch, removedInstanceClosure, expanded);
@@ -2866,1285 +2344,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			expanded:Bool):Void {
 		var valueFields = profile.packedValueFields;
 		IrScalarReplacement.runBody(body, objectTable, scratch, false, valueFields, removedInstanceClosure);
-		while (removedInstanceClosure && removeDeadClosures(body, scratch))
+		while (removedInstanceClosure && IrInlinePolicy.removeDeadClosures(body, scratch))
 			IrScalarReplacement.runBody(body, objectTable, scratch, false, valueFields, true);
 		if (expanded && IrDeadTryRegions.runBody(body, objectTable, scratch))
 			IrScalarReplacement.runBody(body, objectTable, scratch, false, valueFields, removedInstanceClosure);
 	}
-
-	/**
-	 * The defining `StaticClosure` or `InstanceClosure` row of `CallClosure` at `row` when its callable operand resolves to one
-	 * (directly or through a single-write field of a fresh closure/adapter environment), else -1.
-	 */
-	static inline function closureTarget(body:IrBody, row:Int):Int
-		return closureDefinition(body, body.operand(row, 0));
-
-	/**
-	 * The defining `StaticClosure` or `InstanceClosure` row of `operand` when it resolves to one (directly or through
-	 * a single-write field of a fresh closure/adapter environment), else -1.
-	 */
-	static function closureDefinition(body:IrBody, operand:IrValueId):Int {
-		var closure = body.resolve(operand);
-		switch body.valueType(closure) {
-			case Function(_, _):
-			default:
-				return -1;
-		}
-		var def = (closure:Int) < body.valueLimit() ? body.definingRow(closure) : -1;
-		if (def >= 0 && body.opcode(def) == IrOpcode.FieldGet) {
-			var holder = body.resolve(body.operand(def, 0)),
-				holderDef = (holder:Int) < body.valueLimit() ? body.definingRow(holder) : -1;
-			if (holderDef >= 0 && body.opcode(holderDef) == IrOpcode.NewObject) {
-				var field = body.aux(def), stored = IrValueId.of(-1), writes = 0, escaped = false;
-				var holderBlock = -1, writeBlock = -1, defBlock = -1;
-				var holderBeforeWrite = false, writeBeforeDef = false, tryAfterHolder = false;
-				var deadClosures:Null<Array<Int>> = null;
-				for (i in 0...body.bindingCount())
-					if (!body.isInlineBinding(i) && body.resolve(body.bindingValue(i)) == holder) {
-						escaped = true;
-						break;
-					}
-				for (block in 0...body.blockCount()) {
-					if (escaped)
-						break;
-					var scan = body.firstRow(block),
-						seenHolderInBlock = false,
-						seenWriteInBlock = false,
-						seenTryAfterHolder = false;
-					while (scan >= 0) {
-						var op = body.opcode(scan);
-						if (scan == holderDef) {
-							holderBlock = block;
-							seenHolderInBlock = true;
-						}
-						if (scan == def) {
-							defBlock = block;
-							if (seenWriteInBlock)
-								writeBeforeDef = true;
-						}
-						if (seenHolderInBlock && !seenWriteInBlock && op == IrOpcode.BeginTry)
-							seenTryAfterHolder = true;
-						var count = body.operandCount(scan);
-						for (index in 0...count) {
-							if (body.resolve(body.operand(scan, index)) != holder)
-								continue;
-							if (op == IrOpcode.FieldGet && index == 0)
-								continue;
-							if (op == IrOpcode.FieldSet && index == 0) {
-								if (body.aux(scan) == field) {
-									if (++writes > 1) {
-										escaped = true;
-										break;
-									}
-									stored = body.resolve(body.operand(scan, 1));
-									writeBlock = block;
-									seenWriteInBlock = true;
-									holderBeforeWrite = seenHolderInBlock;
-									tryAfterHolder = seenTryAfterHolder;
-								}
-								continue;
-							}
-							if (op == IrOpcode.InstanceClosure && index == 0) {
-								var out = body.output(scan);
-								if (out.exists()) {
-									var list = deadClosures;
-									if (list == null) {
-										list = [];
-										deadClosures = list;
-									}
-									list.push((body.resolve(out):Int));
-								}
-								continue;
-							}
-							escaped = true;
-							break;
-						}
-						if (escaped)
-							break;
-						scan = body.nextRow(scan);
-					}
-				}
-				// `BeginTry` ends its block and SSA requires `holderDef` to dominate every use (`def`), so when the single
-				// write runs in `holderBlock` after `holderDef` (with no intervening `BeginTry`) it must precede `def` in
-				// every other block, and `writeBeforeDef` ensures it precedes `def` when `defBlock == holderBlock`.
-				var ordered = holderBlock >= 0 && defBlock >= 0 && writeBlock == holderBlock && holderBeforeWrite
-					&& !tryAfterHolder && (defBlock != holderBlock || writeBeforeDef);
-				var dc = deadClosures;
-				if (!escaped && ordered && writes == 1 && stored.exists() && dc != null) {
-					for (i in 0...body.bindingCount()) {
-						if (!body.isInlineBinding(i) && dc.indexOf((body.resolve(body.bindingValue(i)):Int)) >= 0) {
-							escaped = true;
-							break;
-						}
-					}
-					for (block in 0...body.blockCount()) {
-						if (escaped)
-							break;
-						var scan = body.firstRow(block);
-						while (scan >= 0) {
-							for (index in 0...body.operandCount(scan)) {
-								if (dc.indexOf((body.resolve(body.operand(scan, index)):Int)) >= 0) {
-									escaped = true;
-									break;
-								}
-							}
-							if (escaped)
-								break;
-							scan = body.nextRow(scan);
-						}
-					}
-				}
-				if (!escaped && ordered && writes == 1 && stored.exists())
-					def = (stored:Int) < body.valueLimit() ? body.definingRow(stored) : -1;
-				else
-					def = -1;
-			}
-		}
-		if (def < 0)
-			return -1;
-		return switch body.opcode(def) {
-			case IrOpcode.StaticClosure, IrOpcode.InstanceClosure: def;
-			default: -1;
-		};
-	}
-
-	/**
-	 * Whether one operand of `body`, and no variable of its own, is the closure `value`; a comparison with null does not
-	 * count, as it folds away (`foldClosureNullTests`).
-	 */
-	static function usedOnce(body:IrBody, value:IrValueId):Bool {
-		if (!value.exists())
-			return false;
-		var value = body.resolve(value), uses = 0;
-		for (index in 0...body.bindingCount())
-			if (!body.isInlineBinding(index) && body.resolve(body.bindingValue(index)) == value)
-				return false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				var count = body.operandCount(row);
-				for (index in 0...count)
-					if (body.resolve(body.operand(row, index)) == value
-						&& !(body.opcode(row) == IrOpcode.Equal && count == 2
-						&& definingOpcode(body, body.operand(row, 1 - index)) == IrOpcode.ConstNull)
-						&& ++uses > 1)
-						return false;
-				row = body.nextRow(row);
-			}
-		}
-		return uses == 1;
-	}
-
-	/** Rewrites `CallClosure` at `row` of `block` whose target is `StaticClosure` or `InstanceClosure` at `def` into a direct `Call`. */
-	static function devirtualizeClosureCall(body:IrBody, block:Int, row:Int, def:Int):Int {
-		var where = body.position(row), output = body.output(row), count = body.operandCount(row);
-		body.beginRow();
-		if (body.opcode(def) == IrOpcode.InstanceClosure)
-			body.pushOperand(body.resolve(body.operand(def, 0)));
-		for (index in 1...count)
-			body.pushOperand(body.resolve(body.operand(row, index)));
-		var direct = body.endRow(IrOpcode.Call, output, body.aux(def), where);
-		body.linkBefore(block, row, direct);
-		body.removeRow(block, row);
-		return direct;
-	}
-
-	/**
-	 * Makes a comparison of a closure made in `body` with null false: the null check of a carrier's callback, inlined. It is a
-	 * use of the closure that would keep it and its environment until constant folding, which runs after them.
-	 */
-	static function foldClosureNullTests(body:IrBody):Void {
-		if (!body.mayContain(IrOpcode.Equal)
-			|| !(body.mayContain(IrOpcode.InstanceClosure) || body.mayContain(IrOpcode.StaticClosure)))
-			return;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				var next = body.nextRow(row);
-				if (body.opcode(row) == IrOpcode.Equal && body.operandCount(row) == 2) {
-					var left = definingOpcode(body, body.operand(row, 0)),
-						right = definingOpcode(body, body.operand(row, 1));
-					if (left == IrOpcode.ConstNull && isClosureOpcode(right)
-						|| right == IrOpcode.ConstNull && isClosureOpcode(left)) {
-						var output = body.output(row), where = body.position(row);
-						body.beginRow();
-						body.linkBefore(block, row, body.endRow(IrOpcode.ConstBool, output, 0, where));
-						body.removeRow(block, row);
-					}
-				}
-				row = next;
-			}
-		}
-	}
-
-	static function definingOpcode(body:IrBody, value:IrValueId):IrOpcode {
-		var resolved = body.resolve(value),
-			def = (resolved:Int) < body.valueLimit() ? body.definingRow(resolved) : -1;
-		return def < 0 ? IrOpcode.Unreachable : body.opcode(def);
-	}
-
-	static inline function isClosureOpcode(opcode:IrOpcode):Bool
-		return opcode == IrOpcode.InstanceClosure || opcode == IrOpcode.StaticClosure;
-
-	/**
-	 * Removes unused `StaticClosure` rows and unused `InstanceClosure` rows whose receiver is a fresh allocation (so removing
-	 * them cannot drop a null check), freeing captured closure environments for scalar replacement. Returns whether any
-	 * `InstanceClosure` was removed.
-	 */
-	static function removeDeadClosures(body:IrBody, scratch:IrPassScratch):Bool {
-		var used = scratch.marked, removedInstanceClosure = false;
-		used.clear();
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				for (index in 0...body.operandCount(row))
-					used.add(body.operand(row, index));
-				row = body.nextRow(row);
-			}
-		}
-		for (index in 0...body.bindingCount())
-			if (!body.isInlineBinding(index))
-				used.add(body.bindingValue(index));
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				var next = body.nextRow(row), output = body.output(row);
-				if (output.exists() && !used.has(output))
-					switch body.opcode(row) {
-						case IrOpcode.StaticClosure:
-							body.removeRow(block, row);
-						case IrOpcode.InstanceClosure:
-							var receiver = body.operand(row, 0),
-								def = (receiver:Int) < body.valueLimit() ? body.definingRow(receiver) : -1;
-							if (def >= 0
-								&& (body.opcode(def) == IrOpcode.NewObject || body.opcode(def) == IrOpcode.ValueInit)) {
-								body.removeRow(block, row);
-								removedInstanceClosure = true;
-							}
-						default:
-					}
-				row = next;
-			}
-		}
-		return removedInstanceClosure;
-	}
-
 	/** Value receivers are non-null values; reference receivers must retain the method call's null check. */
 	function needsReceiverCheck(body:IrBody, call:Int):Bool
-		return needsReceiverCheckWith(body, call, table);
-
-	static function needsReceiverCheckWith(body:IrBody, call:Int, objectTable:IrObjectTable):Bool {
-		if (body.opcode(call) != IrOpcode.MethodCall)
-			return false;
-		return switch body.valueType(body.operand(call, 0)) {
-			case Obj(nameSym): var name = nameSym.name();
-				var object = objectTable.get(name);
-				object == null || !object.isValue;
-			default: true;
-		};
-	}
-
-	/** Whether a caller's argument can stand for a callee's parameter: the same type, or an object where its base class is taken. */
-	static function bindable(actual:IrType, formal:IrType):Bool
-		return IrVerifier.sameType(actual, formal) || switch [actual, formal] {
-			case [Obj(_), Obj(_)]: true;
-			default: false;
-		};
-
-	/**
-	 * The functions by their depth in the acyclic graph of calls to candidates across components, so that a function of one wave
-	 * only inlines callees of the waves before it. There are as many waves as the graph is deep: a function left out of them would
-	 * be inlined on the main thread alone.
-	 */
-	function wavesByDepth(resolved:IrMethodResolution):Array<Array<Int>> {
-		var count = functions.length,
-			levels:Array<Int> = [for (_ in 0...count) -1],
-			inProgress:Array<Bool> = [for (_ in 0...count) false];
-		function levelOf(id:Int):Int {
-			var known = levels[id];
-			// No cycle crosses components. Were there one, a wave leaves a caller of an unfinished callee to the serial pass.
-			if (known >= 0 || inProgress[id])
-				return known;
-			inProgress[id] = true;
-			var maxChild = -1, record = edgesOf(id), component = components[id];
-			for (site in record.sites) {
-				var target = if (site >= 0) functionId(site) else {
-					var method = -site - 1,
-						callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
-					callee == null ? -1 : idOfName(callee);
-				};
-				if (target >= 0 && components[target] != component && isCandidate(target)) {
-					var level = levelOf(target);
-					if (level > maxChild)
-						maxChild = level;
-				}
-			}
-			return levels[id] = maxChild + 1;
-		}
-		var waves:Array<Array<Int>> = [];
-		for (id in 0...count) {
-			var level = levelOf(id);
-			while (waves.length <= level)
-				waves.push([]);
-			waves[level].push(id);
-		}
-		return waves;
-	}
-
-	/**
-	 * Cold-build wave-parallel inlining, in the waves of `wavesByDepth`. Both single-threaded and multi-threaded
-	 * runs execute the exact same wave order, keeping `.hl` output byte-identical across thread counts.
-	 */
-	function finishColdWaves(threads:Int):Void {
-		final resolved:IrMethodResolution = methodResolution();
-		resolved.materializeById(programIndex);
-		for (object in program.objects)
-			resolved.subtreeOf(object.name);
-		var prePackets = packetNames();
-		var waves = wavesByDepth(resolved);
-		var waveCallees = new IrWaveCopyElisionCallees(idsByKey, pristine, resolved, MaxSubclassWalk),
-			workers = [for (_ in 0...threads) new IrWaveWorker(table)],
-			workerLock = new std.thread.Mutex(),
-			waveBodies:Array<Null<IrBody>> = [],
-			waveUnchanged:Array<Bool> = [];
-		for (wave in waves) {
-			var waveCount = wave.length;
-			waveBodies.resize(waveCount);
-			waveUnchanged.resize(waveCount);
-			for (pos in 0...waveCount) {
-				waveBodies[pos] = null;
-				waveUnchanged[pos] = false;
-			}
-			if (threads > 1 && waveCount >= 32) {
-				var nextWorker = 0;
-				compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
-					workerLock.acquire();
-					var worker = workers[nextWorker++];
-					workerLock.release();
-					return worker;
-				}, (pos, worker) -> {
-					if (finishColdOne(wave[pos], worker, resolved, prePackets, waveCallees)) {
-						waveBodies[pos] = worker.lastBody;
-						waveUnchanged[pos] = worker.lastUnchanged;
-						worker.lastBody = null;
-					}
-				});
-			} else {
-				var worker = workers[0];
-				for (pos in 0...waveCount)
-					if (finishColdOne(wave[pos], worker, resolved, prePackets, waveCallees)) {
-						waveBodies[pos] = worker.lastBody;
-						waveUnchanged[pos] = worker.lastUnchanged;
-						worker.lastBody = null;
-					}
-			}
-			for (pos in 0...waveCount) {
-				var body = waveBodies[pos];
-				if (body != null) {
-					var id = wave[pos];
-					done[id] = body;
-					finished[id] = true;
-					sourceUnchanged[id] = waveUnchanged[pos];
-					splices[id] = spliceRuleOf(body);
-					waveBodies[pos] = null;
-				}
-			}
-		}
-	}
-
-	function resolveMethodReadOnly(resolved:IrMethodResolution, receiver:IrType, method:String):Null<String> {
-		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name();
-				name;
-			default: return null;
-		};
-		return resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk
-			? null : resolved.uniqueImplementationReadOnly(typeName, method);
-	}
-
-	function resolveMethodReadOnlyById(resolved:IrMethodResolution, receiver:IrType, receiverId:SymbolId,
-			methodSym:IrSymbol):Null<String> {
-		if (!receiver.match(Obj(_)) || receiverId.isNone())
-			return null;
-		return resolved.subtreeSizeReadOnlyById(receiverId) > MaxSubclassWalk
-			? null : resolved.uniqueImplementationReadOnlyById(receiverId, methodSym);
-	}
-
-	function finishColdOne(id:Int, worker:IrWaveWorker, resolved:IrMethodResolution,
-			prePackets:compiler.core.Symbol.SymbolMap<Bool>, waveCallees:IrWaveCopyElisionCallees):Bool {
-		var source = functions[id].encodedBody(),
-			scratch = IrPassScratch.worker(),
-			canSkipInline = source.name.startsWith("__")
-				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(source.kind);
-		// Pre-scan original rows before mutating `source`: if any inlinable callee is not yet finished, defer to sequential pass.
-		var foundInline = false;
-		if (allowInline && !canSkipInline) {
-			for (block in 0...source.blockCount()) {
-				var row = source.firstRow(block);
-				while (row >= 0) {
-					var op = source.opcode(row);
-					if (op == IrOpcode.StaticClosure || op == IrOpcode.InstanceClosure) {
-						var target = functionId(source.aux(row));
-						if (target >= 0 && components[id] != components[target] && isCandidate(target)
-							&& !finished[target])
-							return false;
-					} else {
-						var status = checkWaveCallee(id, source, row, resolved);
-						if (status < 0)
-							return false;
-						if (status > 0)
-							foundInline = true;
-					}
-					row = source.nextRow(row);
-				}
-			}
-		}
-		var working = ownsSource(id) ? source.forEditing(scratch.bodyBuilder) : source.thaw(scratch.bodyBuilder),
-			body = working,
-			before = body.edits;
-		if (allowInline) {
-			if (!canSkipInline)
-				body = inlineCallsWave(id, body, foundInline, worker, resolved, prePackets, waveCallees);
-		} else if (profile.packedValueFields)
-			IrScalarReplacement.runBody(body, table, scratch, false, true);
-		if (loadStoreForwarding)
-			IrLoadStoreForwarding.runBody(body, table, scratch);
-		if (strengthReduction)
-			IrStrengthReduction.runBody(body);
-		worker.lastBody = body;
-		worker.lastUnchanged = body == working && body.edits == before;
-		return true;
-	}
-
-	/** Returns -1 if a candidate callee is not finished yet (defer), 0 if not inlinable, 1 if inlinable and ready. */
-	function checkWaveCallee(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Int {
-		var id = waveCalleeId(callerId, body, row, resolved);
-		if (id < 0)
-			return 0;
-		if (!finished[id])
-			return -1;
-		return done[id] != null && splicesAt(splices[id], done[id], body, row) ? 1 : 0;
-	}
-
-	function waveCalleeId(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Int {
-		var id = -1;
-		switch body.opcode(row) {
-			case IrOpcode.Call:
-				id = functionId(body.aux(row));
-			case IrOpcode.MethodCall:
-				var receiver = body.operand(row, 0);
-				var target = resolveMethodReadOnlyById(resolved, body.valueType(receiver), body.valueSymbolId(receiver),
-					IrSymbol.at(body.aux(row) >> 1));
-				if (target != null)
-					id = idOfName(target);
-			default:
-		}
-		if (id < 0 || components[callerId] == components[id])
-			return -1;
-		var original = functions[id], count = body.operandCount(row);
-		if (!isCandidate(id) || original.arguments.length != count)
-			return -1;
-		for (index in 0...count)
-			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
-				return -1;
-		return id;
-	}
-
-	function calleeOfWave(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution):Null<IrBody> {
-		var id = waveCalleeId(callerId, body, row, resolved);
-		if (id < 0 || !finished[id] || !splicesAt(splices[id], done[id], body, row))
-			return null;
-		return done[id];
-	}
-
-	function inlineCallsWave(callerId:Int, body:IrBody, foundInline:Bool, worker:IrWaveWorker,
-			resolved:IrMethodResolution, prePackets:compiler.core.Symbol.SymbolMap<Bool>,
-			waveCallees:IrWaveCopyElisionCallees):IrBody {
-		var found = foundInline;
-		if (!found)
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0 && !found) {
-					switch body.opcode(row) {
-						case IrOpcode.CallClosure if (closureTarget(body, row) >= 0):
-							found = true;
-						case IrOpcode.ValueInit:
-							var object =
-								table.get(compiler.ir.IrTypeTools
-								.valueObjectName(body.valueType(body.output(row))));
-							if (object != null && object.isValue)
-								found = true;
-						default:
-					}
-					row = body.nextRow(row);
-				}
-				if (found)
-					break;
-			}
-		if (!found && !IrCopyElision.hasCopiesBody(body))
-			return body;
-		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
-		for (block in 0...body.blockCount())
-			if (body.blockId(block) >= nextBlock)
-				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body, profile.cInlinesCalls);
-		while (index < body.blockCount()) {
-			var call = -1, callee:Null<IrBody> = null;
-			var row = from >= 0 ? from : body.firstRow(index);
-			from = -1;
-			while (row >= 0) {
-				var made = false, moves = false;
-				if (body.opcode(row) == IrOpcode.CallClosure) {
-					var def = closureTarget(body, row);
-					if (def >= 0) {
-						moves = usedOnce(body, body.output(def));
-						row = devirtualizeClosureCall(body, index, row, def);
-						made = true;
-					}
-				}
-				callee = made || row < ownRows ? calleeOfWave(callerId, body, row, resolved) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
-					call = row;
-					break;
-				}
-				callee = null;
-				row = body.nextRow(row);
-			}
-			if (callee == null) {
-				index++;
-				continue;
-			}
-			budget.take();
-			if (isStraightLine(callee)) {
-				var before = body.previousRow(call);
-				scratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
-				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
-				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
-				if (budget.spent())
-					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
-				continue;
-			}
-			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				needsReceiverCheck(body, call));
-			budget.onExpand();
-			expanded = true;
-			index++;
-		}
-		body.sweepAliases();
-		foldClosureNullTests(body);
-		var removedInstanceClosure = removeDeadClosures(body, scratch);
-		if (expanded)
-			body = IrValuePhiScalarization.runBody(body, table, worker.layout, prePackets, scratch);
-		takeApart(body, table, scratch, removedInstanceClosure, expanded);
-		IrCopyElision.runBody(body, waveCallees, scratch);
-		return body;
-	}
-
-	/** How many callers deep `finishMemoizedWaves` follows the readers of a changed function when it counts its work. */
-	static inline final DIRTY_READER_DEPTH = 3;
-
-	/**
-	 * Memoized wave-parallel inlining for cold compile-server builds and large signature edits (`>= 64` dirty functions):
-	 * runs the exact same SCC-acyclic wave layering as `finishColdWaves`, keeps 1-file body edits on the serial path with
-	 * zero overhead, freezes bodies and records dependencies on workers, then commits memos on the main thread
-	 * in deterministic caller order.
-	 */
-	function finishMemoizedWaves(threads:Int):Void {
-		var queries = this.queries, memos = this.memos;
-		if (queries == null || memos == null)
-			return;
-		// What is inlined again is counted before any memo is verified: a function whose source changed, and one whose memo read
-		// the form or the signature of such a function, a few callers deep. A declaration edit changes few sources and the forms
-		// of all that splice them; a reader counted here whose callee comes out as it was costs only the waves' preparation.
-		var count = functions.length, dirtyCount = 0, forms = queries.forms, callees = queries.callees;
-		var dirty:Array<Bool> = [for (_ in 0...count) false];
-		for (id in 0...count)
-			if (!queries.madeFrom(slots[id], functions[id].version)) {
-				dirty[id] = true;
-				dirtyCount++;
-			}
-		var depth = 0, grew = dirtyCount > 0;
-		while (grew && dirtyCount < 64 && depth++ < DIRTY_READER_DEPTH) {
-			grew = false;
-			for (id in 0...count) {
-				if (dirty[id])
-					continue;
-				var slot = slots[id];
-				for (position in 0...forms.readsMade(slot)) {
-					var read = forms.readMade(slot, position), of = QueryRead.kind(read);
-					if (of != forms.index && of != callees.index)
-						continue;
-					var readSlot = QueryRead.key(read),
-						key = of == forms.index ? forms.keyOf(readSlot) : callees.keyOf(readSlot),
-						callee = key < 0 ? -1 : idOfKey(key);
-					if (callee >= 0 && dirty[callee]) {
-						dirty[id] = true;
-						dirtyCount++;
-						grew = true;
-						break;
-					}
-				}
-				if (dirtyCount >= 64)
-					break;
-			}
-		}
-		if (dirtyCount < 64)
-			return;
-		final resolved:IrMethodResolution = methodResolution();
-		resolved.materializeById(programIndex);
-		resolved.readySubtrees();
-		for (parent in subclasses.keys())
-			resolved.subtreeOf(parent);
-		// A source the session holds decoded is frozen here, before the waves read it. One it holds packed stays packed until a
-		// wave is about to inline its function or a caller of it (`decodeSource`): a declaration edit inlines few of them again.
-		for (id in 0...count)
-			if (functions[id].bodyDecoded())
-				sourceBody(functions[id]);
-		var prePackets = packetNames();
-		var waves = wavesByDepth(resolved);
-		var workers = [
-			for (_ in 0...threads)
-				new IrMemoWaveWorker(objects, subclasses, idsByKey, functions, resolved, MaxSubclassWalk)
-		],
-			workerLock = new std.thread.Mutex(),
-			waveDirty:Array<Int> = [],
-			waveResults:Array<Null<IrMemoWaveResult>> = [];
-		for (wave in waves) {
-			waveDirty.truncate(0);
-			for (id in wave) {
-				if (finished[id])
-					continue;
-				if (holds(queries, id)) {
-					if (!checkingMemo)
-						take(queries, id);
-					else
-						finish(id);
-					continue;
-				}
-				waveDirty.push(id);
-			}
-			var dirtyLen = waveDirty.length;
-			if (dirtyLen == 0)
-				continue;
-			if (dirtyLen < 32) {
-				for (id in waveDirty)
-					finish(id);
-				continue;
-			}
-			// The sources this wave's workers read are decoded on the main thread: each function's own, and those of what it
-			// calls when copy elision can run (`ValueInit`). Any held spliceable callee forms referenced by this wave are
-			// decoded too; if an inlined callee introduces a `ValueInit` reaching a packed target, `copyCallees.metPacked`
-			// falls back to `finish(id)` on the main thread.
-			for (id in waveDirty) {
-				decodeSource(id);
-				if (!allowInline)
-					continue;
-				var mayCopyElide = functions[id].body.mayContain(IrOpcode.ValueInit);
-				var record = edgesOf(id);
-				for (site in record.sites) {
-					var target = if (site >= 0) functionId(site) else {
-						var method = -site - 1,
-							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
-						callee == null ? -1 : idOfName(callee);
-					};
-					if (target >= 0 && mayCopyElide)
-						decodeSource(target);
-					if (target >= 0 && finished[target] && mayKeepForm(splices[target]) && done[target] == null
-						&& heldForms[target] != null)
-						finishedForm(target);
-				}
-			}
-			waveResults.resize(dirtyLen);
-			for (pos in 0...dirtyLen)
-				waveResults[pos] = null;
-			var nextWorker = 0;
-			compiler.core.Parallel.forEachWith(dirtyLen, threads, () -> {
-				workerLock.acquire();
-				var worker = workers[nextWorker++];
-				workerLock.release();
-				return worker;
-			}, (pos, worker) -> {
-				waveResults[pos] = finishMemoOne(waveDirty[pos], worker, resolved, prePackets);
-			});
-			for (pos in 0...dirtyLen) {
-				var id = waveDirty[pos], res = waveResults[pos];
-				waveResults[pos] = null;
-				if (res == null)
-					finish(id);
-				else
-					commitMemoWaveResult(id, res, queries, memos);
-			}
-		}
-	}
-
-	/** Holds function `id`'s source decoded and frozen for the workers of the wave about to run. The build's thread only. */
-	function decodeSource(id:Int):Void {
-		var fn = functions[id], memos = this.memos;
-		if (memos != null && !fn.bodyDecoded()) {
-			memos.unpack(fn);
-			sourceBody(fn);
-		}
-	}
-
-	function finishMemoOne(id:Int, worker:IrMemoWaveWorker, resolved:IrMethodResolution,
-			prePackets:compiler.core.Symbol.SymbolMap<Bool>):Null<IrMemoWaveResult> {
-		var source = functions[id].body,
-			scratch = IrPassScratch.worker(),
-			canSkipInline = source.name.startsWith("__")
-				|| compiler.ir.passes.objects.IrInterfaceDispatch.isEntryKind(source.kind);
-		// Pre-scan original rows before mutating: if any candidate callee is not yet finished (or not decoded), defer.
-		if (allowInline && !canSkipInline) {
-			for (block in 0...source.blockCount()) {
-				var row = source.firstRow(block);
-				while (row >= 0) {
-					var op = source.opcode(row);
-					if (op == IrOpcode.StaticClosure || op == IrOpcode.InstanceClosure) {
-						var target = functionId(source.aux(row));
-						if (target >= 0 && components[id] != components[target] && isCandidate(target)) {
-							if (!finished[target] || (mayKeepForm(splices[target]) && done[target] == null))
-								return null;
-						}
-					} else {
-						var target = waveCalleeId(id, source, row, resolved);
-						if (target >= 0
-							&& (!finished[target] || (mayKeepForm(splices[target]) && done[target] == null)))
-							return null;
-					}
-					row = source.nextRow(row);
-				}
-			}
-		}
-		worker.beginFunction();
-		var working = source.thaw(scratch.bodyBuilder),
-			body = working,
-			before = body.edits;
-		if (allowInline) {
-			if (!canSkipInline)
-				body = inlineCallsMemoWave(id, body, worker, resolved, prePackets);
-			if (worker.deferred || worker.copyCallees.metPacked) {
-				if (body == working && body.edits == before)
-					body.release();
-				else
-					body.recycle();
-				return null;
-			}
-		} else if (profile.packedValueFields)
-			IrScalarReplacement.runBody(body, worker.table, scratch, false, true);
-		if (loadStoreForwarding)
-			IrLoadStoreForwarding.runBody(body, worker.table, scratch);
-		if (strengthReduction)
-			IrStrengthReduction.runBody(body);
-		var unchanged = body == working && body.edits == before;
-		var formBody:Null<IrBody> = null;
-		var cleanedBody:Null<IrBody> = null;
-		var rule = 0;
-		if (!unchanged) {
-			if (looksInlinable(id) && (rule = keptRule(body)) != 0) {
-				formBody = body.freeze(true, scratch.bodyBuilder);
-				cleanedBody = cleanUpKept(body, scratch);
-			} else {
-				cleanUpPasses(body, scratch);
-				cleanedBody = body.freeze(true, scratch.bodyBuilder);
-			}
-			// The body the passes edited is done with once compacted copies of it are what is kept.
-			if (body != formBody && body != cleanedBody)
-				body.recycle();
-		} else
-			body.release();
-		return worker.finishFunction(formBody, rule, cleanedBody, unchanged);
-	}
-
-	function inlineCallsMemoWave(callerId:Int, body:IrBody, worker:IrMemoWaveWorker, resolved:IrMethodResolution,
-			prePackets:compiler.core.Symbol.SymbolMap<Bool>):IrBody {
-		var workerTable = worker.table;
-		var found = false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0 && !found) {
-				if (calleeOfMemoWave(callerId, body, row, resolved, worker) != null)
-					found = true;
-				row = body.nextRow(row);
-			}
-			if (found)
-				break;
-		}
-		if (!found)
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0 && !found) {
-					switch body.opcode(row) {
-						case IrOpcode.CallClosure if (closureTarget(body, row) >= 0):
-							found = true;
-						case IrOpcode.ValueInit:
-							var object =
-								workerTable.get(compiler.ir.IrTypeTools
-								.valueObjectName(body.valueType(body.output(row))));
-							if (object != null && object.isValue)
-								found = true;
-						default:
-					}
-					row = body.nextRow(row);
-				}
-				if (found)
-					break;
-			}
-		if (worker.deferred || (!found && !IrCopyElision.hasCopiesBody(body)))
-			return body;
-		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
-		for (block in 0...body.blockCount())
-			if (body.blockId(block) >= nextBlock)
-				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body, profile.cInlinesCalls);
-		while (index < body.blockCount()) {
-			var call = -1, callee:Null<IrBody> = null;
-			var row = from >= 0 ? from : body.firstRow(index);
-			from = -1;
-			while (row >= 0) {
-				var made = false, moves = false;
-				if (body.opcode(row) == IrOpcode.CallClosure) {
-					var def = closureTarget(body, row);
-					if (def >= 0) {
-						moves = usedOnce(body, body.output(def));
-						row = devirtualizeClosureCall(body, index, row, def);
-						made = true;
-					}
-				}
-				callee = made || row < ownRows ? calleeOfMemoWave(callerId, body, row, resolved, worker) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
-					call = row;
-					break;
-				}
-				callee = null;
-				row = body.nextRow(row);
-			}
-			if (worker.deferred)
-				return body;
-			if (callee == null) {
-				index++;
-				continue;
-			}
-			budget.take();
-			if (isStraightLine(callee)) {
-				var before = body.previousRow(call);
-				scratch.callExpansion.splice(body, index, call, callee,
-					needsReceiverCheckWith(body, call, workerTable));
-				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
-				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
-				if (budget.spent())
-					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
-				continue;
-			}
-			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				needsReceiverCheckWith(body, call, workerTable));
-			budget.onExpand();
-			expanded = true;
-			index++;
-		}
-		body.sweepAliases();
-		foldClosureNullTests(body);
-		var removedInstanceClosure = removeDeadClosures(body, scratch);
-		if (expanded)
-			body = IrValuePhiScalarization.runBody(body, workerTable, worker.layout, prePackets, scratch);
-		takeApart(body, workerTable, scratch, removedInstanceClosure, expanded);
-		IrCopyElision.runBody(body, worker.copyCallees, scratch);
-		return body;
-	}
-
-	function calleeOfMemoWave(callerId:Int, body:IrBody, row:Int, resolved:IrMethodResolution,
-			worker:IrMemoWaveWorker):Null<IrBody> {
-		var id = -1;
-		switch body.opcode(row) {
-			case IrOpcode.Call:
-				var symbolId = body.aux(row);
-				id = functionId(symbolId);
-				if (id < 0)
-					worker.recordAbsentSymbol(IrSymbol.at(symbolId));
-			case IrOpcode.MethodCall:
-				var receiver = body.operand(row, 0);
-				var target = resolveMethodMemoWaveById(resolved, worker.table, body.valueType(receiver),
-					body.valueSymbolId(receiver), IrSymbol.at(body.aux(row) >> 1));
-				if (target != null) {
-					id = idOfName(target);
-					if (id < 0)
-						worker.recordAbsentName(target);
-				}
-			default:
-		}
-		if (id < 0)
-			return null;
-		var original = functions[id];
-		worker.recordCallee(callerId);
-		worker.recordCallee(id);
-		if (components[callerId] == components[id])
-			return null;
-		var count = body.operandCount(row);
-		if (!isCandidate(id) || original.arguments.length != count)
-			return null;
-		for (index in 0...count)
-			if (!bindable(body.valueType(body.operand(row, index)), original.arguments[index].type))
-				return null;
-		// A callee met only in a form spliced here (a closure an inlined `keys()` makes) may be one this build holds, whose form is
-		// decoded on the main thread when first read (`finishedForm`): the serial path splices it, so this function is left to it.
-		if (!finished[id] || (done[id] == null && mayKeepForm(splices[id]))) {
-			worker.deferred = true;
-			return null;
-		}
-		worker.recordForm(id);
-		return splicesAt(splices[id], done[id], body, row) ? done[id] : null;
-	}
-
-	function resolveMethodMemoWaveById(resolved:IrMethodResolution, workerTable:IrObjectTable, receiver:IrType,
-			receiverId:SymbolId, methodSym:IrSymbol):Null<String> {
-		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name();
-				name;
-			default: return null;
-		};
-		var consulted = workerTable.consulted;
-		if (consulted != null) {
-			var name:Null<String> = typeName;
-			while (name != null) {
-				var descriptor = workerTable.get(name);
-				name = descriptor == null || descriptor.base == null ? null : '${descriptor.base}';
-			}
-			var sub = resolved.subtreeReadOnly(typeName);
-			if (sub != null) {
-				for (n in sub)
-					consulted.set(n, true);
-				return sub.length > MaxSubclassWalk
-					? null : resolved.uniqueImplementationReadOnlyById(receiverId, methodSym);
-			}
-			consulted.set(typeName, true);
-			return resolved.uniqueImplementationReadOnlyById(receiverId, methodSym);
-		}
-		return resolved.subtreeSizeReadOnlyById(receiverId) > MaxSubclassWalk
-			? null : resolved.uniqueImplementationReadOnlyById(receiverId, methodSym);
-	}
-
-	function recordAbsentCallee(symbol:IrSymbol, queries:IrInlineQueries, memos:IrStageMemos):Void {
-		var key = symbol.functionKey(),
-			callees = queries.callees,
-			slot = callees.slotFor(key);
-		if (callees.verifiedIn(slot) != 0 && callees.value(slot).component < 0)
-			callees.hold(memos.database, slot);
-		else
-			callees.put(memos.database, key, IrInlineCallee.ABSENT);
-		memos.database.record(callees, slot);
-	}
-
-	function commitMemoWaveResult(id:Int, res:IrMemoWaveResult, queries:IrInlineQueries, memos:IrStageMemos):Void {
-		var slot = slots[id],
-			original = functions[id],
-			source = sourceBody(original),
-			lastCleaned = queries.cleanedSource(slot, original.version);
-		queries.begin(memos.database, slot);
-		read(SETTINGS, "");
-		var rCallees = res.readCallees;
-		if (rCallees != null)
-			for (calleeId in rCallees)
-				memos.database.record(queries.callees, calleeSlots[calleeId]);
-		var rForms = res.readForms;
-		if (rForms != null)
-			for (calleeId in rForms)
-				memos.database.record(queries.forms, slots[calleeId]);
-		var aSyms = res.absentSymbols;
-		if (aSyms != null)
-			for (sym in aSyms)
-				recordAbsentCallee(sym, queries, memos);
-		var aNames = res.absentNames;
-		if (aNames != null)
-			for (name in aNames)
-				recordAbsentCallee(IrSymbol.of(name), queries, memos);
-		var cSources = res.consultedSources;
-		if (cSources != null)
-			for (sourceName in cSources)
-				read(SOURCE, sourceName);
-		var cObjects = res.consultedObjects;
-		if (cObjects != null)
-			for (objectName in cObjects)
-				read(OBJECT, objectName);
-		var formBody = res.formBody;
-		var result:Null<IrBody> = if (res.unchanged)
-			source;
-		else
-			formBody;
-		var form = IrInlinedForm.NONE;
-		if (result != null)
-			form = res.unchanged ? IrInlinedForm.ofSource(original, result) : IrInlinedForm.ofRule(result,
-				res.formRule);
-		queries.end(memos.database, slot, original.version, res.unchanged, form, false);
-		done[id] = result;
-		finished[id] = true;
-		splices[id] = ruleOfForm(form);
-		sourceUnchanged[id] = result != null && result == source;
-		if (!res.unchanged) {
-			var cleaned = res.cleanedBody;
-			if (cleaned != null)
-				cleanedForms[id] = IrFunction.ofBody(cleaned, original);
-			else if (result != null)
-				cleanedForms[id] = IrFunction.ofBody(result, original);
-			else
-				throw new InternalError('Memoized wave result for ${original.name} had neither form nor cleaned body');
-		} else if (lastCleaned != null)
-			cleanedForms[id] = keptCleanup(original, lastCleaned);
-	}
-}
-
-private class IrMemoWaveResult {
-	public final formBody:Null<IrBody>;
-
-	/** The splice rule of `formBody` (`IrInliner.spliceRuleOf`), worked out on the worker. */
-	public final formRule:Int;
-
-	public final cleanedBody:Null<IrBody>;
-	public final unchanged:Bool;
-	public final readCallees:Null<Array<Int>>;
-	public final readForms:Null<Array<Int>>;
-	public final absentSymbols:Null<Array<IrSymbol>>;
-	public final absentNames:Null<Array<String>>;
-	public final consultedObjects:Null<Array<String>>;
-	public final consultedSources:Null<Array<String>>;
-
-	public function new(formBody:Null<IrBody>, formRule:Int, cleanedBody:Null<IrBody>, unchanged:Bool,
-			readCallees:Null<Array<Int>>, readForms:Null<Array<Int>>, absentSymbols:Null<Array<IrSymbol>>,
-			absentNames:Null<Array<String>>, consultedObjects:Null<Array<String>>,
-			consultedSources:Null<Array<String>>) {
-		this.formBody = formBody;
-		this.formRule = formRule;
-		this.cleanedBody = cleanedBody;
-		this.unchanged = unchanged;
-		this.readCallees = readCallees;
-		this.readForms = readForms;
-		this.absentSymbols = absentSymbols;
-		this.absentNames = absentNames;
-		this.consultedObjects = consultedObjects;
-		this.consultedSources = consultedSources;
-	}
-}
-
-private class IrMemoWaveWorker {
-	public final table:IrObjectTable;
-	public final layout:IrInlineValueLayout;
-	public final copyCallees:IrMemoWaveCopyElisionCallees;
-	final consultedMap:Map<String, Bool> = [];
-	var readCallees:Null<Array<Int>> = null;
-	var readForms:Null<Array<Int>> = null;
-
-	/** Whether the function being inlined met a callee whose form a worker cannot read, which leaves it to the serial path. */
-	public var deferred = false;
-
-	var absentSymbols:Null<Array<IrSymbol>> = null;
-	var absentNames:Null<Array<String>> = null;
-
-	public function new(objects:Map<String, IrObject>, subclasses:Map<String, Array<String>>, idsByKey:Array<Int>,
-			functions:Array<IrFunction>, resolved:IrMethodResolution,
-			maxWalk:Int) {
-		table = new IrObjectTable(objects, subclasses);
-		table.consulted = consultedMap;
-		layout = new IrInlineValueLayout(table);
-		copyCallees = new IrMemoWaveCopyElisionCallees(idsByKey, functions, resolved, table, maxWalk);
-	}
-
-	public function beginFunction():Void {
-		deferred = false;
-		consultedMap.clear();
-		readCallees = null;
-		readForms = null;
-		absentSymbols = null;
-		absentNames = null;
-		copyCallees.consultedSources = null;
-		copyCallees.metPacked = false;
-	}
-
-	public inline function recordCallee(id:Int):Void {
-		var list = readCallees;
-		if (list == null) {
-			list = [];
-			readCallees = list;
-		}
-		list.push(id);
-	}
-
-	public inline function recordForm(id:Int):Void {
-		var list = readForms;
-		if (list == null) {
-			list = [];
-			readForms = list;
-		}
-		list.push(id);
-	}
-
-	public inline function recordAbsentSymbol(sym:IrSymbol):Void {
-		var list = absentSymbols;
-		if (list == null) {
-			list = [];
-			absentSymbols = list;
-		}
-		list.push(sym);
-	}
-
-	public inline function recordAbsentName(name:String):Void {
-		var list = absentNames;
-		if (list == null) {
-			list = [];
-			absentNames = list;
-		}
-		list.push(name);
-	}
-
-	public function finishFunction(formBody:Null<IrBody>, formRule:Int, cleanedBody:Null<IrBody>,
-			unchanged:Bool):IrMemoWaveResult {
-		var objs:Null<Array<String>> = null;
-		for (key in consultedMap.keys()) {
-			if (objs == null)
-				objs = [];
-			objs.push(key);
-		}
-		var result = new IrMemoWaveResult(formBody, formRule, cleanedBody, unchanged, readCallees, readForms,
-			absentSymbols,
-			absentNames, objs, copyCallees.consultedSources);
-		readCallees = null;
-		readForms = null;
-		absentSymbols = null;
-		absentNames = null;
-		copyCallees.consultedSources = null;
-		return result;
-	}
-}
-
-private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
-	final idsByKey:Array<Int>;
-	final functions:Array<IrFunction>;
-	final resolved:IrMethodResolution;
-	final workerTable:IrObjectTable;
-	final maxWalk:Int;
-	public var consultedSources:Null<Array<String>> = null;
-
-	/**
-	 * Whether copy elision asked for the source of a function the session holds packed, which only the build's thread decodes:
-	 * the function being inlined is then left to the serial path, and what was worked out of it is dropped.
-	 */
-	public var metPacked = false;
-
-	public function new(idsByKey:Array<Int>, functions:Array<IrFunction>, resolved:IrMethodResolution,
-			workerTable:IrObjectTable, maxWalk:Int) {
-		this.idsByKey = idsByKey;
-		this.functions = functions;
-		this.resolved = resolved;
-		this.workerTable = workerTable;
-		this.maxWalk = maxWalk;
-	}
-
-	public function bodyOf(name:String):Null<IrBody> {
-		var symbol = IrSymbol.known(name);
-		if (symbol == null)
-			return null;
-		var key = symbol.givenFunctionKey();
-		if (key < 0 || key >= idsByKey.length)
-			return null;
-		var id = idsByKey[key];
-		if (id < 0)
-			return null;
-		var fn = functions[id];
-		if (!fn.bodyDecoded()) {
-			metPacked = true;
-			return null;
-		}
-		return fn.body;
-	}
-
-	public function resolveMethod(receiver:IrType, method:String):Null<String> {
-		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name();
-				name;
-			default: return null;
-		};
-		var consulted = workerTable.consulted;
-		if (consulted != null) {
-			var name:Null<String> = typeName;
-			while (name != null) {
-				var descriptor = workerTable.get(name);
-				name = descriptor == null || descriptor.base == null ? null : '${descriptor.base}';
-			}
-			var sub = resolved.subtreeReadOnly(typeName);
-			if (sub != null) {
-				for (n in sub)
-					consulted.set(n, true);
-				return sub.length > maxWalk ? null : resolved.uniqueImplementationReadOnly(typeName, method);
-			}
-			consulted.set(typeName, true);
-			return resolved.uniqueImplementationReadOnly(typeName, method);
-		}
-		return resolved.subtreeSizeReadOnly(typeName) > maxWalk
-			? null : resolved.uniqueImplementationReadOnly(typeName, method);
-	}
-
-	public function consult(name:String):Void {
-		var symbol = IrSymbol.known(name);
-		if (symbol == null)
-			return;
-		var key = symbol.givenFunctionKey();
-		if (key < 0 || key >= idsByKey.length || idsByKey[key] < 0)
-			return;
-		var list = consultedSources;
-		if (list == null) {
-			list = [];
-			consultedSources = list;
-		}
-		list.push(name);
-	}
-}
-
-private class IrWaveWorker {
-	public final layout:IrInlineValueLayout;
-	public var lastBody:Null<IrBody> = null;
-	public var lastUnchanged = false;
-
-	public function new(table:IrObjectTable) {
-		layout = new IrInlineValueLayout(table);
-	}
-}
-
-private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
-	final idsByKey:Array<Int>;
-	final pristine:Array<Null<IrBody>>;
-	final resolved:IrMethodResolution;
-	final maxWalk:Int;
-
-	public function new(idsByKey:Array<Int>, pristine:Array<Null<IrBody>>, resolved:IrMethodResolution, maxWalk:Int) {
-		this.idsByKey = idsByKey;
-		this.pristine = pristine;
-		this.resolved = resolved;
-		this.maxWalk = maxWalk;
-	}
-
-	public function bodyOf(name:String):Null<IrBody> {
-		var symbol = IrSymbol.known(name);
-		if (symbol == null)
-			return null;
-		var key = symbol.givenFunctionKey();
-		if (key < 0 || key >= idsByKey.length)
-			return null;
-		var id = idsByKey[key];
-		if (id < 0)
-			return null;
-		var known = pristine[id];
-		if (known == null)
-			throw new InternalError('Copy elision read the source body of $name, which the inliner edits in place');
-		return known;
-	}
-
-	public function resolveMethod(receiver:IrType, method:String):Null<String> {
-		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name();
-				name;
-			default: return null;
-		};
-		return resolved.subtreeSizeReadOnly(typeName) > maxWalk
-			? null : resolved.uniqueImplementationReadOnly(typeName, method);
-	}
-
-	public function consult(name:String):Void {}
+		return IrInlinePolicy.needsReceiverCheckWith(body, call, table);
 }
 
 /**
