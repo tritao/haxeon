@@ -144,6 +144,43 @@ class Module {
 		return fidx < 0 || fidx >= code.functions.length ? null : methods.get(code.functions[fidx].findex);
 	}
 
+	/**
+	 * The function of the static `name` (`Class.field` or `pkg.Class.field`) as the function `from` would write it: the one of that
+	 * full name, else that of `from`'s package, else the only one whose full name ends with it. A function with a method context is
+	 * an instance method, which, as a constructor, takes an object, so neither is one of them.
+	 */
+	public function resolveStaticFunction(name:String, from:Int):Null<Int> {
+		var packaged:Null<String> = null, context = identityOfFunction.get(from);
+		if (context != null) {
+			var parts = context.name.split(".");
+			if (parts.length > 2) {
+				parts.truncate(parts.length - 2);
+				packaged = parts.join(".") + "." + name;
+			}
+		}
+		var suffix = "." + name;
+		var inPackage:Null<Int> = null;
+		var ending:Array<FunctionIdentity> = [];
+		for (identity in functionIdentities) {
+			if (identity.displayName == "new" || getMethodContext(identity.ifun) != null)
+				continue;
+			if (identity.name == name)
+				return identity.ifun;
+			if (identity.name == packaged)
+				inPackage = identity.ifun;
+			else if (identity.name.endsWith(suffix) && !identity.name.startsWith("$"))
+				ending.push(identity);
+		}
+		if (inPackage != null)
+			return inPackage;
+		if (ending.length > 1) {
+			var names = [for (identity in ending) identity.name];
+			std.Comparison.sort(names);
+			throw new Exception('Function "$name" is ambiguous: ' + names.join(", "));
+		}
+		return ending.length == 0 ? null : ending[0].ifun;
+	}
+
 	public function getNamedFunctions():Array<NamedFunction> {
 		var result = [];
 		var explicit = new Map<Int, Bool>();

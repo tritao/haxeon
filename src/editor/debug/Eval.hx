@@ -46,7 +46,7 @@ enum VarAddress {
 
 typedef VarRecord = {id:Int, start:Int, end:Int, reg:Int};
 
-/** Where an x86-64 call takes one of its arguments. **/
+/** Where a call takes one of its arguments. **/
 enum ArgumentPlace {
 	InRegister(register:NativeReg);
 	/** `offset` bytes above the stack pointer, as it is at the call. **/
@@ -421,8 +421,8 @@ class Eval {
 					switch (e) {
 						case EIdent(i):
 							path.unshift(i);
-							var noFilePath = path.copy();
-							v = evalPath(path);
+							var noFilePath = path.copy(), written = path.join(".");
+							v = evalPath(path) ?? staticFunction(written);
 							if (v == null) {
 								// First not lower case id might be file name (removed in runtime)
 								for (i in 0...noFilePath.length - 1) {
@@ -462,7 +462,7 @@ class Eval {
 						return new Value(VEnum(c, vargs, p), vfun.t);
 					case VMethod(_, obj, _):
 						vargs.unshift(obj);
-					case VFunction(_, _):
+					case VFunction(_, _), VStaticFunction(_, _):
 					default:
 						throw new Exception(valueStr(vfun) + " is not a function in " + source);
 				}
@@ -488,6 +488,14 @@ class Eval {
 		}
 	}
 
+	/** The static function `name` (`Class.field`, after any package), which no variable or global names. **/
+	function staticFunction(name:String):Null<Value> {
+		var ifun = module.resolveStaticFunction(name, funIndex);
+		if (ifun == null || !jit.hasFunction(ifun))
+			return null;
+		return new Value(VStaticFunction(ifun, jit.getFunctionPos(ifun)), module.code.functions[ifun].t);
+	}
+
 	inline function isFloat(t:HLType) {
 		return t == HF32 || t == HF64;
 	}
@@ -501,7 +509,7 @@ class Eval {
 		}
 		var addr = switch (vfun.v) {
 			case VFunction(_, p), VClosure(_, _, p): readPointer(p.offset(align.ptr));
-			case VMethod(_, _, p): p;
+			case VMethod(_, _, p), VStaticFunction(_, p): p;
 			default: throw new Exception("Not a function");
 		}
 		return jit.arch == Arm64 ? callArm64(addr, vargs, tret) : callX86(addr, vargs, tret);
@@ -533,8 +541,37 @@ class Eval {
 	}
 
 	/**
-	 * Calls the function at `addr`: its arguments go in the registers of the stopped thread, and `blr x16; brk #0` is written
-	 * where it stopped. Every register is put back after.
+	 * How AAPCS64, which compiled code follows, passes arguments that are floats where `floats` says: x0 to x7 and d0 to d7,
+	 * counted apart, then 8-byte slots on the stack, the first lowest, as Linux and Windows have it (Apple's packs them tighter).
+	 */
+	public static function arm64CallLayout(floats:Array<Bool>):CallLayout {
+		var general:Array<NativeReg> = [for (index in 0...8) index];
+		return callLayout(floats, general, 8, 0, false);
+	}
+
+	/** The instructions that make an ARM64 call of the function in x16 and stop after it: `blr x16`, then `trap`. **/
+	public static function arm64CallCode(trap:Int):std.bytes.Bytes {
+		var code = new std.bytes.BytesBuffer();
+		code.addInt32(0xD63F0200); // blr x16
+		code.addInt32(trap);
+		return code.getBytes();
+	}
+
+	/** What the stack holds, from the stack pointer up, for a call that takes `values` as `layout` says. **/
+	public static function stackArguments(layout:CallLayout, values:Array<Pointer>):std.bytes.Bytes {
+		var bytes = std.bytes.Bytes.alloc(layout.stackSize);
+		for (i => place in layout.places)
+			switch (place) {
+				case OnStack(offset):
+					bytes.setInt64(offset, values[i].i64);
+				case InRegister(_):
+			}
+		return bytes;
+	}
+
+	/**
+	 * Calls the function at `addr`: its arguments go in the registers of the stopped thread and on its stack, and
+	 * `blr x16; brk #0` is written where it stopped. Every register is put back after.
 	 */
 	function callArm64(addr:Pointer, vargs:Array<Value>, tret:HLType):Value {
 		var general = [for (index in 0...jit.arch.registerCount) api.readRegister(currentThread,
@@ -544,25 +581,30 @@ class Eval {
 		var eip = api.readRegister(currentThread, Eip);
 		var prevEsp = api.readRegister(currentThread, Esp);
 
-		var registers:Array<Api.Register> = [];
-		var values = [];
-		var nextCpu = 0, nextFpu = 0;
-		for (v in vargs) {
-			var float = isFloat(v.t);
-			if ((float ? nextFpu : nextCpu) >= 8)
-				throw new Exception("TODO : stack arguments");
-			registers.push(float ? Api.Register.makeFpu(nextFpu++) : Api.Register.makeCpu(nextCpu++));
-			values.push(argumentBits(v));
+		var layout = arm64CallLayout([for (v in vargs) isFloat(v.t)]);
+		var values = [for (v in vargs) argumentBits(v)];
+		var stackPointer = callStackPointer(prevEsp);
+		if (layout.stackSize > 0) {
+			// `stackSize` keeps the alignment the stack pointer has
+			stackPointer = stackPointer.offset(-layout.stackSize);
+			var stack = stackArguments(layout, values);
+			var buffer = new Buffer(stack.length);
+			for (i in 0...stack.length)
+				buffer.setUI8(i, stack.get(i));
+			writeMem(stackPointer, buffer, stack.length);
 		}
-		for (index => register in registers)
-			if (!api.writeRegister(currentThread, register, values[index]))
-				throw new Exception("Can't set an argument's register");
+		for (i => place in layout.places)
+			switch (place) {
+				case InRegister(register):
+					var target = register.isFpu() ? Api.Register.makeFpu(register.toInt() - NativeReg.FPU)
+						: Api.Register.makeCpu(register.toInt());
+					if (!api.writeRegister(currentThread, target, values[i]))
+						throw new Exception("Can't set an argument's register");
+				case OnStack(_):
+			}
 		api.writeRegister(currentThread, Api.Register.makeCpu(16), addr);
 
-		var code = new std.bytes.BytesBuffer();
-		code.addInt32(0xD63F0200); // blr x16
-		code.addInt32(jit.arch.trap);
-		var completed = runCode(code.getBytes(), eip, prevEsp);
+		var completed = runCode(arm64CallCode(jit.arch.trap), eip, stackPointer);
 
 		var result = api.readRegister(currentThread,
 			isFloat(tret) ? Api.Register.makeFpu(0) : Api.Register.makeCpu(0));
@@ -578,11 +620,17 @@ class Eval {
 		return convertVal(result, tret);
 	}
 
+	/** The stack pointer an evaluated call starts with: below what the stopped function has at `prevEsp`, and aligned. **/
+	function callStackPointer(prevEsp:Pointer):Pointer {
+		var stack = prevEsp.offset(-0xFF);
+		return stack.offset((-stack.toInt() & 0xFF));
+	}
+
 	/**
-	 * Writes `code` at `eip`, runs it on a stack below `prevEsp` up to the trap it ends with, and puts back what was there. Says
-	 * whether the trap it stopped at is that one: an exception stops the program elsewhere.
+	 * Writes `code` at `eip`, runs it with the stack pointer at `stackPointer` up to the trap it ends with, and puts back what was
+	 * there. Says whether the trap it stopped at is that one: an exception stops the program elsewhere.
 	 */
-	function runCode(code:std.bytes.Bytes, eip:Pointer, prevEsp:Pointer):Bool {
+	function runCode(code:std.bytes.Bytes, eip:Pointer, stackPointer:Pointer):Bool {
 		var size = code.length;
 		if (Debugger.DEBUG)
 			trace("ASM Eval code [" + size + "] = " + code.toHex());
@@ -598,11 +646,7 @@ class Eval {
 		var isSingleStep = (api.readRegister(currentThread, EFlags).toInt() & 256) == 256;
 		if (isSingleStep)
 			setSingleStep(currentThread, false);
-		// align stack
-		var stackValue = prevEsp;
-		stackValue = stackValue.offset(-0xFF);
-		stackValue = stackValue.offset((-stackValue.toInt() & 0xFF));
-		api.writeRegister(currentThread, Esp, stackValue);
+		api.writeRegister(currentThread, Esp, stackPointer);
 		// run
 		resumeDebug(eip, size);
 		if (isSingleStep)
@@ -627,13 +671,21 @@ class Eval {
 	 */
 	public static function x86CallLayout(floats:Array<Bool>, isWinCall:Bool):CallLayout {
 		var general:Array<NativeReg> = isWinCall ? [Ecx, Edx, R8, R9] : [Edi, Esi, Edx, Ecx, R8, R9];
-		var floatCount = isWinCall ? 4 : 8, shadow = isWinCall ? 32 : 0;
+		return callLayout(floats, general, isWinCall ? 4 : 8, isWinCall ? 32 : 0, isWinCall);
+	}
+
+	/**
+	 * Arguments in `general` and `floatCount` float registers, which share their numbers if `byPosition`, then in stack slots
+	 * `shadow` bytes up.
+	 */
+	static function callLayout(floats:Array<Bool>, general:Array<NativeReg>, floatCount:Int, shadow:Int,
+			byPosition:Bool):CallLayout {
 		var nextCpu = 0, nextFpu = 0, slots = 0;
 		var places = [for (float in floats) {
 			if (float) {
-				var index = isWinCall ? nextCpu : nextFpu;
+				var index = byPosition ? nextCpu : nextFpu;
 				if (index < floatCount) {
-					if (isWinCall) nextCpu++ else nextFpu++;
+					if (byPosition) nextCpu++ else nextFpu++;
 					InRegister(NativeReg.XMM(index));
 				} else
 					OnStack(shadow + 8 * slots++);
@@ -643,6 +695,21 @@ class Eval {
 				OnStack(shadow + 8 * slots++);
 		}];
 		return {places: places, stackSize: (shadow + 8 * slots + 15) & ~15};
+	}
+
+	/**
+	 * `sub rsp, 512; fxsave64 [rsp]`: saves every float register, whole, on a stack aligned on 16 bytes. System V lets a callee
+	 * use all of XMM0 to XMM15, and the stopped function may keep values in any.
+	 */
+	public static function x86SaveFloats(code:std.bytes.BytesBuffer):Void {
+		for (byte in [0x48, 0x81, 0xEC, 0x00, 0x02, 0x00, 0x00, 0x48, 0x0F, 0xAE, 0x04, 0x24])
+			code.addByte(byte);
+	}
+
+	/** `fxrstor64 [rsp]; add rsp, 512`, undoing `x86SaveFloats`. **/
+	public static function x86RestoreFloats(code:std.bytes.BytesBuffer):Void {
+		for (byte in [0x48, 0x0F, 0xAE, 0x0C, 0x24, 0x48, 0x81, 0xC4, 0x00, 0x02, 0x00, 0x00])
+			code.addByte(byte);
 	}
 
 	function callX86(addr:Pointer, vargs:Array<Value>, tret:HLType):Value {
@@ -656,32 +723,11 @@ class Eval {
 		var asmOut = new std.bytes.BytesBuffer();
 
 		function pushReg(r:NativeReg) {
-			if (r.isFpu()) {
-				asmOut.addInt32(0x10EC8348); // sub rsp, 16
-				// movsd [rsp], xmm?
-				asmOut.addByte(0xF2);
-				asmOut.addByte(0x0F);
-				asmOut.addByte(0x11);
-				asmOut.addByte(0x04 + (r.toInt() & 7) * 8);
-				asmOut.addByte(0x24);
-				return;
-			}
 			if (r.is64()) asmOut.addByte(0x41);
 			asmOut.addByte(0x50 + (r.toInt() & 7));
 		}
 
 		function popReg(r:NativeReg) {
-			if (r.isFpu()) {
-				// movsd xmm?, [rsp]
-				asmOut.addByte(0xF2);
-				asmOut.addByte(0x0F);
-				asmOut.addByte(0x10);
-				asmOut.addByte(0x04 + (r.toInt() & 7) * 8);
-				asmOut.addByte(0x24);
-				// add rsp, 16
-				asmOut.addInt32(0x10C48348); // add rsp, 16
-				return;
-			}
 			if (r.is64()) asmOut.addByte(0x41);
 			asmOut.addByte(0x58 + (r.toInt() & 7));
 		}
@@ -714,10 +760,10 @@ class Eval {
 
 		// Save all SCRATCH_REGS because we might be in the middle of a function
 		var savedRegs = jit.isWinCall ? [Ecx, Edx, R8, R9, R10, R11] : [Edi, Esi, Edx, Ecx, R8, R9, R10, R11];
-		for (i => r in savedRegs) {
+		// an even number of them, so the stack stays aligned for the float registers below
+		for (r in savedRegs)
 			pushReg(r);
-			pushReg(NativeReg.XMM(i));
-		}
+		x86SaveFloats(asmOut);
 		var layout = x86CallLayout([for (v in vargs) isFloat(v.t)], jit.isWinCall);
 		var values = [for (v in vargs) argumentBits(v)];
 		// the pushes above leave the stack aligned, as `stackSize` does
@@ -765,19 +811,29 @@ class Eval {
 			default:
 				// use RAX
 		}
-		for (i in 0...savedRegs.length) {
-			var i = savedRegs.length - 1 - i;
-			popReg(NativeReg.XMM(i));
-			popReg(savedRegs[i]);
-		}
+		x86RestoreFloats(asmOut);
+		for (i in 0...savedRegs.length)
+			popReg(savedRegs[savedRegs.length - 1 - i]);
 		asmOut.addByte(0xCC); // break
-		var completed = runCode(asmOut.getBytes(), eip, prevEsp);
+		var stackPointer = callStackPointer(prevEsp);
+		var completed = runCode(asmOut.getBytes(), eip, stackPointer);
 		var ptr = api.readRegister(currentThread, eax);
-		for (index in 0...16)
-			api.writeRegister(currentThread, Api.Register.makeCpu(index), saved[index]);
-		api.writeRegister(currentThread, Eip, eip);
-		if (!completed)
+		function restoreRegisters() {
+			for (index in 0...16)
+				api.writeRegister(currentThread, Api.Register.makeCpu(index), saved[index]);
+			api.writeRegister(currentThread, Eip, eip);
+		}
+		restoreRegisters();
+		if (!completed) {
+			// The callee left the float registers as it had them: run the part that puts them back, from what the call saved on
+			// the stack. The general registers go back first, as the thread does not survive a resume with those the throw left.
+			var restore = new std.bytes.BytesBuffer();
+			x86RestoreFloats(restore);
+			restore.addByte(0xCC);
+			runCode(restore.getBytes(), eip, stackPointer.offset(-savedRegs.length * 8 - 512));
+			restoreRegisters();
 			callThrew();
+		}
 		return convertVal(ptr, tret);
 	}
 
@@ -1223,6 +1279,7 @@ class Eval {
 			case VClosure(f, d, _), VMethod(f, d, _): funStr(f,
 				v.hint == HPointer) + "[" + (d == null ? "null" : valueStr(d, maxStringRec)) + "]";
 			case VFunction(f, _): funStr(f, v.hint == HPointer);
+			case VStaticFunction(ifun, code): funStr(FIndex(ifun, code), v.hint == HPointer);
 			case VArray(_, length, read, _):
 				var hasDispValue = false;
 				for (i in 0...length) {

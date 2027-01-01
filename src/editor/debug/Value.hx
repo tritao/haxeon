@@ -16,6 +16,8 @@ enum ValueRepr {
 	VClosure(f:FunRepr, d:Null<Value>, p:Pointer);
 	VFunction(f:FunRepr, p:Pointer);
 	VMethod(f:FunRepr, obj:Value, p:Pointer);
+	/** A static function named by its class: the address of its code, as no closure holds it. **/
+	VStaticFunction(ifun:Int, code:Pointer);
 	VArray(t:HLType, length:Int, read:Int->Value, p:Null<Pointer>);
 	VMap(tkey:HLType, nkeys:Int, readKey:Int->Value, readValue:Int->Value, p:Pointer);
 	VMapPair(key:Value, value:Value);

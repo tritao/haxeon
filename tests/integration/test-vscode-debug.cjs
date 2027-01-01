@@ -4,7 +4,7 @@ const {once} = require("node:events");
 const {appendFile, copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, writeFile} = require("node:fs/promises");
 const {createServer} = require("node:net");
 const {tmpdir} = require("node:os");
-const {basename, join, resolve} = require("node:path");
+const {basename, dirname, join, resolve} = require("node:path");
 const {promisify} = require("node:util");
 
 const root = resolve(__dirname, "../..");
@@ -128,7 +128,10 @@ async function scenario(cwd, args, body) {
 async function project(entry, files, sourceRoots = [], settings = {}) {
   const directory = await mkdtemp(join(tmpdir(), "debug-scenario-"));
   await mkdir(join(directory, "src"));
-  for (const file of files) await copyFile(join(probes, file), join(directory, "src", basename(file)));
+  for (const file of files) {
+    await mkdir(join(directory, "src", dirname(file)), {recursive: true});
+    await copyFile(join(probes, file), join(directory, "src", file));
+  }
   const lines = Object.entries({entry, sourceRoots: ["src", ...sourceRoots], ...settings})
     .map(([key, value]) => `${key} = ${JSON.stringify(value)}\n`);
   await writeFile(join(directory, "haxeon.toml"), `version = 1\n${lines.join("")}\n[package]\nname = "debug_scenario"\n`);
@@ -625,7 +628,7 @@ async function hotReload(cwd) {
   return "the debugger records a module's lifecycle through hot reload and retirement, and reads patched locals";
 }
 
-/** Calls made by evaluation whose arguments do not all fit the processor's registers (on x86-64). */
+/** Calls made by evaluation whose arguments do not all fit the processor's registers. */
 async function calls(cwd) {
   const file = join(cwd, "src/DapCallProbe.hx");
   await scenario(cwd, [], async debug => {
@@ -633,20 +636,55 @@ async function calls(cwd) {
     await debug.request("configurationDone");
     const {threadId, frame} = await debug.stop({file: "DapCallProbe.hx"});
     const result = async expression => (await debug.evaluate(frame, expression)).result;
-    // ARM64 passes 8 of each in registers and refuses more: x86-64 takes the rest on the stack.
     assert.equal(await result("sum(1, 2, 3, 4, 5, 6, 7, 8)"), "12345678");
     assert.equal(await result("digits(one, two, three, four, one, two, three)"), "1234123");
     assert.equal(await result("text(half, 1, 2, 3, 4, 5, 6, 7, half + half + half)"), '"0.5:1234567:1.5"');
     assert.equal(await result("flags(yes, 2, yes, 4, yes, 6, 7, yes, 9)"), "121416719");
-    if (process.arch === "x64") assert.equal(await result("decimals(1, 2, 3, 4, 5, 6, 7, 8, 9, 1)"), "1234567891");
+    assert.equal(await result("decimals(1, 2, 3, 4, 5, 6, 7, 8, 9, 1)"), "1234567891");
     assert.equal(await result("four.before(1, 2, 3, 4, 5, 6, 7)"), "41234567");
     // The stack and the registers are as they were: the frame reads the same, and the program goes on.
     assert.equal(await result("sum(8, 7, 6, 5, 4, 3, 2, 1) + half"), "87654321.5");
     assert.equal(await result("four.value + one.value"), "5");
+    // Static functions, named by their class: with as many arguments as go on ARM64's stack, of both kinds.
+    assert.equal(await result("DapCallProbe.eight(1, 2, 3, 4, 5, 6, 7, 8)"), "12345678");
+    assert.equal(await result("DapCallProbe.ten(1, 2, 3, 4, 5, 6, 7, 8, 9, 1)"), "1234567891");
+    assert.equal(await result("DapCallProbe.both(1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2)"),
+      '"1357924681:2468135792"');
+    // Short calls, whose closing trap falls where the stopped line has a breakpoint of its own.
+    assert.equal(await result("Digit.tens(four.value) + 1"), "41");
+    assert.equal(await result("calls.Pick.twice(21)"), "42");
+    assert.equal(await result("others.Pick.twice(21)"), "43");
+    assert.match(await result("DapCallProbe.eight"), /^fun\(DapCallProbe\.hx:\d+\)$/);
+    await assert.rejects(debug.evaluate(frame, "Pick.twice(1)"), /ambiguous: calls\.Pick\.twice, others\.Pick\.twice/);
+    await assert.rejects(debug.evaluate(frame, "DapCallProbe.nine(1)"), /Unknown value DapCallProbe\.nine/);
+    debug.messages.length = 0;
     await debug.setBreakpoints(file, []);
     await debug.request("continue", {threadId});
   });
-  return "evaluation calls functions with more arguments than registers, of integers, pointers, floats and booleans";
+  return "evaluation calls functions, closures, methods and statics, with more arguments than registers";
+}
+
+/** Calls made by evaluation do not change the float registers of the stopped frame, whether they return or throw. */
+async function floatRegisters(cwd) {
+  const file = join(cwd, "src/DapFloatProbe.hx");
+  await scenario(cwd, [], async debug => {
+    await debug.setBreakpoints(file, [{line: await lineOf("DapFloatProbe.hx", "// @stop")}]);
+    await debug.request("configurationDone");
+    let {threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"});
+    assert.equal((await debug.evaluate(frame, "DapFloatProbe.clobber(1)")).result, "1752");
+    await debug.request("continue", {threadId});
+    ({threadId, frame} = await debug.stop({file: "DapFloatProbe.hx"}));
+    await assert.rejects(debug.evaluate(frame, "DapFloatProbe.fail(1)"), /The call threw an exception/);
+    debug.messages.splice(debug.messages.findIndex(message => message.command === "evaluate"), 1);
+    await debug.setBreakpoints(file, []);
+    await debug.request("continue", {threadId});
+    await debug.terminated();
+    // The program's sums of the locals it had in registers: 16 * seed + 136.
+    const output = debug.output();
+    assert.match(output, /returned 144\r?\n/);
+    assert.match(output, /threw 160\r?\n/);
+  });
+  return "evaluation leaves the float registers as they were, after a call that returns and one that throws";
 }
 
 /** The extension's debug providers, compiled, over as much of the "vscode" module as an AOT launch uses. */
@@ -796,7 +834,7 @@ async function aot() {
   }
 }
 
-/** Each scenario's project: its entry, source roots besides `src`, and further manifest settings. */
+/** Each scenario's project: its entry, source roots besides `src`, further manifest settings, and further probe files. */
 const scenarios = {
   interaction: ["DapInteractionProbe"],
   scopes: ["DapScopeProbe"],
@@ -809,14 +847,15 @@ const scenarios = {
   inlineFunctions: ["DapInlineProbe"],
   threads: ["DapThreadProbe"],
   threadBreakpoints: ["DapThreadRaceProbe"],
-  calls: ["DapCallProbe"],
+  calls: ["DapCallProbe", undefined, undefined, ["calls/Pick.hx", "others/Pick.hx"]],
+  floatRegisters: ["DapFloatProbe"],
   // The probe builds the compiler, whose sources are built as the compiler's own build does: on the haxe compatibility layer,
   // without null safety.
   hotReload: ["DapHotReloadProbe", [join(root, "src")], {nullSafety: "off"}]
 };
 const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions, functionBreakpoints,
   topLevelFunctionBreakpoints, inlineFunctions, threads, threadBreakpoints,
-  calls, hotReload};
+  calls, floatRegisters, hotReload};
 
 /** Runs every scenario, or those named on the command line (`basics` is the debug-project fixture's,
  * `aot` the native launch). */
@@ -828,9 +867,9 @@ async function main() {
     const result = await aot();
     console.log(result.startsWith("SKIP") ? result : "PASS: " + result);
   }
-  for (const [name, [entry, sourceRoots, settings]] of Object.entries(scenarios)) {
+  for (const [name, [entry, sourceRoots, settings, files = []]] of Object.entries(scenarios)) {
     if (!chosen(name)) continue;
-    const cwd = await project(entry, [entry + ".hx"], sourceRoots, settings);
+    const cwd = await project(entry, [entry + ".hx", ...files], sourceRoots, settings);
     try {
       console.log("PASS: " + await runs[name](cwd));
     } finally {

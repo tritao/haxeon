@@ -141,6 +141,8 @@ class Debugger {
 	final watches:Array<WatchPoint> = [];
 	var threads:Map<Int, DebuggedThread> = [];
 	var afterStep = false;
+	/** The trap that ends the code of the evaluated call running now. **/
+	var callTrap:Null<Pointer>;
 
 	public var is64(get, never):Bool;
 	/** The process id the VM gave on connecting. **/
@@ -328,8 +330,10 @@ class Debugger {
 		}
 		var throws = breakOnThrow;
 		breakOnThrow = true;
+		callTrap = code.offset(size - jit.arch.trapSize);
 		resume();
 		wait(false, true);
+		callTrap = null;
 		if (processExit)
 			return;
 		breakOnThrow = throws;
@@ -729,6 +733,10 @@ class Debugger {
 					break;
 				case Breakpoint:
 					var codePos = getCodePos(tid).offset(-jit.arch.trapSize);
+					// The end of an evaluated call, which may be written where a breakpoint is: no hit of that one, whose code
+					// would be put back over the call's and the instruction pointer moved before its end.
+					if (codePos == callTrap)
+						break;
 					// a breakpoint hit ahead of the pause asked for: the thread goes back before it, to hit it again, and the
 					// pause's own stop is still to come
 					if (onPause && breakPoints.any(function(b) return b.codePos == codePos)) {
