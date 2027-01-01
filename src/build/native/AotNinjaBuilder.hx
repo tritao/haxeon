@@ -191,12 +191,6 @@ class AotNinjaBuilder {
 		];
 		for (flag in NativeCompilerSpec.aotModuleFlags(isMsvc, isClang, target.arch, development))
 			flags.push(flag);
-		// A development build is for a debugger: full debug information, variables and types included, over the module
-		// flags' line tables (docs/adr/0026, decision 6). MSVC's `/Z7` is full already; clang-cl's `-gline-tables-only` is not.
-		if (development && !isMsvc)
-			flags.push("-g");
-		else if (development && isClang)
-			flags.push("/clang:-g");
 		var defines:Array<String> = [];
 		if (development)
 			defines.push("HLC_EXACT_FRAMES");

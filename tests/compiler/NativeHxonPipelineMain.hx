@@ -638,7 +638,7 @@ hxon = { target = "demo" }
 			arm64 = new Target(TargetOs.Linux, TargetArch.Arm64, TargetAbi.Gnu),
 			windows = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc);
 		HostFiles.createDirectory(Paths.join([fakeSdk, "lib", arm64.toString()]));
-		function generate(target:Target, compiler:String):String
+		function generate(target:Target, compiler:String, development:Bool = false):String
 			return AotNinjaBuilder.generate({
 				sdk: fakeSdk,
 				target: target,
@@ -646,7 +646,7 @@ hxon = { target = "demo" }
 				buildDir: Paths.join([tmpRoot, "aot-parity"]),
 				outputExecutable: Paths.join([tmpRoot, "aot-parity", "demo"]),
 				exports: false,
-				development: false,
+				development: development,
 				compilerOverride: compiler
 			});
 		// Use non-existent GCC path so macOS's `/usr/bin/gcc` (Apple Clang) is not probed as Clang.
@@ -659,15 +659,37 @@ hxon = { target = "demo" }
 		expectContains(clang, NativeCompilerSpec.AOT_GNU_FLAGS.join(" "), "Clang flags");
 		expectNotContains(clang, "-fno-crossjumping", "Clang has no GCC flags");
 		expectContains(clangCl, NativeCompilerSpec.AOT_CLANG_CL_FLAGS.join(" "), "clang-cl flags");
-		// A release keeps line tables only; a development build has the variables and types too.
-		expectContains(clang, "-O2 -g1 ", "release flags");
-		for (compiler in [false, true]) {
-			var development = NativeCompilerSpec.aotModuleFlags(false, compiler, TargetArch.X64, true);
-			expect(development.indexOf("-g") >= 0 && development.indexOf("-g1") < 0,
-				"development has full debug information");
-		}
-		expect(NativeCompilerSpec.aotModuleFlags(true, true, TargetArch.X64, true).indexOf("-gline-tables-only") < 0,
-			"clang-cl development keeps the variables");
+		// A release keeps line tables only; a development build has the variables and types too. Each compile says so
+		// once: these are all the debug flags of every one, in order.
+		var linux = new Target(TargetOs.Linux, TargetArch.Arm64, TargetAbi.Gnu);
+		for (toolchain in [
+			{target: linux, compiler: Paths.join([tmpRoot, "fake-gcc"]), release: "-g1", development: "-g"},
+			{target: linux, compiler: "clang", release: "-g1", development: "-g"},
+			{target: windows, compiler: "clang-cl", release: "/Z7 -gline-tables-only", development: "/Z7"},
+			{target: windows, compiler: "cl", release: "/Z7", development: "/Z7"}
+		])
+			for (development in [false, true]) {
+				var compiles = 0;
+				for (line in generate(toolchain.target, toolchain.compiler, development).split("\n")) {
+					var text = line.trim();
+					if (!text.startsWith("cflags = "))
+						continue;
+					compiles++;
+					var debug = [
+						for (flag in text.split(" "))
+							if (flag.startsWith("-g") || flag.startsWith("/clang:-g") || flag == "/Z7"
+							|| flag == "/Zi") flag
+					];
+					expectEqual(debug.join(" "), development ? toolchain.development : toolchain.release,
+						'${toolchain.compiler} debug flags, development $development');
+				}
+				expect(compiles > 0, '${toolchain.compiler} compiles');
+			}
+		// CMake derives its development options from the release ones the same way.
+		expectContains(cmake, 'list(TRANSFORM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS REPLACE "^-g1$$" "-g")',
+			"CMake development flags");
+		expectContains(cmake, "list(REMOVE_ITEM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS -gline-tables-only)",
+			"CMake development flags under clang-cl");
 	}
 
 	/** Checks the words of each `set(name ...)` and `list(APPEND name ...)` of `cmake` against `expected`. */

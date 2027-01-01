@@ -7,7 +7,8 @@
 #                                                    macos-ARCH and android-ARCH
 #   haxeon_link_whole_archive(<target> <library>)    links every object of the static library target <library>
 #
-#   HAXEON_C_MODULE_OPTIONS       the C flags of a program compiled ahead of time
+#   HAXEON_C_MODULE_OPTIONS       the C flags of a program compiled ahead of time, for a release build
+#   HAXEON_C_MODULE_DEVELOPMENT_OPTIONS  the same for a development build
 #
 #   HAXEON_VM_SYSTEM_LIBRARIES    the system libraries the VM and the runtime compiled into it use
 #   HAXEON_MAIN_STACK_OPTIONS     link options that give a program's main thread an 8 MB stack
@@ -89,8 +90,8 @@ elseif(WIN32)
 endif()
 
 # The flags generated C, and the SDK's sources compiled with it, are compiled with (docs/design/AOT_BACKEND.md, "Debug
-# information" and "Building the C"): wrapping arithmetic, no type-based aliasing and no sibling calls, which the stack capture
-# relies on (a jump leaves no frame to restore); no cross-jumping where the compiler has the flag, which would merge identical
+# information" and "Building the C"), in a release build: wrapping arithmetic, no type-based aliasing and no sibling calls,
+# which the stack capture relies on (a jump leaves no frame to restore); no cross-jumping where the compiler has the flag, which would merge identical
 # calls of different Haxe lines and lose their inlined frames (clang has no such flag: hlc_prelude.h declares the functions
 # nomerge for it); line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
 # variables and types a debugger shows; generated functions not exported; the generated code's warnings off. No floating-point
@@ -119,3 +120,17 @@ else()
     endif()
   endif()
 endif()
+
+# A development build takes these instead, never both. They differ only in the debug information, which is all of it, the
+# variables and types a debugger shows (docs/adr/0026):
+#
+#   tools             release                    development
+#   GCC, Clang, Zig   -g1                        -g
+#   clang-cl          /Z7 -gline-tables-only     /Z7
+#   MSVC cl           /Z7                        /Z7
+#
+# /Z7 is full by itself: only -gline-tables-only reduces it. NativeCompilerSpec.aotModuleFlags says the same for the builds
+# that do not run CMake.
+set(HAXEON_C_MODULE_DEVELOPMENT_OPTIONS ${HAXEON_C_MODULE_OPTIONS})
+list(TRANSFORM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS REPLACE "^-g1$" "-g")
+list(REMOVE_ITEM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS -gline-tables-only)

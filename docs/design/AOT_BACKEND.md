@@ -249,7 +249,8 @@ the HashLink debugger; two locals of one name in a function are `x` and `x_1`, a
 struct value kept in scalar locals has no named local.
 
 `haxeon dev aot --development` and a project's development build ahead of time also compile without IR inlining
-(`--no-inline`), and `haxeon dev aot --development` keeps all the C compiler's debug information (`-g`, not `-g1`).
+(`--no-inline`), and every development C build, by Ninja or by `haxeon_add_c_executable`, keeps all the C compiler's debug
+information (`-g`, not `-g1`; with MSVC's command line `/Z7` without clang-cl's `-gline-tables-only`).
 
 **Compression.** Haxeon's own formats use LZ4: the HL debug sections (`docs/internals/HLB_DEBUG_SECTIONS.md`) are written on
 every development rebuild and decoded at every load, where speed matters. Platform formats use the platform's standard codec, so
@@ -269,8 +270,8 @@ DWARF. A development build keeps all of it, uncompressed.
 **Profiling the compiler.** `scripts/analysis/profile-aot.py` profiles `out/aot/haxeon-aot` with perf: as a release build it has no
 frame pointers and no symbol table, so it records DWARF call graphs and names the frames with `addr2line` from the DWARF.
 
-Inlining by the C compiler follows the C build's mode (`haxeon_add_c_executable`'s `DEVELOPMENT`, see Building the C), which
-keeps `-g1`. Where the C compiler has the flag (gcc), it compiles with `-fno-crossjumping`: it would otherwise
+Inlining by the C compiler follows the C build's mode (`haxeon_add_c_executable`'s `DEVELOPMENT`, see Building the C); a release
+build keeps `-g1`. Where the C compiler has the flag (gcc), it compiles with `-fno-crossjumping`: it would otherwise
 merge identical calls of different Haxe lines, throws most often, also in inlined copies of one function, into one call
 of one line, losing the others' lines and inlined frames. clang merges them too and has no flag against it, so for clang the
 C declares every function it calls `nomerge`, and marks the statements that call through a pointer (`HLC_NOMERGE`,

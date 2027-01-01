@@ -48,14 +48,22 @@ class NativeCompilerSpec {
 	public static inline final ORIGIN_RPATH = "-Wl,-rpath,'$$ORIGIN'";
 
 	/**
-	 * The flags of generated C and the SDK sources compiled with it, apart from language standard and optimization. The debug
-	 * information is line tables and inline records, which the stack traces read; a `development` build has all of it, the
-	 * variables and types a debugger shows (ADR 0026).
+	 * The flags of generated C and the SDK sources compiled with it, apart from language standard and optimization.
+	 *
+	 * These are the only debug-information flags a compile gets (ADR 0026), as `HaxeonTarget.cmake` says for CMake:
+	 *
+	 * | Tools                    | release                       | development |
+	 * | ------------------------ | ----------------------------- | ----------- |
+	 * | GCC, Clang, Zig          | `-g1`                         | `-g`        |
+	 * | `clang-cl`               | `/Z7` `-gline-tables-only`    | `/Z7`       |
+	 * | MSVC `cl`                | `/Z7`                         | `/Z7`       |
+	 *
+	 * A release build keeps line tables and inline records, which the stack traces read. A `development` build has all of
+	 * it, the variables and types a debugger shows. `/Z7` is full by itself: only `-gline-tables-only` reduces it.
 	 */
 	public static function aotModuleFlags(msvc:Bool, clang:Bool, arch:TargetArch, development:Bool):Array<String> {
 		var flags:Array<String>;
 		if (msvc)
-			// `/Z7` is all of it for `cl` already.
 			flags = clang ? AOT_MSVC_FLAGS.concat(AOT_CLANG_CL_FLAGS) : AOT_MSVC_FLAGS.copy();
 		else if (clang)
 			flags = AOT_GNU_FLAGS.copy();
