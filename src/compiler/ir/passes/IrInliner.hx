@@ -565,11 +565,52 @@ class IrInlineQueries {
 	public static inline function thawed(fn:IrFunction):Bool
 		return !fn.bodyFrozen();
 
-	/** Discards failed-build unpacked forms queued for packing and prunes rolled-back slots (`IrStageMemos.onRollback`). */
+	/** Discards failed-build unpacked forms queued for packing, restores uncommitted in-place edge/source edits, and prunes rolled-back slots (`IrStageMemos.onRollback`). */
 	public function onRollback():Void {
 		formsToPack.truncate(0);
+		undoEdgeEdits();
 		pruneDropped(true);
 	}
+
+	/** Undoes uncommitted in-place edits made by `IrInliner.runFast` to `last.edges` and `last.sources`. */
+	public function undoEdgeEdits():Void {
+		var run = undoEdgeRun;
+		if (run != null) {
+			if (database.lastCommit == undoEdgeCommit) {
+				var ids = undoEdgeIds, oldEdges = undoOldEdges, oldSources = undoOldSources;
+				for (i in 0...ids.length) {
+					var id = ids[i];
+					run.edges[id] = oldEdges[i];
+					run.sources[id] = oldSources[i];
+				}
+			}
+			undoEdgeRun = null;
+			undoEdgeIds.truncate(0);
+			undoOldEdges.truncate(0);
+			undoOldSources.truncate(0);
+		}
+	}
+
+	/** Records the uncommitted in-place update of `last.edges[id]` and `last.sources[id]` so `onRollback` restores it. */
+	public function beginEdgeEdits(last:IrInlineRun):Void {
+		undoEdgeRun = last;
+		undoEdgeCommit = database.lastCommit;
+		undoEdgeIds.truncate(0);
+		undoOldEdges.truncate(0);
+		undoOldSources.truncate(0);
+	}
+
+	public inline function recordEdgeEdit(id:Int, oldEdge:Null<IrCallEdges>, oldSource:IrFunction):Void {
+		undoEdgeIds.push(id);
+		undoOldEdges.push(oldEdge);
+		undoOldSources.push(oldSource);
+	}
+
+	var undoEdgeRun:Null<IrInlineRun> = null;
+	var undoEdgeCommit = -1;
+	final undoEdgeIds:Array<Int> = [];
+	final undoOldEdges:Array<Null<IrCallEdges>> = [];
+	final undoOldSources:Array<IrFunction> = [];
 
 	/** How many unpacked inlined forms are currently queued for packing. */
 	public inline function pendingPackCount():Int
@@ -601,18 +642,18 @@ class IrInlineQueries {
 				asIs[slot] = false;
 				cleaned[slot] = null;
 			}
-		var formRevLimit = callersOfForm.length;
+		var formRevLimit = formCallers.slotLimit();
 		if (formRevLimit > cap)
 			formRevLimit = cap;
 		for (slot in 0...formRevLimit)
-			if (callersOfForm[slot] != null && forms.verifiedIn(slot) == 0)
-				callersOfForm[slot] = null;
-		var calleeRevLimit = callersOfCallee.length;
+			if (formCallers.hasSlot(slot) && forms.verifiedIn(slot) == 0)
+				formCallers.clearSlot(slot);
+		var calleeRevLimit = calleeCallers.slotLimit();
 		if (calleeRevLimit > calleeCap)
 			calleeRevLimit = calleeCap;
 		for (slot in 0...calleeRevLimit)
-			if (callersOfCallee[slot] != null && callees.verifiedIn(slot) == 0)
-				callersOfCallee[slot] = null;
+			if (calleeCallers.hasSlot(slot) && callees.verifiedIn(slot) == 0)
+				calleeCallers.clearSlot(slot);
 	}
 
 	/** Removes retired object entries from `objectFacts` when the program's object table changes. */
@@ -663,8 +704,8 @@ class IrInlineQueries {
 	 */
 	public var indexed(default, null):Null<IrInlineLayout> = null;
 
-	public var callersOfForm:Array<Null<Array<Int>>> = [];
-	public var callersOfCallee:Array<Null<Array<Int>>> = [];
+	public final formCallers = new ReverseDepTable();
+	public final calleeCallers = new ReverseDepTable();
 	public var callersOfSource:Array<Null<Array<Int>>> = [];
 	public var outImpure:Array<Bool> = [];
 	public var callersOfImpure:Array<Int> = [];
@@ -686,6 +727,10 @@ class IrInlineQueries {
 		asIs = [];
 		cleaned = [];
 		formsToPack.truncate(0);
+		undoEdgeRun = null;
+		undoEdgeIds.truncate(0);
+		undoOldEdges.truncate(0);
+		undoOldSources.truncate(0);
 		objectFacts.clear();
 		scratch.release();
 		scratch.releaseFast();
@@ -695,8 +740,8 @@ class IrInlineQueries {
 	/** Lets go of who read what (`indexed`). */
 	public function forgetIndex():Void {
 		indexed = null;
-		callersOfForm = [];
-		callersOfCallee = [];
+		formCallers.clear();
+		calleeCallers.clear();
 		callersOfSource = [];
 		outImpure = [];
 		callersOfImpure = [];
@@ -733,51 +778,80 @@ class IrInlineQueries {
 			list.remove(callerId);
 	}
 
-	/** Reserve the known fan-in before inserting callers. The regular insertion path still coalesces repeated reads. */
-	static function reserveCallers(table:Array<Null<Array<Int>>>, sizes:Array<Int>):Void {
-		table.resize(sizes.length);
-		for (slot in 0...sizes.length) {
-			var size = sizes[slot];
-			if (size > 1) {
-				var callers:Array<Int> = [];
-				callers.resize(size);
-				callers.truncate(0);
-				table[slot] = callers;
-			}
-		}
-	}
-
-	/** Makes who read what (`indexed`) for `layout`, from the reads of its functions' memos. */
+	/** Makes who read what (`indexed`) for `layout`, from the reads of its functions' memos, using flat CSR arrays. */
 	public function buildReverseDeps(layout:IrInlineLayout, facts:Null<IrStageFacts>, sourceKind:Int,
 			impureKind:Int):Void {
 		var count = layout.slots.length, slots = layout.slots;
-		callersOfForm = [];
-		callersOfCallee = [];
 		callersOfSource = [];
 		outImpure = [];
 		outImpure.resize(count);
 		callersOfImpure = [];
 		for (i in 0...count)
 			outImpure[i] = false;
-		// Form and callee slots are dense. Source facts share a separate, sparse key space.
-		var formSizes = [for (_ in 0...forms.capacity()) 0],
-			calleeSizes = [for (_ in 0...callees.capacity()) 0],
+		// Form and callee slots are dense: build CSR offsets and flat edge arrays in 2 passes (4 allocations total).
+		var formCap = forms.capacity(),
+			calleeCap = callees.capacity(),
 			formIdx = forms.index,
-			calleeIdx = callees.index;
+			calleeIdx = callees.index,
+			factsIdx = facts == null ? -1 : facts.index;
+		var formOffsets:Array<Int> = [];
+		formOffsets.resize(formCap + 1);
+		var calleeOffsets:Array<Int> = [];
+		calleeOffsets.resize(calleeCap + 1);
 		for (callerId in 0...count) {
 			var slot = slots[callerId];
-			for (pos in 0...forms.readsMade(slot)) {
-				var read = forms.readMade(slot, pos), kind = QueryRead.kind(read);
+			var n = forms.readsMade(slot);
+			for (pos in 0...n) {
+				var read = forms.readMade(slot, pos), kind = QueryRead.kind(read), target = QueryRead.key(read);
 				if (kind == formIdx)
-					formSizes[QueryRead.key(read)]++;
+					formOffsets[target + 1]++;
 				else if (kind == calleeIdx)
-					calleeSizes[QueryRead.key(read)]++;
+					calleeOffsets[target + 1]++;
+				else if (facts != null && kind == factsIdx) {
+					var k = facts.kindOf(target);
+					if (k == sourceKind)
+						addReverseEdge(callersOfSource, target, callerId, true);
+					else if (k == impureKind && !outImpure[callerId]) {
+						outImpure[callerId] = true;
+						callersOfImpure.push(callerId);
+					}
+				}
 			}
 		}
-		reserveCallers(callersOfForm, formSizes);
-		reserveCallers(callersOfCallee, calleeSizes);
-		for (callerId in 0...count)
-			addCallerDeps(callerId, slots[callerId], facts, sourceKind, impureKind, true);
+		var formTotal = 0;
+		for (s in 0...formCap) {
+			formTotal += formOffsets[s + 1];
+			formOffsets[s + 1] = formTotal;
+		}
+		var calleeTotal = 0;
+		for (s in 0...calleeCap) {
+			calleeTotal += calleeOffsets[s + 1];
+			calleeOffsets[s + 1] = calleeTotal;
+		}
+		var formEdges:Array<Int> = [];
+		formEdges.resize(formTotal);
+		var calleeEdges:Array<Int> = [];
+		calleeEdges.resize(calleeTotal);
+		var formCursor = formOffsets.copy();
+		var calleeCursor = calleeOffsets.copy();
+		for (callerId in 0...count) {
+			var slot = slots[callerId];
+			var n = forms.readsMade(slot);
+			for (pos in 0...n) {
+				var read = forms.readMade(slot, pos), kind = QueryRead.kind(read), target = QueryRead.key(read);
+				if (kind == formIdx) {
+					var p = formCursor[target];
+					formEdges[p] = callerId;
+					formCursor[target] = p + 1;
+				} else if (kind == calleeIdx) {
+					var p = calleeCursor[target];
+					calleeEdges[p] = callerId;
+					calleeCursor[target] = p + 1;
+				}
+			}
+		}
+		formCallers.setCsr(formOffsets, formEdges);
+		calleeCallers.setCsr(calleeOffsets, calleeEdges);
 		indexed = layout;
 	}
 
@@ -788,9 +862,9 @@ class IrInlineQueries {
 		for (pos in 0...n) {
 			var read = forms.readMade(slot, pos), of = QueryRead.kind(read), target = QueryRead.key(read);
 			if (of == formIdx)
-				removeReverseEdge(callersOfForm, target, callerId);
+				formCallers.remove(target, callerId);
 			else if (of == calleeIdx)
-				removeReverseEdge(callersOfCallee, target, callerId);
+				calleeCallers.remove(target, callerId);
 			else if (facts != null && of == factsIdx && facts.kindOf(target) == sourceKind)
 				removeReverseEdge(callersOfSource, target, callerId);
 		}
@@ -809,9 +883,9 @@ class IrInlineQueries {
 		for (pos in 0...n) {
 			var read = forms.readMade(slot, pos), of = QueryRead.kind(read), target = QueryRead.key(read);
 			if (of == formIdx)
-				addReverseEdge(callersOfForm, target, callerId, ordered);
+				formCallers.add(target, callerId, ordered);
 			else if (of == calleeIdx)
-				addReverseEdge(callersOfCallee, target, callerId, ordered);
+				calleeCallers.add(target, callerId, ordered);
 			else if (facts != null && of == factsIdx) {
 				var k = facts.kindOf(target);
 				if (k == sourceKind)
@@ -819,6 +893,112 @@ class IrInlineQueries {
 				else if (k == impureKind && !outImpure[callerId]) {
 					outImpure[callerId] = true;
 					callersOfImpure.push(callerId);
+				}
+			}
+		}
+	}
+}
+
+/**
+ * Compact reverse-dependency adjacency table backed by flat CSR arrays (`offsets` + `edges`) built once per layout, with
+ * lazy per-slot mutable overrides for the few slots touched by `IrInliner.runFast`.
+ */
+private class ReverseDepTable {
+	var offsets:Array<Int> = [];
+	var edges:Array<Int> = [];
+	var overrides:Null<Map<Int, Array<Int>>> = null;
+
+	public function new() {}
+
+	public function setCsr(offsets:Array<Int>, edges:Array<Int>):Void {
+		this.offsets = offsets;
+		this.edges = edges;
+		this.overrides = null;
+	}
+
+	public function clear():Void {
+		offsets = [];
+		edges = [];
+		overrides = null;
+	}
+
+	public inline function slotLimit():Int
+		return offsets.length > 0 ? offsets.length - 1 : 0;
+
+	public inline function hasSlot(slot:Int):Bool {
+		var ov = overrides;
+		if (ov != null && ov.exists(slot)) {
+			var list = ov.get(slot);
+			return list != null && list.length > 0;
+		}
+		return slot >= 0 && slot + 1 < offsets.length && offsets[slot + 1] > offsets[slot];
+	}
+
+	public function clearSlot(slot:Int):Void {
+		var ov = overrides;
+		if (ov == null) {
+			ov = new Map<Int, Array<Int>>();
+			overrides = ov;
+		}
+		ov.set(slot, []);
+	}
+
+	function ensureMutable(slot:Int):Array<Int> {
+		var ov = overrides;
+		if (ov == null) {
+			ov = new Map<Int, Array<Int>>();
+			overrides = ov;
+		}
+		var existing = ov.get(slot);
+		if (existing != null)
+			return existing;
+		var list:Array<Int> = [];
+		if (slot >= 0 && slot + 1 < offsets.length) {
+			var start = offsets[slot], end = offsets[slot + 1], prev = -1;
+			for (i in start...end) {
+				var v = edges[i];
+				if (v != prev) {
+					prev = v;
+					list.push(v);
+				}
+			}
+		}
+		ov.set(slot, list);
+		return list;
+	}
+
+	public function add(slot:Int, callerId:Int, ordered:Bool):Void {
+		var list = ensureMutable(slot), len = list.length;
+		if (len > 0 && list[len - 1] == callerId)
+			return;
+		if (ordered || list.indexOf(callerId) < 0)
+			list.push(callerId);
+	}
+
+	public function remove(slot:Int, callerId:Int):Void {
+		if (!hasSlot(slot))
+			return;
+		var list = ensureMutable(slot);
+		while (list.remove(callerId)) {}
+	}
+
+	public inline function forEach(slot:Int, @:escaping fn:(Int) -> Void):Void {
+		var ov = overrides;
+		if (ov != null) {
+			var list = ov.get(slot);
+			if (list != null) {
+				for (caller in list)
+					fn(caller);
+				return;
+			}
+		}
+		if (slot >= 0 && slot + 1 < offsets.length) {
+			var start = offsets[slot], end = offsets[slot + 1], prev = -1;
+			for (i in start...end) {
+				var v = edges[i];
+				if (v != prev) {
+					prev = v;
+					fn(v);
 				}
 			}
 		}
@@ -2212,19 +2392,25 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				}
 			}
 		}
-		// This run's own columns by function: the last run's, with the functions that changed.
-		var edges = last.edges.copy(), sources = prevInput.copy();
+		// Update `last.edges` and `last.sources` in place (avoiding 2 full-program array copies per warm edit),
+		// with an uncommitted undo log restored by `IrInlineQueries.onRollback()` if this build fails or rolls back.
+		var edges = last.edges, sources = prevInput;
+		queries.beginEdgeEdits(last);
 		for (k in 0...dirty.length) {
-			edges[dirty[k]] = nextDirtyEdges[k];
-			sources[dirty[k]] = inputFunctions[dirty[k]];
+			var d = dirty[k];
+			queries.recordEdgeEdit(d, edges[d], sources[d]);
+			edges[d] = nextDirtyEdges[k];
+			sources[d] = inputFunctions[d];
 		}
 
 		var inliner = new IrInliner(program, profile, options, stageMemos, passScratch, last, layout, edges);
 		var touchedIds:Array<Int> = [];
 		inliner.touchedIds = touchedIds;
 		var potential = inliner.potential;
-		if (potential == null)
+		if (potential == null) {
+			queries.undoEdgeEdits();
 			return null;
+		}
 		var potentialIds:Array<Int> = [];
 		inline function addPotential(id:Int):Void {
 			if (!potential[id]) {
@@ -2235,11 +2421,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// Adds the callers that the forms of `potentialIds`, from `head` on, reach.
 		function addCallers(head:Int):Void {
 			while (head < potentialIds.length) {
-				var slot = slots[potentialIds[head++]],
-					callers = slot < queries.callersOfForm.length ? queries.callersOfForm[slot] : null;
-				if (callers != null)
-					for (caller in callers)
-						addPotential(caller);
+				var slot = slots[potentialIds[head++]];
+				queries.formCallers.forEach(slot, caller -> addPotential(caller));
 			}
 		}
 
@@ -2247,9 +2430,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			forms = queries.forms,
 			components = layout.components,
 			calleeSlots = layout.calleeSlots,
-			callersOfCallee = queries.callersOfCallee,
+			calleeCallers = queries.calleeCallers,
 			callersOfSource = queries.callersOfSource,
-			callersOfForm = queries.callersOfForm,
+			formCallers = queries.formCallers,
 			space = inliner.space;
 		var seeds:Array<Int> = [];
 		for (d in dirty) {
@@ -2266,12 +2449,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				calleeChanged = true;
 				callees.put(db, key, new IrInlineCallee(component, candidate ? inliner.parameterTypes(d) : null));
 			}
-			if (calleeChanged && cSlot < callersOfCallee.length) {
-				var list = callersOfCallee[cSlot];
-				if (list != null)
-					for (caller in list)
-						seeds.push(caller);
-			}
+			if (calleeChanged)
+				calleeCallers.forEach(cSlot, caller -> seeds.push(caller));
 			var srcId = facts.idIfKnownBySymbol(space, SOURCE, fn.symbol.symbolId());
 			if (srcId >= 0 && srcId < callersOfSource.length) {
 				var list = callersOfSource[srcId];
@@ -2296,8 +2475,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					potential[id] = false;
 				potentialIds.truncate(0);
 			}
-			if (many)
+			if (many) {
+				queries.undoEdgeEdits();
 				return null;
+			}
 		}
 
 		// Who read what is changed in place from here: a run that stops before the end leaves it for no layout.
@@ -2307,20 +2488,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			addPotential(d);
 			queries.removeCallerDeps(d, slot, facts, SOURCE, IMPURE);
 			inliner.finish(d);
-			if (forms.valueChangedRevision(slot) != beforeRev && slot < callersOfForm.length) {
-				var direct = callersOfForm[slot];
-				if (direct != null) {
-					var bfsStart = potentialIds.length;
-					for (caller in direct)
-						addPotential(caller);
-					addCallers(bfsStart);
-					for (idx in bfsStart...potentialIds.length) {
-						var cid = potentialIds[idx];
-						queries.removeCallerDeps(cid, slots[cid], facts, SOURCE, IMPURE);
-					}
-					for (idx in bfsStart...potentialIds.length)
-						inliner.finish(potentialIds[idx]);
+			if (forms.valueChangedRevision(slot) != beforeRev && formCallers.hasSlot(slot)) {
+				var bfsStart = potentialIds.length;
+				formCallers.forEach(slot, caller -> addPotential(caller));
+				addCallers(bfsStart);
+				for (idx in bfsStart...potentialIds.length) {
+					var cid = potentialIds[idx];
+					queries.removeCallerDeps(cid, slots[cid], facts, SOURCE, IMPURE);
 				}
+				for (idx in bfsStart...potentialIds.length)
+					inliner.finish(potentialIds[idx]);
 			}
 		} else {
 			for (id in potentialIds)
