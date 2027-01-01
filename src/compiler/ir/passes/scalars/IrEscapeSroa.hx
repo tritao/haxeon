@@ -419,7 +419,7 @@ class IrBodyEscapeSroa {
 	final candIndexByValue:Array<Int> = [];
 	var candStamp = 1;
 
-	/** Per-thread cache from call symbol id -> 0 (unknown), 1 (other), 2 (`__array_alloc_*`), 3 (`__array_push_*`). */
+	/** Per-thread cache from call symbol id -> 0 (unknown), 1 (other), 3 (`__array_push_*`). */
 	final callAllocCache:Array<Int> = [];
 
 	/** Scratch for local `Phi` scalarization (null-check-only and read-only object phis). */
@@ -2275,9 +2275,6 @@ class IrBodyEscapeSroa {
 		var cached = symId >= 0 && symId < callAllocCache.length ? callAllocCache[symId] : 0;
 		return cached != 0 ? cached : classifyArrayCallSymbol(symId);
 	}
-
-	inline function isArrayAllocSymbol(symId:Int):Bool
-		return arrayCallKind(symId) == 2;
 
 	inline function isArrayPushSymbol(symId:Int):Bool
 		return arrayCallKind(symId) == 3;

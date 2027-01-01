@@ -598,8 +598,8 @@ class IrInterpreter {
 			case "__string_compare_full": compareUtf8('${arguments[0]}', '${arguments[1]}');
 			case "__string_to_lower_case": '${arguments[0]}'.toLowerCase();
 			case "__string_to_upper_case": '${arguments[0]}'.toUpperCase();
-			case "__f32_to_i32_bits", "__float_to_f32_bits": runtime.FloatBits.toInt32(arguments[0]);
-			case "__i32_to_f32_bits", "__f32_bits_to_float": runtime.FloatBits.fromInt32(arguments[0]);
+			case "__float_to_f32_bits": runtime.FloatBits.toInt32(arguments[0]);
+			case "__f32_bits_to_float": runtime.FloatBits.fromInt32(arguments[0]);
 			case "__f64_to_i64_bits": runtime.FloatBits.toInt64(arguments[0]);
 			case "__i64_to_f64_bits":
 				var bits:Int64 = cast arguments[0];

@@ -100,11 +100,11 @@ class InlineEnumWordMain {
 		builder.fieldSet(owner, "scalar4", builder.constInt(0, wordType));
 		for (number in [-12.5, -0.0, 0.1, 1.401298464324817e-45, Math.NaN, Math.POSITIVE_INFINITY]) {
 			var input = builder.constFloat(number, F32),
-				originalBits = builder.call("__f32_to_i32_bits", [input], I32);
+				originalBits = builder.bitCast(input, I32);
 			if (!Math.isNaN(number))
 				checks.push(builder.equal(originalBits, builder.constInt(runtime.FloatBits.toInt32(number))));
 			words.write(builder, owner, f32, input);
-			checks.push(builder.equal(builder.call("__f32_to_i32_bits", [words.read(builder, owner, f32)], I32),
+			checks.push(builder.equal(builder.bitCast(words.read(builder, owner, f32), I32),
 				originalBits));
 		}
 		if (bits == 64) {
@@ -138,10 +138,10 @@ class InlineEnumWordMain {
 			};
 			for (number in [-12.5, -0.0, Math.NaN]) {
 				var value = builder.constFloat(number),
-					expectedBits = builder.call("__f64_to_i64_bits", [value], I64);
+					expectedBits = builder.bitCast(value, I64);
 				words.write(builder, owner, floating, value);
-				checks.push(builder.equal(builder.call("__f64_to_i64_bits", [words.read(builder, owner, floating)],
-					I64), expectedBits));
+				checks.push(builder.equal(builder.bitCast(words.read(builder, owner, floating), I64),
+					expectedBits));
 			}
 		}
 		var no = builder.createBlock();
@@ -181,7 +181,7 @@ class InlineEnumWordMain {
 		entry.call("__exit", [warm], Void);
 		entry.returnValue(entry.constVoid());
 		program.functions.push(entry.finish("entry", Void, Ordinary));
-		program.natives = IrInlineEnumWordAccess.natives().concat([
+		program.natives = [
 			{
 				name: "start",
 				library: "std",
@@ -217,7 +217,7 @@ class InlineEnumWordMain {
 				arguments: [I32],
 				result: Void
 			}
-		]);
+		];
 		var table = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
 		program.functions = [
 			for (fn in program.functions)

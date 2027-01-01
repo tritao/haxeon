@@ -231,8 +231,6 @@ class IrTargetLowering extends IrFunctionPass {
 						? (constStringOperand(body, body.operand(row, 1)) != null ? InPlace : Appending) : Unchanged;
 				else if (name == FRAME_BYTES)
 					profile.kind == TargetKind.HashLink ? InPlace : Unchanged;
-				else if (name == ARRAY_ALLOC_REF)
-					arrays && typedElement(body.valueType(body.output(row))) != null ? InPlace : Unchanged;
 				else if (name == IrArrayFactory.EMPTY)
 					arrays && typedEmpty(body, row) ? InPlace : Unchanged;
 				else if (arrays && anyArrayNative(body, row) != null)

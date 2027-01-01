@@ -107,8 +107,8 @@ class InlineEnumPayloadMain {
 			b.equal(b.fieldGet(empty, "tag", I32), b.constInt(1)),
 			b.equal(b.fieldGet(nil, "tag", I32), b.constInt(0))
 		];
-		checks.push(b.equal(b.call("__f32_to_i32_bits", [access.field(b, restored, 1, 4)], I32),
-			b.call("__f32_to_i32_bits", [f32], I32)));
+		checks.push(b.equal(b.bitCast(access.field(b, restored, 1, 4), I32),
+			b.bitCast(f32, I32)));
 		var someRecord = b.toDyn(record, Nullable(Obj(SymbolTable.intern("Small"))));
 		var other = access.construct(b, 1, [b.constInt(4321), record, b.constNull(Nullable(I32)), someRecord, f32]);
 		var otherRecord = b.safeCast(access.field(b, other, 1, 3), Obj(SymbolTable.intern("Small")));
@@ -128,8 +128,8 @@ class InlineEnumPayloadMain {
 			checks.push(b.equal(b.bitCast(access.field(b, wide, 2, 1), I64), b.bitCast(raw, I64)));
 			checks.push(b.equal(b.bitCast(access.field(b, wide, 2, 2), I64), b.bitCast(type, I64)));
 			checks.push(b.equal(access.field(b, wide, 2, 3), callback));
-			checks.push(b.equal(b.call("__f64_to_i64_bits", [access.field(b, wide, 2, 0)], I64),
-				b.call("__f64_to_i64_bits", [floating], I64)));
+			checks.push(b.equal(b.bitCast(access.field(b, wide, 2, 0), I64),
+				b.bitCast(floating, I64)));
 			for (index in 0...mixed.references)
 				checks.push(b.equal(compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess.read(b,
 					wide, index,
@@ -148,7 +148,6 @@ class InlineEnumPayloadMain {
 		var p = new IrProgram("main");
 		p.objects = objects;
 		p.functions = [b.finish("main", I32, Ordinary)];
-		p.natives = compiler.ir.passes.enums.IrInlineEnumWordAccess.natives();
 		var relay = new IrBuilder(),
 			input = relay.argument("value", Obj(SymbolTable.intern(mixed.valueObject.name))),
 			output = relay.valueInit(mixed.valueObject.name);

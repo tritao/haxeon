@@ -159,24 +159,21 @@ class WasmRuntimeSupport {
 	/** Lowers `FloatBits` / `Float32` reinterpret runtime calls shared identically by Linear and GC backends. */
 	public static function lowerFloatBitCall(name:String, output:IrValue, arguments:Array<IrValue>,
 			outputLocal:Int, argumentLocals:Array<Int>):WasmLoweringResult {
-		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
+		if (name == "__float_to_f32_bits") {
 			if (!IrVerifier.sameType(output.type, I32)
 				|| arguments.length != 1
-				|| !IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
+				|| !IrVerifier.sameType(arguments[0].type, F64)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [LocalGet(argumentLocals[0])].concat(name == "__float_to_f32_bits" ? [F32DemoteF64] : [])
-				.concat([I32ReinterpretF32, LocalSet(outputLocal)]);
+			return [LocalGet(argumentLocals[0]), F32DemoteF64, I32ReinterpretF32, LocalSet(outputLocal)];
 		}
-		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
-			if (!IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
+		if (name == "__f32_bits_to_float") {
+			if (!IrVerifier.sameType(output.type, F64)
 				|| arguments.length != 1
 				|| !IrVerifier.sameType(arguments[0].type, I32)
 				|| argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [LocalGet(argumentLocals[0]), F32ReinterpretI32]
-				.concat(name == "__f32_bits_to_float" ? [F64PromoteF32] : [])
-				.concat([LocalSet(outputLocal)]);
+			return [LocalGet(argumentLocals[0]), F32ReinterpretI32, F64PromoteF32, LocalSet(outputLocal)];
 		}
 		if (name == "__f64_to_i64_bits") {
 			if (!IrVerifier.sameType(output.type, I64)

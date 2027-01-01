@@ -16,38 +16,6 @@ class IrInlineEnumWordAccess {
 		this.wordType = bits == 64 ? I64 : I32;
 	}
 
-	/** Bit conversions are native on HashLink and lowered to Wasm reinterpret instructions. */
-	public static function natives():Array<IrNative> return [
-		{
-			name: "__f32_to_i32_bits",
-			library: "haxeon_runtime",
-			symbol: "__f32_to_i32_bits",
-			arguments: [F32],
-			result: I32
-		},
-		{
-			name: "__i32_to_f32_bits",
-			library: "haxeon_runtime",
-			symbol: "__i32_to_f32_bits",
-			arguments: [I32],
-			result: F32
-		},
-		{
-			name: "__f64_to_i64_bits",
-			library: "haxeon_runtime",
-			symbol: "__f64_to_i64_bits",
-			arguments: [F64],
-			result: I64
-		},
-		{
-			name: "__i64_to_f64_bits",
-			library: "haxeon_runtime",
-			symbol: "__i64_to_f64_bits",
-			arguments: [I64],
-			result: F64
-		}
-	];
-
 	/** The caller initializes the destination's words before storing any payload leaves. */
 	public function write(builder:IrBuilder, owner:IrValue, slot:IrValueLaneSlot, value:IrValue):Void {
 		if (slot.isReference) throw new InternalError("Reference slots are not scalar words");
@@ -113,8 +81,8 @@ class IrInlineEnumWordAccess {
 			var encoded = builder.bitCast(value, I64);
 			bits == 64 ? encoded : builder.int64ToInt(encoded);
 		case I64 if (bits == 64): value;
-		case F64 if (bits == 64): builder.call("__f64_to_i64_bits", [value], I64);
-		case F32: var encoded = builder.call("__f32_to_i32_bits", [value], I32);
+		case F64 if (bits == 64): builder.bitCast(value, I64);
+		case F32: var encoded = builder.bitCast(value, I32);
 			bits == 32 ? encoded : builder.intToInt64(encoded);
 		case Bool:
 			var yes = builder.createBlock(), no = builder.createBlock(), done = builder.createBlock();
@@ -138,9 +106,8 @@ class IrInlineEnumWordAccess {
 		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
 			builder.bitCast(bits == 64 ? value : builder.intToInt64(value), type);
 		case I64 if (bits == 64): value;
-		case F64 if (bits == 64): builder.call("__i64_to_f64_bits", [value], F64);
-		case F32: builder.call("__i32_to_f32_bits",
-			[bits == 32 ? value : builder.int64ToInt(value)], F32);
+		case F64 if (bits == 64): builder.bitCast(value, F64);
+		case F32: builder.bitCast(bits == 32 ? value : builder.int64ToInt(value), F32);
 		case Bool: builder.equal(builder.equal(value, builder.constInt(0, wordType)), builder.constBool(false));
 		default: throw new InternalError('Unsupported enum scalar payload $type');
 	};

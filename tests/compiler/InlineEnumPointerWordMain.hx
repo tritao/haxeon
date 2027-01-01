@@ -115,7 +115,6 @@ class InlineEnumPointerWordMain {
 			}
 		];
 		p.functions = [b.finish("main", I32, Ordinary)];
-		p.natives = IrInlineEnumWordAccess.natives();
 		var table = compiler.ir.IrObjectTable.of([for (o in p.objects) o.name => o]);
 		p.functions = [
 			for (fn in p.functions)

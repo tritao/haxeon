@@ -74,7 +74,6 @@ class InlineEnumEqualityAbiMain {
 		program.staticFields = [for (name in ["first", "same", "different", "empty", "nil"]) {
 			name: name, type: storage
 		}];
-		program.natives = compiler.ir.passes.enums.IrInlineEnumWordAccess.natives();
 		for (field in ["tag", "number", "owner"]) {
 			var b = new IrBuilder(), value = b.argument("value", storage), result = switch field {
 				case "tag": b.fieldGet(value, "tag", I32);

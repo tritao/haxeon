@@ -150,59 +150,20 @@ class IrInlineEnumLowering {
 		if (result.functions.length > extraStart)
 			made = made.concat(result.functions.slice(extraStart));
 		// Lane-array reflection bridges use the logical enum adapter even when this source has no escape.
-		// Cached on `setup` so warm builds that reuse `setup` skip re-deriving escape adapters and their word natives.
-		var cachedEscapes = setup.escapes, cachedEscapeNatives = setup.escapeWordNatives;
-		var escapes:Array<IrFunction>, escapeNatives:Array<String>;
-		if (cachedEscapes != null && cachedEscapeNatives != null) {
+		// Cached on `setup` so warm builds that reuse `setup` skip re-deriving escape adapters.
+		var cachedEscapes = setup.escapes;
+		var escapes:Array<IrFunction>;
+		if (cachedEscapes != null) {
 			escapes = cachedEscapes;
-			escapeNatives = cachedEscapeNatives;
 		} else {
 			escapes = IrInlineEnumEscapes.functions(result.enums, table, setup.planner, lowered.derive);
-			var seenNatives = new SymbolMap<Bool>();
-			escapeNatives = [];
-			for (fn in escapes)
-				for (name in lowered.nativesOf(fn)) {
-					var nameId = SymbolTable.intern(name);
-					if (!seenNatives.exists(nameId)) {
-						seenNatives.set(nameId, true);
-						escapeNatives.push(name);
-					}
-				}
 			setup.escapes = escapes;
-			setup.escapeWordNatives = escapeNatives;
 		}
 		if (escapes.length > 0) {
 			if (result.functions == program.functions)
 				result.functions = result.functions.copy();
 			for (fn in escapes)
 				result.functions.push(fn);
-		}
-		// The word access natives the functions call: the lowered functions' as their rewrite asked for them, the rest read here.
-		for (fn in made)
-			for (name in lowered.nativesOf(fn))
-				lowered.called.set(SymbolTable.intern(name), true);
-		for (name in escapeNatives)
-			lowered.called.set(SymbolTable.intern(name), true);
-		if (!lowered.called.isEmpty()) {
-			var existing:Null<SymbolMap<Bool>> = null;
-			var copiedNatives = false;
-			for (native in IrInlineEnumWordAccess.natives()) {
-				var nativeId = SymbolTable.intern(native.name);
-				if (!lowered.called.exists(nativeId))
-					continue;
-				if (existing == null) {
-					existing = new SymbolMap<Bool>();
-					for (declared in result.natives)
-						existing.set(SymbolTable.intern(declared.name), true);
-				}
-				if (!existing.exists(nativeId)) {
-					if (!copiedNatives) {
-						result.natives = result.natives.copy();
-						copiedNatives = true;
-					}
-					result.natives.push(native);
-				}
-			}
 		}
 		return result;
 	}
@@ -754,9 +715,6 @@ class IrInlineEnumSetup {
 	/** Escape adapter functions derived for this setup's enums, cached across warm builds reusing this setup. */
 	public var escapes:Null<Array<IrFunction>> = null;
 
-	/** Word-access native names referenced by `escapes`, cached alongside `escapes`. */
-	public var escapeWordNatives:Null<Array<String>> = null;
-
 	/** Cached eligibility `given` inputs for warm builds reusing this setup's decision layout. */
 	var eligibilityEntryPoint:Null<String> = null;
 	var eligibilityReflectable:Null<Array<String>> = null;
@@ -1141,8 +1099,7 @@ class IrInlineEnumSetup {
  * each such enum, the text of its layout (`LAYOUT`, `IrInlineEnumLowering.layoutText`), what the eligibility let its closures
  * carry (`CALLABLE`), whether each object its method calls pass is a value object (`VALUE`) and each owner of a method it closes
  * over an interface (`CONTRACT`), and how a structure record stores each field it accesses (`STORAGE`). It asks for the enum
- * helpers it calls, by name, and for the word access natives the function it hands on calls (by their place in
- * `IrInlineEnumWordAccess.natives`, with no name). The helpers and the escape adapters are derived (`IrFunctionStages.derived`),
+ * helpers it calls, by name. The helpers and the escape adapters are derived (`IrFunctionStages.derived`),
  * each reading its enum's `LAYOUT`.
  */
 class IrInlineEnumLoweringPass extends IrFunctionPass {
@@ -1173,26 +1130,9 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 
 	/** By helper symbol id, the helpers asked for: the enum, the constructor and the field. */
 	final wanted = new SymbolMap<{enumName:String, constructor:Int, field:Int}>();
-	final natives:Array<String> = WORD_NATIVE_NAMES;
-
-	@:processWide("names of a fixed list, only ever read")
-	static final WORD_NATIVE_NAMES:Array<String> = [for (native in IrInlineEnumWordAccess.natives()) native.name];
-
-	/** The word access natives a function calls (`nativesOf`), by name, kept with the store. */
-	@:processWide("a contribution's declaration, only ever read")
-	public static final WORD_NATIVES =
-		new compiler.ir.reuse.IrContributionKey<std.collections.ReadonlyArray<String>>("ir-word-natives",
-		IrObjectTools.sameNames, (names, _, output) -> {
-			output.int(names.length);
-			for (name in names)
-				output.text(name);
-		}, (_, input) -> [for (_ in 0...input.int()) input.text()]);
 
 	/** By type id, the enums the type names where the lowering looks, or null when not known yet. */
 	final enumNames:Array<Null<Array<String>>> = [];
-
-	/** The word access natives the functions call, by symbol id. */
-	public final called = new SymbolMap<Bool>();
 
 	public function new(lowering:IrInlineEnumLowering, builder:Null<IrBodyBuilder>,
 			stageMemos:Null<IrStageMemos>,
@@ -1357,55 +1297,12 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 					reader.read(LAYOUT, name);
 			reader.read(CALLABLE, fn.name);
 		}
-		scanNatives(result.encodedBody(), reader);
 		return result;
 	}
 
-	/** The word access natives `body` calls: asked for through `reader` when given, else noted. */
-	/** The word access natives `fn` calls: in a session, kept by the function with the store (`WORD_NATIVES`). */
-	public function nativesOf(fn:IrFunction):std.collections.ReadonlyArray<String> {
-		var session = stageMemos;
-		return session == null ? nativesIn(fn) : WORD_NATIVES.of(session).made(fn, nativesIn);
-	}
-
-	static function nativesIn(fn:IrFunction):std.collections.ReadonlyArray<String> {
-		var body = fn.encodedBody(), found:Array<String> = [];
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call) {
-					var name = body.symbol(row).name;
-					if (WORD_NATIVE_NAMES.indexOf(name) >= 0 && found.indexOf(name) < 0)
-						found.push(name);
-				}
-				row = body.nextRow(row);
-			}
-		}
-		return found;
-	}
-
-	public function scanNatives(body:IrBody, reader:Null<IrFactReader>):Void
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call) {
-					var index = natives.indexOf(body.symbol(row).name);
-					if (index >= 0) {
-						if (reader != null)
-							reader.request(index, Void);
-						else
-							called.set(SymbolTable.intern(natives[index]), true);
-					}
-				}
-				row = body.nextRow(row);
-			}
-		}
-
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
-		if (name == null) {
-			called.set(SymbolTable.intern(natives[kind]), true);
+		if (name == null)
 			return;
-		}
 		var enumName = switch type {
 			case Enum(enumNameSym): var enumName = enumNameSym.name();
 				enumName;

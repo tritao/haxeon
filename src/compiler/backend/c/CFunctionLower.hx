@@ -2226,18 +2226,6 @@ class CFunctionLower {
 					line('{ int ix$id = ${v(body.operand(row, 0))}; float fx$id; memcpy(&fx$id, &ix$id, 4); ${out}(double)fx$id; }');
 				}
 				return true;
-			case "__f32_to_i32_bits":
-				if (out != "") {
-					var id = temporaries++;
-					line('{ float fx$id = ${v(body.operand(row, 0))}; int ix$id; memcpy(&ix$id, &fx$id, 4); ${out}ix$id; }');
-				}
-				return true;
-			case "__i32_to_f32_bits":
-				if (out != "") {
-					var id = temporaries++;
-					line('{ int ix$id = ${v(body.operand(row, 0))}; float fx$id; memcpy(&fx$id, &ix$id, 4); ${out}fx$id; }');
-				}
-				return true;
 			default:
 				return lowerDirectScalarArrayCall(row, base, name, out);
 		}

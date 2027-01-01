@@ -233,7 +233,6 @@ class IrPipeline {
 			IrEntryPrune.DISPATCH_LIVENESS,
 			IrEntryPrune.PRUNE_LIVENESS,
 			compiler.ir.passes.objects.IrInterfaceDispatch.PLANS,
-			compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumLoweringPass.WORD_NATIVES,
 			compiler.ir.analysis.IrEnumEscapeReach.CLOSURES,
 			compiler.ir.analysis.IrInitializationCalls.CALLS,
 			compiler.ir.analysis.IrInitializationCalls.STORES,

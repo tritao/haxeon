@@ -291,7 +291,6 @@ class InlineEnumLogicalArrayMain {
 			planner));
 		// The manually built calls above own their helper definitions; the program rewrite creates its own helpers.
 		p.functions = p.functions.concat(helpers.functions());
-		p.natives = compiler.ir.passes.enums.IrInlineEnumWordAccess.natives();
 		p.natives.push({
 			name: "__array_set_any",
 			library: "haxeon_runtime",
