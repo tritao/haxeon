@@ -796,6 +796,8 @@ enum HlInstruction {
 	Select(destination:Int, condition:Int, whenTrue:Int, whenFalse:Int);
 	FloatUnary(destination:Int, source:Int, op:Int);
 	SpanGet(destination:Int, span:Int, index:Int, kind:Int);
+	BitCast(destination:Int, source:Int);
+	AllocArray(destination:Int, type:Int, length:Int);
 	GetI8(destination:Int, pointer:Int, offset:Int);
 	GetI16(destination:Int, pointer:Int, offset:Int);
 	GetMem(destination:Int, pointer:Int, offset:Int);

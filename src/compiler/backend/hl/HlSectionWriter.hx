@@ -3833,7 +3833,7 @@ private class HlSectionReads {
 					d.int(a);
 				case HlOp.GlobalSet:
 					d.int(b);
-				case HlOp.Call1 | HlOp.InstanceClosure | HlOp.New:
+				case HlOp.Call1 | HlOp.InstanceClosure | HlOp.New | HlOp.AllocArray:
 					d.int(a);
 					d.int(c);
 				case HlOp.DynGet:

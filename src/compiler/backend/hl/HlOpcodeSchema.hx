@@ -31,7 +31,7 @@ class HlOpcodeSchema {
 				HlOpcode.Type, HlOpcode.GetType, HlOpcode.GetTID, HlOpcode.JTrue, HlOpcode.JNull, HlOpcode.JFalse,
 				HlOpcode.JNotNull,
 				HlOpcode.Call0,
-				HlOpcode.EnumIndex, HlOpcode.StackArea: 2;
+				HlOpcode.EnumIndex, HlOpcode.StackArea, HlOpcode.BitCast: 2;
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.SMod, HlOpcode.UDiv, HlOpcode.UMod,
 				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And,
 				HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1, HlOpcode.InstanceClosure, HlOpcode.Field, HlOpcode.SetField,
@@ -40,7 +40,7 @@ class HlOpcodeSchema {
 				HlOpcode.GetI8, HlOpcode.GetI16, HlOpcode.GetMem, HlOpcode.SetI8, HlOpcode.SetI16, HlOpcode.SetMem,
 				HlOpcode.JSLt, HlOpcode.JSLte,
 				HlOpcode.JULt, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JSGte,
-				HlOpcode.JSGt, HlOpcode.JUGte, HlOpcode.RefOffset, HlOpcode.FloatUnary: 3;
+				HlOpcode.JSGt, HlOpcode.JUGte, HlOpcode.RefOffset, HlOpcode.FloatUnary, HlOpcode.AllocArray: 3;
 			case HlOpcode.Call2, HlOpcode.EnumField, HlOpcode.Select, HlOpcode.SpanGet: 4;
 			case HlOpcode.Call3: 5;
 			case HlOpcode.Call4, HlOpcode.StructGet, HlOpcode.StructSet: 6;
@@ -70,7 +70,7 @@ class HlOpcodeSchema {
 				HlOpcode.ToVirtual,
 				HlOpcode.Trap, HlOpcode.ArraySize, HlOpcode.Type, HlOpcode.GetType, HlOpcode.GetTID, HlOpcode.Ref,
 				HlOpcode.Unref, HlOpcode.Setref, HlOpcode.EnumAlloc, HlOpcode.EnumIndex, HlOpcode.RefData,
-				HlOpcode.CleanupTrap, HlOpcode.StackArea: 2;
+				HlOpcode.CleanupTrap, HlOpcode.StackArea, HlOpcode.BitCast: 2;
 			case HlOpcode.Add, HlOpcode.Sub, HlOpcode.Mul, HlOpcode.SDiv, HlOpcode.UDiv, HlOpcode.SMod, HlOpcode.UMod,
 				HlOpcode.Shl, HlOpcode.SShr, HlOpcode.UShr, HlOpcode.And, HlOpcode.Or, HlOpcode.Xor, HlOpcode.Call1,
 				HlOpcode.InstanceClosure, HlOpcode.VirtualClosure, HlOpcode.Field, HlOpcode.SetField, HlOpcode.DynGet,
@@ -79,7 +79,8 @@ class HlOpcodeSchema {
 				HlOpcode.JNotLt, HlOpcode.JNotGte, HlOpcode.JEq, HlOpcode.JNotEq, HlOpcode.GetI8, HlOpcode.GetI16,
 				HlOpcode.GetMem, HlOpcode.GetArray, HlOpcode.SetI8, HlOpcode.SetI16, HlOpcode.SetMem, HlOpcode.SetArray,
 				HlOpcode.GetArrayUnchecked, HlOpcode.SetArrayUnchecked,
-				HlOpcode.SetEnumField, HlOpcode.RefOffset, HlOpcode.Prefetch, HlOpcode.Asm, HlOpcode.FloatUnary: 3;
+				HlOpcode.SetEnumField, HlOpcode.RefOffset, HlOpcode.Prefetch, HlOpcode.Asm, HlOpcode.FloatUnary,
+				HlOpcode.AllocArray: 3;
 			case HlOpcode.Call2, HlOpcode.EnumField, HlOpcode.Select, HlOpcode.SpanGet: 4;
 			case HlOpcode.Call3: 5;
 			case HlOpcode.Call4, HlOpcode.StructGet, HlOpcode.StructSet: 6;
@@ -107,7 +108,7 @@ class HlOpcodeSchema {
 		"OMakeEnum", "OEnumAlloc", "OEnumIndex", "OEnumField", "OSetEnumField", "OAssert", "ORefData", "ORefOffset",
 		"ONop", "OPrefetch", "OAsm", "OCatch", "OCleanupTrap", "OEndCleanupTrap",
 		"OStackArea", "OStructGet", "OStructSet", "OGetArrayUnchecked", "OSetArrayUnchecked", "OSelect",
-		"OFloatUnary", "OSpanGet"
+		"OFloatUnary", "OSpanGet", "OBitCast", "OAllocArray"
 	];
 
 	public static function validate(opcode:Int, operands:Array<Int>):Void {

@@ -341,6 +341,8 @@ class Reader {
 			case 109: OSelect(args[0], args[1], args[2], args[3]);
 			case 110: OFloatUnary(args[0], args[1], args[2]);
 			case 111: OSpanGet(args[0], args[1], args[2], args[3]);
+			case 112: OBitCast(args[0], args[1]);
+			case 113: OAllocArray(args[0], args[1], args[2]);
 			default: throw new Exception("Unknown opcode " + op);
 		}
 
@@ -609,12 +611,14 @@ class Reader {
 		// OStructGet
 		6,
 		6,
-		// OGetArrayUnchecked, OSetArrayUnchecked, OSelect, OFloatUnary, OSpanGet
+		// OGetArrayUnchecked, OSetArrayUnchecked, OSelect, OFloatUnary, OSpanGet, OBitCast, OAllocArray
 		3,
 		3,
 		4,
 		3,
 		4,
+		2,
+		3,
 	];
 
 }

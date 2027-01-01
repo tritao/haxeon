@@ -108,6 +108,10 @@ enum abstract HlOpcode(Int) from Int to Int {
 	var FloatUnary = 110;
 	/** Checked span element load: p1 = p2[p3], extra = kind (0 elem, 1 u8, 2 i8, 3 u16, 4 i16). */
 	var SpanGet = 111;
+	/** Bit-level reinterpretation: p1 = bitcast(p2), supporting F64 <-> I64 and F32 <-> I32. */
+	var BitCast = 112;
+	/** Typed array allocation: p1 = hl_alloc_array(&code->types[p2], p3). */
+	var AllocArray = 113;
 
 	// Opcodes Haxeon does not emit; HlModuleReader decodes them in modules other compilers wrote.
 	var Bytes = 4;

@@ -355,6 +355,25 @@ class HlValidator {
 					requireRegister(fn, f2);
 					if (f3 < 0 || f3 > 4)
 						throw new InternalError('Invalid SpanGet kind $f3 in function ${fn.functionIndex}');
+				case HlOp.BitCast:
+					requireRegister(fn, f0);
+					requireRegister(fn, f1);
+					var dstKind = scalarKind(code.types[fn.registers[f0]]),
+						srcKind = scalarKind(code.types[fn.registers[f1]]);
+					var valid = (dstKind == HlType.F64 && srcKind == HlType.I64)
+						|| (dstKind == HlType.I64 && srcKind == HlType.F64)
+						|| (dstKind == HlType.F32 && srcKind == HlType.I32)
+						|| (dstKind == HlType.I32 && srcKind == HlType.F32);
+					if (!valid)
+						throw new InternalError('Invalid BitCast from register type $srcKind to $dstKind in function ${fn.functionIndex}');
+				case HlOp.AllocArray:
+					requireRegister(fn, f0);
+					requireType(code, f1, 'AllocArray element type in function', fn.functionIndex);
+					requireRegister(fn, f2);
+					if (scalarKind(code.types[fn.registers[f0]]) != HlType.Array)
+						throw new InternalError('AllocArray destination register $f0 must be an array in function ${fn.functionIndex}');
+					if (scalarKind(code.types[fn.registers[f2]]) != HlType.I32)
+						throw new InternalError('AllocArray length register $f2 must be I32 in function ${fn.functionIndex}');
 				case HlOp.Trap:
 					requireRegister(fn, f0);
 					if (!labels.exists(f1))
@@ -611,6 +630,12 @@ class HlValidator {
 		if (string < 0 || string >= code.strings.length)
 			throw new InternalError('Invalid string $string for ${index == -1 ? context : context + " " + index}');
 	}
+
+	static function scalarKind(type:HlTypeDef):HlType
+		return switch type {
+			case Simple(kind), Flavored(kind, _): kind;
+			default: HlType.Void;
+		};
 
 	/** `index`, when not -1, completes `context` ("register in function" and 12); the text is made only to report a failure. */
 	static function requireGlobal(code:HlCode, global:Int, context:String, index:Int = -1):Void {

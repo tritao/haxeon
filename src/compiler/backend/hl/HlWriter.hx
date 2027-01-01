@@ -1371,6 +1371,12 @@ class HlWriter {
 			case HlOp.SpanGet:
 				put4(f0, f1, f2, f3);
 				HlOpcode.SpanGet;
+			case HlOp.BitCast:
+				put2(f0, f1);
+				HlOpcode.BitCast;
+			case HlOp.AllocArray:
+				put3(f0, local == null ? f1 : local.types[f1], f2);
+				HlOpcode.AllocArray;
 			case HlOp.GetI8:
 				put3(f0, f1, f2);
 				HlOpcode.GetI8;

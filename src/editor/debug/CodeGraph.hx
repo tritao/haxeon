@@ -645,6 +645,12 @@ class CodeGraph {
 				read(s);
 				read(i);
 				write(d);
+			case OBitCast(d, s):
+				read(s);
+				write(d);
+			case OAllocArray(d, _, l):
+				read(l);
+				write(d);
 		}
 	}
 

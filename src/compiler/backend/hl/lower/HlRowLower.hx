@@ -214,17 +214,13 @@ class HlRowLower {
 					outType = body.valueType(output);
 				if (!compiler.ir.IrVerifier.isValidBitCast(inType, outType))
 					throw new InternalError('Invalid BitCast from $inType to $outType');
-				var floatNative = switch [inType, outType] {
-					case [F64, I64]: "__f64_to_i64_bits";
-					case [I64, F64]: "__i64_to_f64_bits";
-					case [F32, I32]: "__f32_to_i32_bits";
-					case [I32, F32]: "__i32_to_f32_bits";
-					default: null;
+				var nativeBitCast = switch [inType, outType] {
+					case [F64, I64] | [I64, F64] | [F32, I32] | [I32, F32]: true;
+					default: false;
 				};
-				if (floatNative != null) {
-					instructions.emit(HlOp.Call1,
+				if (nativeBitCast) {
+					instructions.emit(HlOp.BitCast,
 						HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-						HlCallLower.requireFunction(lower, floatNative),
 						HlSymbolLower.requireRegister(lower, src, registers));
 				} else {
 					if (compiler.ir.IrVerifier.sameType(inType,
@@ -532,7 +528,12 @@ class HlRowLower {
 						kind = compiler.ir.IrArrayNatives.kindOf(element),
 						lengthReg = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
 						destReg = HlSymbolLower.defineRegister(lower, output, registers, registerTypes);
-				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+				if (kind == "i8" || kind == "u8" || kind == "i16" || kind == "u16" || kind == "u32" || kind == "u64"
+					|| kind == "bytes") {
+					instructions.emit(HlOp.Call1, destReg, HlCallLower.requireFunction(lower, "__array_alloc_" + kind),
+						lengthReg);
+				} else if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)
+					&& HlLoweringDecisions.nestedArrayElement(element) != null) {
 					var typeReg = HlSymbolLower.temporaryRegister(lower, IrType.TypeRef, registerTypes),
 						rawReg = HlSymbolLower.temporaryRegister(lower, IrType.Array(IrType.Dyn), registerTypes);
 					HlIntrinsicLower.typeValue(lower, typeReg, element, instructions, registerTypes);
@@ -540,8 +541,11 @@ class HlRowLower {
 						lengthReg, typeReg);
 					instructions.emit(HlOp.UnsafeCast, destReg, rawReg);
 				} else {
-					instructions.emit(HlOp.Call1, destReg, HlCallLower.requireFunction(lower, "__array_alloc_" + kind),
-						lengthReg);
+					var elemTypeIndex = switch element {
+						case Virtual(nameSym): HlSymbolLower.interfaceType(lower, nameSym.name());
+						default: HlSymbolLower.internType(lower, element);
+					};
+					instructions.emit(HlOp.AllocArray, destReg, elemTypeIndex, lengthReg);
 				}
 			case IrOpcode.FieldGet:
 				HlObjectLower.lowerFieldGet(lower, row, output, registers, registerTypes, instructions);

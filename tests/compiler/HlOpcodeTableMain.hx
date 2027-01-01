@@ -162,7 +162,9 @@ class HlOpcodeTableMain {
 			"SetArrayUnchecked" => HlOpcode.SetArrayUnchecked,
 			"Select" => HlOpcode.Select,
 			"FloatUnary" => HlOpcode.FloatUnary,
-			"SpanGet" => HlOpcode.SpanGet
+			"SpanGet" => HlOpcode.SpanGet,
+			"BitCast" => HlOpcode.BitCast,
+			"AllocArray" => HlOpcode.AllocArray
 		];
 
 	static function expect(condition:Bool, message:String):Void {

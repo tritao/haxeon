@@ -145,7 +145,7 @@ class HlBody {
 					visit(REF_STRING, body.argB(i));
 				case HlOp.DynGet:
 					visit(REF_STRING, body.argC(i));
-				case HlOp.LoadType | HlOp.New:
+				case HlOp.LoadType | HlOp.New | HlOp.AllocArray:
 					visit(REF_TYPE, body.argB(i));
 				case HlOp.GlobalGet:
 					visit(REF_GLOBAL, body.argB(i));
@@ -187,7 +187,7 @@ class HlBody {
 					if (copy && c == body.c)
 						c = body.c.copy();
 					c[i] = map(REF_STRING, c[i]);
-				case HlOp.LoadType | HlOp.New:
+				case HlOp.LoadType | HlOp.New | HlOp.AllocArray:
 					b[i] = map(REF_TYPE, b[i]);
 				case HlOp.GlobalGet:
 					b[i] = map(REF_GLOBAL, b[i]);
@@ -338,6 +338,8 @@ class HlBody {
 			case HlOp.Select: Select(f0, f1, f2, f3);
 			case HlOp.FloatUnary: FloatUnary(f0, f1, f2);
 			case HlOp.SpanGet: SpanGet(f0, f1, f2, f3);
+			case HlOp.BitCast: BitCast(f0, f1);
+			case HlOp.AllocArray: AllocArray(f0, f1, f2);
 			case HlOp.GetI8: GetI8(f0, f1, f2);
 			case HlOp.GetI16: GetI16(f0, f1, f2);
 			case HlOp.GetMem: GetMem(f0, f1, f2);
@@ -599,6 +601,10 @@ class HlBodyBuilder {
 				emit(HlOp.FloatUnary, dst, src, op);
 			case SpanGet(dst, span, index, kind):
 				emit(HlOp.SpanGet, dst, span, index, kind);
+			case BitCast(dst, src):
+				emit(HlOp.BitCast, dst, src);
+			case AllocArray(dst, type, length):
+				emit(HlOp.AllocArray, dst, type, length);
 			case GetI8(dst, ptr, off):
 				emit(HlOp.GetI8, dst, ptr, off);
 			case GetI16(dst, ptr, off):

@@ -226,4 +226,6 @@ enum Opcode {
 	OSelect(dst:Reg, cond:Reg, whenTrue:Reg, whenFalse:Reg);
 	OFloatUnary(dst:Reg, src:Reg, op:Int);
 	OSpanGet(dst:Reg, span:Reg, index:Reg, kind:Int);
+	OBitCast(dst:Reg, src:Reg);
+	OAllocArray(dst:Reg, t:Index<HLType>, len:Reg);
 }

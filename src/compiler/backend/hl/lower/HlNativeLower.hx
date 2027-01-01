@@ -258,13 +258,15 @@ class HlNativeLower {
 					default: IrType.Dyn;
 				};
 				var kind = compiler.ir.IrArrayNatives.kindOf(element);
-				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+				if (kind == "i8" || kind == "u8" || kind == "i16" || kind == "u16" || kind == "u32" || kind == "u64"
+					|| kind == "bytes")
+					ensureNative(runtimeNatives, "__array_alloc_" + kind, [IrType.I32], IrType.Array(element));
+				else if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)
+					&& HlLoweringDecisions.nestedArrayElement(element) != null) {
 					discoverTypeValueNatives(runtimeNatives, element);
 					ensureNative(runtimeNatives, "__array_alloc_typed_ref", [IrType.I32, IrType.TypeRef],
 						IrType.Array(IrType.Dyn));
-				} else
-					ensureNative(runtimeNatives, "__array_alloc_" + kind, [IrType.I32],
-						IrType.Array(kind == "ref" ? IrType.Dyn : element));
+				}
 			case IrOpcode.IteratorNew:
 				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn],
 					IrType.Abstract(compiler.ir.IrTypeTools.HX_ITERATOR));

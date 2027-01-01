@@ -93,7 +93,7 @@ class HlFunctionEquality {
 				la == ra && (!indexed || lb == rb);
 			case HlOp.GlobalSet:
 				(!indexed || la == ra) && lb == rb;
-			case HlOp.Call1 | HlOp.InstanceClosure | HlOp.New:
+			case HlOp.Call1 | HlOp.InstanceClosure | HlOp.New | HlOp.AllocArray:
 				la == ra && (!indexed || lb == rb) && lc == rc;
 			case HlOp.DynGet:
 				la == ra && lb == rb && (!indexed || lc == rc);
