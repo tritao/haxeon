@@ -342,6 +342,10 @@ for inline in 0 1; do
 			--output="$parity_output_dir/wasm-parity-$target-nullable-result-census-inline-$inline.wasm" \
 			--entry=nullable-scalar-results --root=tests/programs tests/programs/nullable-scalar-results.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=NullableArgumentCensus.perform --export=NullableArgumentCensus.capture \
+			--output="$parity_output_dir/wasm-parity-$target-nullable-argument-census-inline-$inline.wasm" \
+			--entry=nullable-scalar-captures --root=tests/programs tests/programs/nullable-scalar-captures.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
 			--export=NullableFieldCensus.prepare --export=NullableFieldCensus.perform \
 			--output="$parity_output_dir/wasm-parity-$target-nullable-field-census-inline-$inline.wasm" \
 			--entry=nullable-scalar-fields --root=tests/programs tests/programs/nullable-scalar-fields.hx
@@ -1376,6 +1380,26 @@ async function run(name, target, program = name) {
 	      if (result !== expected(n) || allocations !== 0)
 	        failures.push(`nullable scalar ${kind} census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	      else console.log(`PASS: nullable scalar ${kind} census on ${target}, inline=${inline}, n=${n}`);
+	    }
+	  }
+	  // Nullable scalar arguments of direct calls allocate nothing, and captured ones only what a run of no iterations does:
+	  // the closures, their environments and the cells (ADR 0023).
+	  const splitBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-nullable-argument-census-inline-${inline}.wasm`));
+	  const split = (await WebAssembly.instantiate(splitBytes, {haxeon_runtime: runtime, std})).instance;
+	  split.exports.main();
+	  const splitCount = target === "wasm32" ? split.exports["haxeon.memory.allocation_count"] : split.exports.__allocation_count;
+	  for (const name of ["perform", "capture"]) {
+	    const run = split.exports[`NullableArgumentCensus.${name}`], allocated = n => {
+	      const before = splitCount();
+	      run(n);
+	      return splitCount() - before;
+	    };
+	    const setup = allocated(0);
+	    for (const n of [8, 1024]) {
+	      const allocations = allocated(n) - setup;
+	      if (allocations !== 0)
+	        failures.push(`nullable scalar ${name} census (${target}, inline=${inline}, n=${n}): allocations=${allocations}`);
+	      else console.log(`PASS: nullable scalar ${name} census on ${target}, inline=${inline}, n=${n}`);
 	    }
 	  }
 	  const scopedBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-scoped-census-inline-${inline}.wasm`));

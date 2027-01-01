@@ -4,7 +4,8 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Steps 1 (fields), 2 (results on HashLink and HL/C) and 3 (results on Wasm) are implemented.
+Proposed. Steps 1 (fields), 2 (results on HashLink and HL/C), 3 (results on Wasm) and 4 (captured variables) are
+implemented. Arguments of direct calls (decision 5) came with step 2 on HashLink and HL/C and step 3 on Wasm.
 
 ## Context
 
@@ -91,6 +92,13 @@ else its phi group touches.
 5. **Arguments** keep the existing split clones, which become the general rule's argument case: a specialization splits each
    argument it can, not all or none.
 
+6. **Captured variables.** A closure's cell and its environment are classes the compiler makes, and a `Null<S>` in one is
+   stored as a field of any class is (decision 3): the cell of a captured local that is written (or that a handler reads),
+   and an environment's field for a value captured without a write. Nothing asks what class they are or reflects on them,
+   so only their layout changes (`IrProgramDeclarations.closureObjectsFrom`). As with a field, a read that goes straight to
+   a boundary (`() -> last`, whose result a closure call boxes) boxes on each read, where the boxed cell boxed on each
+   write: a captured value read that way more often than it is written allocates more than it did.
+
 Equality, `??`, `!`, and `if (x != null)` read the flag and the payload; none of them makes a box.
 
 ## Order
@@ -108,11 +116,25 @@ Equality, `??`, `!`, and `if (x != null)` read the flag and the payload; none of
    what a build splits; reflection leaves them out, since no program sees one as a value. How a split result crosses a
    call is the target's (`IrNullableScalarFlow.NullableScalarResults`); what is split is decided once for both.
 
-Each step lands alone, with its row of the measurement at zero.
+4. Captured variables (decision 6).
+
+Each step lands alone, with its row of the measurement at zero. Measured on HashLink for steps 4 and 5, 1,000 iterations
+of each:
+
+| Operation | Before | After |
+|---|---:|---:|
+| A captured `Null<Int>` written each iteration, read and tested through a closure | 979 | 0 |
+| Passing `Null<Int>`, `Null<Float>`, `Null<Bool>` or `Null<Int64>` to a direct call | 0 | 0 |
+| A captured `Null<Int>` written once, returned by a closure each iteration | 0 | 1,000 |
+
+(The first row's 979 beside 1,000 iterations is the values HashLink does not box afresh; the closure, its environment and
+the cell are still made, once.) What still boxes a nullable scalar passed between functions is the boundaries of decision 1:
+a closure value's arguments and result among them.
 
 ## Acceptance
 
-- A test program, run on the VM, HL/C, wasm32 and Wasm GC, for each row of the measurement and for a field of every
+- A test program, run on the VM, HL/C, wasm32 and Wasm GC, for each row of the measurement, for arguments, for captured
+  variables and for a field of every
   scalar width, asserting zero allocations for 1,000 iterations; and the same program through `Dynamic`, reflection, a
   generic container and a virtual call, asserting the values survive the boxes.
 - `nativekit_ui_host_idle` loses `AppLoop`'s two allocations.
@@ -121,7 +143,7 @@ Each step lands alone, with its row of the measurement at zero.
 ## Consequences
 
 - An object with a `Null<S>` field is larger by the flag (the payload replaces the box pointer), and loses the box.
-- `IrNullableScalarFlow` keeps its rule; fields and direct results stop being reasons to reject a group.
+- `IrNullableScalarFlow` keeps its rule; fields, captured variables and direct results stop being reasons to reject a group.
 - Hot reload and debug metadata see the physical fields of a split field, as they already do for an optional value field.
 - Library code stops needing hand-made presence flags (`hasLastFrame` beside a `Float`) to avoid allocating.
 

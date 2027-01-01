@@ -8,11 +8,14 @@ import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrInterface;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrObjectField;
 import compiler.ir.Ir.IrObjectFieldNativeLayout;
 import compiler.ir.Ir.IrObjectMethod;
 import compiler.ir.Ir.IrStaticField;
 import compiler.ir.Ir.IrType;
+import compiler.ir.IrTypeTools;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
@@ -287,7 +290,10 @@ class IrProgramDeclarations {
 			default: false;
 		};
 
-	/** The objects of the cells and environments of `plan`'s closures. */
+	/**
+	 * The objects of the cells and environments of `plan`'s closures. A captured nullable scalar is stored as a class field is,
+	 * a flag and a payload (ADR 0023): the generator's builder reads and writes it split.
+	 */
 	public static function closureObjectsFrom(generator:IrGenerator,
 			plan:compiler.types.TypedAst.TypedClosurePlan):Array<IrObject> {
 		var objects:Array<IrObject> = [];
@@ -297,7 +303,7 @@ class IrProgramDeclarations {
 				isValue: false,
 				base: null,
 				interfaces: [],
-				fields: [{name: "value", type: generator.lowerType(cell.valueType)}],
+				fields: captureFields([{name: "value", type: generator.lowerType(cell.valueType)}], false),
 				methods: []
 			});
 		for (environment in plan.environments) {
@@ -306,18 +312,28 @@ class IrProgramDeclarations {
 				isValue: false,
 				base: task == null ? null : taskBase(generator, task.type),
 				interfaces: [],
-				fields: [for (capture in environment.captures)
+				fields: captureFields([for (capture in environment.captures)
 				{name: capture.field,
 				type: generator.lowerType(switch capture.source {
 					case CaptureCellLocal(_, cellClass), CaptureCellEnvironmentField(_, cellClass):
 						TInstance(NominalKind.Class, DeclarationId.of(cellClass), []);
 					default: capture.storageType;
-				})}],
+				})}], task != null),
 					methods: task == null ? [] : [
 						{name: "step", functionName: compiler.ir.IrSymbol.of(task.step)}
 					]});
 		}
 		return objects;
+	}
+
+	/** `fields` of a cell or an environment as it stores them: `fields` itself unless one holds a nullable scalar. */
+	static function captureFields(fields:Array<IrObjectField>, hasBase:Bool):Array<IrObjectField> {
+		if (!fields.any(field -> IrNullableScalarFlow.inner(IrTypeTools.valueType(field.type)) != null))
+			return fields;
+		var layout = new IrObjectLayout(true, hasBase);
+		for (field in fields)
+			layout.add(field.name, field.type, null);
+		return layout.finish();
 	}
 
 	/** The name of the class that a task of type `type` extends: the declared one, which is erased, where its result type is. */
