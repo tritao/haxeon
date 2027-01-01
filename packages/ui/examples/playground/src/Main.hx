@@ -175,6 +175,7 @@ class Main {
 			JsonField("activeTab", Text(s.activeTabName())),
 			JsonField("previewInCanvas", Bool(s.preview.inCanvas)),
 			JsonField("previewFrames", Integer(s.preview.frameCount)),
+			JsonField("previewSurfaceBuilt", Bool(s.preview.surfaceBuilt)),
 			JsonField("problemsExpanded", Bool(s.problemsExpanded())),
 			JsonField("runStatus", Text(s.runStatus)),
 			JsonField("outputCount", Integer(s.outputLines.length)),

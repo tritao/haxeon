@@ -24,6 +24,7 @@ class PreviewSurface implements View {
 		final frame = state.preview.frame;
 		if (frame == null)
 			throw Exception("The preview surface needs a frame");
+		state.preview.surfaceBuilt = true;
 		final modifier = RootModifier();
 		modifier.focusable = true;
 		modifier.hitTestSelf = true;

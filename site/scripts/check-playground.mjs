@@ -373,8 +373,9 @@ async function checkWebAtlasEviction(page) {
 
     await waitForSnapshot(
       page,
-      (s) => s.previewInCanvas && s.previewFrames > 0,
-      'web-atlas-eviction initial preview frame',
+      // A received frame is not yet clickable: a click before the rebuild that shows it hits the placeholder.
+      (s) => s.previewInCanvas && s.previewSurfaceBuilt,
+      'web-atlas-eviction initial preview surface',
       90_000,
     );
 

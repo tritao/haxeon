@@ -32,6 +32,11 @@ class PlaygroundPreview implements Observable {
 	public var cursor:CursorShape = CursorShape.Arrow;
 	/** Frames received, for browser checks. */
 	@:unobservable public var frameCount:Int = 0;
+	/**
+	 * Whether `PreviewSurface` has been built for the frames held, so a pointer over the preview reaches the program.
+	 * A frame counts before the rebuild that shows it; browser checks wait for this before clicking.
+	 */
+	@:unobservable public var surfaceBuilt:Bool = false;
 	/** Where the preview body last resolved, in viewport units, and the last layout message sent. */
 	@:unobservable var rect:Null<Rect> = null;
 	@:unobservable var layoutSent:String = "";
@@ -161,6 +166,7 @@ class PlaygroundPreview implements Observable {
 
 	function releaseFrames():Void {
 		frame = null;
+		surfaceBuilt = false;
 		for (index in 0...images.length) {
 			images[index]?.dispose();
 			images[index] = null;
