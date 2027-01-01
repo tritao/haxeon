@@ -4,7 +4,7 @@ Date: 2026-12-08
 
 ## Status
 
-Proposed.
+Accepted and implemented. Measured results and the limits found while implementing are at the end.
 
 ## Context
 
@@ -42,6 +42,9 @@ Exactness is decided per shape, for the whole program, by the typer.
    - `Dynamic` converted to a type parameter, inside a generic function or class that some instantiation gives the shape
      to;
    - a field (or array or map element) of an open shape, whose values come from the same source;
+   - a type argument of an open type parameter, also when it reaches that parameter through other generics' type
+     parameters, or when a class fixes it in what it `extends` or `implements`;
+   - a function value held as `Dynamic`, which a call through it passes any value: its parameters' shapes;
    - later, width subtyping or a class instance converted to it, when those land.
 
    Erased generics are not openings: a value read back out of `Map<String, S>` was put in as `S`. Neither is a cast from
@@ -77,3 +80,30 @@ Exactness is decided per shape, for the whole program, by the typer.
 - Risk: an opening the rules miss makes a foreign object reach a plain field access, which reads the wrong slot. The
   checked builds keep the guard on closed shapes as an assertion, so a missed rule fails a test instead of reading
   garbage.
+
+## As implemented
+
+- Decisions 1 to 4 are as above (`ConversionResolver.recordStructureOpenings`,
+  `FrontendTypingPhase.resolveOpenedStructures`, `LoweringFacts.openness`). Decision 5: `DynamicAccess.copy` is generic,
+  extern functions take type parameters, the two declaration holders are typed, and `ObjectMap` is now a Haxeon class,
+  generic like any other, with no natives to declare.
+- A missed opening rule does not read a wrong slot: an erased value that reaches a closed shape passes a checked cast,
+  which throws `Can't cast`, in every build. That is the assertion the consequences ask for, so closed shapes have no
+  guard of their own.
+- Not opened: a write by name through `Dynamic` (`d.field = value`, on a class instance or a record) of a foreign object
+  into a field whose shape is closed. It throws `Can't cast` instead of storing the object. Opening it would open the
+  structure fields of every class that is ever held as `Dynamic`.
+- On the compiler's own sources, 12 shapes are open, all in cold code. `AstField`, `AstFunction`, `IrObject` and
+  `AstClass` are closed.
+
+## Measured
+
+Against the same compiler keeping every shape open (2026-12, six alternating self-compiles on a loaded 20-core Linux
+host, release bytecode on HashLink's JIT):
+
+| | all open | closed |
+|---|---|---|
+| self-compiled compiler, bytes | 12,644,387 | 12,510,079 (-1.1%) |
+| compiling the compiler, user CPU | 18.75 s | 18.02 s (-3.9%) |
+| `Array<{x:Int, y:Int}>` loop, 102M elements | 275 ms | 48.5 ms (5.7x) |
+| that program, bytes | 47,610 | 6,010 |

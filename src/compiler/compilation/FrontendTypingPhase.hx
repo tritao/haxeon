@@ -1359,16 +1359,18 @@ class FrontendTypingPhase {
 		var result:Map<String, Bool> = [],
 			openedParams:Null<SymbolMap<Bool>> = null,
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
-			instPrefix = compiler.types.typing.ConversionResolver.TYPE_INST_PREFIX;
+			instPrefix = compiler.types.typing.ConversionResolver.TYPE_INST_PREFIX,
+			flowPrefix = compiler.types.typing.ConversionResolver.TYPE_FLOW_PREFIX;
 		for (entry in raw.keys()) {
 			if (entry.startsWith(paramPrefix)) {
 				if (openedParams == null)
 					openedParams = new SymbolMap();
 				openedParams.set(SymbolTable.intern(entry.removePrefix(paramPrefix)), true);
-			} else if (!entry.startsWith(instPrefix))
+			} else if (!entry.startsWith(instPrefix) && !entry.startsWith(flowPrefix))
 				result.set(entry, true);
 		}
 		if (openedParams != null) {
+			openForwardedParameters(raw, openedParams, flowPrefix);
 			for (entry in raw.keys()) {
 				if (!entry.startsWith(instPrefix))
 					continue;
@@ -1383,6 +1385,41 @@ class FrontendTypingPhase {
 			}
 		}
 		return result;
+	}
+
+	/** Opens the type parameters of callers whose values reach an open one through the flows of `raw` (ADR 0040). */
+	static function openForwardedParameters(raw:Map<String, Bool>, opened:SymbolMap<Bool>, flowPrefix:String):Void {
+		var callers:Map<String, Array<String>> = [],
+			pending:Array<String> = [];
+		for (entry in raw.keys()) {
+			if (!entry.startsWith(flowPrefix))
+				continue;
+			var parts = entry.removePrefix(flowPrefix).splitOnce("\u0001");
+			if (parts == null)
+				continue;
+			var flows = callers.get(parts.before);
+			if (flows == null) {
+				flows = [];
+				callers.set(parts.before, flows);
+				var symbol = SymbolTable.known(parts.before);
+				if (!symbol.isNone() && opened.exists(symbol))
+					pending.push(parts.before);
+			}
+			flows.push(parts.after);
+		}
+		var next = 0;
+		while (next < pending.length) {
+			var flows = callers.get(pending[next++]);
+			if (flows == null)
+				continue;
+			for (caller in flows) {
+				var symbol = SymbolTable.intern(caller);
+				if (!opened.exists(symbol)) {
+					opened.set(symbol, true);
+					pending.push(caller);
+				}
+			}
+		}
 	}
 
 	/**

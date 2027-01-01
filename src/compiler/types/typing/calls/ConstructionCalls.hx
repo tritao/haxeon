@@ -306,6 +306,9 @@ class ConstructionCalls {
 				UnresolvedNameKind.WantedClass, typeName, span));
 		if (classDecl != null && classDecl.typeParameters.length > 0)
 			return typeInferredClassConstructionId(typeName, arguments, span, scope, expectedType);
+		// What it extends and implements may fix type parameters (`extends Box<Point>`).
+		if (classDecl != null && classDecl.isExtern != true)
+			ConversionResolver.recordTypeParameterInstantiations(session, typeName, classDecl.typeParameters, []);
 		var constructorName = typeName + ".new",
 			constructor = session.signatureOf(constructorName),
 			hasConstructor = constructor != null,

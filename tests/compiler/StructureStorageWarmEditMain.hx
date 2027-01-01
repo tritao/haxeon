@@ -55,6 +55,20 @@ class StructureStorageWarmEditMain {
 					throw 'the boot probe of Statics.count never reads Pair\'s openness but was made again after Pair became $state '
 						+ '(check: $check)';
 			});
+		// The conversion that opens Pair is in a generic another forwards its type parameter to, and the edit is there alone.
+		var converting = "@:nullSafety(Off) function inner<U>(d:Dynamic):U return d;\n"
+			+ "@:nullSafety(Off) function outer<T>(d:Dynamic):T return inner(d);\n",
+			inert = "@:nullSafety(Off) function inner<U>(d:Dynamic):U return cast null;\n"
+				+ "@:nullSafety(Off) function outer<T>(d:Dynamic):T return inner(d);\n";
+		var forwardedMain = "import Reader.Pair;\nfunction main():Int { var d:Dynamic = {x: 20, y: 22}; "
+			+ "var p:Pair = Conv.outer(d); return Reader.sum(p); }";
+		edits("Pair opened through a forwarded type parameter",
+			["Conv.hx" => inert, "Reader.hx" => readers, "Main.hx" => forwardedMain], "Conv.hx", [converting, inert],
+			(_, warm, index, check, _) -> {
+				if (warm.regenerated.indexOf("Reader.sum") < 0)
+					throw 'Reader.sum was not lowered again after the forwarded conversion flipped Pair '
+						+ '(edit $index, check: $check): ${warm.regenerated}';
+			});
 		// Only the nested closure reads Pair. Its unchanged factory still needs to regenerate it.
 		var factory = readers + "function make():Void->(Void->Int) return () -> () -> sum({x: 1, y: 2});";
 		var closed = "import Reader.Pair;\nfunction main():Int return Reader.make()()();",

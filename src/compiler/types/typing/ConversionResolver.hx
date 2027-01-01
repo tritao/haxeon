@@ -957,20 +957,65 @@ class ConversionResolver {
 
 	public static inline final TYPE_PARAM_PREFIX = "$tparam:";
 	public static inline final TYPE_INST_PREFIX = "$tinst:";
+	public static inline final TYPE_FLOW_PREFIX = "$tflow:";
 
 	/**
 	 * Records structure shapes passed as type arguments to a non-extern generic function or class (`$tinst:owner:param:shape`),
-	 * so if the generic body opens that type parameter from `Dynamic`, the instantiated shape is opened too (ADR 0040).
+	 * so if the generic body opens that type parameter from `Dynamic`, the instantiated shape is opened too (ADR 0040). A type
+	 * argument that is a type parameter of the caller records the flow instead (`$tflow:owner:param` from the caller's), and a
+	 * class also instantiates the type parameters of what it extends and implements.
 	 */
 	public static function recordTypeParameterInstantiations(session:TypingSession, owner:String,
 			parameters:Array<String>, substitutions:Map<String, CompilerType>):Void {
-		if (parameters.length == 0)
-			return;
 		for (parameter in parameters) {
 			var concrete = substitutions.get(parameter);
 			if (concrete == null)
 				continue;
 			recordInstantiatedStructures(session, owner, parameter, concrete, null);
+		}
+		if (session.hasClass(owner))
+			recordSupertypeInstantiations(session, owner, substitutions);
+	}
+
+	static function recordSupertypeInstantiations(session:TypingSession, owner:String,
+			substitutions:Map<String, CompilerType>):Void {
+		var classDecl = session.classDecls.header(owner);
+		if (classDecl != null) {
+			var base = classDecl.base;
+			if (base != null)
+				recordSupertypeInstantiation(session,
+					session.declarations.resolve(base, classDecl.span, substitutions));
+			for (implemented in classDecl.interfaces)
+				recordSupertypeInstantiation(session,
+					session.declarations.resolve(implemented, classDecl.span, substitutions));
+			return;
+		}
+		var interfaceDecl = session.interfaceDecls.get(owner);
+		if (interfaceDecl != null)
+			for (base in interfaceDecl.bases)
+				recordSupertypeInstantiation(session,
+					session.declarations.resolve(base, interfaceDecl.span, substitutions));
+	}
+
+	static function recordSupertypeInstantiation(session:TypingSession, type:CompilerType):Void {
+		switch type {
+			case TInstance(_, declaration, arguments):
+				var name = declaration.name, classDecl = session.classDecls.header(name), parameters:Array<String> = [];
+				if (classDecl != null)
+					parameters = classDecl.typeParameters;
+				else {
+					var interfaceDecl = session.interfaceDecls.get(name);
+					if (interfaceDecl != null)
+						parameters = interfaceDecl.typeParameters;
+				}
+				var substitutions:Map<String, CompilerType> = [];
+				for (index in 0...arguments.length)
+					if (index < parameters.length) {
+						substitutions.set(parameters[index], arguments[index]);
+						recordInstantiatedStructures(session, name, parameters[index], arguments[index], null);
+					}
+				recordSupertypeInstantiations(session, name, substitutions);
+			default:
 		}
 	}
 
@@ -1007,6 +1052,11 @@ class ConversionResolver {
 					TYPE_INST_PREFIX + owner + ":" + parameter + "\u0001" + name);
 				for (field in fields)
 					visited = recordInstantiatedStructures(session, owner, parameter, field.type, visited);
+			case TTypeParameter(callerOwner, callerName):
+				var unit = session.currentContext.name;
+				if (!isTrustedRuntimeUnit(unit) && (callerOwner.name != owner || callerName != parameter))
+					session.output.records.recordOpenedStructure(unit,
+						TYPE_FLOW_PREFIX + owner + ":" + parameter + "\u0001" + callerOwner.name + ":" + callerName);
 			case TArray(inner) | TIterator(inner):
 				visited = recordInstantiatedStructures(session, owner, parameter, inner, visited);
 			case TMap(key, value):
@@ -1049,6 +1099,9 @@ class ConversionResolver {
 				default: break;
 			}
 		}
+		// A function value held as `Dynamic` can be called with any value, which the call converts to its parameter types.
+		if (target.match(TDynamic))
+			openCallParameters(source);
 		// Fast exit: targets that cannot hold a structure shape or type parameter at all (the vast majority of conversions).
 		switch target {
 			case TAnonymous(_, _), TTypeParameter(_, _), TArray(_), TIterator(_), TMap(_, _), TKeyPath(_, _, _),
@@ -1100,6 +1153,17 @@ class ConversionResolver {
 					recordStructureOpenings(target, source);
 		}
 	}
+
+	function openCallParameters(type:CompilerType):Void
+		switch type {
+			case TNullable(inner): openCallParameters(inner);
+			case TAbstract(_, _, representation): openCallParameters(representation);
+			case TMonomorph(cell) if (cell.bound != null): openCallParameters(cell.bound);
+			case TFunction(arguments, _, _):
+				for (argument in arguments)
+					markOpenedStructures(argument, null);
+			default:
+		}
 
 	/**
 	 * Records the structures converting `actual` to `expected` opens once the object literals' structures it reaches are closed:

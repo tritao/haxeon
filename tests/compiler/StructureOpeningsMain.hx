@@ -144,6 +144,77 @@ class StructureOpeningsMain {
 			"}",
 			"function counted():Bool return true;"
 		]);
+		opens("Dynamic converted into a parameter another generic forwards its own to", [
+			"@:nullSafety(Off) function inner<U>(d:Dynamic):U return d;",
+			"@:nullSafety(Off) function outer<T>(d:Dynamic):T return inner(d);",
+			"function main():Int {",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	var p:Pair = outer(d);",
+			"	return p.x + p.y;",
+			"}"
+		]);
+		opens("Dynamic converted by a generic class a generic function builds", [
+			"class Holder<T> {",
+			"	public function new() {}",
+			"	@:nullSafety(Off) public function take(d:Dynamic):T return d;",
+			"}",
+			"function make<V>():Holder<V> return new Holder<V>();",
+			"function main():Int {",
+			"	var holder:Holder<Pair> = make();",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	return holder.take(d).x;",
+			"}"
+		]);
+		opens("Dynamic converted by the generic base a subclass fixes", [
+			"class Holder<T> {",
+			"	public function new() {}",
+			"	@:nullSafety(Off) public function take(d:Dynamic):T return d;",
+			"}",
+			"class Fixed extends Holder<Pair> { public function new() super(); }",
+			"function main():Int {",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	return new Fixed().take(d).x;",
+			"}"
+		]);
+		opens("Dynamic converted by an interface default the class fixes", [
+			"interface Taking<T> { @:nullSafety(Off) public function take(d:Dynamic):T { return d; } }",
+			"class Fixed implements Taking<Pair> { public function new() {} }",
+			"function main():Int {",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	return new Fixed().take(d).x;",
+			"}"
+		]);
+		opens("a function value called through Dynamic", [
+			"function read(p:Pair):Int return p.x;",
+			"function main():Int {",
+			"	var held:Dynamic = read;",
+			"	var d:Dynamic = {x: 20, y: 22};",
+			"	return held(d);",
+			"}"
+		]);
+		closed("a subclass of a generic that converts nothing", [
+			"class Holder<T> {",
+			"	public var value:Null<T>;",
+			"	public function new() {}",
+			"}",
+			"class Fixed extends Holder<Pair> { public function new() super(); }",
+			"function main():Int {",
+			"	var fixed = new Fixed();",
+			"	fixed.value = {x: 20, y: 22};",
+			"	var held = fixed.value;",
+			"	return held == null ? 0 : held.x + held.y;",
+			"}"
+		]);
+		closed("copying a record and keying an object map", [
+			"class Key { public function new() {} }",
+			"function main():Int {",
+			"	var map:Map<Key, Pair> = new Map();",
+			"	var key = new Key();",
+			"	map.set(key, {x: 20, y: 22});",
+			"	var held = runtime.DynamicAccess.copy(map.get(key));",
+			"	return held == null ? 0 : held.x + held.y;",
+			"}"
+		]);
 		println("PASS: generic type parameters open structure shapes only for values that may be foreign");
 	}
 

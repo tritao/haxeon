@@ -992,3 +992,4 @@ nullable-struct-interface	42
 nested-null-coalesce	42
 float-multiply-add-rounding	42
 closed-enum-tag-checked	42
+structure-forwarded-open	42

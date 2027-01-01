@@ -409,7 +409,10 @@ Openings (ADR 0040): a view of a structure or of a class or interface instance o
 field whose type differs from the source's opens the source's field type too, since what is written through the view lands
 there (`ConversionResolver.viewOpenings`). An object literal's open structure may still gain fields after a use that met
 another structure, which then becomes a view; `MonomorphFrames.gain` reports such a meeting and the resolver records the
-openings once the literal's structure has closed (`recordOpeningsWhenClosed`), and makes that use a `PlainCast`. Pinning a
+openings once the literal's structure has closed (`recordOpeningsWhenClosed`), and makes that use a `PlainCast`. A type
+argument that is the caller's own type parameter records a flow, so opening the callee's parameter opens the caller's too
+(`$tflow`), and a construction records what the class fixes in `extends` and `implements`. A function value converted to
+`Dynamic` opens its parameters' shapes. Pinning a
 literal's structure no longer stops it gaining optional fields: it only keeps its required fields required.
 
 Common fields: an array literal's elements and a conditional's branches are typed against the first element or branch only

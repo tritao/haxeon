@@ -543,6 +543,8 @@ class ExpressionTyper {
 				}
 				if (ok) {
 					MemberAccess.method(session, typeName, "new", span);
+					// What it extends and implements may fix type parameters (`extends Box<Point>`).
+					ConversionResolver.recordTypeParameterInstantiations(session, typeName, [], []);
 					var mark = b.markExprs();
 					if (argTypes != null)
 						for (i in 0...expectedCount) {
