@@ -20,6 +20,20 @@ internal enum abstract WriteMode(Int) to Int {
 	var Create = 2;
 }
 
+/**
+ * The size of what `nativeMetadata` writes into `out`, and where each field starts: the kind and mode are 32-bit, the
+ * times doubles, the rest 64-bit little-endian.
+ */
+internal inline final METADATA_BYTES = 52;
+
+internal inline final METADATA_KIND = 0;
+internal inline final METADATA_SIZE = 8;
+internal inline final METADATA_MODIFIED = 16;
+internal inline final METADATA_CHANGED = 24;
+internal inline final METADATA_DEVICE = 32;
+internal inline final METADATA_FILE_ID = 40;
+internal inline final METADATA_MODE = 48;
+
 #if !wasm
 /** A directory the runtime resolves paths beneath, or null for the process's own view. */
 internal typedef RootHandle = runtime.NativeHandle<"hx_fs_root">;
@@ -65,20 +79,6 @@ internal extern function absolute(path:String):Null<String>;
 /** Haxe's FileStat fields of `path` in its order (gid, uid, atime, mtime, ctime, size, dev, ino, nlink, rdev, mode), or null. */
 @:hlNative("haxeon_runtime", "__fs_stat")
 internal extern function stat(path:String):Null<Array<Int>>;
-
-/**
- * The size of what `nativeMetadata` writes into `out`, and where each field starts: the kind and mode are 32-bit, the
- * times doubles, the rest 64-bit little-endian.
- */
-internal inline final METADATA_BYTES = 52;
-
-internal inline final METADATA_KIND = 0;
-internal inline final METADATA_SIZE = 8;
-internal inline final METADATA_MODIFIED = 16;
-internal inline final METADATA_CHANGED = 24;
-internal inline final METADATA_DEVICE = 32;
-internal inline final METADATA_FILE_ID = 40;
-internal inline final METADATA_MODE = 48;
 
 @:hlNative("haxeon_runtime", "__fs_metadata")
 internal extern function nativeMetadata(root:Null<RootHandle>, path:String, follow:Bool, out:Bytes):Bool;
