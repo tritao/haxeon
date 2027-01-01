@@ -754,6 +754,9 @@ class IrLoopBounds {
 						return true;
 				}
 			}
+			if (minVal <= 0 && (op == IrOpcode.UnsignedLess || op == IrOpcode.UnsignedLessEqual) && a == value
+				&& isTriviallyNonnegativeOf(body, b))
+				return true;
 		} else {
 			if (op == IrOpcode.Less && a == value) {
 				var c = evalConstInt(body, b, 0);
@@ -765,6 +768,9 @@ class IrLoopBounds {
 				if (c != null && c >= minVal - 1)
 					return true;
 			}
+			if (minVal <= 0 && (op == IrOpcode.UnsignedLess || op == IrOpcode.UnsignedLessEqual) && b == value
+				&& isTriviallyNonnegativeOf(body, a))
+				return true;
 		}
 		return false;
 	}
@@ -857,6 +863,17 @@ class IrLoopBounds {
 					var remMargin = minMargin > k ? minMargin - k : 0;
 					if (isTriviallyNonnegativeOf(body, lhs) || dominatingLowerBound(lhs, 0, atBlock)) {
 						if (limitAtMostArraySize(array, lhs, atBlock, atRow, remMargin, depth + 1,
+							skipNonRawAllocWrite))
+							return true;
+					}
+					var ldef = body.definingRow(lhs);
+					if (ldef >= 0 && (body.opcode(ldef) == IrOpcode.ShiftRight
+						|| body.opcode(ldef) == IrOpcode.UnsignedShiftRight)) {
+						var base = body.operand(ldef, 0);
+						var s = integer(body.operand(ldef, 1));
+						if (s != null && s >= 1 && s <= 30
+							&& (isTriviallyNonnegativeOf(body, base) || dominatingLowerBound(base, 0, atBlock))
+							&& limitAtMostArraySize(array, base, atBlock, atRow, remMargin, depth + 1,
 							skipNonRawAllocWrite))
 							return true;
 					}

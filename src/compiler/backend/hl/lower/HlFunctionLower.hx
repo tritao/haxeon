@@ -195,7 +195,8 @@ class HlFunctionLower {
 				if (uses[condition] == 1 && firstBinding[condition] < 0
 					&& (body.output(last):Int) == (condition:Int))
 					switch body.opcode(last) {
-						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.ExactTypeTest:
+						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+							IrOpcode.Equal, IrOpcode.ExactTypeTest:
 							fusedCondition = condition;
 						case IrOpcode.Call if (body.operandCount(last) == 2):
 							var callKind = HlLoweringDecisions.classifyCall(body.symbol(last).name,

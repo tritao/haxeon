@@ -609,7 +609,7 @@ class IrBodyBoundsCheckElimination {
 	 * `(accessBlock, accessRow)` with no intervening array-shrinking operation.
 	 */
 	function provenByMask(body:IrBody, bounds:IrLoopBounds, array:IrValueId, index:IrValueId, accessBlock:Int,
-			accessRow:Int):Bool {
+			accessRow:Int, depth:Int = 0):Bool {
 		if (!IrLoopBounds.isIntValue(body, index))
 			return false;
 		var def = body.definingRow(index);
@@ -618,18 +618,27 @@ class IrBodyBoundsCheckElimination {
 		var op = body.opcode(def);
 		if (op == IrOpcode.BitAnd)
 			return bitAndBounded(body, bounds, array, def, accessBlock, accessRow);
-		if (op == IrOpcode.Phi && body.operandCount(def) >= 2) {
+		if (depth < 2 && op == IrOpcode.Phi && body.operandCount(def) >= 2) {
 			var any = false;
 			for (i in 0...body.operandCount(def)) {
 				var pred = body.auxInt(def, i);
 				if (!graph.isReachable(pred))
 					continue;
 				any = true;
-				var inDef = body.definingRow(body.operand(def, i));
-				if (inDef < 0 || body.opcode(inDef) != IrOpcode.BitAnd)
+				var inVal = body.operand(def, i);
+				var inDef = body.definingRow(inVal);
+				if (inDef < 0)
 					return false;
-				if (!bitAndBounded(body, bounds, array, inDef, accessBlock, accessRow))
+				var inOp = body.opcode(inDef);
+				if (inOp == IrOpcode.BitAnd) {
+					if (!bitAndBounded(body, bounds, array, inDef, accessBlock, accessRow))
+						return false;
+				} else if (inOp == IrOpcode.Phi && depth + 1 < 2) {
+					if (!provenByMask(body, bounds, array, inVal, accessBlock, accessRow, depth + 1))
+						return false;
+				} else {
 					return false;
+				}
 			}
 			return any;
 		}
@@ -673,6 +682,21 @@ class IrBodyBoundsCheckElimination {
 						&& IrLoopBounds.isOneOf(body, body.operand(ldef, 0))) {
 						var s = IrLoopBounds.evalConstInt(body, body.operand(ldef, 1));
 						if (s != null && s >= 0 && s <= 30)
+							return true;
+					}
+				}
+				// `lhs = base >> s` or `base >>> s` with `1 <= s <= 30` is at least `k` when `base >= k << s`.
+				var ldef = body.definingRow(lhs);
+				if (ldef >= 0 && (body.opcode(ldef) == IrOpcode.ShiftRight
+					|| body.opcode(ldef) == IrOpcode.UnsignedShiftRight)) {
+					var base = body.operand(ldef, 0);
+					var s = IrLoopBounds.evalConstInt(body, body.operand(ldef, 1));
+					if (s != null && s >= 1 && s <= 30 && k <= (INT32_MAX >> s)) {
+						var minBase = k << s;
+						if (IrLoopBounds.isArraySizeOf(body, base, array)
+							&& bounds.arrayLengthAtLeast(array, minBase, accessBlock, accessRow, true))
+							return true;
+						if (bounds.dominatingLowerBound(base, minBase, accessBlock))
 							return true;
 					}
 				}

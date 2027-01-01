@@ -482,6 +482,10 @@ class HlControlFlowLower {
 					instructions.emit(HlOp.JumpNotGreaterOrEqual, right, left, target);
 				else
 					instructions.emit(HlOp.JumpSignedGreater, left, right, target);
+			case HlOp.JumpUnsignedLess:
+				instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, left, right, target);
+			case HlOp.JumpUnsignedGreaterOrEqual:
+				instructions.emit(HlOp.JumpUnsignedLess, left, right, target);
 			case HlOp.JumpNull:
 				instructions.emit(HlOp.JumpNotNull, left, target);
 			case HlOp.JumpTrue:
@@ -502,7 +506,8 @@ class HlControlFlowLower {
 
 	static function emitFusedJump(instructions:HlBodyBuilder, op:HlOp, left:Int, right:Int, target:Int):Void
 		switch op {
-			case HlOp.JumpSignedLess, HlOp.JumpSignedLessOrEqual, HlOp.JumpEqual:
+			case HlOp.JumpSignedLess, HlOp.JumpSignedLessOrEqual, HlOp.JumpUnsignedLess,
+				HlOp.JumpUnsignedGreaterOrEqual, HlOp.JumpEqual:
 				instructions.emit(op, left, right, target);
 			case HlOp.JumpNull, HlOp.JumpTrue, HlOp.JumpFalse:
 				instructions.emit(op, left, target);

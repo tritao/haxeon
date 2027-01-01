@@ -269,19 +269,32 @@ class HlRowLower {
 			case IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
 				// a <= b unsigned is b >= a, the jump the VM has.
 				var left = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
-					right = HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers),
-					destination = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-					trueLabel = HlSymbolLower.freshLabel(lower),
-					endLabel = HlSymbolLower.freshLabel(lower);
-				if (opcode == IrOpcode.UnsignedLess)
-					instructions.emit(HlOp.JumpUnsignedLess, left, right, trueLabel);
-				else
-					instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, right, left, trueLabel);
-				instructions.emit(HlOp.LoadBool, destination, 0);
-				instructions.emit(HlOp.Jump, endLabel);
-				instructions.emit(HlOp.Label, trueLabel);
-				instructions.emit(HlOp.LoadBool, destination, 1);
-				instructions.emit(HlOp.Label, endLabel);
+					right = HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers);
+				if ((output:Int) == fusedCondition) {
+					lower.fusedPendingFloat = false;
+					if (opcode == IrOpcode.UnsignedLess) {
+						lower.fusedPendingOp = HlOp.JumpUnsignedLess;
+						lower.fusedPendingA = left;
+						lower.fusedPendingB = right;
+					} else {
+						lower.fusedPendingOp = HlOp.JumpUnsignedGreaterOrEqual;
+						lower.fusedPendingA = right;
+						lower.fusedPendingB = left;
+					}
+				} else {
+					var destination = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
+						trueLabel = HlSymbolLower.freshLabel(lower),
+						endLabel = HlSymbolLower.freshLabel(lower);
+					if (opcode == IrOpcode.UnsignedLess)
+						instructions.emit(HlOp.JumpUnsignedLess, left, right, trueLabel);
+					else
+						instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, right, left, trueLabel);
+					instructions.emit(HlOp.LoadBool, destination, 0);
+					instructions.emit(HlOp.Jump, endLabel);
+					instructions.emit(HlOp.Label, trueLabel);
+					instructions.emit(HlOp.LoadBool, destination, 1);
+					instructions.emit(HlOp.Label, endLabel);
+				}
 			case IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
 				var destination = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					left = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
@@ -510,7 +523,8 @@ class HlRowLower {
 					destination = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					narrow = HlArrayLower.narrowArrayStorage(lower, body.valueType(array));
 				if (narrow == null) {
-					if (IrBoundsCheckElimination.unchecked(body.aux(row)) || lower.arrayBounds.isProven(array, index))
+					if ((IrBoundsCheckElimination.unchecked(body.aux(row)) || lower.arrayBounds.isProven(array, index))
+						&& lower.arrayBounds.inLoop(block))
 						HlArrayLower.lowerUncheckedArrayRead(lower, array, index, destination, body.valueType(output),
 							instructions, registers, registerTypes);
 					else {
@@ -543,8 +557,9 @@ class HlRowLower {
 					instructions.emit(HlOp.ToInt, stored, HlSymbolLower.requireRegister(lower, value, registers));
 					instructions.emit(HlOp.ArraySet, HlSymbolLower.requireRegister(lower, array, registers),
 						HlSymbolLower.requireRegister(lower, index, registers), stored);
-				} else if (IrBoundsCheckElimination.unchecked(body.aux(row))
+				} else if ((IrBoundsCheckElimination.unchecked(body.aux(row))
 					|| lower.arrayBounds.isProven(array, index))
+					&& lower.arrayBounds.inLoop(block))
 					HlArrayLower.lowerUncheckedArrayWrite(lower, array, index,
 						HlSymbolLower.requireRegister(lower, value, registers), body.valueType(value), instructions,
 						registers, registerTypes);

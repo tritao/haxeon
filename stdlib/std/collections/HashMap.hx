@@ -95,6 +95,7 @@ class HashMap<K:Hashable, V> {
 		var keys = keySlots;
 		if (keys == null) return -1;
 		var hash = bucketHash(Hashing.hash(key)), mask = this.mask;
+		if ((cast mask:UInt32) >= (cast buckets.length:UInt32)) return -1;
 		// With `mask`'s bits set, a bucket whose entry's bucket hash has `hash`'s bits above them is `tag`.
 		var tag = hash | mask, at = hash & mask, bucket = buckets[at];
 		while (bucket != 0) {
@@ -110,6 +111,7 @@ class HashMap<K:Hashable, V> {
 		var keys = keySlots;
 		if (keys == null) return -1;
 		var hash = bucketHash(Hashing.hash(key)), mask = this.mask;
+		if ((cast mask:UInt32) >= (cast buckets.length:UInt32)) return -1;
 		var tag = hash | mask, at = hash & mask, bucket = buckets[at];
 		while (bucket != 0) {
 			if (bucket | mask == tag) {
@@ -266,7 +268,9 @@ class HashMap<K:Hashable, V> {
 			buckets = addTable(keys, FIRST_BUCKETS);
 		}
 		// One probe finds the key, or the empty bucket where it goes.
-		var hash = bucketHash(Hashing.hash(key)), mask = this.mask, at = hash & mask, bucket = buckets[at];
+		var hash = bucketHash(Hashing.hash(key)), mask = this.mask;
+		if ((cast mask:UInt32) >= (cast buckets.length:UInt32)) return false;
+		var at = hash & mask, bucket = buckets[at];
 		while (bucket != 0) {
 			if (bucket | mask == hash | mask) {
 				var entry = (bucket & mask) - 1;
@@ -332,6 +336,7 @@ class HashMap<K:Hashable, V> {
 			var at = bucketFor(buckets, key);
 			if (at < 0) return false;
 			var mask = this.mask;
+			if ((cast mask:UInt32) >= (cast buckets.length:UInt32)) return false;
 			entry = (buckets[at] & mask) - 1;
 			// The bucket is emptied by moving back each following bucket whose probe passes it, so no probe needs a marker
 			// for a removed entry. Written here, as each specialization of a method of its own costs every program that.
