@@ -21,6 +21,10 @@ class ProcessDebug {
 	public static inline function stop(pid:Int):Bool
 		return nativeStop(pid);
 
+	/** Whether the process has not ended; one killed while stopped is not heard of otherwise until it is resumed. */
+	public static inline function alive(pid:Int):Bool
+		return nativeAlive(pid);
+
 	/** Asks the running process to stop. */
 	public static inline function breakpoint(pid:Int):Bool
 		return nativeBreakpoint(pid);
@@ -45,7 +49,8 @@ class ProcessDebug {
 
 	/**
 	 * Waits up to `timeout` milliseconds for the process to stop or end, and writes the thread that stopped into the first 4 bytes of
-	 * `thread`: -1 nothing yet, 0 ended, 1 a breakpoint, 2 a single step, 3 a fault, 4 an event that needs nothing, 5 a stack overflow.
+	 * `thread`: -1 nothing yet, 0 ended, 1 a breakpoint, 2 a single step, 3 a fault, 4 an event that needs nothing, 5 a stack overflow, 6 the stop `breakpoint`
+	 * asked for (Linux; elsewhere it is reported as a breakpoint).
 	 */
 	public static function wait(pid:Int, thread:Bytes, timeout:Int):Int {
 		if (thread.length < 4)
@@ -75,6 +80,10 @@ class ProcessDebug {
 
 	@:hlNative("haxeon_runtime", "__debug_stop")
 	static function nativeStop(pid:Int):Bool
+		return false;
+
+	@:hlNative("haxeon_runtime", "__debug_alive")
+	static function nativeAlive(pid:Int):Bool
 		return false;
 
 	@:hlNative("haxeon_runtime", "__debug_breakpoint")

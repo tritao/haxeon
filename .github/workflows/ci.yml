@@ -489,6 +489,59 @@ jobs:
         timeout-minutes: 15
         run: node scripts/torture-profiler.mjs
 
+  # The debug adapter under pipelined, malformed and ill-timed requests, killed programs and vanished clients, over real
+  # stdio, on both debugger backends CI can run (ptrace and the Win32 debug API).
+  debugger-torture:
+    name: Debugger torture gate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
+    steps:
+      # Bootstrap.cmake initializes vendor/hashlink and vendor/libffi; the debugger never builds NativeKit native libraries.
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-host
+
+      - name: Restore compilation unit cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ github.workspace }}/out/unit-cache
+          key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx') }}
+          restore-keys: |
+            haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22.21.1"
+
+      # The adapter is built here, outside the deadlines of the torture script's requests.
+      - name: Native build and debug adapter
+        if: runner.os == 'Linux'
+        run: |
+          scripts/build-native.sh
+          echo "HAXEON_NATIVE_READY=1" >> "$GITHUB_ENV"
+          HAXEON_NATIVE_READY=1 ./scripts/haxeon dev tool-path editor.debug.DebugAdapterMain
+
+      # setup-host has built the native runtime on Windows; the launcher is a target of its own.
+      - name: Launcher and debug adapter
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake --build out/cmake/windows-msvc --target haxeon-command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "HAXEON_NATIVE_READY=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $env:HAXEON_NATIVE_READY = "1"
+          ./scripts/haxeon.ps1 dev tool-path editor.debug.DebugAdapterMain
+
+      - name: Torture the debug adapter
+        timeout-minutes: 15
+        run: node scripts/torture-debug-adapter.mjs
+
   android-app:
     name: Android app on emulator
     runs-on: ubuntu-latest

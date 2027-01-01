@@ -11,6 +11,9 @@ class DetachedApi implements Api {
 
 	public function stop():Void {}
 
+	public function alive():Bool
+		return false;
+
 	public function breakpoint():Bool
 		return false;
 

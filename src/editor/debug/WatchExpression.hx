@@ -38,7 +38,13 @@ class WatchParser {
 		["%"]
 	];
 
+	/** The most operands an expression may have: reading and evaluating one recurses as deep as that, on the adapter's stack. */
+	static inline final MAX_OPERANDS = 500;
+
 	final text:String;
+
+	/** The operands read so far. */
+	var operands = 0;
 
 	/** The text's bytes: every token but a name or a string is ASCII, so the parser reads byte by byte. */
 	final bytes:std.text.Utf8Bytes;
@@ -77,6 +83,7 @@ class WatchParser {
 			var op = operator(BINARY[level]);
 			if (op == null)
 				return left;
+			operand();
 			left = EBinop(op, left, binary(level + 1));
 		}
 	}
@@ -96,7 +103,12 @@ class WatchParser {
 		return null;
 	}
 
+	function operand():Void
+		if (++operands > MAX_OPERANDS)
+			throw new Exception("The expression is too long to evaluate");
+
 	function unary():WatchExpression {
+		operand();
 		if (match("!"))
 			return EUnop("!", unary());
 		if (match("-"))
@@ -119,6 +131,7 @@ class WatchParser {
 
 	function suffixes(value:WatchExpression):WatchExpression {
 		while (true) {
+			operand();
 			if (match("?."))
 				value = ESafeField(value, name());
 			else if (match("."))
@@ -162,7 +175,9 @@ class WatchParser {
 		var start = pos;
 		if (at("0x") || at("0X")) {
 			pos += 2;
-			while (isDigit(char(pos)) || (char(pos) | 0x20) >= "a".code && (char(pos) | 0x20) <= "f".code)
+			if (!isHexDigit(char(pos)))
+				unexpected();
+			while (isHexDigit(char(pos)))
 				pos++;
 		} else {
 			var float = false;
@@ -269,6 +284,9 @@ class WatchParser {
 		var at = bytes.textIndex(pos);
 		throw new Exception('Unexpected "${text.slice(at, text.indexAfter(at))}" in "$text"');
 	}
+
+	static function isHexDigit(code:Int):Bool
+		return isDigit(code) || (code | 0x20) >= "a".code && (code | 0x20) <= "f".code;
 
 	static function isDigit(code:Int):Bool
 		return code >= "0".code && code <= "9".code;

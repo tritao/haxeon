@@ -97,10 +97,12 @@ static struct {
 	int pid;
 	int mem;
 	bool child;
+	bool dead;           // killed while its threads were stopped, whose exits are yet to be collected
+	bool interrupt;      // a stop the debugger asked for is yet to be reported
 	traced_thread **threads; // each allocated alone, so that a thread's record stays where it is as threads come and go
 	int count;
 	int capacity;
-} tracee = { -1, -1, false, NULL, 0, 0 };
+} tracee = { -1, -1, false, false, false, NULL, 0, 0 };
 
 static void forget_tracee() {
 	if( tracee.mem >= 0 ) close(tracee.mem);
@@ -109,6 +111,8 @@ static void forget_tracee() {
 	tracee.pid = -1;
 	tracee.mem = -1;
 	tracee.child = false;
+	tracee.dead = false;
+	tracee.interrupt = false;
 	tracee.threads = NULL;
 	tracee.count = tracee.capacity = 0;
 }
@@ -324,7 +328,9 @@ static bool tracee_attach( int pid ) {
 		closedir(tasks);
 		stop_others(NULL);
 		for( int i = 0; i < tracee.count; i++ )
-			ptrace(PTRACE_SETOPTIONS, tracee.threads[i]->tid, 0, (void*)PTRACE_O_TRACECLONE);
+			// A program this process started ends with it, as on Windows, rather than running on with traps in its code.
+			ptrace(PTRACE_SETOPTIONS, tracee.threads[i]->tid, 0,
+				(void*)(int_val)(PTRACE_O_TRACECLONE | (tracee.child ? PTRACE_O_EXITKILL : 0)));
 	}
 	traced_thread *leader = find_thread(pid);
 	if( leader == NULL ) {
@@ -364,6 +370,16 @@ static int tracee_poll( int pid, int *thread ) {
 		}
 	}
 	if( process_ended() ) return 0;
+	if( tracee.interrupt && tracee.count > 0 ) {
+		// what the threads ran into meanwhile is reported first
+		stop_others(NULL);
+		for( int i = 0; i < tracee.count; i++ )
+			if( tracee.threads[i]->event >= 0 ) return tracee_poll(pid, thread);
+		tracee.interrupt = false;
+		traced_thread *t = find_thread(pid);
+		*thread = t != NULL ? t->tid : tracee.threads[0]->tid;
+		return 6;
+	}
 	for( int i = 0; i < tracee.count; i++ ) {
 		traced_thread *t = tracee.threads[i];
 		if( t->stopped ) continue;
@@ -387,9 +403,44 @@ static int tracee_poll( int pid, int *thread ) {
 	return -1;
 }
 
+// Whether the process has not ended. One killed while its threads are stopped is heard of only here, as nothing waits for a
+// stopped process: its threads are then taken for running, for the next waits to collect their exits.
+static bool tracee_alive( int pid ) {
+	if( tracee.pid != pid ) return false;
+	char path[64], buf[512];
+	snprintf(path, sizeof(path), "/proc/%d/stat", pid);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if( fd >= 0 ) {
+		ssize_t n = read(fd, buf, sizeof(buf) - 1);
+		close(fd);
+		if( n > 0 ) {
+			buf[n] = 0;
+			char *end = strrchr(buf, ')');
+			if( end != NULL && end[1] == ' ' && end[2] != 'Z' && end[2] != 'X' ) return true;
+		}
+	}
+	tracee.dead = true;
+	for( int i = 0; i < tracee.count; i++ ) {
+		tracee.threads[i]->stopped = false;
+		tracee.threads[i]->event = -1;
+	}
+	return false;
+}
+
+// Stops the running process for the debugger, which the next wait reports (6). Its threads are stopped by that wait rather
+// than by a signal sent to the process: a breakpoint hit in the meantime would be reported first, and the signal later, as
+// a stop nobody asked for. Nothing goes on until the stop is reported, so the debugger can put a thread that had just run
+// into a breakpoint back before it, to hit it again.
+static bool tracee_interrupt( int pid ) {
+	if( tracee.pid != pid || tracee.count == 0 ) return false;
+	tracee.interrupt = true;
+	return true;
+}
+
 // Lets only `tid` go on, the other threads held, unless one has a stop to report first.
 static bool tracee_resume_alone( int pid, int tid ) {
 	if( tracee.pid != pid ) return false;
+	if( tracee.dead || tracee.interrupt ) return true;
 	for( int i = 0; i < tracee.count; i++ )
 		if( tracee.threads[i]->event >= 0 ) return true;
 	traced_thread *t = find_thread(tid);
@@ -400,6 +451,7 @@ static bool tracee_resume_alone( int pid, int tid ) {
 // stopped.
 static bool tracee_resume( int pid ) {
 	if( tracee.pid != pid ) return false;
+	if( tracee.dead || tracee.interrupt ) return true;
 	for( int i = 0; i < tracee.count; i++ )
 		if( tracee.threads[i]->event >= 0 ) return true;
 	bool ok = true;
@@ -439,13 +491,26 @@ HL_PRIM bool HL_NAME(__debug_stop)( int pid ) {
 #	endif
 }
 
+HL_PRIM bool HL_NAME(__debug_alive)( int pid ) {
+#	if defined(HL_WIN)
+	DWORD code = 0;
+	return GetExitCodeProcess(OpenPID(pid), &code) && code == STILL_ACTIVE;
+#	elif defined(MAC_DEBUG)
+	return kill(pid,0) == 0;
+#	elif defined(USE_PTRACE)
+	return tracee_alive(pid);
+#	else
+	return false;
+#	endif
+}
+
 HL_PRIM bool HL_NAME(__debug_breakpoint)( int pid ) {
 #	if defined(HL_WIN)
 	return (bool)DebugBreakProcess(OpenPID(pid));
 #	elif defined(MAC_DEBUG)
 	return mdbg_session_pause(pid);
 #	elif defined(USE_PTRACE)
-	return kill(pid,SIGTRAP) == 0;
+	return tracee_interrupt(pid);
 #	else
 	return false;
 #	endif
@@ -757,6 +822,7 @@ HL_PRIM bool HL_NAME(__debug_write_register)( int pid, int thread, int reg, int6
 
 DEFINE_PRIM(_BOOL,__debug_start,_I32);
 DEFINE_PRIM(_BOOL,__debug_stop,_I32);
+DEFINE_PRIM(_BOOL,__debug_alive,_I32);
 DEFINE_PRIM(_BOOL,__debug_breakpoint,_I32);
 DEFINE_PRIM(_BOOL,__debug_read,_I32 _I64 _BYTES _I32);
 DEFINE_PRIM(_BOOL,__debug_write,_I32 _I64 _BYTES _I32);

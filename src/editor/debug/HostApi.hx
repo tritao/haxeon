@@ -22,6 +22,9 @@ class HostApi implements Api {
 	public function stop():Void
 		ProcessDebug.stop(pid);
 
+	public function alive():Bool
+		return ProcessDebug.alive(pid);
+
 	public function breakpoint():Bool
 		return ProcessDebug.breakpoint(pid);
 

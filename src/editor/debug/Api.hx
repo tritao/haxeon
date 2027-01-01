@@ -8,6 +8,8 @@ enum abstract WaitResult(Int) {
 	public var Error = 3;
 	public var Handled = 4;
 	public var StackOverflow = 5;
+	/** The stop `Api.breakpoint` asked for, where it is told apart from a breakpoint. **/
+	public var Interrupted = 6;
 	public var Watchbreak = 0x100;
 }
 
@@ -31,6 +33,7 @@ interface Api {
 
 	function start():Bool;
 	function stop():Void;
+	function alive():Bool;
 	function breakpoint():Bool;
 	function read(ptr:Pointer, buffer:Buffer, size:Int):Bool;
 	function write(ptr:Pointer, buffer:Buffer, size:Int):Bool;

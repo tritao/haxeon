@@ -50,7 +50,8 @@ class Eval {
 	var api:Api;
 	var jit:JitInfo;
 	var module:Module;
-	var sizeofVArray:Int;
+	/** Where `varray.data` is: after its two types, size and capacity. **/
+	var arrayDataOffset:Int;
 
 	var t_string:HLType = HBytes;
 
@@ -83,7 +84,7 @@ class Eval {
 		this.api = api;
 		this.jit = jit;
 		this.align = jit.align;
-		sizeofVArray = align.ptr * 2 + align.typeSize(HI32) * 2;
+		arrayDataOffset = align.ptr * 2 + align.typeSize(HI32) * 2;
 		for (t in module.code.types)
 			switch (t) {
 				case HObj(o):
@@ -103,6 +104,21 @@ class Eval {
 		this.nativeCodePos = nativeCodePos;
 		this.ebp = ebp;
 		this.frameChildren = children;
+	}
+
+	/** Reads the compiled code through `mapping`, which a reload of the module has made anew. **/
+	public function useMappings(mapping:JitInfo) {
+		if (mapping == jit)
+			return;
+		jit = mapping;
+		forgetMappings();
+	}
+
+	/** Forgets what was read of the functions' compiled code, which a reload has replaced. **/
+	public function forgetMappings() {
+		savedRegs.clear();
+		varRecords.clear();
+		opOffsets.clear();
 	}
 
 	public function onBeforeBreak() {
@@ -473,7 +489,9 @@ class Eval {
 			default: throw new Exception("Not a function");
 		}
 		var eax = Api.Register.makeCpu(0);
-		var prevEax = api.readRegister(currentThread, eax);
+		// every general register: a call that throws or faults is abandoned inside the callee, which has not put back the
+		// ones it uses
+		var saved = [for (index in 0...16) api.readRegister(currentThread, Api.Register.makeCpu(index))];
 		var eip = api.readRegister(currentThread, Eip);
 		var prevEsp = api.readRegister(currentThread, Esp);
 		// set registers
@@ -629,14 +647,14 @@ class Eval {
 		api.flush(eip, asmSize);
 		var ptr = api.readRegister(currentThread, eax);
 		var nip = api.readRegister(currentThread, Eip).sub(eip);
-		api.writeRegister(currentThread, eax, prevEax);
+		for (index in 0...16)
+			api.writeRegister(currentThread, Api.Register.makeCpu(index), saved[index]);
 		api.writeRegister(currentThread, Eip, eip);
-		api.writeRegister(currentThread, Esp, prevEsp);
 		var hasError = nip != asmSize;
 		if (hasError) {
 			if (Debugger.DEBUG || printEvalCall)
 				trace("EVAL Exception has occured");
-			throw new Exception("Exception has occured");
+			throw new Exception("The call threw an exception");
 		}
 		return convertVal(ptr, tret);
 	}
@@ -1493,15 +1511,12 @@ class Eval {
 	public function readArrayAddress(value:Value, index:Int):VarAddress {
 		switch (value.v) {
 			case VArray(t, len, _, ptr) if (index >= 0 && index < len && ptr != null):
-				var content = ptr;
 				var offset = align.typeSize(t) * index;
-				if (readType(ptr).match(HArray)) {
-					offset += sizeofVArray;
-				} else {
-					content = readPointer(ptr.offset(align.ptr * 2));
-					if (t.isPtr()) offset += sizeofVArray; // ArrayBytes
-				}
-				return AAddr(content.offset(offset), t);
+				if (readType(ptr).match(HArray))
+					return AAddr(arrayElements(ptr).offset(offset), t);
+				// ArrayObj keeps a NativeArray of pointers, ArrayBytes its bytes
+				var content = readPointer(ptr.offset(align.ptr * 2));
+				return AAddr((t.isPtr() ? arrayElements(content) : content).offset(offset), t);
 			default:
 		}
 		return ANone;
@@ -1535,8 +1550,8 @@ class Eval {
 						var length = readI32(p.offset(align.ptr));
 						var nativeArray = readPointer(p.offset(align.ptr * 2));
 						var type = readType(nativeArray.offset(align.ptr));
-						v = VArray(type, length,
-							function(i) return readVal(nativeArray.offset(sizeofVArray + i * align.ptr), type), p);
+						var elements = arrayElements(nativeArray);
+						v = VArray(type, length, function(i) return readVal(elements.offset(i * align.ptr), type), p);
 					case "hl.types.ArrayBytes_Int":
 						v = makeArrayBytes(p, HI32);
 					case "hl.types.ArrayBytes_Float":
@@ -1605,11 +1620,16 @@ class Eval {
 				var type = readType(p.offset(align.ptr));
 				var length = readI32(p.offset(align.ptr * 2));
 				var size = align.typeSize(type);
-				v = VArray(type, length, function(i) return readVal(p.offset(sizeofVArray + i * size), type), p);
+				var elements = arrayElements(p);
+				v = VArray(type, length, function(i) return readVal(elements.offset(i * size), type), p);
 			default:
 		}
 		return new Value(v, t);
 	}
+
+	/** Where the elements of the NativeArray at `array` are: past the type word of the block its `data` points to (`hl_aptr`). **/
+	function arrayElements(array:Pointer):Pointer
+		return readPointer(array.offset(arrayDataOffset)).offset(align.ptr);
 
 	function makeArrayBytes(p:Pointer, t:HLType):ValueRepr {
 		var length = readI32(p.offset(align.ptr));

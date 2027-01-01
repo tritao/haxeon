@@ -17,13 +17,19 @@ import runtime.NumberText;
 import std.regex.Regex;
 
 enum VarValue {
-	VScope(k:Int);
+	VScope(frame:FrameRef);
 	VValue(v:Value, evalName:Null<String>);
 	VUnkownFile(file:String);
 	VCompiledSource(content:std.bytes.Bytes);
 	VObjFields(v:Value, o:editor.debug.bytecode.Data.ObjPrototype, evalName:Null<String>);
 	VStatics(cl:String);
 	VStack(stack:Array<Debugger.StackInfo>);
+}
+
+/** What a DAP frame id names: frame `index` of `thread`'s stack. */
+typedef FrameRef = {
+	final thread:Int;
+	final index:Int;
 }
 
 typedef DataBreakpointHandle = {
@@ -93,6 +99,14 @@ class DebugAdapter {
 	var timer:Null<LoopTimer>;
 	var shouldRun = false;
 
+	/** The launch or attach that is yet to be answered, and the directory of the launch's plan. **/
+	var starting:Null<DapRequest>;
+	var scratch:Null<std.fs.TempDir>;
+
+	/** The frames of the current stop, by id, and the id of each by thread and index. **/
+	var frameRefs:Map<Int, FrameRef> = [];
+	var frameIds:Map<String, Int> = [];
+
 	var varsValues:Map<Int, VarValue> = [];
 	var dataBreakpointGeneration = 1;
 	var nextDataBreakpointId = 0;
@@ -128,11 +142,17 @@ class DebugAdapter {
 	function dispatch(request:DapRequest) {
 		var args = request.arguments;
 		switch (request.command) {
+			case "launch", "attach" if (starting != null || attached != null || proc != null):
+				client.fail(request, "A program is already being debugged");
 			case "initialize": initializeRequest(request);
 			case "launch": launchRequest(request, cast args);
 			case "attach": attachRequest(request, cast args);
 			case "disconnect": disconnectRequest(request);
 			case command if (attached == null): withoutDebugger(request, command);
+			case "stackTrace", "scopes", "variables", "setVariable", "evaluate", "exceptionInfo", "dataBreakpointInfo",
+				"stepIn",
+				"stepInTargets", "next", "stepOut" if (running()):
+				client.fail(request, "The program is running");
 			case "breakpointLocations": breakpointLocationsRequest(request, cast args);
 			case "setBreakpoints": setBreakPointsRequest(request, cast args);
 			case "setFunctionBreakpoints": setFunctionBreakPointsRequest(request, cast args);
@@ -165,6 +185,10 @@ class DebugAdapter {
 			case command: client.fail(request, 'The debug adapter does not know the request "$command"');
 		}
 	}
+
+	/** Whether the program runs, or is about to: what it holds cannot be looked at, and it cannot be stepped. **/
+	function running():Bool
+		return shouldRun || dbg.stoppedThread == null;
 
 	/** A request while nothing is debugged: the program ended, or was launched without debugging. **/
 	function withoutDebugger(request:DapRequest, command:String) {
@@ -267,6 +291,8 @@ class DebugAdapter {
 			case Err(error): throw new Exception("Could not create a temporary directory: " + error.describe());
 		};
 		var planFile = scratch.path.join("launch.json").toString();
+		this.scratch = scratch;
+		starting = request;
 		var command = ["run", "--color=never", "--launch-plan", planFile];
 		if (debugging) command = command.concat(["--debug-port", "" + port]);
 		command.push("--");
@@ -276,10 +302,8 @@ class DebugAdapter {
 				building = null;
 				var plan:Null<LaunchPlan> = null;
 				if (status.succeeded()) plan = cast DynamicJson.parse(HostFiles.readText(planFile));
-				scratch.dispose();
-				if (disconnected)
-					client.fail(request, "cancelled");
-				else if (plan == null)
+				disposeScratch();
+				if (plan == null)
 					launchFailed(request, "Project build failed (" + status.describe() + "). See the Debug Console.");
 				else
 					launch(request, plan, debugging, port);
@@ -287,7 +311,14 @@ class DebugAdapter {
 		});
 	}
 
+	function disposeScratch() {
+		var directory = scratch;
+		scratch = null;
+		if (directory != null) directory.dispose();
+	}
+
 	function launchFailed(request:DapRequest, message:String) {
+		starting = null;
 		client.fail(request, message);
 		client.event("terminated");
 	}
@@ -404,11 +435,13 @@ class DebugAdapter {
 		}
 		setProgram(cwd, inProject(args.program ?? "build/host/main.hl"),
 			[for (root in args.sourceRoots ?? ["src"]) inProject(root)]);
+		starting = request;
 		startDebug(port, function(error) {
 			if (error == null) {
 				started(request);
 				return;
 			}
+			starting = null;
 			failRequest(request, error);
 			client.event("terminated");
 		});
@@ -423,6 +456,7 @@ class DebugAdapter {
 
 	/** The debugger is connected and the program held: the client sends its breakpoints next. **/
 	function started(request:DapRequest) {
+		starting = null;
 		client.event("initialized");
 		moduleEventsReady = true;
 		publishModuleEvents();
@@ -524,6 +558,7 @@ class DebugAdapter {
 		}
 		proc = target;
 		if (!debugging) {
+			starting = null;
 			client.respond(request);
 			return;
 		}
@@ -531,6 +566,7 @@ class DebugAdapter {
 			if (error == null)
 				started(request);
 			else {
+				starting = null;
 				target.terminate();
 				failRequest(request, error);
 			}
@@ -586,6 +622,8 @@ class DebugAdapter {
 				return;
 			}
 			attached = debugger;
+			shouldRun = false;
+			timer = loop.every(0.016, tick);
 			syncThreads();
 			done(null);
 		}, function() {
@@ -601,14 +639,20 @@ class DebugAdapter {
 
 	function configurationDoneRequest(request:DapRequest) {
 		shouldRun = true;
-		if (timer == null)
-			timer = loop.every(0.016, function() {
-				if (attached != null && (shouldRun || dbg.stoppedThread == null)) {
-					shouldRun = false;
-					run();
-				}
-			});
 		client.respond(request);
+	}
+
+	/** Goes on with the program when it is to run, and hears of one that was killed while it was stopped. **/
+	function tick() {
+		if (attached == null)
+			return;
+		// only a resume tells of the end of a program that is stopped
+		if (!shouldRun && dbg.stoppedThread != null && !dbg.targetAlive())
+			shouldRun = true;
+		if (shouldRun || dbg.stoppedThread == null) {
+			shouldRun = false;
+			run();
+		}
 	}
 
 	function stopDebug() {
@@ -649,7 +693,7 @@ class DebugAdapter {
 			switch (msg) {
 				case Timeout:
 					break;
-				case Error, Breakpoint, Exit, Watchbreak, StackOverflow:
+				case Error, Breakpoint, Exit, Watchbreak, StackOverflow, Interrupted:
 					ret = true;
 					break;
 				case Handled, SingleStep:
@@ -684,6 +728,13 @@ class DebugAdapter {
 		for (t in prev.keys()) {
 			client.event("thread", {reason: "exited", threadId: t});
 		}
+	}
+
+	/** What a step or a pause ended with. Nothing to report leaves the program to go on. **/
+	function handleResult(msg:Api.WaitResult) {
+		handleWait(msg);
+		if (msg == Handled)
+			shouldRun = true;
 	}
 
 	function handleWait(msg:Api.WaitResult) {
@@ -868,6 +919,40 @@ class DebugAdapter {
 
 	function beforeStop() {
 		varsValues = new Map();
+		frameRefs = new Map();
+		frameIds = new Map();
+	}
+
+	/** The id of frame `index` of the current thread, the same for the same frame until the next stop. **/
+	function frameId(index:Int):Int {
+		var key = dbg.currentThread + ":" + index;
+		var known = frameIds.get(key);
+		if (known != null)
+			return known;
+		var id = ++UID;
+		frameIds.set(key, id);
+		frameRefs.set(id, {thread: dbg.currentThread, index: index});
+		return id;
+	}
+
+	/** Selects the thread and the frame `id` names, or the current thread's innermost frame for no id. **/
+	function selectFrame(id:Null<Int>):FrameRef {
+		var frame:FrameRef;
+		if (id == null)
+			frame = {thread: dbg.currentThread, index: 0};
+		else
+			frame = frameRefs.get(id) ?? throw new Exception("Unknown frame id " + id);
+		selectThread(frame.thread);
+		dbg.currentStackFrame = frame.index;
+		return frame;
+	}
+
+	function selectThread(tid:Int) {
+		if (tid == dbg.currentThread)
+			return;
+		if (!threads.exists(tid))
+			throw new Exception("Unknown thread " + tid);
+		dbg.setCurrentThread(tid);
 	}
 
 	/** `file` past as many code points as `prefix` has: `prefix` matched its start in another letter case. */
@@ -990,20 +1075,17 @@ class DebugAdapter {
 		client.respond(request, body);
 	}
 
-	function setThread(tid:Int) {
-		if (tid != dbg.currentThread) dbg.setCurrentThread(tid);
-	}
-
 	function stackTraceRequest(request:DapRequest, args:ThreadArguments) {
-		setThread(args.threadId);
+		selectThread(args.threadId);
 		var bt = dbg.getBackTrace();
-		var start = args.startFrame == null ? 0 : args.startFrame;
-		var levels = args.levels == null ? bt.length : args.levels;
-		var count = levels + start > bt.length ? bt.length - start : levels;
+		var start = args.startFrame == null || args.startFrame < 0 ? 0 : args.startFrame;
+		// no levels, or 0 of them, asks for the rest of the stack
+		var levels = args.levels == null || args.levels <= 0 ? bt.length : args.levels;
+		var count = start >= bt.length ? 0 : levels > bt.length - start ? bt.length - start : levels;
 		var frames:Array<StackFrame> = [for (i in 0...count) {
 			var f = bt[start + i];
 			if (f.file == Debugger.NATIVE_FRAME) {
-				{id: start + i, name: f.file, line: 0, column: 0}
+				{id: frameId(start + i), name: f.file, line: 0, column: 0}
 			} else {
 				var file = getFilePath(f.file);
 				var stale = file != null && !sourceSnapshotMatches(file, f.sourceHash);
@@ -1011,7 +1093,7 @@ class DebugAdapter {
 				var sourceReference = compiled != null && (file == null || stale)
 					? allocValue(VCompiledSource(compiled)) : 0;
 				{
-					id: start + i,
+					id: frameId(start + i),
 					name: stackStr(f),
 					source: {
 						name: Paths.withoutDirectory(f.file),
@@ -1029,9 +1111,9 @@ class DebugAdapter {
 				};
 			}
 		}];
-		if (frames.length == 0) {
+		if (bt.length == 0 && start == 0) {
 			frames.push({
-				id: start + 0,
+				id: frameId(0),
 				name: "Empty Stack",
 				line: 0,
 				column: 0
@@ -1057,13 +1139,13 @@ class DebugAdapter {
 	}
 
 	function scopesRequest(request:DapRequest, args:FrameArguments) {
-		dbg.currentStackFrame = args.frameId;
+		var frame = selectFrame(args.frameId);
 		var args = dbg.getCurrentVars(true);
 		var locals = dbg.getCurrentVars(false);
 		var hasThis = args.indexOf("this") >= 0 || locals.indexOf("this") >= 0;
 		var scopes:Array<Scope> = [{
 			name: "Locals",
-			variablesReference: allocValue(VScope(dbg.currentStackFrame)),
+			variablesReference: allocValue(VScope(frame)),
 			expensive: false,
 			namedVariables: args.length + locals.length
 		}];
@@ -1239,8 +1321,9 @@ class DebugAdapter {
 		var vars:Array<Variable> = [];
 		body = {variables: vars};
 		switch (vref) {
-			case VScope(k):
-				dbg.currentStackFrame = k;
+			case VScope(frame):
+				selectThread(frame.thread);
+				dbg.currentStackFrame = frame.index;
 				var vnames = dbg.getCurrentVars(true).concat(dbg.getCurrentVars(false));
 				for (v in vnames) {
 					try {
@@ -1422,6 +1505,22 @@ class DebugAdapter {
 
 	function pauseRequest(request:DapRequest) {
 		client.respond(request);
+		if (shouldRun && dbg.stoppedThread != null) {
+			// asked to stop before the resume that was due: it stays where it is
+			shouldRun = false;
+			syncThreads();
+			beforeStop();
+			var tid = dbg.currentThread;
+			// before its first run the program is stopped in a thread that is none of its own
+			if (!threads.exists(tid))
+				for (known in threads.keys()) {
+					tid = known;
+					dbg.setCurrentThread(known);
+					break;
+				}
+			sendStopped("paused", tid);
+			return;
+		}
 		if (dbg.stoppedThread != null) {
 			// already paused, stop all threads
 			for (tid in threads.keys())
@@ -1430,7 +1529,7 @@ class DebugAdapter {
 			return;
 		}
 		isPause = true;
-		safe(() -> handleWait(dbg.pause()));
+		safe(() -> handleResult(dbg.pause()));
 	}
 
 	/** Ends a launched program, or lets one it attached to go on, and then the adapter. **/
@@ -1442,6 +1541,12 @@ class DebugAdapter {
 	function shutdown() {
 		disconnected = true;
 		if (building != null) building.terminate();
+		disposeScratch();
+		var request = starting;
+		starting = null;
+		if (request != null) client.fail(request, "cancelled");
+		// a program attached to goes on without this debugger
+		if (attached != null && proc == null) safe(() -> dbg.release());
 		stopDebug();
 		if (proc != null) proc.abandon();
 		loop.stop();
@@ -1456,9 +1561,9 @@ class DebugAdapter {
 	}
 
 	function stepRequest(request:DapRequest, args:ThreadArguments, step:Void->WaitResult) {
+		selectThread(args.threadId);
 		client.respond(request);
-		setThread(args.threadId);
-		safe(() -> handleWait(step()));
+		safe(() -> handleResult(step()));
 	}
 
 	function stepInRequest(request:DapRequest, args:ThreadArguments) {
@@ -1564,8 +1669,8 @@ class DebugAdapter {
 
 	function evaluateRequest(request:DapRequest, args:EvaluateArguments) {
 		var body:Dynamic = null;
-		dbg.currentStackFrame = args.frameId ?? 0;
 		try {
+			selectFrame(args.frameId);
 			// ?ident => hover on optional param (most likely)
 			if (Regex.compile("^\\?[A-Za-z0-9_]+$").unwrap().isMatch(args.expression))
 				args.expression = args.expression.removePrefix("?");
@@ -1607,7 +1712,10 @@ class DebugAdapter {
 					variablesReference: 0
 				};
 			} else {
-				var value = dbg.getValue(args.expression);
+				var value = dbg.getValue(args.expression)
+					?? throw new Exception("There is nothing to evaluate here");
+				if (value.v.match(VUndef))
+					throw new Exception("No value: a null access, or an index out of bounds");
 				var ext = Value.extractHint(args.expression);
 				var v = makeVar(ext.expr, value, ext.expr);
 				body = {
@@ -1619,20 +1727,23 @@ class DebugAdapter {
 				};
 			}
 		} catch (e:Exception) {
-			body = {
-				result: e.message,
-				variablesReference: 0
-			};
+			// no `failRequest`: a watch or a hover that cannot be evaluated is no error of the adapter's to print
+			client.fail(request, e.message);
+			return;
 		}
-		client.respond(request, body);
+		if (body == null)
+			client.fail(request, "Not an expression: " + args.expression);
+		else
+			client.respond(request, body);
 	}
 
 	function setVariableRequest(request:DapRequest, args:SetVariableArguments) {
 		try {
 			var value = switch (varsValues.get(args.variablesReference)) {
-				case VScope(k):
+				case VScope(frame):
 					// a local can be kept in a register as well as in memory
-					dbg.currentStackFrame = k;
+					selectThread(frame.thread);
+					dbg.currentStackFrame = frame.index;
 					dbg.setValue(args.name, args.value);
 				default:
 					var ptr = getVarAddress(args.variablesReference, args.name);
@@ -1707,8 +1818,9 @@ class DebugAdapter {
 		if (ref == null)
 			return null;
 		var addr = switch (ref) {
-			case VScope(k):
-				dbg.currentStackFrame = k;
+			case VScope(frame):
+				selectThread(frame.thread);
+				dbg.currentStackFrame = frame.index;
 				return dbg.getRef(name);
 			case VValue(v, _) | VObjFields(v, _, _):
 				if (v.v.match(VArray(_, _, _, _)))
@@ -1738,7 +1850,7 @@ class DebugAdapter {
 				var desc = switch (varsValues.get(args.variablesReference ?? 0)) {
 					case VScope(frame):
 						ownerThread = dbg.currentThread;
-						ownerFrame = dbg.getStackFrame(frame).ebp;
+						ownerFrame = dbg.getStackFrame(frame.index).ebp;
 						"local " + args.name;
 					case VValue(v, _) if (v.v.match(VArray(_, _, _, _))): "[" + args.name + "]";
 					default: "field " + args.name;
@@ -1759,9 +1871,10 @@ class DebugAdapter {
 	}
 
 	function stepInTargetsRequest(request:DapRequest, args:FrameArguments) {
+		var frame = selectFrame(args.frameId);
 		stepInTargetIds = [];
 		var targets:Array<StepInTarget> = [];
-		for (target in dbg.getStepInTargets(args.frameId)) {
+		for (target in dbg.getStepInTargets(frame.index)) {
 			var id = nextStepInTargetId++;
 			stepInTargetIds.set(id, target.pos);
 			targets.push({id: id, label: target.label});

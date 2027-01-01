@@ -255,6 +255,8 @@ class Debugger {
 					breakpoints: breakPoints.length
 				});
 				mappingRequestPending = false;
+				for (reader in evalByModule)
+					reader.forgetMappings();
 				if (revisionNotificationPending) applyRevisionMappings() else rebindBreakpoints();
 				if (onDebugMappingsChanged != null) onDebugMappingsChanged();
 			case "ACK3":
@@ -299,9 +301,24 @@ class Debugger {
 		return out;
 	}
 
+	/**
+	 * Runs the call an evaluation has written at the stopped thread's instruction, up to the trap that ends it. No breakpoint
+	 * stops it on the way, and an exception stops it where it is thrown, before it unwinds into the program's handlers.
+	 */
 	function evalResumeDebug():Void {
+		var armed = [for (bp in breakPoints) if (bp.codePos != nextStep && bp.oldByte >= 0) bp];
+		var index = armed.length;
+		while (--index >= 0)
+			setAsm(armed[index].codePos, armed[index].oldByte);
+		var throws = breakOnThrow;
+		breakOnThrow = true;
 		resume();
 		wait(false, true);
+		if (processExit)
+			return;
+		breakOnThrow = throws;
+		for (bp in armed)
+			setAsm(bp.codePos, INT3);
 	}
 
 	public function functionFromAddr(ptr:Pointer):Null<Int>
@@ -620,8 +637,20 @@ class Debugger {
 					if (customTimeout != null)
 						return cmd.r;
 
+				case Interrupted:
+					// no trap ran: reported as the breakpoint a pause is to its caller
+					cmd.r = Breakpoint;
+					break;
 				case Breakpoint:
 					var codePos = getCodePos(tid).offset(-1);
+					// a breakpoint hit ahead of the pause asked for: the thread goes back before it, to hit it again, and the
+					// pause's own stop is still to come
+					if (onPause && breakPoints.any(function(b) return b.codePos == codePos)) {
+						setReg(tid, Eip, codePos);
+						stoppedThread = tid;
+						resume();
+						continue;
+					}
 					DebugTrace.write("debugger", "trap_received", {
 						thread: tid,
 						address: codePos.toString(),
@@ -851,10 +880,10 @@ class Debugger {
 		var depth = currentStack.length;
 		var onException = hasException();
 
+		// no frame to step from: the caller lets the program go on, which may not stop for a long while
 		if (s == null || s.fidx == Eval.TRAMPOLINE_FIDX || onException) {
 			if (DEBUG) trace("Step not supported, continue.");
-			resume();
-			return wait();
+			return Handled;
 		}
 
 		var orig = module.resolveSymbol(s.fidx, s.fpos);
@@ -1349,6 +1378,7 @@ class Debugger {
 		var ownerJit = cur.jit == null ? jit : cur.jit;
 		var ownerEval = evalByModule.get(ownerModule);
 		if (ownerEval == null) ownerEval = makeEval(ownerModule, ownerJit);
+		ownerEval.useMappings(ownerJit);
 		eval = ownerEval;
 		eval.currentThread = currentThread;
 		eval.globalContext = global;
@@ -1458,6 +1488,38 @@ class Debugger {
 			throw new Exception("Could not resume " + stoppedThread);
 		this.stoppedThread = null;
 		watchBreak = null;
+	}
+
+	/** Whether the program has not ended. **/
+	public function targetAlive():Bool
+		return api.alive();
+
+	/**
+	 * Takes the debugger's traps out of a program that is to go on without it: a breakpoint left in its code, a trap flag, a
+	 * watched address or a stop on exceptions would end it.
+	 */
+	public function release():Void {
+		if (processExit || !api.alive())
+			return;
+		if (stoppedThread == null)
+			pause();
+		var index = breakPoints.length;
+		while (--index >= 0) {
+			var bp = breakPoints[index];
+			if (bp.oldByte >= 0)
+				removeBP(bp);
+			else
+				breakPoints.remove(bp);
+		}
+		if (steppingThread != null)
+			singleStep(steppingThread, false);
+		nextStep = Pointer.NULL;
+		if (watches.length > 0) {
+			watches.truncate(0);
+			syncDebugRegs();
+		}
+		if (breakOnThrow)
+			breakOnThrow = false;
 	}
 
 	/** Lets the program go on without a debugger: detaches from it and closes the connection. **/
@@ -1752,7 +1814,7 @@ class Debugger {
 			if (ffuns == null) continue;
 			for (b in breakPoints.copy())
 				for (f in ffuns.functions)
-					if (b.jit == owner && b.fid == f.ifun) {
+					if (b.jit == owner && b.fid == f.ifun && b.functionBreakpoint != true) {
 						removeBP(b);
 						break;
 					}

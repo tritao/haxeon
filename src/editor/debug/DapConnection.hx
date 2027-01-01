@@ -25,6 +25,7 @@ class DapConnection {
 	final input = new BufferedReader(Stdio.stdin());
 	final output = Stdio.stdout();
 	var sequence = 0;
+	var gone = false;
 
 	public function new()
 		Stdio.setBinary();
@@ -36,17 +37,25 @@ class DapConnection {
 				var message:Null<String> = try receive() catch (_:EndOfBytes) null;
 				if (message == null)
 					break;
-				var request:Dynamic = DynamicJson.parse(message);
-				if (request.type == "request") {
-					var received:DapRequest = {seq: request.seq,
-						command: (request.command: Null<String>) ?? "",
-						arguments: request.arguments ?? {}
-					};
-					loop.post(() -> handle(received));
+				// A message that is no request is skipped: its length framed it, so the next one is whole.
+				var received = try parseRequest(message) catch (_:Exception) null;
+				if (received != null) {
+					final request = received;
+					loop.post(() -> handle(request));
 				}
 			}
 			loop.post(ended);
 		});
+	}
+
+	static function parseRequest(message:String):Null<DapRequest> {
+		var request:Dynamic = DynamicJson.parse(message);
+		if (request == null || !DynamicAccess.isObject(request) || request.type != "request")
+			return null;
+		return {seq: request.seq,
+			command: (request.command: Null<String>) ?? "",
+			arguments: request.arguments ?? {}
+		};
 	}
 
 	public function respond(request:DapRequest, ?body:Dynamic):Void
@@ -75,9 +84,15 @@ class DapConnection {
 		var record:Dynamic = withoutNulls(message);
 		record.seq = ++sequence;
 		var bytes = Bytes.ofString(DynamicJson.stringify(record));
-		check(output.writeText('Content-Length: ${bytes.length}\r\n\r\n'));
-		check(output.write(bytes));
-		check(output.flush());
+		// A client that is gone takes nothing more: its end of the input, which ends the session, follows.
+		if (gone)
+			return;
+		try {
+			check(output.writeText('Content-Length: ${bytes.length}\r\n\r\n'));
+			check(output.write(bytes));
+			check(output.flush());
+		} catch (_:Exception)
+			gone = true;
 	}
 
 	/** The next message's text; throws `EndOfBytes` at the end of the input. */
