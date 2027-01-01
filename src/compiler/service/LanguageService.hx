@@ -1683,13 +1683,19 @@ class LanguageService {
 		var ast = effectiveAst(state);
 		if (ast != null)
 			return ast;
+		var borrowed = false;
 		try {
 			var conditional = ConditionalCompilation.process(state.source, editorDefines),
-				tokens = new Lexer(state.source, conditional.text).tokenizeTable();
-			return try new Parser(tokens).parseProgram() catch (_:CompileError) new Parser(tokens)
+				tokens = new Lexer(state.source, conditional.text).tokenizeTable(true);
+			borrowed = true;
+			var parsed = try new Parser(tokens).parseDeclarationsOnly() catch (_:CompileError) new Parser(tokens)
 				.parseProgramRecovering()
 				.program;
+			Lexer.releaseBorrowed();
+			return parsed;
 		} catch (_:CompileError) {
+			if (borrowed)
+				Lexer.releaseBorrowed();
 			return null;
 		}
 	}

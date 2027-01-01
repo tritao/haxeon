@@ -94,7 +94,7 @@ class SyntaxFeatures {
 	/** The declarations of `tokens`, repaired where they do not parse; null when not even that parses. */
 	static function parse(tokens:TokenTable):Null<AstProgram> {
 		try {
-			return try new Parser(tokens).parseProgram() catch (_:CompileError) new Parser(tokens)
+			return try new Parser(tokens).parseDeclarationsOnly() catch (_:CompileError) new Parser(tokens)
 				.parseProgramRecovering()
 				.program;
 		} catch (_:CompileError) {

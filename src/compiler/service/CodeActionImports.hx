@@ -362,10 +362,16 @@ class CodeActionImports {
 		function scanModule(modState:ModuleState):Void {
 			var modAst = LanguageService.effectiveAst(modState);
 			if (modAst == null && mentions(modState.source.text)) {
+				var borrowed = false;
 				try {
-					var tokens = new compiler.syntax.Lexer(modState.source).tokenizeTable();
-					modAst = new compiler.syntax.Parser(tokens).parseProgram();
-				} catch (_:CompileError) {}
+					var tokens = new compiler.syntax.Lexer(modState.source).tokenizeTable(true);
+					borrowed = true;
+					modAst = new compiler.syntax.Parser(tokens).parseDeclarationsOnly();
+					compiler.syntax.Lexer.releaseBorrowed();
+				} catch (_:CompileError) {
+					if (borrowed)
+						compiler.syntax.Lexer.releaseBorrowed();
+				}
 			}
 			if (modAst != null)
 				scanProgram(modState.name, modState.source.path, modAst);
