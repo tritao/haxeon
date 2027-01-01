@@ -239,6 +239,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	override public function parallelSummarize():Bool
 		return true;
 
+	override public function parallelMemoizedSummarize():Bool
+		return true;
+
 	override public function appendsOnly():Bool
 		return true;
 

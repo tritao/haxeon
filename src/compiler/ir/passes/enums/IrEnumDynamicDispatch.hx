@@ -195,11 +195,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	static function encoded(type:IrType):String
 		return std.encoding.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(type));
 
-	/** The content name of a helper of `prefix` for `type`, whose key is `keyId`. */
+	/** The content name of a helper of `prefix` for `type`, whose key is `keyId`. Without `cache` it writes nothing. */
 	function helperName(prefix:String, type:IrType, ?keyId:SymbolId, cache = true):String {
 		var typeKey = keyId == null ? SymbolTable.intern(key(type)) : keyId, known = encodings.get(typeKey);
 		if (known == null) {
-			var session = stageMemos,
+			var session = cache ? stageMemos : null,
 				made = session == null ? encoded(type) : session.typeEncoding(type, encoded);
 			if (cache)
 				encodings.set(typeKey, made);
@@ -804,12 +804,16 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	}
 
 	/** The unbox helper of `type`: the registered one, else its content name. */
-	function unboxNameOf(type:IrType):String {
+	function unboxNameOf(type:IrType, cache:Bool):String {
 		var keyId = SymbolTable.intern(key(type)), name = unboxNames.get(keyId);
-		return name != null ? name : helperName(UNBOX_PREFIX, type, keyId, stageMemos != null);
+		return name != null ? name : helperName(UNBOX_PREFIX, type, keyId, cache);
 	}
 
 	override public function parallel():Bool
+		return true;
+
+	/** A worker's rewrite writes nothing of the stage: its requests are replayed, and their names kept, on the build's thread. */
+	override public function parallelMemoized():Bool
 		return true;
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
@@ -835,7 +839,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					case EQUAL_CALL:
 						body.setOperation(row, IrOpcode.Call, IrSymbol.of(EQUAL).id);
 					case UNBOX_CAST:
-						var type = body.valueType(body.output(row)), name = helper(unboxNameOf(type), reader);
+						var type = body.valueType(body.output(row)),
+							name = helper(unboxNameOf(type, stageMemos != null && !reader.isRecording()),
+								reader);
 						reader.request(UNBOX, type);
 						body.setOperation(row, IrOpcode.Call, name);
 					case TEST_ROW | EXACT_TEST_ROW:
