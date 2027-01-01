@@ -116,6 +116,54 @@ class QueryStoreSessionMain {
 		expect(CompilerArguments.parse(["--target=hl", "--entry=Main", "--root=" + root, "--build-cache=off",
 			main]).queryStore.match(Off),
 			"--build-cache=off keeps no store");
+
+		restartKeepsSetUpHelperOpenings(root);
+	}
+
+	/**
+	 * A field of an enum type has the program's set-up ask for what reads its values' arguments, which boxes a function argument
+	 * there as `Dynamic` and so opens the shapes it takes. A restarted body edit keeps the declaration and asks for nothing again: the shape
+	 * has to stay open, or every function that reads it is typed again.
+	 */
+	static function restartKeepsSetUpHelperOpenings(root:String):Void {
+		var directory = root + "/openings", stores = directory + "/stores";
+		HostFiles.createDirectory(directory);
+		var main = directory + "/Main.hx", model = directory + "/Model.hx";
+		HostFiles.writeText(model, "enum Entry { Named(read:({name:String}) -> String); }\n"
+			+ "class Holder {\n"
+			+ "  public var entry:Null<Entry>;\n"
+			+ "  public function new() {}\n"
+			+ "}\n"
+			+ "class Model {\n"
+			+ "  public static function describe():String {\n"
+			+ "    final info = {name: \"a\"};\n"
+			+ "    new Holder().entry = Named(value -> value.name);\n"
+			+ "    return info.name;\n"
+			+ "  }\n"
+			+ "}\n");
+		function build(value:Int):compiler.Compiler.CompileResult {
+			HostFiles.writeText(main, "import Model;\n"
+				+ "function main():Void {\n"
+				+ "  println(Model.describe());\n"
+				+ "  println(" + value + ");\n"
+				+ "}\n");
+			var session = new CompilerSession(),
+				request = CompilerArguments.parse([
+					"--target=hl",
+					"--entry=Main",
+					"--root=" + directory,
+					"--output=" + directory + "/main.hl",
+					"--build-cache=" + stores,
+					main,
+					model
+				]),
+				result = CompilerDriver.compile(request, _ -> {}, session);
+			session.saveQueryStore(request);
+			return result;
+		}
+		build(1);
+		var retyped = build(2).metrics.retypedFunctions;
+		expect(retyped == 1, 'a restarted body edit typed $retyped functions, where it types the edited one');
 	}
 
 	/** The size of the store's segment at `index`, oldest first. */

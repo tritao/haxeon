@@ -419,12 +419,13 @@ class ModuleFunctionEdges {
 	 * The shared helpers still used (`HelperEdge.uses`), directly or through other helpers, by a function of `names`' modules that
 	 * stays and is not typed again (`typedAgain`), or by a helper typed again. A shared helper is no function's (its origin is its
 	 * subject, `HelperRequests.subjectOrigin`), so it stays exactly while something that stays uses it, whichever code asked for it
-	 * first. The modules holding such helpers join `names`, which is sorted.
+	 * first. The modules holding such helpers join `names`, which is sorted. `setUp` are helpers the program's set-up asks for,
+	 * which no function's use names.
 	 */
 	public static function stillCalled(modules:Map<String, ModuleState>, names:Array<String>,
 			typedAgain:(ModuleState, String) -> Bool, owners:Map<String, String>,
 			invalidated:Map<String, Bool>, facts:compiler.semantic.DeclarationFacts,
-			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Map<String, Bool> {
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>, ?setUp:Map<String, Bool>):Map<String, Bool> {
 		var reachable = [for (name in names) name => true];
 		var holders:Map<String, ModuleState> = [],
 			kept:Map<String, Bool> = [],
@@ -457,6 +458,12 @@ class ModuleFunctionEdges {
 				pending.push(callee);
 			}
 		}
+		if (setUp != null)
+			for (callee in setUp.keys()) {
+				var holder = holders.get(callee);
+				if (holder != null && !invalidated.exists(callee))
+					call(callee, holder);
+			}
 		for (name in names.copy()) {
 			var state = modules.get(name);
 			if (state != null)
