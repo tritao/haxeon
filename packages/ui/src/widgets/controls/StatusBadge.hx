@@ -44,8 +44,7 @@ enum StatusTone {
  */
 struct StatusBadge implements View implements Equatable {
 	static final LabelTextStyle = TextStyleOverride.paragraph(TextWrap.None);
-	static final DotLabelTextStyle = TextStyleOverride.combine(TextStyleOverride.text(Length.px(11.0)),
-		TextStyleOverride.paragraph(TextWrap.None));
+	static final DotLabelTextStyle = TextStyleOverride.text(Length.px(11.0));
 	static final NoClasses:Array<StyleClass> = [];
 
 	/** Short status text displayed inside the badge. */
