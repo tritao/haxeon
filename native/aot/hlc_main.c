@@ -47,16 +47,6 @@ extern const unsigned long long hlc_chars[];
 extern const int hlc_member_count;
 extern const int hlc_member_names[];
 extern const int hlc_member_hashes[];
-/* The constant objects: for each struct type a group (its type, its size, its number of fields, then each field's offset and
- * how its number fills it) and, per constant, its group and numbers; and the global each one is. */
-extern const int hlc_constant_count;
-extern const int hlc_constant_groups[];
-extern const int hlc_constant_group_starts[];
-extern const int hlc_constant_rows[];
-extern const int hlc_constant_globals[];
-extern char *hlc_constant_next[];
-extern void *hlc_constant_objects[];
-void hlc_constant_bases( void );
 /* The lifetime groups of types (docs/adr/0037). */
 extern const int hlc_lifetime_count;
 extern const char *const hlc_lifetime_names[];
@@ -78,6 +68,8 @@ void hlc_fill_functions( void );
 void hlc_fill_signatures( void );
 void hlc_fill_types( void );
 void hlc_fill_globals( unsigned char *data, const int *at );
+/* Fills the constant objects and stores each in its global. */
+void hlc_fill_constants( unsigned char *data, const int *at );
 void hlc_fill_natives( void **functions );
 extern hlc_signature hlc_signatures[];
 extern const int hlc_signature_count;
@@ -340,32 +332,6 @@ static void hlc_fill_code( void ) {
 	}
 }
 
-/* The constant objects. A field's number fills it by its form, `CStaticCode`'s `FORM_*`; a pointer of number -1 stays NULL. */
-static void hlc_fill_constants( void ) {
-	const int *row = hlc_constant_rows;
-	hlc_constant_bases();
-	for(int i=0;i<hlc_constant_count;i++) {
-		int group = *row++;
-		const int *d = hlc_constant_groups + hlc_constant_group_starts[group];
-		char *object = hlc_constant_next[group];
-		hlc_constant_next[group] = object + d[1];
-		hlc_constant_objects[i] = object;
-		*(hl_type**)object = hlc_type_table + d[0];
-		for(int f=0;f<d[2];f++) {
-			char *field = object + d[3 + f * 2];
-			int value = *row++;
-			switch( d[4 + f * 2] ) {
-			case 0: *(int*)field = value; break;
-			case 1: *(bool*)field = value != 0; break;
-			case 2: if( value >= 0 ) *(const char**)field = (const char*)hlc_chars + value; break;
-			case 3: if( value >= 0 ) *(const uchar**)field = (const uchar*)hlc_names + value; break;
-			case 4: if( value >= 0 ) *(hl_type**)field = hlc_type_table + value; break;
-			default: if( value >= 0 ) *(void**)field = hlc_constant_objects[value]; break;
-			}
-		}
-	}
-}
-
 static void hlc_fill_tables( void ) {
 	for(int i=0;i<hlc_code.nfunctions;i++) {
 		hl_function *f = hlc_code.functions + i;
@@ -421,7 +387,6 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_code *code = &hlc_code;
 	hlc_fill_code();
 	hlc_fill_tables();
-	hlc_fill_constants();
 	hlc_fill_functions();
 	hlc_fill_signatures();
 	hlc_fill_types();
@@ -430,11 +395,8 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_setup.static_call = hlc_static_call;
 	hl_setup.get_wrapper = hlc_get_wrapper;
 	hl_module *m = hl_module_alloc(code);
-	if( m != NULL ) {
-		// The constants are in their globals before initialization, which then leaves them alone and roots the others.
-		for(int i=0;i<hlc_constant_count;i++)
-			*(void**)(m->globals_data + m->globals_indexes[hlc_constant_globals[i]]) = hlc_constant_objects[i];
-	}
+	// The constants are in their globals before initialization, which then leaves them alone and roots the others.
+	if( m != NULL ) hlc_fill_constants(m->globals_data, m->globals_indexes);
 	if( m == NULL || !hl_module_init_aot(m, hlc_functions, hlc_native_registrations) ) {
 		fprintf(stderr, "hlc: module initialization failed\n");
 		return 70;

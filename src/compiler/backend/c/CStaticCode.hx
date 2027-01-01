@@ -40,19 +40,6 @@ private class CTable {
 	}
 }
 
-/** The constant objects of one type: its place in `hlc_constant_groups` and its objects in order. */
-private class CConstantGroup {
-	public final index:Int;
-	public final type:Int;
-	public final forms:Array<Int> = [];
-	public var count = 0;
-
-	public function new(index:Int, type:Int) {
-		this.index = index;
-		this.type = type;
-	}
-}
-
 /**
  * The module's `hl_code` (`hlc_code`), in `image.c`: the types, globals, natives, functions and String constants the runtime's
  * module initialization reads (`hl_module_init_aot`). The file holds them as tables of numbers, which the entry point turns
@@ -64,15 +51,6 @@ private class CConstantGroup {
  * The rows of each kind are one table, so a large module adds no code and a fixed number of symbols.
  */
 class CStaticCode {
-	/** How a field of a constant object is filled from its number (`hlc_main.c`'s `hlc_fill_constants`). */
-	static inline final FORM_INT = 0;
-
-	static inline final FORM_BOOL = 1;
-	static inline final FORM_CHARS = 2;
-	static inline final FORM_NAME = 3;
-	static inline final FORM_TYPE = 4;
-	static inline final FORM_CONSTANT = 5;
-
 	final module:CModule;
 	final code:HlCode;
 	final types:CTypes;
@@ -341,99 +319,37 @@ class CStaticCode {
 	}
 
 	/**
-	 * The constant objects: zeroed structs, an array per type, and the numbers the entry point fills each one's fields from,
-	 * in the order of the constants. It then stores each in its global before the module is initialized, so the runtime neither
-	 * builds it nor roots the global.
+	 * The String literals' objects, in static memory, and `hlc_fill_constants`, which fills them and stores each in its
+	 * global before the module is initialized, so the runtime neither builds it nor roots the global. They are the module's
+	 * only constants. A program has thousands, so they are filled by code for their one layout over a table of numbers: each
+	 * one's global, where its text is in `hlc_chars` and its length. The hash stays zero until a string map asks for it.
 	 */
 	function writeConstants(buffer:CText):Void {
-		var written:Map<Int, Int> = [];
-		var groups:Array<CConstantGroup> = [], groupOf:Map<Int, CConstantGroup> = [];
-		var rows = new CTable(), constantGlobals = new CTable();
-		for (position in 0...code.constants.length) {
-			var constant = code.constants[position], type = code.globals[constant.global];
-			var own = switch code.types[type] {
-				case Object(_, base, _, own, _, _, _, _) if (base < 0): own;
-				default: throw new InternalError('C backend: constant of HashLink type $type, which is not a base class');
-			};
-			// The runtime's test for a String stored as UTF-8 (`hl_is_string_type`): its first field's bytes are the UTF-8 text.
-			var utf8String = types.typeName(type) == "String" && own.length == 3;
-			var group = groupOf.get(type), fresh = group == null;
-			if (group == null) {
-				group = new CConstantGroup(groups.length, type);
-				groups.push(group);
-				groupOf.set(type, group);
-			}
-			group.count++;
-			var values = [group.index];
-			for (field in types.fields(type)) {
-				if (types.isVoid(field.type))
-					continue;
-				var index = field.index < constant.fields.length ? constant.fields[field.index] : -1;
-				var form:Int, value:Int;
-				switch types.kind(field.type) {
-					case I32:
-						form = FORM_INT;
-						value = index < 0 ? 0 : code.ints[index];
-					case Bool:
-						form = FORM_BOOL;
-						value = index > 0 ? 1 : 0;
-					case Bytes:
-						form = utf8String && field.index == 0 ? FORM_CHARS : FORM_NAME;
-						value = index < 0 ? -1 : (form == FORM_CHARS ? charOffset(index) : nameUnit(index));
-					case Type:
-						form = FORM_TYPE;
-						value = index;
-					default:
-						if (!types.isPointer(field.type))
-							throw new InternalError('C backend: unsupported constant field of HashLink type ${field.type}');
-						form = FORM_CONSTANT;
-						// The global's value when this constant is built: an earlier constant, or nothing yet.
-						value = index < 0 ? -1 : written.get(index) ?? -1;
-				}
-				if (fresh)
-					group.forms.push(form);
-				values.push(value);
-			}
-			if (values.length == 1 && types.fields(type).length > 0)
-				throw new InternalError('C backend: constant of HashLink type $type has no storage');
-			rows.row(values);
-			written.set(constant.global, position);
-			constantGlobals.row([constant.global]);
+		var rows = new CTable(), stringType = -1;
+		for (constant in code.constants) {
+			var type = code.globals[constant.global];
+			// `HlProgramLower` makes a String of its UTF-8 bytes, its byte length and its hash.
+			if (types.typeName(type) != "String" || constant.fields.length != 3)
+				throw new InternalError('C backend: constant of HashLink type $type, which is not a String');
+			stringType = type;
+			rows.row([constant.global, charOffset(constant.fields[0]), code.ints[constant.fields[1]]]);
 		}
-
-		// Each group: its type, its struct's size, its number of fields, then each field's offset and form.
-		var descriptions = new CTable(), starts = new CTable(), numbers = 0;
-		for (group in groups) {
-			var structName = types.structName(group.type, null);
-			buffer.add('static struct $structName hlc_constants_${group.index}[${group.count}];\n');
-			starts.row([numbers]);
-			descriptions.next();
-			descriptions.text.int(group.type).add(',(int)sizeof(struct $structName),').int(group.forms.length).add(",");
-			var at = 0;
-			for (field in types.fields(group.type)) {
-				if (types.isVoid(field.type))
-					continue;
-				descriptions.text
-					.add('(int)offsetof(struct $structName,f')
-					.int(field.index)
-					.add("),")
-					.int(group.forms[at++])
-					.add(",");
-			}
-			numbers += 3 + group.forms.length * 2;
+		var count = rows.count;
+		if (count > 0) {
+			buffer.add('static struct ${types.structName(stringType, null)} hlc_constants[$count];\n');
+			rows.write(buffer, "static const int hlc_constant_rows", "0");
 		}
-		// Where each group's next object goes.
-		writeStructs(buffer, "char *", "hlc_constant_next", groups.length);
-		buffer.add("void hlc_constant_bases( void ) {\n");
-		for (group in groups)
-			buffer.add('\thlc_constant_next[${group.index}] = (char*)hlc_constants_${group.index};\n');
-		buffer.add("}\n");
-		descriptions.write(buffer, "const int hlc_constant_groups", "0");
-		starts.write(buffer, "const int hlc_constant_group_starts", "0");
-		writeCount(buffer, "hlc_constant_count", code.constants.length);
-		writeStructs(buffer, "void *", "hlc_constant_objects", code.constants.length);
-		rows.write(buffer, "const int hlc_constant_rows", "0");
-		constantGlobals.write(buffer, "const int hlc_constant_globals", "-1");
+		buffer.add("void hlc_fill_constants( unsigned char *globals, const int *at ) {\n");
+		if (count > 0) {
+			var fields = [for (field in types.fields(stringType)) field.index];
+			buffer.add('\tfor(int i=0;i<$count;i++) {\n');
+			buffer.add("\t\tconst int *row = hlc_constant_rows + i * 3;\n");
+			buffer.add('\t\t*(hl_type**)(hlc_constants + i) = hlc_type_table + $stringType;\n');
+			buffer.add('\t\thlc_constants[i].f${fields[0]} = (void*)((const char*)hlc_chars + row[1]);\n');
+			buffer.add('\t\thlc_constants[i].f${fields[1]} = row[2];\n');
+			buffer.add("\t\t*(void**)(globals + at[row[0]]) = hlc_constants + i;\n\t}\n");
+		}
+		buffer.add("}\n\n");
 	}
 
 	/** The lifetime groups of types (docs/adr/0037), which the entry point turns into the owners `hl_code` holds. */

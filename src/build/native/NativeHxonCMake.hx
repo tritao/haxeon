@@ -9,6 +9,7 @@ import platform.Target.TargetOs;
 import project.Sdk;
 import std.regex.Regex;
 import std.text.StringBuilder;
+import std.thread.Once;
 
 /**
  * Generates a `CMakeLists.txt` from an evaluated `NativeHxonModel` closure so desktop, Web (`emcmake`),
@@ -272,10 +273,10 @@ class NativeHxonCMake {
 		};
 	}
 
-	static final NON_IDENT = Regex.compile("[^A-Za-z0-9_]").unwrap();
+	static final NON_IDENT = new Once<Regex>();
 
 	static function sanitizeIdentifier(name:String):String
-		return NON_IDENT.replace(name, "_");
+		return NON_IDENT.get(() -> Regex.compile("[^A-Za-z0-9_]").unwrap()).replace(name, "_");
 
 	static function quote(text:String):String
 		return '"' + text.replace("\\", "/").replace("\"", "\\\"").replace("$", "\\$") + '"';

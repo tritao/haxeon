@@ -5,6 +5,7 @@ import platform.HostFiles;
 import std.bytes.Bytes;
 import std.regex.Regex;
 import std.text.StringBuilder;
+import std.thread.Once;
 
 /**
  * Generates C symbol-registration glue for static libraries linked into an AOT executable (`--target=hlc`).
@@ -13,10 +14,21 @@ import std.text.StringBuilder;
  * back to `nm -g` on macOS Mach-O archives.
  */
 class NativeStaticSymbols {
-	static final IDENTIFIER = Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap();
-	static final CXX_MANGLED = Regex.compile("^_+Z").unwrap();
-	static final NM_TEXT_SYMBOL = Regex.compile("^[0-9a-fA-F]+\\s+T\\s+_?([A-Za-z_][A-Za-z0-9_]*)$").unwrap();
-	static final NON_IDENT = Regex.compile("[^A-Za-z0-9_]").unwrap();
+	/** Compiled by the first that asks: most commands read no archive. */
+	static final PATTERNS = new Once<{
+		identifier:Regex,
+		cxxMangled:Regex,
+		nmTextSymbol:Regex,
+		nonIdentifier:Regex
+	}>();
+
+	static function patterns()
+		return PATTERNS.get(() -> {
+			identifier: Regex.compile("^[A-Za-z_][A-Za-z0-9_]*$").unwrap(),
+			cxxMangled: Regex.compile("^_+Z").unwrap(),
+			nmTextSymbol: Regex.compile("^[0-9a-fA-F]+\\s+T\\s+_?([A-Za-z_][A-Za-z0-9_]*)$").unwrap(),
+			nonIdentifier: Regex.compile("[^A-Za-z0-9_]").unwrap()
+		});
 
 	/** Lists globally defined C-style symbols in `archivePath`. */
 	public static function readArchiveSymbols(archivePath:String, isMacOs:Bool, ?nmExecutable:String):Array<String> {
@@ -61,7 +73,7 @@ class NativeStaticSymbols {
 				nul++;
 			if (nul > pos) {
 				var name = bytes.getString(pos, nul - pos);
-				if (IDENTIFIER.isMatch(name) && !CXX_MANGLED.isMatch(name))
+				if (patterns().identifier.isMatch(name) && !patterns().cxxMangled.isMatch(name))
 					names.push(name);
 			}
 			pos = nul + 1;
@@ -76,10 +88,10 @@ class NativeStaticSymbols {
 		var names:Array<String> = [];
 		for (line in output.split("\n")) {
 			var trimmed = line.trim();
-			var matched = NM_TEXT_SYMBOL.find(trimmed);
+			var matched = patterns().nmTextSymbol.find(trimmed);
 			if (matched != null) {
 				var name = matched.group(1);
-				if (name != null && !CXX_MANGLED.isMatch(name))
+				if (name != null && !patterns().cxxMangled.isMatch(name))
 					names.push(name);
 			}
 		}
@@ -113,7 +125,7 @@ class NativeStaticSymbols {
 			seen = new Map<String, Bool>(),
 			result:Array<String> = [];
 		for (name in archiveSymbols) {
-			if (seen.exists(name) || CXX_MANGLED.isMatch(name))
+			if (seen.exists(name) || patterns().cxxMangled.isMatch(name))
 				continue;
 			if (keepAll || used.exists(name) || (regex != null && regex.isMatch(name))) {
 				seen.set(name, true);
@@ -166,7 +178,7 @@ class NativeStaticSymbols {
 
 	/** C identifier for a library's registration function, matching CMake's `string(MAKE_C_IDENTIFIER)`. */
 	public static function registerFunctionName(libraryName:String):String
-		return "haxeon_register_static_" + NON_IDENT.replace(libraryName, "_");
+		return "haxeon_register_static_" + patterns().nonIdentifier.replace(libraryName, "_");
 
 	static function readUInt32Be(bytes:Bytes, offset:Int):Int
 		return (bytes.get(offset) << 24) | (bytes.get(offset + 1) << 16) | (bytes.get(offset + 2) << 8)
