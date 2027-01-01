@@ -3,6 +3,7 @@ package compiler.syntax;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.AsyncPlan;
 import compiler.syntax.AsyncPlan.AsyncSlot;
+import compiler.syntax.TokenTable;
 
 /**
  * A local the parser or the typer introduces, in syntax it builds (docs/design/BODY_RESOLUTION.md): never named in the
@@ -799,6 +800,23 @@ typedef AstSwitchCase = {
 }
 
 /** Parsed function or method declaration with an unresolved signature and body. */
+/**
+ * Token range of a function or accessor `{ ... }` body deferred by `Parser.skipBodies` when
+ * `Parser.recordSkippedBodySlices` is enabled (`startToken` is `{`, `endToken` is the matching `}` inclusive).
+ * Parsing the slice materializes its `AstBody` on demand without re-lexing or re-parsing the whole module.
+ */
+typedef AstBodySlice = {
+	final tokens:TokenTable;
+	final startToken:Int;
+	final endToken:Int;
+	final ?embedded:compiler.core.EmbeddedText;
+	final ?inactive:Array<Int>;
+	final ?escapingByDefault:Bool;
+	final ?lambdaMember:String;
+	final ?implicitReturnVar:String;
+	final ?prependAssignments:Array<{name:String, span:SourceSpan}>;
+}
+
 typedef AstFunction = {
 	/** Its access level as written. */
 	final visibility:AstVisibility;
@@ -844,6 +862,9 @@ typedef AstFunction = {
 
 	/** Its statements, which a copy of the function shares by keeping the same body (docs/adr/0038). */
 	final body:AstBody;
+
+	/** Token slice for a body deferred by `Parser.skipBodies`, or null when the body is parsed or absent. */
+	final ?bodySlice:AstBodySlice;
 
 	final span:SourceSpan;
 }

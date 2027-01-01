@@ -30,6 +30,7 @@ import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstAbstract;
+import compiler.syntax.Ast.AstBodySlice;
 import compiler.syntax.Ast.AstUnit;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstImport;
@@ -313,6 +314,14 @@ class Parser {
 	/** With `skipBodies`: skip every braced function/accessor body (for pure declaration extraction). */
 	public var skipAllBodies:Bool = false;
 
+	/**
+	 * With `skipBodies`: attach an `AstBodySlice` (pointing into this parser's `TokenTable`) to each skipped
+	 * `AstFunction` so callers can lazily parse individual bodies on demand via `Parser.parseBodySlice` or
+	 * `AstFunctions.ensureBody` without re-lexing or re-parsing the entire module.
+	 * Keep `false` when the caller releases borrowed token tables immediately after parsing.
+	 */
+	public var recordSkippedBodySlices:Bool = false;
+
 	/** Whether this parse skipped at least one function or property-accessor body (`skipBodies`). */
 	public var skippedAnyBody(default, null):Bool = false;
 
@@ -411,10 +420,32 @@ class Parser {
 		return parseModule(false);
 
 	/** Parses declaration headers only, skipping all braced function and property-accessor bodies. */
-	public function parseDeclarationsOnly():AstProgram {
+	public function parseDeclarationsOnly(recordBodySlices = false):AstProgram {
 		skipBodies = true;
 		skipAllBodies = true;
+		recordSkippedBodySlices = recordBodySlices;
 		return parseProgram();
+	}
+
+	/**
+	 * Parses a single deferred `{ ... }` body slice recorded by `skipBodies` with `recordSkippedBodySlices`.
+	 * Safe to call concurrently from multiple threads with distinct `scratch` instances (or `null`).
+	 */
+	public static function parseBodySlice(slice:AstBodySlice, ?arguments:Array<AstArgument>,
+			?scratch:ParserScratch):{
+				body:AstBody,
+				end:SourceSpan
+			} {
+		var parser = new Parser(slice.tokens, slice.embedded, slice.inactive, scratch);
+		parser.escapingByDefault = slice.escapingByDefault == true;
+		parser.position = slice.startToken;
+		parser.lambdaMember = slice.lambdaMember ?? "";
+		var parsed = parser.parseBodyColumnar(slice.implicitReturnVar, slice.prependAssignments);
+		if (parser.position - 1 != slice.endToken)
+			throw new InternalError('Body slice ended at token ${parser.position - 1}, expected ${slice.endToken}');
+		if (arguments != null)
+			parser.checkLocalsBody(arguments, parsed.body);
+		return parsed;
 	}
 
 	/** Parses a script: top-level statements become `main` unless it declares one. */
@@ -1839,6 +1870,7 @@ class Parser {
 		var result = match(TokenKind.Colon) ? parseType() : (allowMissingReturn
 			&& name == "new") ? VoidType : InferredType;
 		var body:AstBody, end:SourceSpan;
+		var bodySlice:Null<AstBodySlice> = null;
 		var skippedBody = false;
 		if (isAbstract) {
 			// Nothing gives an abstract method's types but its declaration.
@@ -1859,8 +1891,12 @@ class Parser {
 			end = spanOf(consume(TokenKind.Semicolon));
 			body = AstBody.empty();
 		} else if (canSkipFunctionBody(name, isInline, typeParameters, arguments, result, metadata)) {
-			end = skipBracedBody();
+			var skipped = skipBracedBodySlice();
+			end = skipped.end;
 			body = AstBody.placeholder();
+			if (recordSkippedBodySlices)
+				bodySlice = makeBodySlice(skipped.startToken, skipped.endToken, lambdaMember, null,
+					prependAssignments);
 			skippedBody = true;
 			skippedAnyBody = true;
 		} else {
@@ -1890,6 +1926,7 @@ class Parser {
 			arguments: arguments.length == 0 ? NO_ARGUMENTS : arguments,
 			result: result,
 			body: body,
+			bodySlice: bodySlice,
 			span: start.merge(end)
 		};
 	}
@@ -1919,9 +1956,9 @@ class Parser {
 		return skipAllBodies || (!enclosingTypeRequiresBodies && !isInline);
 	}
 
-	/** Skips a balanced `{ ... }` body without allocating AST nodes; returns the closing `}` span. */
-	function skipBracedBody():SourceSpan {
-		var open = consume(TokenKind.LeftBrace), depth = 1;
+	/** Skips a balanced `{ ... }` body without allocating AST nodes; returns its token range and closing `}` span. */
+	function skipBracedBodySlice():{startToken:Int, endToken:Int, end:SourceSpan} {
+		var startToken = position, open = consume(TokenKind.LeftBrace), depth = 1;
 		while (depth > 0 && !check(TokenKind.Eof)) {
 			var token = advance();
 			switch kindOf(token) {
@@ -1930,12 +1967,27 @@ class Parser {
 				case TokenKind.RightBrace:
 					depth--;
 					if (depth == 0)
-						return spanOf(token);
+						return {startToken: startToken, endToken: position - 1, end: spanOf(token)};
 				default:
 			}
 		}
 		fail(open, "Unclosed block");
-		return spanOf(previous());
+		return {startToken: startToken, endToken: position - 1, end: spanOf(previous())};
+	}
+
+	function makeBodySlice(startToken:Int, endToken:Int, ?member:String, ?implicitReturnVar:String,
+			?prependAssignments:Array<{name:String, span:SourceSpan}>):AstBodySlice {
+		return {
+			tokens: tokens,
+			startToken: startToken,
+			endToken: endToken,
+			embedded: embedded,
+			inactive: inactive.length == 0 ? null : inactive,
+			escapingByDefault: escapingByDefault ? true : null,
+			lambdaMember: member == null || member == "" ? null : member,
+			implicitReturnVar: implicitReturnVar,
+			prependAssignments: prependAssignments != null && prependAssignments.length > 0 ? prependAssignments : null
+		};
 	}
 
 	static function hasMetadataNamed(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, name:String):Bool {
@@ -2255,10 +2307,14 @@ class Parser {
 				} else {
 					var methodName = "get_" + name,
 						body:AstBody,
-						accessorEnd:SourceSpan;
+						accessorEnd:SourceSpan,
+						accessorSlice:Null<AstBodySlice> = null;
 					if (canSkipAccessorBody(fieldInline || accessorInline)) {
-						accessorEnd = skipBracedBody();
+						var skipped = skipBracedBodySlice();
+						accessorEnd = skipped.end;
 						body = AstBody.placeholder();
+						if (recordSkippedBodySlices)
+							accessorSlice = makeBodySlice(skipped.startToken, skipped.endToken, methodName);
 						skippedAnyBody = true;
 					} else {
 						var outer = enterLambdaMember(methodName),
@@ -2290,6 +2346,7 @@ class Parser {
 							arguments: [],
 							result: type,
 							body: body,
+							bodySlice: accessorSlice,
 							span: accessorStart.merge(accessorEnd)
 						});
 				}
@@ -2327,10 +2384,14 @@ class Parser {
 					};
 					var methodName = "set_" + name,
 						body:AstBody,
-						accessorEnd:SourceSpan;
+						accessorEnd:SourceSpan,
+						accessorSlice:Null<AstBodySlice> = null;
 					if (canSkipAccessorBody(fieldInline || accessorInline)) {
-						accessorEnd = skipBracedBody();
+						var skipped = skipBracedBodySlice();
+						accessorEnd = skipped.end;
 						body = AstBody.placeholder();
+						if (recordSkippedBodySlices)
+							accessorSlice = makeBodySlice(skipped.startToken, skipped.endToken, methodName, paramName);
 						skippedAnyBody = true;
 					} else {
 						var outer = enterLambdaMember(methodName),
@@ -2362,6 +2423,7 @@ class Parser {
 							arguments: [setterArg],
 							result: type,
 							body: body,
+							bodySlice: accessorSlice,
 							span: accessorStart.merge(accessorEnd)
 						});
 				}
@@ -2798,13 +2860,17 @@ class Parser {
 			consume(TokenKind.RightParen);
 			var result = match(TokenKind.Colon) ? parseType() : failType("Interface methods require a return type"),
 				body:AstBody = AstBody.empty(),
+				bodySlice:Null<AstBodySlice> = null,
 				isDefault = !check(TokenKind.Semicolon),
 				end:SourceSpan;
 			// A body makes the method a default (`InterfaceDefaults`), which an implementing class may override.
 			if (isDefault) {
 				if (skipBodies && skipAllBodies && !recovering && check(TokenKind.LeftBrace)) {
-					end = skipBracedBody();
+					var skipped = skipBracedBodySlice();
+					end = skipped.end;
 					body = AstBody.empty();
+					if (recordSkippedBodySlices)
+						bodySlice = makeBodySlice(skipped.startToken, skipped.endToken, methodName);
 					skippedAnyBody = true;
 				} else {
 					var outer = enterLambdaMember(methodName);
@@ -2844,6 +2910,7 @@ class Parser {
 				arguments: arguments,
 				result: result,
 				body: body,
+				bodySlice: bodySlice,
 				isDefault: isDefault ? true : null,
 				span: methodStart.merge(end)
 			});

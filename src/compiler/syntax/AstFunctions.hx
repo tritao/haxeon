@@ -156,7 +156,7 @@ class AstFunctions {
 	public static function copy(fn:AstFunction, name:String, isStatic:Bool, metadata:Null<Array<AstMetadata>>,
 			typeParameters:Null<Array<String>>,
 			typeConstraints:Null<Array<AstTypeConstraint>>, arguments:Array<AstArgument>, result:AstType, body:AstBody,
-			span:SourceSpan, ?isExtern:Bool):AstFunction
+			span:SourceSpan, ?isExtern:Bool, ?bodySlice:compiler.syntax.Ast.AstBodySlice):AstFunction
 		return {
 			isOverride: fn.isOverride,
 			isAbstract: fn.isAbstract,
@@ -176,8 +176,21 @@ class AstFunctions {
 			arguments: arguments,
 			result: result,
 			body: body,
+			bodySlice: bodySlice != null ? bodySlice : (body == fn.body ? fn.bodySlice : null),
 			span: span
 		};
+
+	/**
+	 * Returns `fn`'s parsed `AstBody`, materializing it on demand from `fn.bodySlice` when the function was
+	 * skeleton-parsed with `Parser.skipBodies` and `Parser.recordSkippedBodySlices`.
+	 * Thread-safe when each caller passes its own `scratch` (or leaves it null).
+	 */
+	public static function ensureBody(fn:AstFunction, ?scratch:compiler.syntax.Parser.ParserScratch):AstBody {
+		var slice = fn.bodySlice;
+		if (slice == null)
+			return fn.body;
+		return compiler.syntax.Parser.parseBodySlice(slice, fn.arguments, scratch).body;
+	}
 
 	/** `fn` with a different signature and `AstBody` under `name`. */
 	public static inline function withSignatureBody(fn:AstFunction, name:String,
