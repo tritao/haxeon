@@ -13,9 +13,11 @@ import std.time.Clock;
 import build.AotCompiler;
 import build.BuildScope;
 import build.BuildSession;
+import build.BuildTimings;
 import build.HashLinkPath;
 import build.LiveEntryPoints;
 import build.NativeTargetSupport;
+import build.NoopReceipt;
 import build.ProjectBuild;
 import build.native.ConsoleProgram;
 import build.native.HostCommand;
@@ -91,11 +93,11 @@ class CliBuildCommands {
 	 * The line a `minimal` build starts with, `Building NAME (TARGET, MODE)…` (`Checking NAME (TARGET)…` for a check); none for a
 	 * plan or a `--quiet` build. Returns when the build started.
 	 */
-	public static function announceBuild(options:BuildOptions, project:ResolvedProject, target:String, mode:String,
+	public static function announceBuild(options:BuildOptions, name:String, target:String, mode:String,
 			check = false):Float {
 		if (!options.plan && !options.quiet && options.verbosity.atLeast(Verbosity.Minimal)) {
 			var color = options.style.color;
-			BuildOutput.line(paint(color, ANSI_CYAN, check ? "Checking" : "Building") + " " + project.rootPackage.name
+			BuildOutput.line(paint(color, ANSI_CYAN, check ? "Checking" : "Building") + " " + name
 				+ " " + paint(color, ANSI_DIM, check ? '($target)\u2026' : '($target, $mode)\u2026'));
 		}
 		return Clock.unixTime();
@@ -127,11 +129,29 @@ class CliBuildCommands {
 
 	/** `haxeon build`, `run`, `test` and `check`, of the project the options name. */
 	public static function build(arguments:Array<String>, command:BuildCommand):Int {
-		var options = CliBuildOptions.parse(arguments);
+		var given = arguments.copy(), options = CliBuildOptions.parse(arguments);
 		if (options.standardLibrary && command != Doc)
 			throw new UsageError('Option "--standard-library" is only valid with "haxeon doc"');
+		// A build that has nothing to do says so from its receipt. A plan and an explanation describe the build graph itself,
+		// and a self-hosted build runs its compiler every time.
+		var receipt = command == Build && !options.plan && !options.explain && !options.selfHosted
+			? new NoopReceipt(Cli.haxeonHome(), Cli.invokedFrom, given) : null;
+		if (receipt != null) {
+			var receiptStarted = Clock.unixTime(), summary = receipt.recall();
+			if (summary != null) {
+				BuildOutput.color = options.style.color;
+				var started = announceBuild(options, summary.name, summary.target, summary.mode);
+				if (options.timings) {
+					var timings = new BuildTimings();
+					timings.addElapsed("receipt", receiptStarted);
+					HostFiles.written(BuildOutput.progress().writeText(timings.toString()));
+				}
+				reportBuilt(options, summary.output, 0, started);
+				return 0;
+			}
+		}
 		return buildWith(options, command,
-			options.standardLibrary ? CliDocAndFormatCommands.standardLibraryProgram() : null);
+			options.standardLibrary ? CliDocAndFormatCommands.standardLibraryProgram() : null, receipt);
 	}
 
 	/**
@@ -155,7 +175,9 @@ class CliBuildCommands {
 	 * Builds the project the options name, or `program`, a project made in memory (a script's, a Haxe command line's), which is
 	 * resolved in its cache directory and whose module is copied to its `publishTo` once built.
 	 */
-	public static function buildWith(options:BuildOptions, command:BuildCommand, ?program:ProgramProject):Int {
+	public static function buildWith(options:BuildOptions, command:BuildCommand, ?program:ProgramProject,
+			?receipt:NoopReceipt):Int {
+		var jobs = options.jobs ?? CliBuildOptions.defaultBuildJobs();
 		BuildOutput.color = options.style.color;
 		// The launched program has standard output to itself. A watch or a profile reports there around the program's output.
 		BuildOutput.onStandardError = command == Run && !options.watch && !options.profile;
@@ -314,12 +336,12 @@ class CliBuildCommands {
 			var session = options.watch ? new BuildSession() : null;
 			if (options.quiet)
 				BuildOutput.capture();
-			var started = announceBuild(options, project, "host", options.buildMode);
+			var started = announceBuild(options, project.rootPackage.name, "host", options.buildMode);
 			// For HL bytecode app builds, native package targets do not depend on main.hl, so configure and build them
 			// concurrently with Haxe compilation when multiple jobs are allowed. The final AppRunner.build step runs after
 			// both finish to link/copy the executable, module, and build id.
 			var overlapNative = app != null && !options.plan && !options.compilerOnly && !aheadOfTime
-				&& options.jobs > 1 && AppRunner.nativeTargets(project).length > 0;
+				&& jobs > 1 && AppRunner.nativeTargets(project).length > 0;
 			var nativeDone:Null<std.thread.Semaphore> = null;
 			var nativeStatus = 0;
 			var nativeError:Null<Exception> = null;
@@ -343,7 +365,7 @@ class CliBuildCommands {
 				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				compilerProfilePort: options.compilerProfilePort,
-				jobs: options.jobs,
+				jobs: jobs,
 				planOnly: options.plan,
 				explain: options.explain,
 				timings: options.timings,
@@ -357,7 +379,13 @@ class CliBuildCommands {
 				style: options.style,
 				aheadOfTime: aheadOfTime,
 				scriptModule: program == null ? null : program.scriptModule,
-				consoleProgram: consoleRelease
+				consoleProgram: consoleRelease,
+				upToDate: receipt == null ? null : (environment, execution) -> receipt.record({
+					name: project.rootPackage.name,
+					target: "host",
+					mode: options.buildMode,
+					output: output
+				}, project, environment, execution)
 			}) catch (error:Exception) {
 				if (nativeDone != null)
 					nativeDone.acquire();
@@ -471,14 +499,14 @@ class CliBuildCommands {
 					if (buildPath != null && runPath != null) {
 						Environment.setVariable("PATH", buildPath);
 						try
-							liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style)
+							liveHost = LiveHostBuild.program(home, jobs, instrument, session, options.style)
 						catch (error:Exception) {
 							Environment.setVariable("PATH", runPath);
 							throw error;
 						}
 						Environment.setVariable("PATH", runPath);
 					} else
-						liveHost = LiveHostBuild.program(home, options.jobs, instrument, session, options.style);
+						liveHost = LiveHostBuild.program(home, jobs, instrument, session, options.style);
 				}
 				// Each launch is profiled into its own capture, from launch to exit or relaunch.
 				if (options.profileOutput != null && Paths.extension(options.profileOutput) == "hlpc")
@@ -520,7 +548,7 @@ class CliBuildCommands {
 								warnings: options.warnings,
 								warningsAsErrors: options.warningsAsErrors,
 								buildCache: options.buildCache,
-								jobs: options.jobs,
+								jobs: jobs,
 								selfHosted: options.selfHosted,
 								scope: change.compilerOnly ? Edit : app != null ? BuildScope.Module : Full,
 								live: live,
@@ -583,14 +611,14 @@ class CliBuildCommands {
 				AppRunner.prepareWebHost(project, app, home, targetInfo, webHost, output, options.quiet);
 			if (options.quiet)
 				BuildOutput.capture();
-			var started = announceBuild(options, project, targetName, options.buildMode);
+			var started = announceBuild(options, project.rootPackage.name, targetName, options.buildMode);
 			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
 				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				compilerProfilePort: options.compilerProfilePort,
-				jobs: options.jobs,
+				jobs: jobs,
 				planOnly: options.plan,
 				explain: options.explain,
 				timings: options.timings,
@@ -640,14 +668,14 @@ class CliBuildCommands {
 			session = options.watch ? new BuildSession() : null;
 		if (options.quiet)
 			BuildOutput.capture();
-		var started = announceBuild(options, project, "android", "development");
+		var started = announceBuild(options, project.rootPackage.name, "android", "development");
 		var buildStatus = try ProjectBuild.build(project, home, module, {
 			defines: options.defines,
 			warnings: options.warnings,
 			warningsAsErrors: options.warningsAsErrors,
 			buildCache: options.buildCache,
 			compilerProfilePort: options.compilerProfilePort,
-			jobs: options.jobs,
+			jobs: jobs,
 			planOnly: options.plan,
 			explain: options.explain,
 			timings: options.timings,
@@ -688,7 +716,7 @@ class CliBuildCommands {
 		// Each saved edit is compiled against the baseline this build wrote and sent to the running app (AndroidWatch).
 		var adb = CliToolchainCommands.androidExecutable(home, "adb");
 		var device = CliToolchainCommands.selectAndroidDevice(adb, options.device);
-		return AndroidWatch.run(home, project, targetInfo, module, options.defines, options.jobs, options.selfHosted,
+		return AndroidWatch.run(home, project, targetInfo, module, options.defines, jobs, options.selfHosted,
 			session, adb, device);
 	}
 

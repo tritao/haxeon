@@ -92,7 +92,7 @@ class LibraryCheck {
 					throw new UsageError('Option "--workspace" requires a value');
 				workspacePath = value;
 			} else
-				jobs = CliBuildOptions.parse(["--jobs", value]).jobs;
+				jobs = CliBuildOptions.parse(["--jobs", value]).jobs ?? DEFAULT_JOBS;
 		}
 		var options = CliBuildOptions.parse(rest);
 		CliDocAndFormatCommands.requireCheckOptions(options, "check", false);

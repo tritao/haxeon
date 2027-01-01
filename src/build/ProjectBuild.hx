@@ -96,6 +96,9 @@ typedef ProjectBuildOptions = {
 
 	/** A wasm-gc module counts its allocations (`--wasm-gc-allocation-count`). */
 	final ?wasmGcAllocationCount:Bool;
+
+	/** Called after a build that found every action up to date, with what it planned (`NoopReceipt.record`). */
+	final ?upToDate:(environment:BuildEnvironment, execution:ExecutionPlan) -> Void;
 }
 
 /**
@@ -217,6 +220,10 @@ class ProjectBuild {
 			shown.verbosity) : ExecutionBackendFactory.create(environment, jobs, null, session,
 			shown.verbosity).execute(execution);
 		timings.add("execute", result.elapsedMs);
+		var upToDate = options.upToDate;
+		if (upToDate != null && session == null && result.exitCode == 0
+			&& result.actions.length == execution.actions.length && result.actions.all(action -> action.skipped))
+			upToDate(environment, execution);
 		if (explain)
 			print(plan.toExplainString());
 		if (timingsEnabled)

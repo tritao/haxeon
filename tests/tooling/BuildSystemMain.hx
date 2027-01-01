@@ -129,6 +129,7 @@ class BuildSystemMain {
 		testDigestStore();
 		testDerivedDigests();
 		testSourceTreeSnapshot();
+		testNoopReceipt();
 		testPublishedFile();
 		testTreeRemoval();
 		testServerResponses();
@@ -1380,6 +1381,125 @@ class BuildSystemMain {
 				new ActionFlags().deferred(() -> content)), root, "host", []);
 		expect(fingerprint("sources:one") != fingerprint("sources:two"),
 			"a deferred content input enters the fingerprint");
+		FileTree.removeAll(root).unwrap();
+	}
+
+	/**
+	 * A build with nothing to do is answered from its receipt (`build.NoopReceipt`) only while everything it read is as it was:
+	 * each change to the project, the toolchain or the command leaves the command to the full build.
+	 */
+	static function testNoopReceipt():Void {
+		var root = temporaryDirectory("noop-receipt"),
+			home = Paths.join([root, "home"]),
+			checkout = Paths.join([root, "checkout"]),
+			compiler = Paths.join([checkout, "src"]),
+			app = Paths.join([root, "work", "app"]),
+			manifest = Paths.join([app, "haxeon.toml"]),
+			main = Paths.join([app, "src", "Main.hx"]),
+			nested = Paths.join([app, "src", "nested"]),
+			builtin = Paths.join([home, "stdlib", "F.hx"]),
+			output = Paths.join([app, "build", "host", "main.hl"]),
+			report = output + ".inputs.tsv",
+			store = new DigestStore(Paths.join([root, "store", "digests"]));
+		for (directory in [
+			Paths.join([home, "stdlib"]),
+			compiler,
+			Paths.join([checkout, "bootstrap"]),
+			nested,
+			Paths.directory(output)
+		])
+			Files.createDirectory(directory).unwrap();
+		HostFiles.writeText(Paths.join([home, Sdk.MANIFEST]),
+			'source = "$checkout"\n[roots]\nstdlib = "stdlib"\n');
+		HostFiles.writeText(builtin, "class F {}\n");
+		HostFiles.writeText(Paths.join([compiler, "Compiler.hx"]), "class Compiler {}\n");
+		HostFiles.writeText(Paths.join([checkout, "bootstrap", "compiler.hl"]), "compiler\n");
+		HostFiles.writeText(manifest, 'version = 1\nentry = "Main"\n\n[package]\nname = "app"\n');
+		HostFiles.writeText(main, "class Main {}\n");
+		HostFiles.writeText(output, "module\n");
+		HostFiles.writeText(report, 'Main\t$main\tdigest\nF\t$builtin\tdigest\n');
+		var project = ProjectDiscovery.resolve(manifest),
+			environment = BuildEnvironment.ofProject(project, BuildProfile.Release, Target.detectHost()),
+			action = new ExecutionAction(new ActionId("compile-project:app"), [],
+				[Paths.join([checkout, "bootstrap", "compiler.hl"])], [output, report], "compile",
+				Compiler("compiler", ['--inputs-output=$report'], app, new Map(), () -> 0)),
+			plan = new ExecutionPlan([action]),
+			arguments = ["--project", app];
+		ActionFingerprint.save(environment.buildRoot, action, "fingerprint");
+
+		function receipt(?command:Array<String>):build.NoopReceipt
+			return new build.NoopReceipt(home, app, command ?? arguments, store);
+		// A command of its own, which looked at the files long after they were written.
+		function record(?planned:ExecutionPlan):Void {
+			var recording = receipt();
+			recording.startedAt = Clock.unixTime() + 60.0;
+			recording.record({
+				name: "app",
+				target: "host",
+				mode: "development",
+				output: output
+			}, project, environment, planned ?? plan);
+		}
+		function answers():Bool
+			return receipt().recall() != null;
+
+		receipt().record({
+			name: "app",
+			target: "host",
+			mode: "development",
+			output: output
+		}, project, environment, plan);
+		expect(!answers(), "files changed just before a build are not trusted to its receipt");
+		record(new ExecutionPlan([
+			action,
+			new ExecutionAction(new ActionId("ffi-import:app"), [], [], [], "import",
+				ExecutionAction.ActionKind.InProcess([], () -> false))
+		]));
+		expect(!answers(), "a build of more than a compile has no receipt");
+		record();
+		var summary = receipt().recall();
+		expect(summary != null && summary.name == "app" && summary.output == output,
+			"an unchanged project is answered from its receipt");
+
+		// Times are whole seconds: each change falls in a later one than what was recorded.
+		function invalidates(what:String, change:Void->Void):Void {
+			record();
+			expect(answers(), 'the receipt answers before $what');
+			Clock.sleep(1.1);
+			change();
+			expect(!answers(), 'the receipt does not survive $what');
+		}
+		for (other in [
+			["--project", app, "--build-mode", "release"],
+			["--project", app, "--target", "wasm32"],
+			["--project", app, "--plan"]
+		])
+			expect(receipt(other).recall() == null, 'another command (${other[2]}) has its own receipt');
+		invalidates("a same-size edit of a source", () -> HostFiles.writeText(main, "class Mein {}\n"));
+		invalidates("an added source",
+			() -> HostFiles.writeText(Paths.join([app, "src", "Added.hx"]), "class Added {}\n"));
+		invalidates("a deleted source", () -> HostFiles.deleteFile(Paths.join([app, "src", "Added.hx"])));
+		invalidates("a source added in a nested directory",
+			() -> HostFiles.writeText(Paths.join([nested, "N.hx"]), "class N {}\n"));
+		invalidates("an edited manifest", () -> HostFiles.writeText(manifest, HostFiles.readText(manifest) + "\n"));
+		invalidates("a new lockfile", () -> HostFiles.writeText(Paths.join([app, "haxeon.lock"]), ""));
+		invalidates("a new enclosing workspace",
+			() -> HostFiles.writeText(Paths.join([root, "work", "all.workspace.toml"]), "members = []\n"));
+		HostFiles.deleteFile(Paths.join([root, "work", "all.workspace.toml"]));
+		invalidates("an edited standard library file", () -> HostFiles.writeText(builtin, "class F { }\n"));
+		invalidates("an edited compiler source",
+			() -> HostFiles.writeText(Paths.join([compiler, "Compiler.hx"]), "class Compiler { }\n"));
+		invalidates("an added compiler source",
+			() -> HostFiles.writeText(Paths.join([compiler, "Pass.hx"]), "class Pass {}\n"));
+		invalidates("another compiler builder",
+			() -> HostFiles.writeText(Paths.join([checkout, "bootstrap", "compiler.hl"]), "newer compiler\n"));
+		invalidates("a changed output", () -> HostFiles.writeText(output, "another module\n"));
+		record();
+		var restore = NamedMains.keeping(["CFLAGS"]);
+		Environment.setVariable("CFLAGS", "-DCHANGED");
+		expect(!answers(), "the receipt does not survive a changed environment variable");
+		restore();
+		invalidates("a deleted output", () -> HostFiles.deleteFile(output));
 		FileTree.removeAll(root).unwrap();
 	}
 

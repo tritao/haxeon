@@ -103,7 +103,8 @@ typedef BuildOptions = {
 	 */
 	final compilerProfilePort:Null<Int>;
 
-	final jobs:Int;
+	/** `--jobs`, or null for the default (`CliBuildOptions.defaultBuildJobs`), which is only counted when a build runs. */
+	final jobs:Null<Int>;
 	final selfHosted:Bool;
 	final profile:Bool;
 	final profileSources:Array<String>;
@@ -470,7 +471,7 @@ class CliBuildOptions {
 			wasmMemoryStats: wasmMemoryStats,
 			wasmGcAllocationCount: wasmGcAllocationCount,
 			compilerProfilePort: compilerProfilePort,
-			jobs: jobs != null ? jobs : defaultBuildJobs(),
+			jobs: jobs,
 			selfHosted: selfHosted,
 			profile: profile,
 			profileSources: profileSources == null ? ProfileCapture.defaultSources() : profileSources,
