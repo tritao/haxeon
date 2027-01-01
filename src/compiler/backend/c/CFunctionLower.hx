@@ -201,6 +201,18 @@ class CFunctionLower {
 					if (types.kind(type) == HlType.Obj)
 						module.collectAllocation(type, body.valueTypeId(output));
 				}
+			case IrOpcode.NewArray:
+				var element = switch body.valueType(body.output(row)) {
+					case Array(e): e;
+					default: throw unsupported("NewArray requires an array type");
+				};
+				var kind = compiler.ir.IrArrayNatives.kindOf(element);
+				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+					collectTypeValue(element);
+					module.requireSlot("__array_alloc_typed_ref");
+				} else {
+					module.requireSlot("__array_alloc_" + kind);
+				}
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				switch body.valueType(body.operand(row, 0)) {
 					case Structure(shape):
@@ -1071,6 +1083,21 @@ class CFunctionLower {
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
 					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');
+				}
+			case IrOpcode.NewArray:
+				var outType = body.valueType(output),
+					element = switch outType {
+						case Array(e): e;
+						default: throw unsupported("NewArray requires an array type");
+					},
+						kind = compiler.ir.IrArrayNatives.kindOf(element);
+				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+					var slot = module.requireSlot("__array_alloc_typed_ref");
+					callSlot(row, slot, [v(body.operand(row, 0)), typeValue(element)],
+						[module.i32, module.typeRef]);
+				} else {
+					var slot = module.requireSlot("__array_alloc_" + kind);
+					callSlot(row, slot, [v(body.operand(row, 0))], [module.i32]);
 				}
 			case IrOpcode.FieldGet if (scalarLocals.get(body.operand(row, 0)) != null):
 				var slot = scalarSlot(body.operand(row, 0), body.symbol(row).name),

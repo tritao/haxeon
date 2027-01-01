@@ -518,6 +518,8 @@ class IrNoGcAudit extends IrFunctionPass {
 								+ " the optimizer could not remove: assign its fields, or pass its parts");
 					case IrOpcode.NewObject:
 						add(row, 'makes an object of ${sourceName(body.symbol(row).name)}', true);
+					case IrOpcode.NewArray:
+						add(row, "makes a new array", true);
 					case IrOpcode.MakeEnum if (!body.valueType(body.output(row)).match(EnumTag(_))):
 						add(row, body.operandCount(row) > 0
 							? 'keeps a ${sourceName(body.symbol(row).name)} in an object the optimizer could not remove:'

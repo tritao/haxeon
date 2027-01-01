@@ -1348,7 +1348,8 @@ class IrBodyGvn {
 				IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
+				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
+				IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField,
 				IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return,
 				IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:

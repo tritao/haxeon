@@ -281,6 +281,16 @@ class IrInterpreter {
 				globals.set(body.symbol(row).name, input(0));
 				null;
 			case IrOpcode.NewObject: newObject(body.symbol(row).name);
+			case IrOpcode.NewArray:
+				var length = Math.trunc(input(0));
+				if (length < 0)
+					throw new Exception("Negative array length");
+				var element = switch outType {
+					case Array(e): e;
+					default: Dyn;
+				};
+				var fill = defaultValue(element);
+				new InterpArray([for (_ in 0...length) fill], length + 8, element);
 			case IrOpcode.ValueInit: newObject(compiler.ir.IrTypeTools.valueObjectName(outType));
 			// The interpreter's objects are read by name, so a structure's field is one of whatever object it holds.
 			case IrOpcode.FieldGet: objectField(input(0), body.symbol(row).name);

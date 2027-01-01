@@ -519,8 +519,6 @@ private class IrTargetBodyLowering {
 			lowerGuardedDynamicSetField(block, row);
 		else if (name == IrTargetLowering.FRAME_BYTES)
 			body.setOperation(row, IrOpcode.Call, symbol(IrHlFrameStorage.FRAME_BYTES));
-		else if (name == "__array_alloc_ref")
-			body.setOperation(row, IrOpcode.Call, symbol(IrArrayFactory.NAME));
 		else if (name == IrArrayFactory.EMPTY)
 			body.setOperation(row, IrOpcode.Call, symbol(IrArrayFactory.EMPTY_TYPED));
 		else

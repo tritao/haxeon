@@ -670,6 +670,14 @@ class IrLoopBounds {
 		return row >= 0 && body.opcode(row) == IrOpcode.ArraySize && body.operand(row, 0) == array;
 	}
 
+	/** Whether `row` allocates a fresh array of known length operand 0 (`NewArray` or a lane/native allocator call). */
+	public static inline function isArrayAlloc(body:IrBody, row:Int):Bool {
+		var op = body.opcode(row);
+		return op == IrOpcode.NewArray
+			|| (op == IrOpcode.Call && body.operandCount(row) >= 1
+			&& body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY));
+	}
+
 	/**
 	 * Matches `Sub(ArraySize(array), ConstInt(k))` with `k >= minK` (and `0 <= k <= INT32_MAX`).
 	 * Because `0 <= ArraySize(array) <= INT32_MAX` and `0 <= k <= INT32_MAX`, `ArraySize(array) - k` never overflows
@@ -855,9 +863,7 @@ class IrLoopBounds {
 					return unchangedBetween(body.definingRow(lhs), atBlock, atRow);
 				if (depth < 2) {
 					var arrDef2 = body.definingRow(array);
-					if (k >= minMargin && arrDef2 >= 0 && body.opcode(arrDef2) == IrOpcode.Call
-						&& body.operandCount(arrDef2) >= 1
-						&& body.symbol(arrDef2).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+					if (k >= minMargin && arrDef2 >= 0 && isArrayAlloc(body, arrDef2)
 						&& body.operand(arrDef2, 0) == lhs && unchangedBetween(arrDef2, atBlock, atRow))
 						return true;
 					var remMargin = minMargin > k ? minMargin - k : 0;
@@ -881,10 +887,9 @@ class IrLoopBounds {
 			}
 		}
 
-		// 3. Array allocated with known length `__array_alloc_*(allocLen)` where `allocLen == limit` (when `minMargin == 0`).
+		// 3. Array allocated with known length `NewArray(allocLen)` or `__array_alloc_*(allocLen)` where `allocLen == limit` (when `minMargin == 0`).
 		var arrDef = body.definingRow(array);
-		if (minMargin == 0 && arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
-			&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY) && body.operand(arrDef, 0) == limit) {
+		if (minMargin == 0 && arrDef >= 0 && isArrayAlloc(body, arrDef) && body.operand(arrDef, 0) == limit) {
 			if (unchangedBetween(arrDef, atBlock, atRow))
 				return true;
 		}
@@ -1002,8 +1007,7 @@ class IrLoopBounds {
 		if (minLen <= 0)
 			return true;
 		var arrDef = body.definingRow(array);
-		if (arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
-			&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+		if (arrDef >= 0 && isArrayAlloc(body, arrDef)
 			&& (!skipNonRawAllocWrite || body.opcode(atRow) != IrOpcode.ArraySet
 			|| isRawArrayType(body.valueType(array)))) {
 			var len = integer(body.operand(arrDef, 0));

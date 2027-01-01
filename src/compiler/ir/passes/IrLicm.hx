@@ -1044,7 +1044,8 @@ class IrBodyLicm {
 			if (def < 0)
 				break;
 			switch body.opcode(def) {
-				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
+				case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit, IrOpcode.StaticClosure,
+					IrOpcode.InstanceClosure,
 					IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
 					IrOpcode.StaticDataAddress:
 					return true;
@@ -1250,7 +1251,8 @@ class IrBodyLicm {
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
+				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
+				IrOpcode.ValueInit,
 				IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.MakeEnum,
 				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch,
 				IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump,

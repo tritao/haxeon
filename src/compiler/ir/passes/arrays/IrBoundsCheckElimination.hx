@@ -280,7 +280,7 @@ class IrBodyBoundsCheckElimination {
 					}
 				} else if (op == IrOpcode.Branch) {
 					hasBranch = true;
-				} else if (op == IrOpcode.ArraySize) {
+				} else if (op == IrOpcode.ArraySize || op == IrOpcode.NewArray) {
 					hasSizeOrAlloc = true;
 				} else if (op == IrOpcode.Call && !hasSizeOrAlloc && body.operandCount(row) >= 1
 					&& body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)) {
@@ -469,8 +469,7 @@ class IrBodyBoundsCheckElimination {
 						var c = IrLoopBounds.evalConstInt(body, idx);
 						if (c != null && c >= 0 && c < INT32_MAX) {
 							var arrDef = body.definingRow(arr);
-							if (arrDef >= 0 && body.opcode(arrDef) == IrOpcode.Call && body.operandCount(arrDef) >= 1
-								&& body.symbol(arrDef).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)) {
+							if (arrDef >= 0 && IrLoopBounds.isArrayAlloc(body, arrDef)) {
 								var len = IrLoopBounds.evalConstInt(body, body.operand(arrDef, 0));
 								if (len != null && len >= c + 1 && unchangedInSingleBlock(body, arrDef, row)) {
 									markedRows.push(row);

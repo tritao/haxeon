@@ -190,11 +190,11 @@ class IrArrayFactory {
 				separator = rest.find(":");
 			separator != null ? rest.slice(rest.startIndex(), separator) : rest;
 		},
-			globalName = emptyGlobalName(helperName),
-			element = switch arrayType {
-			case Array(element): element;
+			globalName = emptyGlobalName(helperName);
+		switch arrayType {
+			case Array(_):
 			default: throw new InternalError('Empty read-only array helper "$helperName" requires an array type');
-		};
+		}
 		var builder = new IrBuilder(),
 			entry = builder.currentBlock(),
 			makeBlock = builder.createBlock(),
@@ -203,13 +203,9 @@ class IrArrayFactory {
 		var existing = builder.globalGet(globalName, arrayType);
 		builder.branch(builder.equal(existing, builder.constNull(arrayType)), makeBlock, doneBlock);
 		builder.select(makeBlock);
-		var created:IrValue = if (allocator == "typed") {
-			var descriptor = builder.typeValue(element),
-				raw = builder.call("__array_alloc_typed_ref", [builder.constInt(0), descriptor], Array(Dyn)),
-				erased = builder.toDyn(raw);
-			builder.safeCast(erased, arrayType);
-		} else
-			builder.call(allocator, [builder.constInt(0)], arrayType);
+		var created:IrValue = if (isLaneEmptyHelper(helperName))
+			builder.call(allocator, [builder.constInt(0)], arrayType)
+			else builder.newArray(builder.constInt(0), arrayType);
 		builder.globalSet(globalName, created);
 		builder.jump(doneBlock);
 		builder.select(doneBlock);
@@ -289,28 +285,11 @@ class IrArrayFactory {
 						default: throw new InternalError("Array factory must return an array");
 					};
 					switch element {
-						case I32:
-							body.setAux(row, IrSymbol.of("__array_alloc_i32").id);
 						case EnumTag(_): throw new InternalError("Tag array factory was not consumed by lane selection");
 						default:
-							typed = true;
-							var where = body.position(row),
-								descriptor = body.newValue("$array-element", body.typeId(TypeRef)),
-								raw = body.newValue("$array-storage", body.typeId(Array(Dyn))),
-								erased = body.newValue("$array-erased", body.typeId(Dyn));
-							body.beginRow();
-							body.linkBefore(block, row,
-								body.endRow(IrOpcode.TypeValue, descriptor, body.typeId(element), where));
-							IrValueArrayRows.call2(body, block, row, raw, "__array_alloc_typed_ref",
-								body.operand(row, 0), descriptor,
-								where);
-							body.beginRow();
-							body.pushOperand(raw);
-							body.linkBefore(block, row, body.endRow(IrOpcode.ToDyn, erased, 0, where));
-							body.beginRow();
-							body.pushOperand(erased);
-							body.linkBefore(block, row, body.endRow(IrOpcode.SafeCast, out, 0, where));
-							body.removeRow(block, row);
+							body.setOperation(row, IrOpcode.NewArray, 0);
+							if (!IrTypeTools.isDynamic(element) && IrArrayNatives.kindOf(element) == "ref")
+								typed = true;
 					}
 				}
 				row = following;

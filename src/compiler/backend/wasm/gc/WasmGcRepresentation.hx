@@ -1878,6 +1878,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction>
 		return aggregates.newObject(typeName, destination);
 
+	public function newArray(element:IrType, lengthLocal:Int, destination:Int):WasmLoweringResult
+		return aggregates.newArray(element, lengthLocal, destination);
+
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int,
 			objectLocal:Int):Array<WasmInstruction>
 		return aggregates.fieldGet(object, fieldName, destination, objectLocal);

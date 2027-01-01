@@ -1213,6 +1213,14 @@ class IrRuntimeNeeds {
 				switch body.opcode(row) {
 					case IrOpcode.Call:
 						once(needs.calls, body.symbol(row).name);
+					case IrOpcode.NewArray:
+						flags |= ARRAY;
+						var element = switch body.valueType(body.output(row)) {
+							case Array(e): e;
+							default: Dyn;
+						};
+						if (!IrTypeTools.isDynamic(element) && IrArrayNatives.kindOf(element) == "ref")
+							flags |= TYPED_REF_ARRAY;
 					// Dynamic and structure iterators read through the storage element type, like Array<Dynamic> reads.
 					case IrOpcode.IteratorNext
 						if (IrTypeTools.isDynamic(body.valueType(body.output(row)))

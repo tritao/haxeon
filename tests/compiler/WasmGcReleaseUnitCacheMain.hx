@@ -42,7 +42,7 @@ class WasmGcReleaseUnitCacheMain {
 	static final BODY_EDIT = "class Probe { public static function probe(head:Point):Int { "
 		+ "var kept:Array<Point> = []; return kept.length + 1; } }";
 
-	/** Element storage takes a `Point` as a general reference, so its class id stays; no type is new to the module. */
+	/** Typed array storage (`IrOpcode.NewArray`) keeps `Point` unboxed/headerless; no type is new to the module. */
 	static final STORED = "class Probe { public static function probe(head:Point):Int { "
 		+ "var kept:Array<Point> = [head]; return kept.length; } }";
 
@@ -88,7 +88,7 @@ class WasmGcReleaseUnitCacheMain {
 
 		var edited = check(store, "body edit", BODY_EDIT, HEADERLESS, true);
 		// `make` and `sum` are unchanged and reused, and lose the class id they were not the reason to keep.
-		var stored = check(edited, "array store", STORED, CLASS_ID, true);
+		var stored = check(edited, "array store", STORED, HEADERLESS, true);
 		check(stored, "array store dropped", BODY_EDIT, HEADERLESS, true);
 		// A first type test or identity key adds types and ids to the module, which every unit is fingerprinted with.
 		var tested = check(stored, "type test", TYPE_TEST, CLASS_ID, false);

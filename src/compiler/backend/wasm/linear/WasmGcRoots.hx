@@ -246,7 +246,8 @@ class WasmGcRoots {
 	static function isSafepoint(body:IrBody, row:Int, fields:Map<String, Bool>):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Call, IrOpcode.CNativeCall, IrOpcode.CallClosure, IrOpcode.MethodCall, IrOpcode.NewObject,
-				IrOpcode.ValueInit, IrOpcode.InstanceClosure, IrOpcode.IteratorNew, IrOpcode.BeginTry: true;
+				IrOpcode.NewArray, IrOpcode.ValueInit, IrOpcode.InstanceClosure, IrOpcode.IteratorNew,
+				IrOpcode.BeginTry: true;
 			case IrOpcode.MakeEnum: !body.valueType(body.output(row)).match(EnumTag(_));
 			case IrOpcode.FieldGet:
 				switch body.valueType(body.operand(row, 0)) {

@@ -261,6 +261,9 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function raiseFunction():Null<Int>
 		return runtime.functions.get(StdlibNames.RUNTIME_ERROR_RAISE);
 
+	public function newArray(element:IrType, lengthLocal:Int, destination:Int):WasmLoweringResult
+		return UseDefault;
+
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction> {
 		var object = layout.object(typeName),
 			nativeLayout = object.nativeLayout,

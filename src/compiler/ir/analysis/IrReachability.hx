@@ -1054,6 +1054,12 @@ class IrReachabilityWalk {
 			switch body.opcode(row) {
 				case IrOpcode.Call, IrOpcode.StaticClosure:
 					into.set(body.symbol(row).name, true);
+				case IrOpcode.NewArray:
+					var element = switch body.valueType(body.output(row)) {
+						case Array(e): e;
+						default: Dyn;
+					};
+					into.set("__array_alloc_" + compiler.ir.IrArrayNatives.kindOf(element), true);
 				// Dynamic and structure iterators read through the Array<Dynamic> element reader.
 				case IrOpcode.IteratorNext if (body.valueType(body.output(row)).match(Dyn | SharedRef | Structure(_))):
 					into.set("__array_get_any", true);

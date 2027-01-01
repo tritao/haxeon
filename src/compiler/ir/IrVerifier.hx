@@ -2157,6 +2157,12 @@ class IrVerifier {
 							throw new InternalError('IR array write has the wrong element type');
 					default: throw new InternalError('IR array write requires an Array value');
 				}
+			case IrOpcode.NewArray:
+				expect(body, body.operand(row, 0), I32);
+				switch body.valueType(out) {
+					case Array(_):
+					default: throw new InternalError('IR NewArray must produce an Array value');
+				}
 			case IrOpcode.ArraySize:
 				switch body.valueType(body.operand(row, 0)) {
 					case Array(_):

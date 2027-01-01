@@ -214,6 +214,8 @@ private class IrBodyLoadStoreForwarding {
 							fresh = body.output(row);
 							tables.initialized.clear();
 						}
+					case IrOpcode.NewArray:
+						fresh = -1;
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
 						if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
@@ -468,7 +470,8 @@ private class IrBodyLoadStoreForwarding {
 				IrOpcode.ConstString,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset,
-				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.IntToFloat,
+				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit,
+				IrOpcode.IntToFloat,
 				IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
 				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.ToVirtual,

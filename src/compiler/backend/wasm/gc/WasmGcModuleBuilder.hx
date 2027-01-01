@@ -553,7 +553,8 @@ class WasmGcModuleBuilder {
 				| IrOpcode.BitXor
 				| IrOpcode.BitOr | IrOpcode.ShiftLeft | IrOpcode.ShiftRight | IrOpcode.UnsignedShiftRight
 				| IrOpcode.Less
-				| IrOpcode.LessEqual | IrOpcode.Equal | IrOpcode.NewObject | IrOpcode.ValueInit | IrOpcode.FieldGet
+				| IrOpcode.LessEqual | IrOpcode.Equal | IrOpcode.NewObject | IrOpcode.NewArray | IrOpcode.ValueInit
+				| IrOpcode.FieldGet
 				| IrOpcode.FieldSet | IrOpcode.ArrayGet | IrOpcode.ArraySet | IrOpcode.ArraySize | IrOpcode.IteratorNew
 				| IrOpcode.IteratorHasNext | IrOpcode.IteratorNext | IrOpcode.MakeEnum | IrOpcode.EnumIndex
 				| IrOpcode.EnumField | IrOpcode.IntToFloat | IrOpcode.IntToInt64 | IrOpcode.Int64ToInt

@@ -470,6 +470,26 @@ class HlRowLower {
 			case IrOpcode.NewObject:
 				instructions.emit(HlOp.New, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlObjectLower.requireObjectType(lower, body.symbol(row).name, body.valueSymbolId(output)), 0);
+			case IrOpcode.NewArray:
+				var outType = body.valueType(output),
+					element = switch outType {
+						case Array(e): e;
+						default: throw new InternalError("NewArray must return an array");
+					},
+						kind = compiler.ir.IrArrayNatives.kindOf(element),
+						lengthReg = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
+						destReg = HlSymbolLower.defineRegister(lower, output, registers, registerTypes);
+				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+					var typeReg = HlSymbolLower.temporaryRegister(lower, IrType.TypeRef, registerTypes),
+						rawReg = HlSymbolLower.temporaryRegister(lower, IrType.Array(IrType.Dyn), registerTypes);
+					HlIntrinsicLower.typeValue(lower, typeReg, element, instructions, registerTypes);
+					instructions.emit(HlOp.Call2, rawReg, HlCallLower.requireFunction(lower, "__array_alloc_typed_ref"),
+						lengthReg, typeReg);
+					instructions.emit(HlOp.UnsafeCast, destReg, rawReg);
+				} else {
+					instructions.emit(HlOp.Call1, destReg, HlCallLower.requireFunction(lower, "__array_alloc_" + kind),
+						lengthReg);
+				}
 			case IrOpcode.FieldGet:
 				HlObjectLower.lowerFieldGet(lower, row, output, registers, registerTypes, instructions);
 			// One instruction: the VM tests for the shape's record and reads or writes the field in place, else calls the reader or

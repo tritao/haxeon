@@ -309,7 +309,7 @@ class IrOpportunityCensus {
 						IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat:
 						if (depth > 0)
 							count(4);
-					case IrOpcode.NewObject, IrOpcode.ValueInit:
+					case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit:
 						count(5);
 						if (localUses(body, output))
 							count(6);

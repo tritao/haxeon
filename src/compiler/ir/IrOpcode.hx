@@ -112,16 +112,19 @@ enum abstract IrOpcode(Int) from Int to Int {
 	 */
 	var NullCheck = 73;
 
-	var Unreachable = 74;
-	var Return = 75;
-	var Throw = 76;
-	var Rethrow = 77;
-	var Jump = 78;
-	var Branch = 79;
-	var Switch = 80;
+	/** Allocates a fresh non-null array of the output's `Array(element)` type with `length` (operand 0 : I32) zero/null elements. */
+	var NewArray = 74;
+
+	var Unreachable = 75;
+	var Return = 76;
+	var Throw = 77;
+	var Rethrow = 78;
+	var Jump = 79;
+	var Branch = 80;
+	var Switch = 81;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 81;
+	public static inline final COUNT = 82;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -213,6 +216,7 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"StructureSet",
 		"ExactTypeTest",
 		"NullCheck",
+		"NewArray",
 		"Unreachable",
 		"Return",
 		"Throw",

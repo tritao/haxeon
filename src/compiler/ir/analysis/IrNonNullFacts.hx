@@ -330,7 +330,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						hasConstNull = true;
 					case IrOpcode.ConstBool:
 						hasConstBool = true;
-					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
+					case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit, IrOpcode.StaticClosure,
+						IrOpcode.InstanceClosure,
 						IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 						fresh.push(out);
 					case IrOpcode.ToDyn if (IrTypeIds.isScalarId(body.valueTypeId(body.operand(row, 0)))):
@@ -681,7 +682,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 		if (receiver.exists())
 			set(facts, receiver, true);
 		switch opcode {
-			case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
+			case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit, IrOpcode.StaticClosure,
+				IrOpcode.InstanceClosure,
 				IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 				set(facts, body.output(row), true);
 			case IrOpcode.ToDyn:

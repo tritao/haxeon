@@ -150,14 +150,6 @@ class WasmDynamicCalls {
 				args = b.argument("arguments", Array(Dyn));
 			b.returnValue(b.callClosure(b.fieldGet(capture, "callback", callbackType()), [args], Dyn));
 			result.functions.push(b.finish(VARARGS_TARGET, Dyn, Ordinary));
-			if (!result.natives.any(n -> n.name == "__array_alloc_ref"))
-				result.natives.push({
-					name: "__array_alloc_ref",
-					library: "haxeon_runtime",
-					symbol: "__array_alloc_ref",
-					arguments: [I32],
-					result: Array(Dyn)
-				});
 			var names = [for (key in targets.keys()) key];
 			std.Comparison.sort(names);
 			for (key in names) {
@@ -232,7 +224,7 @@ class WasmDynamicCalls {
 				throw new InternalError("Invalid varargs adapter");
 		}
 		var values = [for (i in 0...params.length) b.argument("argument" + i, params[i])];
-		var array = b.call("__array_alloc_ref", [b.constInt(values.length)], Array(Dyn));
+		var array = b.newArray(b.constInt(values.length), Array(Dyn));
 		for (i in 0...values.length) {
 			var index = b.constInt(i), value = (switch (values[i].type) {
 				case Dyn: true;

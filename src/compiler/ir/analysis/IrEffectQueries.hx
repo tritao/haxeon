@@ -250,7 +250,8 @@ class IrEffectQueries {
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
+				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
+				IrOpcode.ValueInit,
 				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySize,
 				IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry,
 				IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw,
@@ -344,6 +345,8 @@ class IrEffectQueries {
 			case IrOpcode.ArraySet:
 				IrBoundsCheckElimination.unchecked(body.aux(row))
 					&& isPlainWord(body.valueType(body.operand(row, 2))) ? IrHeldEffect.Keeps : IrHeldEffect.Collects;
+			case IrOpcode.NewArray:
+				IrHeldEffect.Collects;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)

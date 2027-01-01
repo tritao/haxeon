@@ -848,6 +848,10 @@ class IrBuilder {
 	public function newObject(typeName:String):IrValue
 		return plain(IrOpcode.NewObject, Obj(SymbolTable.intern(typeName)), rows.symbolId(typeName));
 
+	/** Allocates a fresh non-null array of `arrayType` with `length` elements (`NewArray`). */
+	public function newArray(length:IrValue, arrayType:IrType):IrValue
+		return unary(IrOpcode.NewArray, arrayType, length);
+
 	/** A field of `object`; of a structure value, one `StructureGet` row (`IrStructureAccess`). */
 	public function fieldGet(object:IrValue, fieldName:String, type:IrType):IrValue {
 		var scalar = splitScalar(object, fieldName, type);

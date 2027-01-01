@@ -55,6 +55,7 @@ interface WasmValueRepresentation {
 /** Heap aggregates, arrays, iterators, and enums. */
 interface WasmAggregateRepresentation {
 	public function newObject(typeName:String, destination:Int):Array<WasmInstruction>;
+	public function newArray(element:IrType, lengthLocal:Int, destination:Int):WasmLoweringResult;
 	public function fieldGet(object:IrValue, fieldName:String, destination:Int, objectLocal:Int):Array<WasmInstruction>;
 	public function fieldSet(object:IrValue, fieldName:String, objectLocal:Int, valueLocal:Int):Array<WasmInstruction>;
 	/** `proven` is BCE's mark that the index is inside the array's length, so no length compare is needed. */

@@ -232,9 +232,11 @@ class WasmFunctionLower {
 		for (block in 0...ir.blockCount()) {
 			var terminator = ir.terminatorRow(block), row = ir.firstRow(block);
 			while (row >= 0 && row != terminator) {
-				if (ir.opcode(row) == IrOpcode.Call
+				var op = ir.opcode(row);
+				if (op == IrOpcode.NewArray
+					|| (op == IrOpcode.Call
 					&& ir.operandCount(row) == 1
-					&& ir.symbol(row).name.startsWith("__array_alloc_")) {
+					&& ir.symbol(row).name.startsWith("__array_alloc_"))) {
 					var arrId = ir.output(row);
 					switch ir.valueType(arrId) {
 						case Array(elem) if (isConstDataElement(elem)):
@@ -756,9 +758,12 @@ class WasmFunctionLower {
 							case Handled(instructions):
 								emit(covered, instructions);
 							case UseDefault:
-								var allocFn = state.functions.get(ir.symbol(row).symbolId());
+								var allocName = ir.opcode(row) == IrOpcode.NewArray
+									? "__array_alloc_" + compiler.ir.IrArrayNatives.kindOf(constArray.element)
+									: ir.symbol(row).name;
+								var allocFn = state.functions.get(IrSymbol.of(allocName).symbolId());
 								if (allocFn == null)
-									throw new InternalError('Missing linear array allocator ${ir.symbol(row).name}');
+									throw new InternalError('Missing linear array allocator $allocName');
 								emit(covered, [
 									I32Const(constArray.length),
 									Call(allocFn),
@@ -1687,6 +1692,23 @@ class WasmFunctionLower {
 			case IrOpcode.NewObject:
 				var output = ir.value(ir.output(row)), typeName = ir.symbol(row).name;
 				emit(body, context.representation.aggregates.newObject(typeName, requiredLocal(values, output.id)));
+			case IrOpcode.NewArray:
+				var output = ir.value(ir.output(row)),
+					length = ir.value(ir.operand(row, 0)),
+					element = switch output.type {
+						case Array(e): e;
+						default: throw new InternalError("NewArray requires an array type");
+					},
+						destLocal = requiredLocal(values, output.id),
+						lenLocal = requiredLocal(values, length.id);
+				var represented = context.representation.aggregates.newArray(element, lenLocal, destLocal);
+				if (emitIfHandled(body, represented)) {} else {
+					var allocName = "__array_alloc_" + compiler.ir.IrArrayNatives.kindOf(element);
+					var allocFn = functions.get(IrSymbol.of(allocName).symbolId());
+					if (allocFn == null)
+						throw new InternalError('Missing linear array allocator $allocName');
+					emit(body, [LocalGet(lenLocal), Call(allocFn), LocalSet(destLocal)]);
+				}
 			case IrOpcode.ValueInit:
 				var output = ir.value(ir.output(row));
 				emit(body,

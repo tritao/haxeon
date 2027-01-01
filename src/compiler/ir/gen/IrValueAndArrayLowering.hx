@@ -790,9 +790,6 @@ class IrValueAndArrayLowering {
 		return builder.load(beforeLocal, beforeType);
 	}
 
-	static function arrayAllocatorName(gen:IrGenerator, element:CompilerType):String
-		return "__array_alloc_" + RuntimeType.requireArrayName(element);
-
 	/** Whether an array of `type` is a value array, whose operations need the element's declared value semantics. */
 	static function arrayValueElement(gen:IrGenerator, type:IrType):Bool
 		return IrValueArrayProgramRewrite.holdsValueObjects(type, name -> {
@@ -807,10 +804,10 @@ class IrValueAndArrayLowering {
 	static function lowerEmptyReadOnlyArray(gen:IrGenerator, builder:IrBuilder, element:CompilerType):IrValue
 		return builder.call(IrArrayFactory.EMPTY, [], Array(gen.lowerArrayElement(element)));
 
-	/** A new array of `element`; a target whose arrays record their element type allocates it typed (`IrTargetLowering`). */
+	/** A new array of `element`; its exact element type stays on the `NewArray` instruction into every backend. */
 	static function lowerArrayAllocation(gen:IrGenerator, builder:IrBuilder, element:CompilerType,
 			length:IrValue):IrValue
-		return builder.call(arrayAllocatorName(gen, element), [length], Array(gen.lowerArrayElement(element)));
+		return builder.newArray(length, Array(gen.lowerArrayElement(element)));
 
 	static function arrayElementType(gen:IrGenerator, array:IrValue):Null<IrType>
 		return switch array.type {

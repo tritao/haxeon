@@ -100,7 +100,7 @@ enum abstract IrChangeImpact(Int) from Int to Int {
 						mask |= CLOSURES | GENERIC_OWNERS;
 					case CallClosure:
 						mask |= CLOSURES;
-					case ArrayGet, ArraySet, ArraySize, IteratorNew, IteratorHasNext, IteratorNext:
+					case NewArray, ArrayGet, ArraySet, ArraySize, IteratorNew, IteratorHasNext, IteratorNext:
 						mask |= VALUE_ARRAYS;
 					case MethodCall, ToVirtual, Upcast, ExactCast, ClassId, ExactTypeTest:
 						mask |= INTERFACE_DISPATCH;

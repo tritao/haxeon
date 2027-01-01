@@ -260,6 +260,18 @@ class HlNativeLower {
 				var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
 				if (sizedNative != null)
 					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
+			case IrOpcode.NewArray:
+				var element = switch body.valueType(body.output(row)) {
+					case Array(e): e;
+					default: IrType.Dyn;
+				};
+				var kind = compiler.ir.IrArrayNatives.kindOf(element);
+				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element))
+					ensureNative(runtimeNatives, "__array_alloc_typed_ref", [IrType.I32, IrType.TypeRef],
+						IrType.Array(IrType.Dyn));
+				else
+					ensureNative(runtimeNatives, "__array_alloc_" + kind, [IrType.I32],
+						IrType.Array(kind == "ref" ? IrType.Dyn : element));
 			case IrOpcode.IteratorNew:
 				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn],
 					IrType.Abstract(compiler.ir.IrTypeTools.HX_ITERATOR));

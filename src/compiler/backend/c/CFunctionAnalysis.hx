@@ -198,7 +198,14 @@ class CFunctionAnalysis {
 		markReachable(body, reachable);
 		var freshValues:Map<Int, Bool> = [];
 		eachReachableRow(body, reachable, (_, row) -> {
-			if (body.opcode(row) != IrOpcode.Call)
+			var op = body.opcode(row);
+			if (op == IrOpcode.NewArray) {
+				var outVal = body.output(row);
+				if (outVal.exists())
+					freshValues.set(outVal, true);
+				return;
+			}
+			if (op != IrOpcode.Call)
 				return;
 			var sym = body.symbol(row);
 			var outVal = body.output(row);

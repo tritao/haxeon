@@ -95,7 +95,8 @@ class IrLoopMemorySafety {
 			if (def < 0)
 				break;
 			switch body.opcode(def) {
-				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.StaticClosure, IrOpcode.InstanceClosure,
+				case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.ValueInit, IrOpcode.StaticClosure,
+					IrOpcode.InstanceClosure,
 					IrOpcode.ConstString, IrOpcode.MakeEnum, IrOpcode.TypeValue, IrOpcode.TypeDescriptor,
 					IrOpcode.StaticDataAddress:
 					return true;

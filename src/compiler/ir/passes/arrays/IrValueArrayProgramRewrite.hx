@@ -1696,7 +1696,14 @@ class IrValueArrayProgramRewrite {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Call) {
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.NewArray
+					&& IrVerifier.sameType(body.valueType(body.output(row)), arrayType)) {
+					if (body.operandCount(row) != 1)
+						throw new InternalError("Invalid NewArray arguments");
+					body.setOperation(row, IrOpcode.Call, IrSymbol.of(allocator).id);
+					changed = true;
+				} else if (opcode == IrOpcode.Call) {
 					var name = body.symbol(row).name;
 					if ((name == IrArrayFactory.NAME || name == "__array_alloc_ref")
 						&& IrVerifier.sameType(body.valueType(body.output(row)), arrayType)) {

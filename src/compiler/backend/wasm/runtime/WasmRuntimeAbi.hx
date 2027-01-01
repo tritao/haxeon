@@ -53,6 +53,7 @@ class WasmRuntimeAbi {
 	static function operationOf(body:IrBody, row:Int):Null<WasmRuntimeOperation>
 		return switch body.opcode(row) {
 			case IrOpcode.NewObject: AllocateObject;
+			case IrOpcode.NewArray: AllocateArray;
 			case IrOpcode.FieldGet: GetField;
 			case IrOpcode.FieldSet: SetField;
 			case IrOpcode.ArrayGet: GetArray;

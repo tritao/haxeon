@@ -134,7 +134,7 @@ class IrEscapeSroa extends IrFunctionPass {
 		return fn.mayContain(IrOpcode.MakeEnum) && fn.mayContain(IrOpcode.Phi) && fn.mayContain(IrOpcode.EnumField);
 
 	static inline function mayHaveArrayCandidate(fn:IrFunction):Bool
-		return fn.mayContain(IrOpcode.Call) && fn.mayContain(IrOpcode.ConstInt)
+		return (fn.mayContain(IrOpcode.NewArray) || fn.mayContain(IrOpcode.Call)) && fn.mayContain(IrOpcode.ConstInt)
 			&& (fn.mayContain(IrOpcode.ArrayGet) || fn.mayContain(IrOpcode.ArraySet)
 			|| fn.mayContain(IrOpcode.ArraySize));
 
@@ -838,7 +838,8 @@ class IrBodyEscapeSroa {
 		resetCandidateMap(body.valueLimit());
 
 		// Pass 1: discover all candidate allocations and handler opcodes in one linear scan.
-		var scanArrays = body.mayContain(IrOpcode.Call) && body.mayContain(IrOpcode.ConstInt)
+		var scanArrays = (body.mayContain(IrOpcode.NewArray) || body.mayContain(IrOpcode.Call))
+			&& body.mayContain(IrOpcode.ConstInt)
 			&& (body.mayContain(IrOpcode.ArrayGet) || body.mayContain(IrOpcode.ArraySet)
 			|| body.mayContain(IrOpcode.ArraySize));
 		var hasObjectCand = false;
@@ -892,6 +893,32 @@ class IrBodyEscapeSroa {
 						candPhiBound.push(false);
 						candValueStamps[enumVal] = candStamp;
 						candIndexByValue[enumVal] = idx;
+					case IrOpcode.NewArray if (scanArrays && body.output(row).exists()):
+						var arrVal = body.output(row);
+						switch body.valueType(arrVal) {
+							case Array(element) if (supportedFieldType(element, objects)):
+								var len = constIntValue(body, body.resolve(body.operand(row, 0)));
+								if (len >= 0 && len <= MAX_SAFE_LENGTH) {
+									var idx = candValues.length;
+									candValues.push(arrVal);
+									candBlocks.push(block);
+									candRows.push(row);
+									candKinds.push(KIND_ARRAY);
+									candStates.push(STATE_SINGLE);
+									candSeenDef.push(false);
+									candHasReceiverCheck.push(false);
+									candHasCastAlias.push(false);
+									candHasArrayPush.push(false);
+									candEnumTags.push(-1);
+									candArrayLens.push(len);
+									candFinalArrayLens.push(len);
+									candTypes.push("");
+									candPhiBound.push(false);
+									candValueStamps[arrVal] = candStamp;
+									candIndexByValue[arrVal] = idx;
+								}
+							default:
+						}
 					case IrOpcode.Call if (scanArrays && body.output(row).exists() && body.operandCount(row) >= 1
 						&& isArrayAllocSymbol(body.aux(row))):
 						var arrVal = body.output(row);

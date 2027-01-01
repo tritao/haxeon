@@ -25,6 +25,20 @@ class WasmGcAggregates {
 		plan = representation.plan;
 	}
 
+	/** Allocates a fresh non-null array of `element` with `lengthLocal` zero/null elements inline. */
+	public function newArray(element:IrType, lengthLocal:Int, destination:Int):WasmLoweringResult {
+		var alloc:Array<WasmInstruction> = [
+			LocalGet(lengthLocal),
+			I32Const(plan.runtimeTypeIds.id(element)),
+			LocalGet(lengthLocal),
+			I32Const(8),
+			I32Add,
+			ArrayNewDefault(plan.arrayStorageType(element))
+		];
+		return alloc.concat(newArrayWrapper(element, plan.arrayWrapperType(element)))
+			.concat([LocalSet(destination)]);
+	}
+
 	/** Lowers an array runtime call inline, or returns UseDefault for one the module implements as a function. */
 	function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
