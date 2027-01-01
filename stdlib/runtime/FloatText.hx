@@ -258,8 +258,48 @@ internal function parseExact(text:String, start:Int, end:Int, exponent:Int, low:
 
 /** unround(x * 2^e * 10^p) for left-justified x, where s = -(e + log2Pow10(p) + 3): the value over 4, with a sticky bit. */
 @:noGc internal function uscale(x:Int64, p:Int, s:Int):Int64 {
-	var entry = FloatTextTableData.address() + (p - FloatTextTableData.MIN_EXPONENT) * 16;
-	var low = word(entry), high = word(entry + 8), one:Int64 = 1, zero:Int64 = 0;
+	var q = 0, r = p - FloatTextTableData.BASE_EXPONENT;
+	while (r >= FloatTextTableData.STEP) {
+		r -= FloatTextTableData.STEP;
+		q++;
+	}
+	var entry = FloatTextTableData.address() + q * FloatTextTableData.ENTRY_BYTES;
+	var c0 = word(entry), c1 = word(entry + 8), c2 = word(entry + 16);
+	var one:Int64 = 1, zero:Int64 = 0, f = one, left = r;
+	while (left-- > 0)
+		f = f * 5;
+	var p0Lo = c0 * f, p0Hi = multiplyHigh(c0, f);
+	var p1Lo = c1 * f, p1Hi = multiplyHigh(c1, f);
+	var p2Lo = c2 * f, p2Hi = multiplyHigh(c2, f);
+	var s1 = p1Lo + p0Hi, carry1 = unsignedLess(s1, p1Lo) ? one : zero;
+	var s2a = p2Lo + p1Hi, carry2a = unsignedLess(s2a, p2Lo) ? one : zero;
+	var s2 = s2a + carry1, carry2 = carry2a + (unsignedLess(s2, s2a) ? one : zero);
+	var w0 = p0Lo, w1 = s1, w2 = s2, w3 = p2Hi + carry2;
+	var k = w3 != zero ? bitLength(w3) : 0;
+	var loPart:Int64, hiPart:Int64, rem:Bool;
+	if (k == 0) {
+		loPart = w1;
+		hiPart = w2;
+		rem = w0 != zero;
+	} else {
+		var inv = 64 - k;
+		loPart = (w1 >>> k) | (w2 << inv);
+		hiPart = (w2 >>> k) | (w3 << inv);
+		rem = w0 != zero || (w1 & ((one << k) - one)) != zero;
+	}
+	if (rem) {
+		loPart = loPart + one;
+		if (loPart == zero) {
+			hiPart = hiPart + one;
+			if (hiPart == zero)
+				hiPart = 0x8000000000000000;
+		}
+	}
+	var low = zero, high = hiPart;
+	if (loPart != zero) {
+		high = hiPart + one;
+		low = zero - loPart;
+	}
 	var hi = multiplyHigh(x, high), mid = x * high, sticky = one;
 	if ((hi & ((one << (s & 63)) - one)) == zero) {
 		var mid2 = multiplyHigh(x, low);
