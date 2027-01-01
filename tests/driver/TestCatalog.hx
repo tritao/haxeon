@@ -490,6 +490,7 @@ class TestCatalog {
 		"UnusedImportsMain",
 		"ImportOrderMain",
 		"LayeringMain",
+		"DebugCpuArchMain",
 		"CompilerStaticsMain",
 		"LintProjectRootsMain",
 		"LintBoundariesMain",

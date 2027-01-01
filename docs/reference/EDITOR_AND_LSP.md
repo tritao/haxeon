@@ -85,7 +85,7 @@ To attach to an already running process:
 2. Select a **Haxeon: Attach** configuration using the same `port` (set `cwd`, `program`, and `sourceRoots` if your
    project differs from `build/host/main.hl` and `src`).
 
-> **Platform limits:** The bundled debug adapter runs on x64 Linux, Windows, and Intel macOS — native debugging on
+> **Platform limits:** The bundled debug adapter runs on x64 and ARM64 Linux, x64 Windows, and Intel macOS — native debugging on
 > macOS Apple Silicon is not supported by this adapter. On macOS, both target and debugger require OS debugging
 > permissions; on Linux, `ptrace` restrictions can block attach even when F5 launch works.
 

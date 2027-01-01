@@ -10,9 +10,13 @@ import std.bytes.Bytes;
 /**
  * Host bindings for debugging another process (`native/runtime/process_debug.c`): the debug adapter's (`editor.debug`), kept in
  * `stdlib/` so `src/` binds no natives. One process at a time, and always from the thread that started it: the systems tie a
- * debugged process to the thread that attached. x64 Linux, Windows and macOS; elsewhere `start` answers false.
+ * debugged process to the thread that attached. x64 and ARM64 Linux, x64 Windows and macOS; elsewhere `start` answers false.
  */
 class ProcessDebug {
+	/** Whether this machine, and so any process it debugs, is a 64-bit ARM. */
+	public static inline function isArm64():Bool
+		return nativeIsArm64();
+
 	/** Attaches to the process `pid` and stops it. */
 	public static inline function start(pid:Int):Bool
 		return nativeStart(pid);
@@ -73,6 +77,10 @@ class ProcessDebug {
 	/** Sets a register of a stopped thread. */
 	public static inline function writeRegister(pid:Int, thread:Int, register:Int, value:Int64, is64:Bool):Bool
 		return nativeWriteRegister(pid, thread, register, value, is64);
+
+	@:hlNative("haxeon_runtime", "__debug_is_arm64")
+	static function nativeIsArm64():Bool
+		return false;
 
 	@:hlNative("haxeon_runtime", "__debug_start")
 	static function nativeStart(pid:Int):Bool

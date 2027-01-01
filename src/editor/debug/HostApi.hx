@@ -40,6 +40,13 @@ class HostApi implements Api {
 		return byte.getUI8(0);
 	}
 
+	public function read32(ptr:Pointer):Int {
+		var word = new Buffer(4);
+		if (!read(ptr, word, 4))
+			throw new Exception("Failed to read @" + ptr.toString());
+		return word.getI32(0);
+	}
+
 	public function writeByte(ptr:Pointer, pos:Int, value:Int):Void {
 		byte.setUI8(0, value & 0xFF);
 		if (!write(ptr.offset(pos), byte, 1))

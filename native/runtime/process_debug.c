@@ -22,11 +22,11 @@
 #include "runtime.h"
 
 /* Debugging another process, for the debug adapter (runtime.ProcessDebug, src/editor/debug): attaching, waiting for its stops,
-   and its memory and registers, on x64 Linux (ptrace), Windows and macOS. It descends from HashLink's src/std/debug.c, by way of
+   and its memory and registers, on x64 and ARM64 Linux (ptrace), x64 Windows and macOS. It descends from HashLink's src/std/debug.c, by way of
    hashlink-debugger's native module; the VM's own copy of that file traces one thread only on Linux. Addresses and register
    values are 64-bit integers here, as they are another process's. Everything must be called from the thread that attached. */
 
-#if defined(HL_LINUX) && (defined(__i386__) || defined(__x86_64__))
+#if defined(HL_LINUX) && (defined(__i386__) || defined(__x86_64__) || defined(__aarch64__))
 #	include <sys/ptrace.h>
 #	include <sys/wait.h>
 #	include <sys/user.h>
@@ -41,6 +41,12 @@
 #	include <fcntl.h>
 #	include <stdio.h>
 #	define USE_PTRACE
+#	if defined(__aarch64__)
+#		include <elf.h> // NT_PRSTATUS, NT_PRFPREG
+#		include <sys/uio.h>
+#		include <stdint.h>
+#		define ARM64_PTRACE
+#	endif
 #endif
 
 #if defined(HL_MAC) && defined(__x86_64__)
@@ -91,6 +97,12 @@ typedef struct {
 	bool stop_requested; // a SIGSTOP sent to stop it with the others, or of its attach or start, is yet to arrive
 	int event;           // what __debug_wait is yet to report of its stop, or -1
 	int signal;          // a signal for the program, delivered when the thread goes on, or 0
+#	ifdef ARM64_PTRACE
+	// x86's trap flag and debug registers, as the debugger writes them (editor.debug.Api.Register)
+	bool step;               // goes on for one instruction
+	uint64_t watch_address[4];
+	uint64_t dr6, dr7;
+#	endif
 } traced_thread;
 
 static struct {
@@ -130,7 +142,7 @@ static void add_thread( int tid ) {
 		tracee.capacity = tracee.capacity == 0 ? 8 : tracee.capacity * 2;
 		tracee.threads = (traced_thread**)realloc(tracee.threads, tracee.capacity * sizeof(traced_thread*));
 	}
-	traced_thread *t = (traced_thread*)malloc(sizeof(traced_thread));
+	traced_thread *t = (traced_thread*)calloc(1, sizeof(traced_thread));
 	tracee.threads[tracee.count++] = t;
 	t->tid = tid;
 	t->stopped = false;
@@ -222,6 +234,133 @@ static int collect_stop( traced_thread *t, int *status ) {
 	return 1;
 }
 
+#ifdef ARM64_PTRACE
+/*
+	ARM64 is made to stop as x86 does, which is what the debugger expects:
+	- `brk` leaves the instruction pointer on itself, so it is moved past a breakpoint's (`brk #0`) and the runtime's
+	  (`brk #0xf000`, hl_debug_break) when the stop is reported, and left there to hit again when it is not;
+	- a watched address stops the thread before the access, which is therefore run with the watch off before the stop is
+	  reported;
+	- there is no trap flag, and no debug registers a tracer writes one by one: both are kept per thread and applied here
+	  (PTRACE_SINGLESTEP, NT_ARM_HW_WATCH).
+	The kernel keeps the instruction cache in step with what a tracer writes (PTRACE_POKEDATA, /proc/<pid>/mem).
+*/
+#ifndef NT_ARM_HW_WATCH
+#	define NT_ARM_HW_WATCH 0x403
+#endif
+#ifndef TRAP_BRKPT
+#	define TRAP_BRKPT 1
+#endif
+#ifndef TRAP_HWBKPT
+#	define TRAP_HWBKPT 4
+#endif
+
+#define ARM64_CONDITIONS 200 // the register number of pstate (editor.debug.Api.Register)
+#define ARM64_WATCHES 4
+
+// The kernel's layouts (asm/ptrace.h), which C libraries name differently.
+typedef struct { uint64_t x[31]; uint64_t sp, pc, pstate; } arm64_registers;
+typedef struct { uint64_t v[32][2]; uint32_t fpsr, fpcr, pad[2]; } arm64_float_registers;
+typedef struct {
+	uint32_t info, pad; // the low byte of info is how many watch registers the processor has
+	struct { uint64_t address; uint32_t control, pad; } registers[16];
+} arm64_watch_registers;
+
+static bool regset( int tid, int type, void *data, size_t size, bool write ) {
+	struct iovec io = { data, size };
+	return ptrace(write ? PTRACE_SETREGSET : PTRACE_GETREGSET, tid, (void*)(uintptr_t)type, &io) >= 0;
+}
+
+// Writes the watches `t` asks for in x86's terms (DR7: two enable bits a slot from bit 0, then from bit 16 four bits of kind
+// and length a slot) to the thread, or none when `enabled` is false. False when one cannot be watched.
+static bool apply_watches( traced_thread *t, bool enabled ) {
+	arm64_watch_registers state;
+	if( !regset(t->tid, NT_ARM_HW_WATCH, &state, sizeof(state), false) ) return false;
+	int count = state.info & 0xFF;
+	if( count > ARM64_WATCHES ) count = ARM64_WATCHES;
+	bool ok = true;
+	memset(state.registers, 0, sizeof(state.registers));
+	for( int i = 0; i < ARM64_WATCHES; i++ ) {
+		if( !enabled || (t->dr7 & (3u << (i * 2))) == 0 || t->watch_address[i] == 0 ) continue;
+		static const int lengths[4] = { 1, 2, 8, 4 };
+		int length = lengths[(t->dr7 >> (18 + i * 4)) & 3];
+		int offset = (int)(t->watch_address[i] & 7);
+		if( i >= count || offset + length > 8 ) { ok = false; continue; }
+		// enabled, for user code, on stores (and loads when DR7 asks for both), of these bytes of the aligned 8
+		int access = ((t->dr7 >> (16 + i * 4)) & 3) == 3 ? 3 : 2;
+		state.registers[i].address = t->watch_address[i] - offset;
+		state.registers[i].control = (uint32_t)(1 | (2 << 1) | (access << 3) | (((1 << length) - 1) << (5 + offset)));
+	}
+	size_t size = (size_t)((char*)&state.registers[count] - (char*)&state);
+	return regset(t->tid, NT_ARM_HW_WATCH, &state, size, true) && ok;
+}
+
+// The slot of `t` whose watch an access at `address` trips, or -1: the processor may report any byte of an access that
+// overlaps the watched ones.
+static int watch_slot( traced_thread *t, uint64_t address ) {
+	int found = -1;
+	uint64_t closest = 64;
+	for( int i = 0; i < ARM64_WATCHES; i++ ) {
+		if( (t->dr7 & (3u << (i * 2))) == 0 || t->watch_address[i] == 0 ) continue;
+		static const int lengths[4] = { 1, 2, 8, 4 };
+		uint64_t start = t->watch_address[i], end = start + lengths[(t->dr7 >> (18 + i * 4)) & 3] - 1;
+		uint64_t distance = address < start ? start - address : address > end ? address - end : 0;
+		if( distance < closest ) { closest = distance; found = i; }
+	}
+	return found;
+}
+
+// Runs the access `t` stopped before, with its watches off. False when the thread did not get past it.
+static bool step_over_watch( traced_thread *t ) {
+	apply_watches(t, false);
+	bool stepped = false;
+	while( ptrace(PTRACE_SINGLESTEP, t->tid, 0, 0) >= 0 ) {
+		int status;
+		pid_t r;
+		do r = waitpid(t->tid, &status, __WALL); while( r < 0 && errno == EINTR );
+		if( r != t->tid || !WIFSTOPPED(status) ) break;
+		// the stop asked for with the others' arrives before the instruction runs
+		if( WSTOPSIG(status) == SIGSTOP && t->stop_requested ) { t->stop_requested = false; continue; }
+		if( WSTOPSIG(status) == SIGTRAP ) stepped = true;
+		else t->signal = WSTOPSIG(status);
+		break;
+	}
+	apply_watches(t, true);
+	return stepped;
+}
+
+// What a SIGTRAP of `t` is when it is a breakpoint instruction or a watched access: what stop_event returns, -2 for any
+// other trap.
+static int arm64_trap( traced_thread *t, bool discard ) {
+	siginfo_t info;
+	if( ptrace(PTRACE_GETSIGINFO, t->tid, 0, &info) < 0 ) return -2;
+	if( info.si_code == TRAP_BRKPT ) {
+		arm64_registers regs;
+		uint32_t instruction = 0;
+		if( !regset(t->tid, NT_PRSTATUS, &regs, sizeof(regs), false) ) return -2;
+		if( pread(tracee.mem, &instruction, sizeof(instruction), (off_t)regs.pc) != sizeof(instruction) ) instruction = 0;
+		// brk #0 or brk #0xf000; another (__builtin_trap's) is a fault of the program, as `ud2` is on x86
+		bool known = instruction == 0xD4200000u || instruction == 0xD43E0000u;
+		// left on a brk, the thread hits it again; one the debugger has since removed runs what it replaced
+		if( discard ) return -1;
+		if( !known ) { t->signal = SIGTRAP; return 3; }
+		regs.pc += 4;
+		regset(t->tid, NT_PRSTATUS, &regs, sizeof(regs), true);
+		return 1;
+	}
+	if( info.si_code == TRAP_HWBKPT ) {
+		int slot = watch_slot(t, (uint64_t)(uintptr_t)info.si_addr);
+		if( slot < 0 ) return -2;
+		if( !step_over_watch(t) ) return -1;
+		t->dr6 |= (uint64_t)1 << slot;
+		// a thread that was stepping has made its step; any other is reported as one, for the debugger to read DR6
+		int event = t->step ? 1 : 2;
+		if( discard ) { t->event = event; return -1; }
+		return event;
+	}
+	return -2;
+}
+#else
 static void rewind_trap( int tid ) {
 	struct user_regs_struct regs;
 	if( ptrace(PTRACE_GETREGS, tid, 0, &regs) < 0 ) return;
@@ -232,6 +371,7 @@ static void rewind_trap( int tid ) {
 #	endif
 	ptrace(PTRACE_SETREGS, tid, 0, &regs);
 }
+#endif
 
 // What a stop of `t` is for the debugger: the __debug_wait result to report, or -1 when it is none of its business (its
 // own SIGSTOP, a thread starting, a signal for the program), recorded so that `t` goes on correctly. `discard` is for a
@@ -249,13 +389,21 @@ static int stop_event( traced_thread *t, int status, bool discard ) {
 		t->stop_requested = false;
 		return -1;
 	}
+#	ifdef ARM64_PTRACE
+	if( sig == SIGTRAP ) {
+		int event = arm64_trap(t, discard);
+		if( event != -2 ) return event;
+	}
+#	endif
 	if( sig == SIGTRAP || sig == SIGSTOP ) {
 		if( discard ) {
+#			ifndef ARM64_PTRACE
 			siginfo_t info;
 			if( sig == SIGTRAP && ptrace(PTRACE_GETSIGINFO, t->tid, 0, &info) >= 0 && info.si_code == SI_KERNEL ) {
 				rewind_trap(t->tid);
 				return -1;
 			}
+#			endif
 			t->event = 1;
 			return -1;
 		}
@@ -311,6 +459,9 @@ static bool resume_thread( traced_thread *t ) {
 	int sig = t->signal;
 	t->signal = 0;
 	t->stopped = false;
+#	ifdef ARM64_PTRACE
+	if( t->step ) return ptrace(PTRACE_SINGLESTEP, t->tid, 0, (void*)(int_val)sig) >= 0;
+#	endif
 	return ptrace(PTRACE_CONT, t->tid, 0, (void*)(int_val)sig) >= 0;
 }
 
@@ -475,6 +626,15 @@ static bool tracee_resume( int pid ) {
 }
 #endif
 
+// Whether this machine, whose processes it debugs, is a 64-bit ARM.
+HL_PRIM bool HL_NAME(__debug_is_arm64)() {
+#	if defined(__aarch64__) || defined(_M_ARM64)
+	return true;
+#	else
+	return false;
+#	endif
+}
+
 HL_PRIM bool HL_NAME(__debug_start)( int pid ) {
 #	if defined(HL_WIN)
 	last_pid = -1;
@@ -601,7 +761,47 @@ static int get_reg( int r ) {
 }
 #endif
 
-#ifdef USE_PTRACE
+#ifdef ARM64_PTRACE
+// The registers the debugger numbers (editor.debug.Api.Register): 0 the stack pointer, 1 the frame pointer (x29), 2 the
+// instruction pointer, 3 the flags, of which only bit 8, the single step, is kept; 4 to 7 the watched addresses, 8 and 9
+// DR6 and DR7; from 10, x0 to x30 and sp at the even numbers and the low halves of d0 to d31 at the odd ones.
+static bool arm64_register( int tid, int r, uint64_t *value, bool write ) {
+	traced_thread *t = find_thread(tid);
+	if( t == NULL || r < 0 ) return false;
+	if( r >= 4 && r <= 9 ) {
+		uint64_t *slot = r == 8 ? &t->dr6 : r == 9 ? &t->dr7 : &t->watch_address[r - 4];
+		if( !write ) { *value = *slot; return true; }
+		*slot = *value;
+		return r == 8 || apply_watches(t, true);
+	}
+	if( r >= 11 && (r & 1) != 0 && r != ARM64_CONDITIONS ) {
+		int index = (r - 11) >> 1;
+		arm64_float_registers floats;
+		if( index >= 32 || !regset(tid, NT_PRFPREG, &floats, sizeof(floats), false) ) return false;
+		if( !write ) { *value = floats.v[index][0]; return true; }
+		floats.v[index][0] = *value;
+		return regset(tid, NT_PRFPREG, &floats, sizeof(floats), true);
+	}
+	arm64_registers regs;
+	if( !regset(tid, NT_PRSTATUS, &regs, sizeof(regs), false) ) return false;
+	if( r == 3 ) {
+		if( write ) t->step = (*value & 0x100) != 0;
+		else *value = (regs.pstate & ~(uint64_t)0x100) | (t->step ? 0x100 : 0);
+		return true;
+	}
+	uint64_t *slot;
+	if( r == 0 ) slot = &regs.sp;
+	else if( r == 1 ) slot = &regs.x[29];
+	else if( r == 2 ) slot = &regs.pc;
+	else if( r == ARM64_CONDITIONS ) slot = &regs.pstate;
+	else if( r >= 10 && (r & 1) == 0 && (r - 10) >> 1 < 31 ) slot = &regs.x[(r - 10) >> 1];
+	else if( r == 10 + 31 * 2 ) slot = &regs.sp;
+	else return false;
+	if( !write ) { *value = *slot; return true; }
+	*slot = *value;
+	return regset(tid, NT_PRSTATUS, &regs, sizeof(regs), true);
+}
+#elif defined(USE_PTRACE)
 // Where register `r` is in the tracee: an offset into its `struct user`, or for an xmm register -offset-1 into its saved
 // FP state. Whether there is such a register is returned apart, since r15 starts `user_regs_struct` at offset 0.
 static bool get_reg( int r, void **location ) {
@@ -771,6 +971,9 @@ static void *read_register( int pid, int thread, int reg, bool is64 ) {
 #endif
 #	elif defined(MAC_DEBUG)
 	return mdbg_read_register(pid, thread, get_reg(reg), is64);
+#	elif defined(ARM64_PTRACE)
+	uint64_t value = 0;
+	return arm64_register(thread, reg, &value, false) ? (void*)(uintptr_t)value : NULL;
 #	elif defined(USE_PTRACE)
 	void *r, *fpstate;
 	if( !get_reg(reg, &r) ) return NULL;
@@ -805,6 +1008,9 @@ static bool write_register( int pid, int thread, int reg, void *value, bool is64
 #	endif
 #	elif defined(MAC_DEBUG)
 	return mdbg_write_register(pid, thread, get_reg(reg), value, is64);
+#	elif defined(ARM64_PTRACE)
+	uint64_t bits = (uint64_t)(uintptr_t)value;
+	return arm64_register(thread, reg, &bits, true);
 #	elif defined(USE_PTRACE)
 	void *r;
 	return get_reg(reg, &r) && ((int_val)r) >= 0 && ptrace(PTRACE_POKEUSER,thread,r,value) >= 0;
@@ -831,6 +1037,7 @@ HL_PRIM bool HL_NAME(__debug_write_register)( int pid, int thread, int reg, int6
 	return write_register(pid, thread, reg, (void*)(int_val)value, is64);
 }
 
+DEFINE_PRIM(_BOOL,__debug_is_arm64,_NO_ARG);
 DEFINE_PRIM(_BOOL,__debug_start,_I32);
 DEFINE_PRIM(_BOOL,__debug_stop,_I32);
 DEFINE_PRIM(_BOOL,__debug_alive,_I32);

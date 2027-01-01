@@ -25,9 +25,11 @@ enum abstract NativeReg(Int) from Int {
 	var R13 = 13;
 	var R14 = 14;
 	var R15 = 15;
-	public static function XMM(v:Int) return v + 16;
+	/** The first float register, past every processor's general ones. **/
+	public static inline var FPU = 64;
+	public static function XMM(v:Int) return v + FPU;
 	public inline function toInt() return this;
-	public inline function isFpu() return this >= 16;
+	public inline function isFpu() return this >= FPU;
 	public inline function is64() return this >= 8 && this < 16;
 }
 
@@ -268,9 +270,9 @@ class Eval {
 	function readNatReg(r:NativeReg):Pointer {
 		var breakRegs = this.breakRegs;
 		if (breakRegs != null)
-			return breakRegs[r.toInt()];
+			return breakRegs[r.isFpu() ? 16 + r.toInt() - NativeReg.FPU : r.toInt()];
 		return api.readRegister(currentThread,
-			r.isFpu() ? Api.Register.makeFpu(r.toInt() - 16) : Api.Register.makeCpu(r.toInt()));
+			r.isFpu() ? Api.Register.makeFpu(r.toInt() - NativeReg.FPU) : Api.Register.makeCpu(r.toInt()));
 	}
 
 	function getSavedRegs(fidx:Int):Map<Int, Int> {
@@ -488,6 +490,122 @@ class Eval {
 			case VMethod(_, _, p): p;
 			default: throw new Exception("Not a function");
 		}
+		return jit.arch == Arm64 ? callArm64(addr, vargs, tret) : callX86(addr, vargs, tret);
+	}
+
+	/** What a register holds to pass `v`. **/
+	function argumentBits(v:Value):Pointer {
+		switch ([v.t, v.v]) {
+			case [HI32, VInt(i)]:
+				return Pointer.make(i, 0);
+			case [HBool, VBool(b)]:
+				return Pointer.make(b ? 1 : 0, 0);
+			case [HF32, VFloat(f)]:
+				return Pointer.make(runtime.FloatBits.toInt32(f), 0);
+			case [HF64, VFloat(f)]:
+				var bits = runtime.FloatBits.toInt64(f);
+				return Pointer.make(bits.low, bits.high);
+			case _ if (v.t.isPtr()):
+				var ptr = getPtr(v);
+				if (ptr == null) {
+					var msg = "Unsupported arg " + valueStr(v) + ":" + typeStr(v.t);
+					msg += v.v.match(VString(_, _)) ? " literal" : " null pointer";
+					throw new Exception(msg);
+				}
+				return ptr;
+			default:
+				throw new Exception("Unsupported arg " + valueStr(v) + ":" + typeStr(v.t));
+		}
+	}
+
+	/**
+	 * Calls the function at `addr`: its arguments go in the registers of the stopped thread, and `blr x16; brk #0` is written
+	 * where it stopped. Every register is put back after.
+	 */
+	function callArm64(addr:Pointer, vargs:Array<Value>, tret:HLType):Value {
+		var general = [for (index in 0...jit.arch.registerCount) api.readRegister(currentThread,
+			Api.Register.makeCpu(index))];
+		var floats = [for (index in 0...32) api.readRegister(currentThread, Api.Register.makeFpu(index))];
+		var conditions = api.readRegister(currentThread, Conditions);
+		var eip = api.readRegister(currentThread, Eip);
+		var prevEsp = api.readRegister(currentThread, Esp);
+
+		var registers:Array<Api.Register> = [];
+		var values = [];
+		var nextCpu = 0, nextFpu = 0;
+		for (v in vargs) {
+			var float = isFloat(v.t);
+			if ((float ? nextFpu : nextCpu) >= 8)
+				throw new Exception("TODO : stack arguments");
+			registers.push(float ? Api.Register.makeFpu(nextFpu++) : Api.Register.makeCpu(nextCpu++));
+			values.push(argumentBits(v));
+		}
+		for (index => register in registers)
+			if (!api.writeRegister(currentThread, register, values[index]))
+				throw new Exception("Can't set an argument's register");
+		api.writeRegister(currentThread, Api.Register.makeCpu(16), addr);
+
+		var code = new std.bytes.BytesBuffer();
+		code.addInt32(0xD63F0200); // blr x16
+		code.addInt32(jit.arch.trap);
+		var completed = runCode(code.getBytes(), eip, prevEsp);
+
+		var result = api.readRegister(currentThread,
+			isFloat(tret) ? Api.Register.makeFpu(0) : Api.Register.makeCpu(0));
+		for (index => value in general)
+			api.writeRegister(currentThread, Api.Register.makeCpu(index), value);
+		for (index => value in floats)
+			api.writeRegister(currentThread, Api.Register.makeFpu(index), value);
+		api.writeRegister(currentThread, Conditions, conditions);
+		api.writeRegister(currentThread, Esp, prevEsp);
+		api.writeRegister(currentThread, Eip, eip);
+		if (!completed)
+			callThrew();
+		return convertVal(result, tret);
+	}
+
+	/**
+	 * Writes `code` at `eip`, runs it on a stack below `prevEsp` up to the trap it ends with, and puts back what was there. Says
+	 * whether the trap it stopped at is that one: an exception stops the program elsewhere.
+	 */
+	function runCode(code:std.bytes.Bytes, eip:Pointer, prevEsp:Pointer):Bool {
+		var size = code.length;
+		if (Debugger.DEBUG)
+			trace("ASM Eval code [" + size + "] = " + code.toHex());
+		var prevAsm = new Buffer(size);
+		if (!api.read(eip, prevAsm, size))
+			throw new Exception("assert");
+		var buffer = new Buffer(size);
+		for (i in 0...size)
+			buffer.setUI8(i, code.get(i));
+		if (!api.write(eip, buffer, size))
+			throw new Exception("assert");
+		api.flush(eip, size);
+		var isSingleStep = (api.readRegister(currentThread, EFlags).toInt() & 256) == 256;
+		if (isSingleStep)
+			setSingleStep(currentThread, false);
+		// align stack
+		var stackValue = prevEsp;
+		stackValue = stackValue.offset(-0xFF);
+		stackValue = stackValue.offset((-stackValue.toInt() & 0xFF));
+		api.writeRegister(currentThread, Esp, stackValue);
+		// run
+		resumeDebug(eip, size);
+		if (isSingleStep)
+			setSingleStep(currentThread, true);
+		// restore
+		api.write(eip, prevAsm, size);
+		api.flush(eip, size);
+		return api.readRegister(currentThread, Eip).sub(eip) == size;
+	}
+
+	function callThrew():Void {
+		if (Debugger.DEBUG || printEvalCall)
+			trace("EVAL Exception has occured");
+		throw new Exception("The call threw an exception");
+	}
+
+	function callX86(addr:Pointer, vargs:Array<Value>, tret:HLType):Value {
 		var eax = Api.Register.makeCpu(0);
 		// every general register: a call that throws or faults is abandoned inside the callee, which has not put back the
 		// ones it uses
@@ -564,29 +682,7 @@ class Eval {
 
 		for (i in 0...vargs.length) {
 			var v = vargs[vargs.length - i - 1];
-			var r = regs[vargs.length - i - 1];
-			switch ([v.t, v.v]) {
-				case [HI32, VInt(i)]:
-					setReg(r, Pointer.make(i, 0));
-				case [HBool, VBool(b)]:
-					setReg(r, Pointer.make(b ? 1 : 0, 0));
-				case [HF32, VFloat(f)]:
-					var v = runtime.FloatBits.toInt32(f);
-					setReg(r, Pointer.make(v, 0));
-				case [HF64, VFloat(f)]:
-					var v = runtime.FloatBits.toInt64(f);
-					setReg(r, Pointer.make(v.low, v.high));
-				case _ if (v.t.isPtr()):
-					var ptr = getPtr(v);
-					if (ptr == null) {
-						var msg = "Unsupported arg " + valueStr(v) + ":" + typeStr(v.t);
-						msg += v.v.match(VString(_, _)) ? " literal" : " null pointer";
-						throw new Exception(msg);
-					}
-					setReg(r, ptr);
-				default:
-					throw new Exception("Unsupported arg " + valueStr(v) + ":" + typeStr(v.t));
-			}
+			setReg(regs[vargs.length - i - 1], argumentBits(v));
 		}
 		// insert call asm
 		setReg(Eax, addr);
@@ -616,50 +712,18 @@ class Eval {
 			popReg(callRegs[i]);
 		}
 		asmOut.addByte(0xCC); // break
-		// patch the code
-		var asmOut = asmOut.getBytes();
-		var asmSize = asmOut.length;
-		if (Debugger.DEBUG)
-			trace("ASM Eval code [" + asmSize + "] = " + asmOut.toHex());
-		var prevAsm = new Buffer(asmSize);
-		if (!api.read(eip, prevAsm, asmSize))
-			throw new Exception("assert");
-		var buffer = new Buffer(asmSize);
-		for (i in 0...asmSize)
-			buffer.setUI8(i, asmOut.get(i));
-		if (!api.write(eip, buffer, asmSize))
-			throw new Exception("assert");
-		api.flush(eip, asmSize);
-		var isSingleStep = (api.readRegister(currentThread, EFlags).toInt() & 256) == 256;
-		if (isSingleStep)
-			setSingleStep(currentThread, false);
-		// align stack
-		var stackValue = prevEsp;
-		stackValue = stackValue.offset(-0xFF);
-		stackValue = stackValue.offset((-stackValue.toInt() & 0xFF));
-		api.writeRegister(currentThread, Esp, stackValue);
-		// run
-		resumeDebug();
-		if (isSingleStep)
-			setSingleStep(currentThread, true);
-		// restore
-		api.write(eip, prevAsm, asmSize);
-		api.flush(eip, asmSize);
+		var completed = runCode(asmOut.getBytes(), eip, prevEsp);
 		var ptr = api.readRegister(currentThread, eax);
-		var nip = api.readRegister(currentThread, Eip).sub(eip);
 		for (index in 0...16)
 			api.writeRegister(currentThread, Api.Register.makeCpu(index), saved[index]);
 		api.writeRegister(currentThread, Eip, eip);
-		var hasError = nip != asmSize;
-		if (hasError) {
-			if (Debugger.DEBUG || printEvalCall)
-				trace("EVAL Exception has occured");
-			throw new Exception("The call threw an exception");
-		}
+		if (!completed)
+			callThrew();
 		return convertVal(ptr, tret);
 	}
 
-	public dynamic function resumeDebug() {
+	/** Runs the program up to its next trap, its breakpoints out of the way; the `size` bytes at `code` are the call's. **/
+	public dynamic function resumeDebug(code:Pointer, size:Int) {
 		throw new Exception("Not implemented");
 	}
 
@@ -1224,6 +1288,7 @@ class Eval {
 		var r = reg & 0x7F;
 		if (r >= 0x40)
 			return ANative(NativeReg.XMM(r - 0x40), t);
+		r = jit.arch.jitRegister(r);
 		if (reg & 0x10000000 != 0) {
 			if (r != 5) // RBP offset
 				return AUndef(t);
@@ -1316,31 +1381,9 @@ class Eval {
 		return AAddr(framePointer().offset(r.offset), r.t);
 	}
 
-	static var CPU_NAMES = [
-		"rax",
-		"rcx",
-		"rdx",
-		"rbx",
-		"rsp",
-		"rbp",
-		"rsi",
-		"rdi",
-		"r8",
-		"r9",
-		"r10",
-		"r11",
-		"r12",
-		"r13",
-		"r14",
-		"r15"
-	];
-
 	public function nativeRegName(r:NativeReg):String {
 		var i = r.toInt();
-		if (i >= 16)
-			return "xmm" + (i - 16);
-		var n = CPU_NAMES[i];
-		return n;
+		return r.isFpu() ? jit.arch.floatRegisterName(i - NativeReg.FPU) : jit.arch.registerName(i);
 	}
 
 	function hexOffset(v:Int) {
@@ -1352,7 +1395,7 @@ class Eval {
 			case ANative(r, _):
 				nativeRegName(r);
 			case AAddr(ptr, _):
-				"[" + nativeRegName(Ebp) + hexOffset(ptr.sub(framePointer())) + "]";
+				"[" + jit.arch.framePointerName + hexOffset(ptr.sub(framePointer())) + "]";
 			default:
 				"<undefined>";
 		}
@@ -1446,7 +1489,7 @@ class Eval {
 		if (saved.keys().hasNext()) {
 			out.push("-- saved registers --");
 			for (r => offset in saved)
-				out.push('${nativeRegName(r)} = [${nativeRegName(Ebp)}${hexOffset(offset)}]');
+				out.push('${nativeRegName(r)} = [${jit.arch.framePointerName}${hexOffset(offset)}]');
 		}
 		return out;
 	}
@@ -1459,8 +1502,11 @@ class Eval {
 				VInt(p.i64.low);
 			case HI64:
 				VInt64(std.Int64.make(p.i64.high, p.i64.low));
-			case HF64, HF32:
+			case HF64:
 				VFloat(runtime.FloatBits.fromInt64(std.Int64.make(p.i64.high, p.i64.low)));
+			case HF32:
+				// a float register, or a returned Float32, has it in its low half
+				VFloat(runtime.FloatBits.fromInt32(p.i64.low));
 			case HBool:
 				VBool(p.toInt() & 0xFF != 0);
 			case HGUID:

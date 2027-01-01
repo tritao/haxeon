@@ -34,6 +34,8 @@ private enum abstract DebugFlag(Int) to Int {
 class JitInfo {
 
 	public var is64(default, null):Bool = true;
+	/** The processor the code is for, which is this machine's: the program runs here. **/
+	public var arch(default, null):CpuArch;
 	public var isWinCall(default, null):Bool = false;
 	public var align(default, null):Align = new Align(true, 1);
 	public var hasThreads(get, never):Bool;
@@ -71,7 +73,8 @@ class JitInfo {
 	var codeRanges:Array<{start:Pointer, end:Pointer}> = [];
 	public var patchRegions(default, null):Array<{start:Pointer, end:Pointer, retired:Bool, functionCount:Int}> = [];
 
-	public function new(module:Module, input:BytesReader) {
+	public function new(module:Module, input:BytesReader, ?arch:CpuArch) {
+		this.arch = arch ?? CpuArch.host();
 		this.module = module;
 		this.input = input;
 	}
@@ -379,7 +382,7 @@ class JitInfo {
 	}
 
 	function cloneForModule(module:Module, identity:Pointer, revision:Int):JitInfo {
-		var out = new JitInfo(module, input);
+		var out = new JitInfo(module, input, arch);
 		out.flags = flags;
 		out.is64 = is64;
 		out.isWinCall = isWinCall;

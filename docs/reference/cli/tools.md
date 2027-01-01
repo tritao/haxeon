@@ -64,8 +64,8 @@ that depends on them is not judged. A document without a schema has only its syn
 extension starts it with the `haxeon` that `haxeon.server.path` names; another editor's DAP client can start it the same way.
 
 It answers `launch`, which runs the project with `haxeon run` and the debugger waiting, and `attach`, to a program started with
-`haxeon run --debug-port PORT`. The guide in `extensions/vscode/README.md` describes both. It runs on x64 Linux,
-Windows and Intel macOS, and debugs programs on the VM, not executables built ahead of time.
+`haxeon run --debug-port PORT`. The guide in `extensions/vscode/README.md` describes both. It runs on x64 and ARM64
+Linux, x64 Windows and Intel macOS, and debugs programs on the VM, not executables built ahead of time.
 
 ## ffi
 

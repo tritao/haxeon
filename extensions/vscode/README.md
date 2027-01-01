@@ -26,7 +26,7 @@ See [`haxeon lsp`](../../docs/reference/cli/tools.md#lsp).
 
 The extension builds the host development target and starts either the desktop app runner or the HashLink VM
 with the debugger waiting. The debug adapter, `haxeon debug-adapter`, supports source breakpoints, stepping, call stacks, and variables.
-The adapter runs on x64 Linux, Windows, and Intel macOS. On macOS, the target and debugger need the OS permissions
+The adapter runs on x64 and ARM64 Linux, x64 Windows, and Intel macOS. On macOS, the target and debugger need the OS permissions
 for native debugging.
 
 Use the **Haxeon: Launch** configuration snippet for a project in a subdirectory (set `cwd`) or to pass

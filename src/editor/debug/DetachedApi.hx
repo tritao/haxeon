@@ -26,6 +26,9 @@ class DetachedApi implements Api {
 	public function readByte(ptr:Pointer, pos:Int):Int
 		throw new Exception("The debugger is not attached");
 
+	public function read32(ptr:Pointer):Int
+		throw new Exception("The debugger is not attached");
+
 	public function writeByte(ptr:Pointer, pos:Int, value:Int):Void
 		throw new Exception("The debugger is not attached");
 

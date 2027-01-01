@@ -24,6 +24,8 @@ enum abstract Register(Int) {
 	public var Dr3 = 7;
 	public var Dr6 = 8;
 	public var Dr7 = 9;
+	/** ARM64's condition flags, which `EFlags` does not carry there. **/
+	public var Conditions = 200;
 	public static function makeCpu(id:Int):Register return cast(10 + id * 2);
 	public static function makeFpu(id:Int):Register return cast(11 + id * 2);
 	public inline function toInt() return this;
@@ -39,6 +41,8 @@ interface Api {
 	function write(ptr:Pointer, buffer:Buffer, size:Int):Bool;
 
 	function readByte(ptr:Pointer, pos:Int):Int;
+	/** The 4 bytes at `ptr`, little-endian. **/
+	function read32(ptr:Pointer):Int;
 	function writeByte(ptr:Pointer, pos:Int, value:Int):Void;
 
 	function flush(ptr:Pointer, size:Int):Bool;

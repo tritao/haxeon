@@ -65,8 +65,8 @@ typedef InstalledBreakpoint = {
 	var fid:Int;
 	final pos:Int;
 	var codePos:Pointer;
-	/** What `codePos` held, or -1 when the step's breakpoint is on one that was there. **/
-	var oldByte:Int;
+	/** The instruction the trap replaced at `codePos`: null when the step's breakpoint is on one that was there. **/
+	var saved:Null<Int>;
 	final condition:Null<String>;
 	var ?jit:JitInfo;
 	var ?module:Module;
@@ -87,7 +87,6 @@ typedef DebuggedThread = {
 class Debugger {
 
 	public static inline var NATIVE_FRAME = "<native>";
-	static inline var INT3 = 0xCC;
 	static var HW_REGS:Array<Api.Register> = [Dr0, Dr1, Dr2, Dr3];
 	public static var DEBUG = false;
 	public static final IGNORED_ROOTS = [
@@ -270,7 +269,7 @@ class Debugger {
 					throw new Exception("Invalid BRK3 response");
 				var bytes = std.bytes.Bytes.alloc(count);
 				input.readInto(bytes, 0, count);
-				for (index in 0...count) pendingRebinds[index].oldByte = bytes.get(index);
+				for (index in 0...count) pendingRebinds[index].saved = bytes.get(index);
 				DebugTrace.write("debugger", "brk3_received", {count: count});
 				this.pendingRebinds = null;
 				finishRevisionMappings();
@@ -305,11 +304,17 @@ class Debugger {
 	 * Runs the call an evaluation has written at the stopped thread's instruction, up to the trap that ends it. No breakpoint
 	 * stops it on the way, and an exception stops it where it is thrown, before it unwinds into the program's handlers.
 	 */
-	function evalResumeDebug():Void {
-		var armed = [for (bp in breakPoints) if (bp.codePos != nextStep && bp.oldByte >= 0) bp];
+	function evalResumeDebug(code:Pointer, size:Int):Void {
+		// the call's code stands where it was written: a breakpoint there is covered by it, and put back with it
+		var armed = [for (bp in breakPoints)
+			if (bp.codePos != nextStep && bp.saved != null
+			&& (bp.codePos.isBelow(code) || !bp.codePos.isBelow(code.offset(size)))) bp];
 		var index = armed.length;
-		while (--index >= 0)
-			setAsm(armed[index].codePos, armed[index].oldByte);
+		while (--index >= 0) {
+			var saved = armed[index].saved;
+			if (saved != null)
+				setAsm(armed[index].codePos, saved);
+		}
 		var throws = breakOnThrow;
 		breakOnThrow = true;
 		resume();
@@ -318,7 +323,7 @@ class Debugger {
 			return;
 		breakOnThrow = throws;
 		for (bp in armed)
-			setAsm(bp.codePos, INT3);
+			setAsm(bp.codePos, jit.arch.trap);
 	}
 
 	public function functionFromAddr(ptr:Pointer):Null<Int>
@@ -378,6 +383,16 @@ class Debugger {
 			finishRevisionMappings();
 			return;
 		}
+		// The runtime's rebind writes one byte, so a longer trap is written from here: the program's memory can be written
+		// while it runs, and the thread that published waits for the acknowledgement.
+		if (jit.arch.trapSize > 1) {
+			for (bp in pendingRebinds) {
+				bp.saved = getAsm(bp.codePos);
+				setAsm(bp.codePos, jit.arch.trap);
+			}
+			finishRevisionMappings();
+			return;
+		}
 		this.pendingRebinds = pendingRebinds;
 		DebugTrace.write("debugger", "breakpoints_rebind_requested", {count: pendingRebinds.length});
 		var output = new std.bytes.BytesBuffer();
@@ -386,7 +401,7 @@ class Debugger {
 		for (bp in pendingRebinds) {
 			output.addInt32(bp.codePos.i64.low);
 			if (jit.is64) output.addInt32(bp.codePos.i64.high);
-			output.addByte(INT3);
+			output.addByte(jit.arch.trap);
 		}
 		if (sock != null) sock.send(output.getBytes());
 	}
@@ -413,8 +428,8 @@ class Debugger {
 			bp.jit = current;
 			bp.module = current.module;
 			bp.codePos = next;
-			bp.oldByte = getAsm(next);
-			setAsm(next, INT3);
+			bp.saved = getAsm(next);
+			setAsm(next, jit.arch.trap);
 		}
 	}
 
@@ -642,7 +657,7 @@ class Debugger {
 					cmd.r = Breakpoint;
 					break;
 				case Breakpoint:
-					var codePos = getCodePos(tid).offset(-1);
+					var codePos = getCodePos(tid).offset(-jit.arch.trapSize);
 					// a breakpoint hit ahead of the pause asked for: the thread goes back before it, to hit it again, and the
 					// pause's own stop is still to come
 					if (onPause && breakPoints.any(function(b) return b.codePos == codePos)) {
@@ -657,12 +672,13 @@ class Debugger {
 						known: breakPoints.any(function(b) return b.codePos == codePos)
 					});
 					for (b in breakPoints) {
-						if (b.codePos == codePos) {
+						var saved = b.saved;
+						if (b.codePos == codePos && saved != null) {
 							condition = b.condition;
 							// restore code
-							setAsm(codePos, b.oldByte);
+							setAsm(codePos, saved);
 							// move backward
-							setReg(tid, Eip, getReg(tid, Eip).offset(-1));
+							setReg(tid, Eip, codePos);
 							singleStep(tid);
 							nextStep = codePos;
 							break;
@@ -672,7 +688,7 @@ class Debugger {
 				case SingleStep:
 					// restore our breakpoint
 					if (jit.isCodePtr(nextStep)) {
-						setAsm(nextStep, INT3);
+						setAsm(nextStep, jit.arch.trap);
 						nextStep = Pointer.make(0, 0);
 					} else if (watches.length > 0) {
 
@@ -908,10 +924,10 @@ class Debugger {
 			var e = jit.resolveAsmPos(trap);
 			if (e != null && e.fidx != s.fidx) {
 				var old = getAsm(trap);
-				var bp:InstalledBreakpoint = {fid: -4, pos: e.fpos, codePos: trap, oldByte: old, condition: null};
+				var bp:InstalledBreakpoint = {fid: -4, pos: e.fpos, codePos: trap, saved: old, condition: null};
 				breakPoints.push(bp);
 				marked.set(-1, bp);
-				setAsm(trap, INT3);
+				setAsm(trap, jit.arch.trap);
 			}
 		}
 
@@ -944,16 +960,16 @@ class Debugger {
 					fid: lineChange ? -1 : (c == CRet ? -2 : -3),
 					pos: pos,
 					codePos: codePos,
-					oldByte: old,
+					saved: old,
 					condition: null
 				};
 				breakPoints.push(bp);
 				marked.set(pos, bp);
 				if (codePos == currentCodePos && onBreakPoint) {
 					immediateProcess = true;
-					bp.oldByte = -1;
+					bp.saved = null;
 				} else
-					setAsm(codePos, INT3);
+					setAsm(codePos, jit.arch.trap);
 				// if we are on same op but after the call (after returning from a finish)
 				if (c.match(CCall(_)) && codePos.isBelow(currentCodePos))
 					todo.push(pos + 1);
@@ -967,7 +983,7 @@ class Debugger {
 		function cleanup() {
 			for (bp in marked)
 				if (bp != null) {
-					if (bp.oldByte == -1)
+					if (bp.saved == null)
 						breakPoints.remove(bp);
 					else
 						removeBP(bp);
@@ -1005,10 +1021,7 @@ class Debugger {
 			if (nextStep != b.codePos || b.fid >= -1) continue;
 			var isRet = b.fid == -2;
 			while (true) {
-				var eip = getReg(tid, Eip);
-				var op = api.readByte(eip, 0);
-				if (op == 0x48)
-					op = api.readByte(eip, 1);
+				var returning = atReturn(getReg(tid, Eip));
 				singleStep(tid);
 				resume();
 				var r = wait(true);
@@ -1019,7 +1032,7 @@ class Debugger {
 				}
 				var st = lastOf(makeStack(tid, false, 1));
 				if (isRet) {
-					if (op == 0xC3) {
+					if (returning) {
 						if (st == null) {
 							// ret on final main() ? - run till exit
 							prepareStack();
@@ -1112,12 +1125,15 @@ class Debugger {
 		if (e != null && !isValidRaw(e))
 			e = null;
 
-		// if we are on ret, our EBP is wrong, so let's ignore this stack part
+		// if we are on ret, our EBP is wrong, so let's ignore this stack part; ARM64 has the caller in its link register there,
+		// and before the frame is set up
+		var inLinkRegister = false;
 		if (e != null && brk == null) {
-			var op = api.readByte(eip, 0);
-			if (op == 0x48 && jit.is64)
-				op = api.readByte(eip, 1);
-			if (op == 0xC3) // RET
+			if (jit.arch == Arm64) {
+				inLinkRegister = CpuArch.isArm64Frameless(api.read32(eip), e.fpos < 0);
+				if (inLinkRegister)
+					e = null;
+			} else if (atReturn(eip))
 				e = null;
 		}
 
@@ -1146,6 +1162,15 @@ class Debugger {
 		// because we need to step so we don't want false positive
 		if (max == 1) return stack;
 
+		if (inLinkRegister) {
+			var ret = jit.arch.codeAddress(getReg(tid, Api.Register.makeCpu(30)));
+			var caller = jit.resolveAsmPos(ret.offset(-1));
+			if (caller != null && caller.fpos >= 0 && isValidRaw(caller)) {
+				caller.ebp = ebp;
+				stack.push(caller);
+			}
+		}
+
 		inline function readStack(p:Pointer):Null<Pointer> {
 			var offset = p.sub(memBase);
 			return offset < 0 || offset + jit.align.ptr > size ? null : mem.getPointer(offset, jit.align);
@@ -1157,7 +1182,7 @@ class Debugger {
 			var ret = readStack(f.ebp.offset(jit.align.ptr));
 			if (ret == null)
 				return true;
-			var e = jit.resolveAsmPos(ret);
+			var e = jit.resolveAsmPos(jit.arch.codeAddress(ret));
 			return e == null || !isValidRaw(e);
 		}
 
@@ -1175,7 +1200,7 @@ class Debugger {
 					var nextFp = readStack(fp);
 					var ret = readStack(fp.offset(jit.align.ptr));
 					if (ret != null) {
-						var f = jit.resolveAsmPos(ret.offset(-1));
+						var f = jit.resolveAsmPos(jit.arch.codeAddress(ret).offset(-1));
 						if (f != null && f.fpos >= 0 && isValidRaw(f) && isCallerOf(f, lastOf(stack))) {
 							f.ebp = nextFp;
 							stack.push(f);
@@ -1229,7 +1254,7 @@ class Debugger {
 				}
 				if ((val.isAbove(esp) && val.isBelow(stackTop)) || (inProlog && (i << 3) == prologPos)
 					|| skipFirstCheck) {
-					var codePtr = skipFirstCheck ? val : mem.getPointer((i + 1) << 3, jit.align);
+					var codePtr = jit.arch.codeAddress(skipFirstCheck ? val : mem.getPointer((i + 1) << 3, jit.align));
 					var e = jit.resolveAsmPos(codePtr);
 					if (e != null && e.fpos >= 0 && isCallerOf(e, lastOf(stack))) {
 						if (skipFirstCheck) {
@@ -1506,7 +1531,7 @@ class Debugger {
 		var index = breakPoints.length;
 		while (--index >= 0) {
 			var bp = breakPoints[index];
-			if (bp.oldByte >= 0)
+			if (bp.saved != null)
 				removeBP(bp);
 			else
 				breakPoints.remove(bp);
@@ -1558,23 +1583,43 @@ class Debugger {
 		return min * ptr;
 	}
 
-	function getAsm(ptr:Pointer) {
-		if (!jit.isCodePtr(ptr))
-			throw new Exception("Assert invalid ptr " + ptr.toString());
-		return api.readByte(ptr, 0);
+	/** Whether the instruction at `ptr` returns from its function. **/
+	function atReturn(ptr:Pointer):Bool {
+		if (jit.arch == Arm64)
+			return CpuArch.isArm64Return(api.read32(ptr));
+		var op = api.readByte(ptr, 0);
+		if (op == 0x48 && jit.is64) // a REX prefix
+			op = api.readByte(ptr, 1);
+		return op == 0xC3;
 	}
 
-	function setAsm(ptr:Pointer, byte:Int) {
+	/** What is at `ptr` of the code, as much of it as a trap replaces. **/
+	function getAsm(ptr:Pointer):Int {
 		if (!jit.isCodePtr(ptr))
 			throw new Exception("Assert invalid ptr " + ptr.toString());
-		if (DEBUG) trace('Set ${jit.codePtrToString(ptr)}=$byte');
-		api.writeByte(ptr, 0, byte);
-		if (!api.flush(ptr, 1))
+		return jit.arch.trapSize == 1 ? api.readByte(ptr, 0) : api.read32(ptr);
+	}
+
+	function setAsm(ptr:Pointer, code:Int) {
+		if (!jit.isCodePtr(ptr))
+			throw new Exception("Assert invalid ptr " + ptr.toString());
+		if (DEBUG) trace('Set ${jit.codePtrToString(ptr)}=$code');
+		var size = jit.arch.trapSize;
+		if (size == 1)
+			api.writeByte(ptr, 0, code);
+		else {
+			var buffer = new Buffer(size);
+			buffer.setI32(0, code);
+			if (!api.write(ptr, buffer, size))
+				throw new Exception("Failed to write code @" + ptr.toString());
+		}
+		if (!api.flush(ptr, size))
 			throw new Exception("Failed to flush code @" + ptr.toString());
-		var actual = api.readByte(ptr, 0);
-		if (actual != (byte & 0xFF))
-			throw new Exception('Failed to verify code write @${ptr.toString()}: expected ${byte & 0xFF}, got $actual');
-		DebugTrace.write("debugger", "code_write", {address: ptr.toString(), value: byte & 0xFF, verified: actual});
+		var actual = getAsm(ptr);
+		var expected = size == 1 ? code & 0xFF : code;
+		if (actual != expected)
+			throw new Exception('Failed to verify code write @${ptr.toString()}: expected $expected, got $actual');
+		DebugTrace.write("debugger", "code_write", {address: ptr.toString(), value: expected, verified: actual});
 	}
 
 	function getReg(tid:Int, reg:Api.Register):Pointer {
@@ -1707,7 +1752,7 @@ class Debugger {
 				breakPoints.push({
 					fid: b.ifun,
 					pos: b.pos,
-					oldByte: old,
+					saved: old,
 					codePos: codePos,
 					condition: condition,
 					jit: owner,
@@ -1762,7 +1807,7 @@ class Debugger {
 			breakPoints.push({
 				fid: candidate.ifun,
 				pos: 0,
-				oldByte: old,
+				saved: old,
 				codePos: codePos,
 				condition: condition,
 				jit: owner,
@@ -1794,7 +1839,7 @@ class Debugger {
 			singleStep(stoppedThread);
 			nextStep = codePos;
 		} else
-			setAsm(codePos, INT3);
+			setAsm(codePos, jit.arch.trap);
 	}
 
 	public function clearFunctionBreakpoints() {
@@ -1823,7 +1868,9 @@ class Debugger {
 
 	function removeBP(bp:InstalledBreakpoint):Void {
 		breakPoints.remove(bp);
-		setAsm(bp.codePos, bp.oldByte);
+		var saved = bp.saved;
+		if (saved != null)
+			setAsm(bp.codePos, saved);
 		if (nextStep == bp.codePos) {
 			if (steppingThread != null) singleStep(steppingThread, false);
 			nextStep = Pointer.make(0, 0);
