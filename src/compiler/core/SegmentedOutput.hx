@@ -5,7 +5,10 @@ import std.bytes.SegmentedBytes;
 
 /** Writes bytes held in segments to a stream, such as a file `DiskFiles.open` opened, without joining them first. */
 class SegmentedOutput {
-	static inline final WRITE_BUFFER_SIZE = 1048576;
+	static inline final WRITE_BUFFER_SIZE = 65536;
+
+	@:processWide("per-thread 64 KiB coalescing buffer for SegmentedOutput.writeStream")
+	static final threadBuffer = new std.thread.ThreadLocal<Null<Bytes>>();
 
 	/** Writes everything `segments` holds to `output`, in order, coalescing small segments to cut write syscalls. */
 	public static function writeStream(segments:SegmentedBytes, output:std.io.Writer):Void {
@@ -21,8 +24,13 @@ class SegmentedOutput {
 		var total = segments.length;
 		if (total == 0)
 			return;
-		var capacity = total < WRITE_BUFFER_SIZE ? total : WRITE_BUFFER_SIZE;
-		var buffer = Bytes.alloc(capacity);
+		var buffer = threadBuffer.value;
+		if (buffer != null)
+			threadBuffer.value = null;
+		else
+			buffer = Bytes.alloc(WRITE_BUFFER_SIZE);
+		defer threadBuffer.value = buffer;
+		var capacity = buffer.length;
 		var used = 0;
 		for (index in 0...count) {
 			var length = segments.segmentLength(index);
