@@ -107,8 +107,19 @@ class HashMap<K:Hashable, V> {
 
 	/** The position of `key`'s entry in a map with a table, `buckets`, or -1. */
 	inline function entryFor(buckets:Array<Int>, key:K):Int {
-		var at = bucketFor(buckets, key);
-		return at < 0 ? -1 : (buckets[at] & mask) - 1;
+		var keys = keySlots;
+		if (keys == null) return -1;
+		var hash = bucketHash(Hashing.hash(key)), mask = this.mask;
+		var tag = hash | mask, at = hash & mask, bucket = buckets[at];
+		while (bucket != 0) {
+			if (bucket | mask == tag) {
+				var entry = (bucket & mask) - 1;
+				if (Hashing.keyEquals(keys[entry], key)) return entry;
+			}
+			at = (at + 1) & mask;
+			bucket = buckets[at];
+		}
+		return -1;
 	}
 
 	/** The position of `key`'s entry in a map without a table, or -1. */
@@ -196,20 +207,20 @@ class HashMap<K:Hashable, V> {
 	 * Rebuild the bucket prefix as we go. The unread hashes follow it and kept never exceeds entry.
 	 */
 	function compact(keys:Array<K>, values:Array<V>, current:Null<Array<Int>>):Void {
-		var kept = 0, dropped = 0, record = walk, hashesAt = mask + 1, entries = keys.length;
+		var kept = 0, dropped = 0, record = walk, tableMask = mask, hashesAt = tableMask + 1, entries = keys.length;
 		if (record != null)
 			walk = record.moved(entries - count);
 		if (current != null)
 			for (index in 0...hashesAt) current[index] = 0;
 		for (entry in 0...entries) {
-			var hash = current == null ? (mask >> entry) & 1 : current[hashesAt + entry];
+			var hash = current == null ? (tableMask >> entry) & 1 : current[hashesAt + entry];
 			if (hash != 0) {
 				if (kept != entry) {
 					keys[kept] = keys[entry];
 					values[kept] = values[entry];
 					if (current != null) current[hashesAt + kept] = hash;
 				}
-				if (current != null) placeEntry(current, mask, hash, kept);
+				if (current != null) placeEntry(current, tableMask, hash, kept);
 				kept++;
 			} else if (record != null)
 				record.drop(dropped++, entry);

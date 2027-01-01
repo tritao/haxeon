@@ -2,9 +2,11 @@ package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmTypes.WasmFieldType;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.lower.WasmOptimizer;
 
 /**
  * Loads an `Array`'s storage and casts it to its element array type once before a loop, instead of on every access.
@@ -39,6 +41,20 @@ class WasmGcArrayStorageHoisting {
 			failing = failingFunctions(module),
 			replacing = replacingFunctions(module, wrappers, failing),
 			importCount = module.imports.length,
+			functionTypes = [for (i in 0...module.functionCount()) module.functionType(i)],
+			structFields:Array<Null<Array<WasmFieldType>>> = [for (i in 0...module.knownTypeCount())
+				switch module.knownTypeAt(i).composite {
+					case Struct(fields): fields;
+					default: null;
+				}],
+					callIndirectTypes:Array<Null<WasmFunctionType>> = [for (i in 0...module.knownTypeCount())
+					switch module.knownTypeAt(i).composite {
+			case Func(type): type;
+			default: null;
+		}],
+			functionTypeOf:(Int) -> WasmFunctionType = index -> functionTypes[index],
+			structFieldsOf:(Int) -> Null<Array<WasmFieldType>> = index -> structFields[index],
+			callIndirectTypeOf:(Int) -> Null<WasmFunctionType> = index -> callIndirectTypes[index],
 			// By storage type, the function that loads it, added with the first loop that wants it.
 			loaders:Map<Int, Int> = [];
 		function loader(storage:Int):Int {
@@ -51,7 +67,8 @@ class WasmGcArrayStorageHoisting {
 			var fn = module.functions[index];
 			if (fn.encodedBody != null)
 				continue;
-			var rewritten = hoist(fn, wrapper, replacing, wrappers, failing, loader);
+			var rewritten = hoist(fn, wrapper, replacing, wrappers, failing, loader, functionTypeOf, structFieldsOf,
+				callIndirectTypeOf);
 			if (rewritten != null)
 				module.setFunction(importCount + index, rewritten);
 		}
@@ -176,7 +193,10 @@ class WasmGcArrayStorageHoisting {
 
 	/** `fn` with the storage loads of its loops hoisted, or null where there is none to hoist. */
 	static function hoist(fn:WasmFunction, wrapper:Int, replacing:Map<Int, Bool>, wrappers:Map<Int, Bool>,
-			failing:Map<Int, Bool>, loader:(Int) -> Int):Null<WasmFunction> {
+			failing:Map<Int, Bool>, loader:(Int) -> Int,
+			functionType:(Int) -> WasmFunctionType,
+			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Null<WasmFunction> {
 		var body = fn.body, ends = blockEnds(body), parameters = fn.type.parameters.length;
 		var locals = fn.locals.copy(), preheaders:Map<Int, Array<WasmInstruction>> = [], reads:Map<Int, Int> = [];
 		// By wrapper local and storage type, the local that holds the storage.
@@ -216,7 +236,7 @@ class WasmGcArrayStorageHoisting {
 							case Type(storage): storage;
 							default: continue;
 						};
-						if (!feedsAccess(body, position + 3, storage))
+						if (!feedsAccess(body, position + 3, storage, functionType, structFields, callIndirectType))
 							continue;
 						var key = '$array:$storage', local = storages.get(key);
 						if (local == null) {
@@ -326,25 +346,36 @@ class WasmGcArrayStorageHoisting {
 	 * Whether the reference on the stack before `position` is the array operand of the access that follows its other
 	 * operands. An access takes a nullable reference, which other consumers of the cast's result may not.
 	 */
-	static function feedsAccess(body:Array<WasmInstruction>, position:Int, storage:Int):Bool {
-		if (position + 1 >= body.length || !isPush(body[position]))
-			return false;
-		return switch body[position + 1] {
-			case ArrayGet(type) | ArrayGetSigned(type) | ArrayGetUnsigned(type): type == storage;
-			default:
-				position + 2 < body.length && isPush(body[position + 1]) && switch body[position + 2] {
-					case ArraySet(type): type == storage;
-					default: false;
-				};
-		};
+	static function feedsAccess(body:Array<WasmInstruction>, position:Int, storage:Int,
+			functionType:(Int) -> WasmFunctionType,
+			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Bool {
+		var depth = 0, at = position;
+		while (at < body.length) {
+			var instruction = body[at];
+			if (depth == 1)
+				switch instruction {
+					case ArrayGet(type) | ArrayGetSigned(type) | ArrayGetUnsigned(type):
+						return type == storage;
+					default:
+				}
+			if (depth == 2)
+				switch instruction {
+					case ArraySet(type):
+						return type == storage;
+					default:
+				}
+			var effect = WasmOptimizer.stackEffect(instruction, functionType, structFields, callIndirectType);
+			if (effect < 0)
+				return false;
+			var pops = effect >> 8, pushes = effect & 0xff;
+			if (depth < pops)
+				return false;
+			depth = depth - pops + pushes;
+			at++;
+		}
+		return false;
 	}
-
-	/** An instruction that pushes one value and takes none. */
-	static function isPush(instruction:WasmInstruction):Bool
-		return switch instruction {
-			case LocalGet(_) | I32Const(_) | I64Const(_) | F32Const(_) | F64Const(_): true;
-			default: false;
-		};
 
 	/** The storage of the wrapper it is given as an array of type `storage`, or null. */
 	static function loadFunction(wrapper:Int, storage:Int):WasmFunction {
