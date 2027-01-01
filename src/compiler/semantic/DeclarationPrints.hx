@@ -525,10 +525,12 @@ class DeclarationPrints {
 	 * order.
 	 */
 	public static function draft(facts:DeclarationFacts, before:Null<ModulePrints>, after:CanonicalContribution,
-			sameScope:Bool, source:compiler.core.Source.SourceFile):DeclarationPrints {
+			sameScope:Bool, source:compiler.core.Source.SourceFile, ?index:DraftIndex):DeclarationPrints {
+		var draftFacts = new DraftFacts(index);
 		var prints = new DeclarationPrints(facts, before ?? ModulePrints.EMPTY, sameScope && before != null, null,
-			new DraftFacts());
+			draftFacts);
 		prints.print(after, source);
+		draftFacts.finishDraft();
 		return prints;
 	}
 
@@ -543,10 +545,18 @@ class DeclarationPrints {
 		drafted = null;
 		var ids:Array<Int> = [];
 		ids.resize(named.names.length);
+		var memberAt = 0,
+			memberLocals = named.memberLocals,
+			memberOwners = named.memberOwners,
+			memberNames = named.memberNames;
+		var memberCount = memberLocals == null ? 0 : memberLocals.length;
 		for (local in 0...named.names.length) {
-			var owner = named.owners[local], aspect = named.aspects[local];
-			ids[local] = owner == null ? facts.id(aspect, named.names[local]) : facts.memberId(aspect, owner,
-				named.members[local]);
+			if (memberAt < memberCount && memberLocals != null && memberOwners != null && memberNames != null
+				&& memberLocals[memberAt] == local) {
+				ids[local] = facts.memberId(named.aspects[local], memberOwners[memberAt], memberNames[memberAt]);
+				memberAt++;
+			} else
+				ids[local] = facts.id(named.aspects[local], named.names[local]);
 		}
 		for (index in 0...named.dependents.length) {
 			var through = named.dependencies[index];
@@ -1311,42 +1321,145 @@ class DeclarationPrints {
 		}
 }
 
+/**
+ * Reusable per-worker deduplication table for `DeclarationPrints.draft`. Lives only for one batch
+ * of `draft` calls and is dropped afterward, so it adds zero persistent heap state.
+ */
+class DraftIndex {
+	static inline final INITIAL_CAPACITY = 64;
+
+	var stamps:Array<Int> = [];
+	var aspects:Array<Int> = [];
+	var names:Array<Null<String>> = [];
+	var ids:Array<Int> = [];
+	var generation = 1;
+	var count = 0;
+
+	public function new() {
+		grow(INITIAL_CAPACITY);
+	}
+
+	public function reset():Void {
+		count = 0;
+		generation++;
+		if (generation == 0) {
+			for (i in 0...stamps.length)
+				stamps[i] = 0;
+			generation = 1;
+		}
+	}
+
+	function grow(newSize:Int):Void {
+		var oldStamps = stamps, oldAspects = aspects, oldNames = names, oldIds = ids;
+		var gen = generation;
+		stamps = [];
+		stamps.resize(newSize);
+		aspects = [];
+		aspects.resize(newSize);
+		names = [];
+		names.resize(newSize);
+		ids = [];
+		ids.resize(newSize);
+		if (count > 0) {
+			var mask = newSize - 1;
+			for (i in 0...oldStamps.length) {
+				if (oldStamps[i] != gen)
+					continue;
+				var name = oldNames[i];
+				if (name == null)
+					continue;
+				var aspect = oldAspects[i], at = hash(aspect, name) & mask;
+				while (stamps[at] == gen)
+					at = (at + 1) & mask;
+				stamps[at] = gen;
+				aspects[at] = aspect;
+				names[at] = name;
+				ids[at] = oldIds[i];
+			}
+		}
+	}
+
+	static inline function hash(aspect:Int, name:String):Int {
+		var mixed = (std.Hashing.hash(name) ^ (aspect * 0x9e3779b1)) * -1640531535;
+		return mixed ^ (mixed >>> 16);
+	}
+
+	public function findOrInsert(aspect:FactAspect, name:String, nextId:Int):Int {
+		var a:Int = aspect;
+		var mask = stamps.length - 1, at = hash(a, name) & mask, gen = generation;
+		while (stamps[at] == gen) {
+			if (aspects[at] == a && names[at] == name)
+				return ids[at];
+			at = (at + 1) & mask;
+		}
+		if ((count + 1) * 3 > stamps.length * 2) {
+			grow(stamps.length << 1);
+			mask = stamps.length - 1;
+			at = hash(a, name) & mask;
+			while (stamps[at] == gen)
+				at = (at + 1) & mask;
+		}
+		stamps[at] = gen;
+		aspects[at] = a;
+		names[at] = name;
+		ids[at] = nextId;
+		count++;
+		return -1;
+	}
+}
+
 /** The facts a draft of a module's prints names, numbered in the order they are first named, and what each goes through. */
 private class DraftFacts {
 	public final aspects:Array<FactAspect> = [];
 	public final names:Array<String> = [];
 
-	/** The owner of a fact named as its member (`DeclarationFacts.memberId`), else null. */
-	public final owners:Array<Null<String>> = [];
+	/** Sparse member facts (`DeclarationFacts.memberId`), allocated only when a module has one. */
+	public var memberLocals:Null<Array<Int>> = null;
 
-	/** That member's own name; empty for a fact with no owner. */
-	public final members:Array<String> = [];
+	public var memberOwners:Null<Array<String>> = null;
+	public var memberNames:Null<Array<String>> = null;
 
 	/** `DeclarationFacts.setDependencies` calls, in order. */
 	public final dependents:Array<Int> = [];
 
 	public final dependencies:Array<Null<Array<Int>>> = [];
 
-	/** By aspect, the numbers of the names; a map is made for the first name of its aspect. */
-	final byName:Array<Null<Map<String, Int>>> = [];
+	/** Deduplication table used only while drafting; released by `finishDraft`. */
+	var index:Null<DraftIndex>;
 
-	public function new() {
-		byName.resize(DeclarationFacts.ASPECT_COUNT);
+	public function new(?sharedIndex:DraftIndex) {
+		if (sharedIndex != null) {
+			sharedIndex.reset();
+			index = sharedIndex;
+		} else
+			index = new DraftIndex();
+	}
+
+	public function finishDraft():Void {
+		index = null;
 	}
 
 	public function id(aspect:FactAspect, name:String, owner:Null<String>, member:String):Int {
-		var numbers = byName[aspect];
-		if (numbers == null)
-			byName[aspect] = numbers = new Map();
-		var known = numbers.get(name);
-		if (known != null)
-			return known;
+		var table = index;
+		if (table == null)
+			throw new compiler.core.InternalError("draft facts were already finished");
 		var made = names.length;
-		numbers.set(name, made);
+		var known = table.findOrInsert(aspect, name, made);
+		if (known >= 0)
+			return known;
 		aspects.push(aspect);
 		names.push(name);
-		owners.push(owner);
-		members.push(member);
+		if (owner != null) {
+			var locals = memberLocals, owners = memberOwners, members = memberNames;
+			if (locals == null || owners == null || members == null) {
+				memberLocals = locals = [];
+				memberOwners = owners = [];
+				memberNames = members = [];
+			}
+			locals.push(made);
+			owners.push(owner);
+			members.push(member);
+		}
 		return made;
 	}
 }

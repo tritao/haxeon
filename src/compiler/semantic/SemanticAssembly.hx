@@ -616,17 +616,18 @@ class SemanticAssembly {
 					buildersLock.acquire();
 					builders.push(builder);
 					buildersLock.release();
-					builder;
-				}, (slot, bodyBuilder) -> {
+					{builder: builder, draftIndex: new DeclarationPrints.DraftIndex()};
+				}, (slot, worker) -> {
 					var index = order[slot];
 					var built = canonicalizeModule(batch[index], programNames, resolvedIndex, aliasRevision,
-						bodyBuilder),
+						worker.builder),
 						source = batch[index].draftSource;
 					batchResults[index] = built;
 					if (source != null) {
 						var job = batch[index],
 							draft = DeclarationPrints.draft(facts, job.draftBefore, built.contribution(),
-								job.draftScopeComparable == true && job.draftScope == built.scope, source);
+								job.draftScopeComparable == true && job.draftScope == built.scope, source,
+								worker.draftIndex);
 						draftsLock.acquire();
 						prints.set(batch[index].name, draft);
 						draftsLock.release();

@@ -1,5 +1,8 @@
 package compiler.semantic;
 
+import compiler.core.NameIndex;
+import std.Hashing;
+
 /**
  * What gave first each edge a walk before lowering followed (docs/design/REACHABILITY_REUSE.md), which `DemandedBodies` and
  * `ProgramUnits` keep from their last walk afresh. Each walk is a least fixpoint over edges that only add, and what gives an edge
@@ -37,11 +40,27 @@ class EdgeGivers {
 	/** The record this one was made over, whose own part joins this one when the walk ends; null once it has. */
 	var over:Null<EdgeGivers>;
 
-	/** While the walk records, by context, the subjects of the edges taken. */
-	var taken:Null<Map<String, Map<String, Bool>>> = [];
+	/** While the walk records, flat deduplication set of `(contextId, subject)` pairs already taken. */
+	var taken:Null<EdgeTakenSet> = null;
 
-	/** By giver, the edges it gave first, context and subject in turn. */
-	final firsts:Map<String, Array<String>> = [];
+	var ended = false;
+
+	/** Context string table; index lookup `contextIndex` is cleared once `done()` finishes. */
+	final contextNames:Array<String> = [];
+
+	var contextIndex:Null<StringTableIndex> = null;
+
+	/** By giver, the head edge index in the flat intrusive linked list below. */
+	final giverNames:Array<String> = [];
+
+	final giverHeads:Array<Int> = [];
+	var giverIndex:Null<StringTableIndex> = null;
+
+	/** Flat edge storage: `edgeContexts[i]` indexes `contextNames`, `edgePrev[i]` links to the giver's previous edge (-1 ends). */
+	final edgeContexts:Array<Int> = [];
+
+	final edgeSubjects:Array<String> = [];
+	final edgePrev:Array<Int> = [];
 
 	/**
 	 * Units/functions cleanly removed from an extended record after verifying none of them gave an edge first. Immutable once
@@ -67,7 +86,7 @@ class EdgeGivers {
 
 	/**
 	 * Returns a new record over this one's base with `added` functions joined to `reached` and `removed` non-giver functions
-	 * dropped from `reached` (for `DemandedBodies`), sharing `types`, `statics`, `typeExtensions`, and `firsts` without mutating
+	 * dropped from `reached` (for `DemandedBodies`), sharing `types`, `statics`, `typeExtensions`, and firsts without mutating
 	 * this record.
 	 */
 	public function withDemandedChanges(added:Null<Array<String>>, removed:Null<Map<String, Bool>>):EdgeGivers {
@@ -86,6 +105,7 @@ class EdgeGivers {
 		for (name in typeExtensions.keys())
 			next.typeExtensions.set(name, true);
 		next.taken = null;
+		next.ended = true;
 		next.over = null;
 		var mask = next.pruned;
 		if (mask != null && added != null)
@@ -94,32 +114,57 @@ class EdgeGivers {
 		return next;
 	}
 
+	function internContext(context:String):Int {
+		var index = contextIndex;
+		if (index == null)
+			contextIndex = index = new StringTableIndex(contextNames);
+		var id = index.find(context);
+		if (id >= 0)
+			return id;
+		id = contextNames.length;
+		contextNames.push(context);
+		index.add(context, id);
+		return id;
+	}
+
+	function addFirst(giver:String, contextId:Int, subject:String):Void {
+		var index = giverIndex;
+		if (index == null)
+			giverIndex = index = new StringTableIndex(giverNames);
+		var slot = index.find(giver);
+		var prev = -1;
+		if (slot < 0) {
+			slot = giverNames.length;
+			giverNames.push(giver);
+			giverHeads.push(-1);
+			index.add(giver, slot);
+		} else
+			prev = giverHeads[slot];
+		var edge = edgeSubjects.length;
+		edgeContexts.push(contextId);
+		edgeSubjects.push(subject);
+		edgePrev.push(prev);
+		giverHeads[slot] = edge;
+	}
+
 	/** Notes that `giver` gives the edge of `subject` in `context`; whether none gave it before, so the walk follows it now. */
 	public function take(context:String, subject:String, giver:String):Bool {
+		if (ended)
+			throw new compiler.core.InternalError("an edge was taken after its walk ended");
 		var all = taken;
 		if (all == null)
-			throw new compiler.core.InternalError("an edge was taken after its walk ended");
-		var subjects = all.get(context);
-		if (subjects == null) {
-			subjects = [];
-			all.set(context, subjects);
-		} else if (subjects.exists(subject))
+			taken = all = new EdgeTakenSet();
+		var contextId = internContext(context);
+		if (!all.insert(contextId, subject))
 			return false;
-		subjects.set(subject, true);
-		if (giver != "") {
-			var list = firsts.get(giver);
-			if (list == null) {
-				list = [];
-				firsts.set(giver, list);
-			}
-			list.push(context);
-			list.push(subject);
-		}
+		if (giver != "")
+			addFirst(giver, contextId, subject);
 		return true;
 	}
 
 	/** Ends the walk's record, which lets go of what it took and takes in what the one it was made over adds to `base`. */
 	public function done():EdgeGivers {
+		ended = true;
 		taken = null;
 		var before = over;
 		over = null;
@@ -137,13 +182,19 @@ class EdgeGivers {
 				statics.set(name, true);
 			for (name in before.typeExtensions.keys())
 				typeExtensions.set(name, true);
-			for (giver => list in before.firsts) {
+			for (slot in 0...before.giverNames.length) {
+				var giver = before.giverNames[slot];
 				if (mask != null && mask.exists(giver))
 					continue;
-				var mine = firsts.get(giver);
-				firsts.set(giver, mine == null ? list : list.concat(mine));
+				var edge = before.giverHeads[slot];
+				while (edge >= 0) {
+					var contextId = internContext(before.contextNames[before.edgeContexts[edge]]);
+					addFirst(giver, contextId, before.edgeSubjects[edge]);
+					edge = before.edgePrev[edge];
+				}
 			}
 		}
+		contextIndex = null;
 		return this;
 	}
 
@@ -176,7 +227,8 @@ class EdgeGivers {
 	public function gaveFirst(giver:String):Bool {
 		if (pruned != null && pruned.exists(giver))
 			return false;
-		return firsts.exists(giver) || (base != null && base.gaveFirst(giver));
+		var index = giverIndex;
+		return (index != null && index.find(giver) >= 0) || (base != null && base.gaveFirst(giver));
 	}
 
 	/** Whether `giver` still gives each edge it gave first, `gives` telling whether it gives an edge, by its context and subject. */
@@ -185,16 +237,91 @@ class EdgeGivers {
 
 	function keepsFiltered(giver:String, gives:(String, String) -> Bool,
 			ignored:Null<Map<String, Bool>>):Bool {
-		var list = firsts.get(giver);
-		if (list != null) {
-			var index = 0;
-			while (index < list.length) {
-				var context = list[index], subject = list[index + 1];
-				if ((ignored == null || context != "" || !ignored.exists(subject)) && !gives(context, subject))
-					return false;
-				index += 2;
+		var index = giverIndex;
+		if (index != null) {
+			var slot = index.find(giver);
+			if (slot >= 0) {
+				var edge = giverHeads[slot];
+				while (edge >= 0) {
+					var context = contextNames[edgeContexts[edge]], subject = edgeSubjects[edge];
+					if ((ignored == null || context != "" || !ignored.exists(subject)) && !gives(context, subject))
+						return false;
+					edge = edgePrev[edge];
+				}
 			}
 		}
 		return base == null || base.keepsFiltered(giver, gives, ignored);
+	}
+}
+
+private class StringTableIndex extends NameIndex {
+	final strings:Array<String>;
+
+	public function new(strings:Array<String>) {
+		super();
+		this.strings = strings;
+	}
+
+	function text(number:Int):String
+		return strings[number];
+}
+
+private class EdgeTakenSet {
+	static inline final INITIAL_CAPACITY = 64;
+
+	var contextIds:Array<Int> = [];
+	var subjects:Array<Null<String>> = [];
+	var count = 0;
+
+	public function new() {
+		contextIds.resize(INITIAL_CAPACITY);
+		subjects.resize(INITIAL_CAPACITY);
+	}
+
+	static inline function hash(contextId:Int, subject:String):Int {
+		var mixed = (Hashing.hash(subject) ^ (contextId * 0x9e3779b1)) * -1640531535;
+		return mixed ^ (mixed >>> 16);
+	}
+
+	public function insert(contextId:Int, subject:String):Bool {
+		var mask = subjects.length - 1, at = hash(contextId, subject) & mask;
+		while (true) {
+			var existing = subjects[at];
+			if (existing == null)
+				break;
+			if (contextIds[at] == contextId && existing == subject)
+				return false;
+			at = (at + 1) & mask;
+		}
+		if ((count + 1) * 3 > subjects.length * 2) {
+			grow(subjects.length << 1);
+			mask = subjects.length - 1;
+			at = hash(contextId, subject) & mask;
+			while (subjects[at] != null)
+				at = (at + 1) & mask;
+		}
+		contextIds[at] = contextId;
+		subjects[at] = subject;
+		count++;
+		return true;
+	}
+
+	function grow(newSize:Int):Void {
+		var oldContexts = contextIds, oldSubjects = subjects;
+		contextIds = [];
+		contextIds.resize(newSize);
+		subjects = [];
+		subjects.resize(newSize);
+		var mask = newSize - 1;
+		for (i in 0...oldSubjects.length) {
+			var subject = oldSubjects[i];
+			if (subject == null)
+				continue;
+			var contextId = oldContexts[i], at = hash(contextId, subject) & mask;
+			while (subjects[at] != null)
+				at = (at + 1) & mask;
+			contextIds[at] = contextId;
+			subjects[at] = subject;
+		}
 	}
 }
