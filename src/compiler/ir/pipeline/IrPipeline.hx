@@ -50,6 +50,7 @@ import compiler.ir.IrVerifier;
 import compiler.ir.IrVerifyStage;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrOwnedRecordFlattening;
+import compiler.ir.passes.objects.IrOwnedRecordSummary;
 import compiler.ir.passes.objects.IrReflectableTypes;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.core.InternalError;
@@ -244,7 +245,7 @@ class IrPipeline {
 			IrScalarArguments.CLOSURE_NAMES,
 			IrScalarClosures.USES,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.READS,
-			IrOwnedRecordFlattening.SUMMARIES,
+			IrOwnedRecordSummary.SUMMARIES,
 			IrProgramAssembler.RUNTIME_NEEDS,
 			IrEntryPrune.INITIALIZER_SUMMARY,
 			compiler.ir.analysis.IrFunctionEffects.BODIES
