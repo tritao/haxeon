@@ -138,13 +138,13 @@ class ReachabilityPruneMain {
 		// A call on a class nothing constructs keeps the method's slot, as a stub that throws; what the body called is gone.
 		var stubCompiler = new Compiler("stdlib");
 		stubCompiler.livePatching = false;
-		// Read through an array so whole-program null folding cannot erase the dispatch.
+		// An exposed function's argument is the host's, so whole-program null folding cannot erase the dispatch.
 		stubCompiler.options = new compiler.CompileOptions({inlining: false, verifyIr: true, checkReuse: true});
 		stubCompiler.update("Main.hx",
 			"class Base { public function new() {} public function update():Int return fromBodyOnly(); } "
 			+ "function fromBodyOnly():Int return 9; "
-			+ "function viaReceiver(b:Null<Base>):Int return b == null ? 0 : b.update(); "
-			+ "function main():Int { var items:Array<Null<Base>> = [null]; return viaReceiver(items[0]) == 0 ? 42 : 1; }");
+			+ "class Probe { @:expose public static function viaReceiver(b:Null<Base>):Int return b == null ? 0 : b.update(); } "
+			+ "function main():Int return Probe.viaReceiver(null) == 0 ? 42 : 1;");
 		var stubbed = stubCompiler.compile("Main", null, false);
 		expect(stubbed.artifact.hashLink().functionIndices.exists("Base.update"),
 			"the method named by a call on an uncreated class keeps its slot");

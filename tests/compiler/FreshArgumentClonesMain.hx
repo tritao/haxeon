@@ -103,9 +103,9 @@ class FreshArgumentClonesMain {
 		expectPassMask(program, "passes", 1, "a parameter passed to a direct call");
 		expectPassMask(program, "reads", 3, "two parameters only read");
 		expectPassMask(program, "writes", 0, "a parameter written through");
-		// A reference comparison is a call of its helper, which compares them: the shape of a caller never takes them
+		// A reference comparison reads their identity (`RefEqual`), which no shape has: not a call that passes them on
 		// (`comparedThrough` in `keepsWhatEscapes`).
-		expectPassMask(program, "comparesBoth", 3, "parameters passed to the reference comparison");
+		expectPassMask(program, "comparesBoth", 0, "parameters compared with each other");
 		expectMask(program, "comparesNull", 1, "a parameter compared with null");
 		expectMask(program, "comparesBoth", 0, "parameters compared with each other");
 		expectMask(program, "payload", 1, "an enum whose tag and payload are read");

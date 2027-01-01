@@ -1442,6 +1442,17 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				return Handled(call);
 			}
 		}
+		// The typed allocator returns `$ArrayBase`; a typed array's local holds its concrete wrapper.
+		if (name == "__array_alloc_typed_ref")
+			switch [output.type, plan.valueType(output.type)] {
+				case [Array(element), Ref(target)] if (!plan.isBaseWrapperArrayElement(element)):
+					return Handled([for (local in argumentLocals) LocalGet(local)].concat([
+						Call(runtimeFunction(name)),
+						RefCast(target),
+						LocalSet(outputLocal)
+					]));
+				default:
+			}
 		if (name == "__runtime_ascii_string" || name == StdlibNames.RUNTIME_DATA_ASCII_STRING) {
 			if (!compiler.ir.IrVerifier.sameType(output.type, Bytes)
 				|| arguments.length != 1

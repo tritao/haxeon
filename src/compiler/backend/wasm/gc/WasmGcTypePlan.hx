@@ -1,5 +1,6 @@
 package compiler.backend.wasm.gc;
 
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
@@ -428,13 +429,18 @@ class WasmGcTypePlan {
 	public function arrayWrapperType(element:IrType):Int
 		return arrayPlan(element).wrapperTypeIndex;
 
-	/** Whether this module can ever set `array.forward` (via `__array_check_cast` or value-array retyping). */
+	/**
+	 * Whether this module can ever set `array.forward`: via `__array_check_cast`, value-array retyping, or an array
+	 * adopting the element type of the nested-array storage it is held in (ADR 0034), which retypes unboxed storage.
+	 */
 	public function canForwardArrays():Bool {
 		if (arrayAnyWrapperTypeIndex < 0)
 			return false;
 		if (usedNatives == null || valueArrayWrapperTypeIndex >= 0)
 			return true;
-		return usedNatives.exists("__array_check_cast") || usedNatives.exists("__value_array_retype");
+		return usedNatives.exists("__array_check_cast") || usedNatives.exists("__value_array_retype")
+			|| WasmArraySemantics.nestedArrayTypes(arrayElements,
+			true).any(nested -> !usesSharedAnyStorage(nested.element));
 	}
 
 	/** Whether `$ArrayWrapper<S>` for `element` carries the nullable `$forward` field used when retyping `Array<Dynamic>`. */

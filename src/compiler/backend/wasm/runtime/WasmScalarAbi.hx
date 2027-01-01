@@ -678,7 +678,7 @@ class WasmScalarAbi {
 				continue;
 			switch opcode {
 				case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
-				case IrOpcode.Call if (checksValue(body, row)):
+				case IrOpcode.NullCheck if (checksValue(body, row)):
 				case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
 					if (aliases.exists(body.operand(row, 1))) {
 						var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
@@ -761,7 +761,7 @@ class WasmScalarAbi {
 			case IrOpcode.FieldGet, IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))):
 			case IrOpcode.FieldGet if (results.exists(body.operand(row, 0))):
 			case IrOpcode.ValueInit if (values.isValue(body.valueType(body.output(row)))):
-			case IrOpcode.Call if (checksValue(body, row)):
+			case IrOpcode.NullCheck if (checksValue(body, row)):
 			case IrOpcode.Call if (candidates.exists(body.symbol(row).symbolId()) && body.operandCount(row) > 0
 				&& aliases.exists(body.operand(row, 0))):
 			case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
@@ -907,7 +907,7 @@ class WasmScalarAbi {
 							var declared = lookupField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
 							declared != null && values.isValue(declared.type);
 						}
-					case IrOpcode.Call if (checksValue(body, row)): true;
+					case IrOpcode.NullCheck if (checksValue(body, row)): true;
 					case IrOpcode.Call if (methodClones.exists(body.symbol(row).symbolId()) && owner == input):
 						uniqueRoot(body, row, input, roots);
 					case IrOpcode.MethodCall if (owner == input):
@@ -1305,8 +1305,10 @@ class WasmScalarAbi {
 			case IrOpcode.CallClosure:
 				var id = SymbolTable.known(IrTypeIdentity.text(body.valueType(body.operand(row, 0))));
 				!id.isNone() && scalarClosures.exists(id) ? CLOSURE_CALL : KEEP;
+			case IrOpcode.NullCheck:
+				checksValue(body, row) ? VALUE_CHECK : KEEP;
 			case IrOpcode.Call:
-				checksValue(body, row) ? VALUE_CHECK : scalarCallee(body, row, isolated) != null ? CALL : KEEP;
+				scalarCallee(body, row, isolated) != null ? CALL : KEEP;
 			case IrOpcode.MethodCall:
 				var receiver = body.valueType(body.operand(row, 0));
 				var vId = SymbolTable.known(virtualKey(receiver, body.symbol(row).name));
@@ -1373,8 +1375,6 @@ class WasmScalarAbi {
 						throw new InternalError('Missing scalar closure clone for ${body.symbol(row).name}');
 					body.setAux(row, IrSymbol.of(cloneName).id);
 				} else if (action == VALUE_CHECK) {
-					cursor.at(block, row);
-					cursor.emit(IrOpcode.ConstVoid, body.output(row), 0, []);
 					body.removeRow(block, row);
 				} else if (action != KEEP) {
 					cursor.at(block, row);

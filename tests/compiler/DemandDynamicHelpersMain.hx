@@ -636,8 +636,8 @@ class DemandDynamicHelpersMain {
 		var small = measure(2), large = measure(40);
 		expect(small.helpers == large.helpers,
 			'__haxeon_array_* helper count grew with classes: small=${small.helpers}, large=${large.helpers}');
+		// Typed allocations are `NewArray` rows lowered in place, so this program asks for no `__array_alloc_typed_ref`.
 		for (name in [
-			"__array_alloc_typed_ref",
 			"__array_check_cast",
 			"__array_push_any",
 			"__array_set_any",
