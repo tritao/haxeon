@@ -297,6 +297,11 @@ class ProgramUnits {
 	var readsForCallers = false;
 
 	var classesByName:Null<Map<String, compiler.syntax.Ast.AstClass>> = null;
+
+	/** How many classes `classOf` looks for one by one before it maps them all. */
+	static inline final CLASS_SCANS = 8;
+
+	var classScans = 0;
 	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 	final created:Map<String, Bool> = [];
 
@@ -842,8 +847,14 @@ class ProgramUnits {
 	function classOf(name:String):Null<compiler.syntax.Ast.AstClass> {
 		var map = classesByName;
 		if (map == null) {
-			map = [for (declaration in build.classes) declaration.name => declaration];
-			classesByName = map;
+			// A build that extends the last one's units looks up a few classes: scanning for those costs less than a map of them.
+			if (classScans++ < CLASS_SCANS) {
+				for (declaration in build.classes)
+					if (declaration.name == name)
+						return declaration;
+				return null;
+			}
+			classesByName = map = [for (declaration in build.classes) declaration.name => declaration];
 		}
 		return map.get(name);
 	}

@@ -398,7 +398,9 @@ class HashLinkBackendSession implements CodegenBackendSession {
 		}
 		if (releases && mayAssembleAgain)
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
-		if (manifestPlan == null || manifestPlan.dirtyCount > 0)
+		// A module no type of which names a group has none (`HlCode.typeLifetimes`), which a walk of its types would only find.
+		if ((manifestPlan == null || manifestPlan.dirtyCount > 0)
+			&& !compiler.core.Maps.isEmpty(context.state.lifetimeGroups))
 			assembly.module.assignLifetimes(lifetimeGroupOf);
 		notePlacedFiles(assembly.module, manifestPlan);
 		// A build with functions kept from the last one must write the sections lowering every function gives: they are compared
@@ -433,7 +435,7 @@ class HashLinkBackendSession implements CodegenBackendSession {
 		if (plainBuild && queries != null) {
 			loweredTables = candidateAssembler.loweredTables;
 			sections = written.cache;
-			queries.storedSections.record(written.cache);
+			queries.storedSections.record(written.cache, context.options.checkReuse);
 			if (written.manifest != null)
 				queries.storedManifest.record(written.manifest);
 			else
@@ -752,32 +754,25 @@ class HashLinkBackendSession implements CodegenBackendSession {
 				serial: relocations == null ? 0 : relocations.serial,
 				functionNames: code.functionNames,
 				functions: fns,
-				anchors: anchors
+				anchors: anchors,
+				texts: cache == null ? null : cache.texts
 			};
 			anchors.reference(sources, referenced, context.options.checkReuse);
 		}
-		var byHash:Map<Int, Bytes> = [], pathsByHash:Map<Int, Array<String>> = [];
-		for (state in context.state.modules) {
-			var source = state.source, hash = source.contentHash();
-			if (!referenced.exists(hash) && !referencedPaths.exists(source.path))
-				continue;
-			var content = source.bytes, existing = byHash.get(hash);
-			if (existing != null && existing.compare(content) != 0)
-				throw new InternalError('Source snapshot hash collision for ${source.path}');
-			byHash.set(hash, content);
-			var paths = pathsByHash.get(hash);
-			if (paths == null)
-				pathsByHash.set(hash, [source.path]);
-			else {
-				paths.push(source.path);
-				std.Comparison.sort(paths);
-			}
-		}
-		code.sourceTexts = [for (hash => content in byHash) {
-			sourceHash: hash, paths: pathsByHash.get(hash) ?? [], content: content
-		}];
-		code.sourceTexts.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash
-			> right.sourceHash ? 1 : 0);
+		var texts = nextCache == null ? null : nextCache.texts;
+		var patched = texts == null ? null : texts.patched(context.state.modules, referenced, referencedPaths);
+		if (patched != null && context.options.checkReuse)
+			patched.check(context.state.modules, referenced, referencedPaths);
+		var made = patched ?? HlSourceTexts.of(context.state.modules, referenced, referencedPaths);
+		code.sourceTexts = made.sorted;
+		if (nextCache != null)
+			nextCache = {
+				serial: nextCache.serial,
+				functionNames: nextCache.functionNames,
+				functions: nextCache.functions,
+				anchors: nextCache.anchors,
+				texts: made
+			};
 		if (snapshots && code.sourceTexts.length > 0) {
 			code.sourceSnapshots = code.sourceTexts;
 			code.debugSections.push(compiler.backend.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
@@ -922,4 +917,7 @@ typedef HlSnapshotAnchorCache = {
 	final functionNames:Array<String>;
 	final functions:Array<compiler.backend.hl.HlFunction>;
 	final anchors:HlSnapshotAnchors;
+
+	/** The texts of the module, patched by the next build (`HlSourceTexts.patched`). */
+	final texts:Null<HlSourceTexts>;
 }

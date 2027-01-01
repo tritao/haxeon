@@ -879,6 +879,29 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return pool[readSlotAt(slot) + 1 + position];
 	}
 
+	/**
+	 * Gives `visit` every read of a key of the kind at `kind` (`QueryRead`) that a memo made, as the memo's key and the key read:
+	 * the memos in the order of their slots, each read in the order it was made. It reads the columns once, where `readsMade` and
+	 * `readMade` find a memo's reads again for each.
+	 */
+	public function eachReadOf(kind:Int, visit:(Int, Int) -> Void):Void {
+		ensureLoaded();
+		var pool = this.pool;
+		for (slot in 0...given) {
+			var at = readSlotAt(slot);
+			if (at <= 0)
+				continue;
+			var key = keys[slot];
+			if (key < 0)
+				continue;
+			for (position in at + 1...at + 1 + pool[at]) {
+				var read = pool[position];
+				if (QueryRead.kind(read) == kind)
+					visit(key, QueryRead.key(read));
+			}
+		}
+	}
+
 	/** The value of the memo in `slot`, as `current` or `end` left it: a slot with no value is a bug in the caller. */
 	public function value(slot:Int):V {
 		ensureLoaded();

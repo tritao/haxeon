@@ -150,7 +150,7 @@ class IrProgramDeclarations {
 				|| (classDecl.isValue
 				&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) != null
 				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget))))
-				objects.push(classObject(generator, classDecl, byName, abiTarget));
+				objects.push(classObject(generator, classDecl, byName.get, abiTarget));
 		if (canonicalValuesOnly)
 			return objects;
 		for (object in closureObjectsFrom(generator, typed.closurePlan))
@@ -164,12 +164,36 @@ class IrProgramDeclarations {
 	public static function classesByName(typed:TypedProgram):Map<String, compiler.types.TypedAst.TypedClass>
 		return [for (classDecl in typed.classes) classDecl.name => classDecl];
 
+	/** How many classes `classLookup` looks for one by one before it maps them all. */
+	static inline final CLASS_SCANS = 8;
+
+	/**
+	 * Gives `typed`'s class of a name, for a caller that looks up a few: the first are found by scanning, as a build that makes a
+	 * few classes' objects again costs less that way than with a map of them all.
+	 */
+	public static function classLookup(typed:TypedProgram):(String) -> Null<compiler.types.TypedAst.TypedClass> {
+		var scans = 0, byName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
+		return name -> {
+			var map = byName;
+			if (map == null) {
+				if (scans++ < CLASS_SCANS) {
+					for (classDecl in typed.classes)
+						if (classDecl.name == name)
+							return classDecl;
+					return null;
+				}
+				byName = map = classesByName(typed);
+			}
+			return map.get(name);
+		};
+	}
+
 	/**
 	 * The object of `classDecl`, not a native value, with its layout on `abiTarget`: what it reads besides the class is its bases'
-	 * dynamic methods and its fields' classes, in `classesByName`, and the generator's facts.
+	 * dynamic methods and its fields' classes, which `classNamed` gives, and the generator's facts.
 	 */
 	public static function classObject(generator:IrGenerator, classDecl:compiler.types.TypedAst.TypedClass,
-			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
+			classNamed:(String) -> Null<compiler.types.TypedAst.TypedClass>, abiTarget:String):IrObject {
 		var nativeLayout = selectedNativeLayout(classDecl.nativeLayouts, abiTarget),
 			planner = new IrObjectLayout(!classDecl.isValue && nativeLayout == null, classDecl.base != null);
 		for (field in classDecl.fields)
@@ -180,7 +204,7 @@ class IrProgramDeclarations {
 						size: layout.size,
 						alignment: layout.alignment,
 						signed: isSignedField(field.type, abiTarget),
-						inlineRecord: isFlatRecordField(field.type, classesByName, abiTarget)
+						inlineRecord: isFlatRecordField(field.type, classNamed, abiTarget)
 					};
 				var type = declaredType(generator, field.type, abiTarget);
 				var nonNull = classDecl.isNullSafe == true
@@ -208,7 +232,7 @@ class IrProgramDeclarations {
 				if (!field.isStatic && field.isDynamicMethod == true)
 					dynamicSlots.set(field.name, true);
 			final base = current.base;
-			current = base == null ? null : classesByName.get(base);
+			current = base == null ? null : classNamed(base);
 		}
 		var methods:Array<IrObjectMethod> = [];
 		for (methodDecl in classDecl.methods)
@@ -372,10 +396,11 @@ class IrProgramDeclarations {
 		throw new InternalError('Missing Flat field layout "${layout.target}:$fieldName"');
 	}
 
-	static function isFlatRecordField(type:CompilerType, classes:Map<String, compiler.types.TypedAst.TypedClass>,
+	static function isFlatRecordField(type:CompilerType,
+			classNamed:(String) -> Null<compiler.types.TypedAst.TypedClass>,
 			target:String):Bool
 		return switch type {
-			case TInstance(NominalKind.Class, name, _): var declaration = classes.get(name.name);
+			case TInstance(NominalKind.Class, name, _): var declaration = classNamed(name.name);
 				declaration != null && declaration.isFlat && selectedNativeLayout(declaration.nativeLayouts,
 					target) != null;
 			case _: false;

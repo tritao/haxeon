@@ -259,7 +259,7 @@ class FrontendIrAssemblyPhase {
 			&& !sameClosureMap(held.closureObjects,
 			IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan))))
 			return null;
-		var typedAgain = 0, classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
+		var typedAgain = 0, classNamed:Null<(String) -> Null<compiler.types.TypedAst.TypedClass>> = null;
 		for (index in 0...typedNew.classes.length) {
 			var classDecl = typedNew.classes[index], before = held.classes[index];
 			if (classDecl == before)
@@ -269,9 +269,9 @@ class FrontendIrAssemblyPhase {
 				|| classDecl.specializationOrigin != before.specializationOrigin)
 				return null;
 			if (!classDecl.isNativeValue && keptClassObject(state, classDecl, inputs) == null) {
-				if (classesByName == null)
-					classesByName = IrProgramAssembler.classesByName(typedNew);
-				makeClassObject(state, generator, classDecl, classesByName, inputs);
+				if (classNamed == null)
+					classNamed = IrProgramAssembler.classLookup(typedNew);
+				makeClassObject(state, generator, classDecl, classNamed, inputs);
 			}
 		}
 		return kind.current(state.queries, kind.slotOf(0)) ? held : null;
@@ -298,7 +298,7 @@ class FrontendIrAssemblyPhase {
 				if (object == null) {
 					if (classesByName == null)
 						classesByName = IrProgramAssembler.classesByName(typedNew);
-					object = makeClassObject(state, generator, classDecl, classesByName, inputs);
+					object = makeClassObject(state, generator, classDecl, classesByName.get, inputs);
 				}
 				declaredObjects.push(object);
 				reads.push(QueryRead.of(kept.index, kept.slotOf(IrSymbol.of(classDecl.name).id)));
@@ -456,19 +456,19 @@ class FrontendIrAssemblyPhase {
 		if (inputs == null)
 			return;
 		var object = makeClassObject(build.context.state, build.generator, classDecl,
-			IrProgramAssembler.classesByName(build.typed()), inputs);
+			IrProgramAssembler.classLookup(build.typed()), inputs);
 		for (index in 0...build.declaredObjects.length)
 			if (build.declaredObjects[index].name == object.name)
 				build.declaredObjects[index] = object;
 	}
 
-	/** The object of class `classDecl` made now, of the typed program's classes (`classesByName`), and kept (`keepObject`). */
+	/** The object of class `classDecl` made now, of the typed program's classes (`classNamed`), and kept (`keepObject`). */
 	static function makeClassObject(state:SessionState, generator:IrGenerator,
 			classDecl:compiler.types.TypedAst.TypedClass,
-			classesByName:Map<String, compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):IrObject {
+			classNamed:(String) -> Null<compiler.types.TypedAst.TypedClass>, inputs:ObjectInputs):IrObject {
 		generator.takeReads();
 		return keepObject(state, generator, IrSymbol.of(classDecl.name).id,
-			IrProgramAssembler.classObject(generator, classDecl, classesByName, inputs.abiTarget), classDecl,
+			IrProgramAssembler.classObject(generator, classDecl, classNamed, inputs.abiTarget), classDecl,
 			inputs).object;
 	}
 

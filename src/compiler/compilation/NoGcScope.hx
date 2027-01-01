@@ -665,11 +665,12 @@ class NoGcScope {
 		if (facts.observableClassFieldCount(name) != null)
 			outside('"$name" is observable');
 		var target = typed.nativeAbiTarget,
-			made = IrProgramAssembler.classObject(bare, declaration, classes, target),
+			made = IrProgramAssembler.classObject(bare, declaration, classes.get, target),
 			canonical = made,
 			layout = made.nativeLayout;
 		if (made.isValue && layout != null && target != IrInlineEnumLayout.CANONICAL_ABI)
-			canonical = IrProgramAssembler.classObject(bare, declaration, classes, IrInlineEnumLayout.CANONICAL_ABI);
+			canonical = IrProgramAssembler.classObject(bare, declaration, classes.get,
+				IrInlineEnumLayout.CANONICAL_ABI);
 		objects.set(name, {object: made, canonical: canonical});
 		generator = null;
 		var base = declaration.base;

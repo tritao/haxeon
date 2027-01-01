@@ -285,6 +285,9 @@ class SessionState {
 	 */
 	public var modulePrunes(default, null):ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>;
 
+	/** Which kept functions of each module's prune a build need not check one by one (`PruneCertificates`). */
+	public var pruneCertificates(default, null):PruneCertificates;
+
 	/**
 	 * The backend of this session (`BackendSession`): what turns the final IR into the artifact, with the state it keeps between
 	 * builds (the HashLink assembler and lowered functions).
@@ -629,6 +632,7 @@ class SessionState {
 			canonicalProvider = sharing.canonicalProvider;
 			modulePrunes = sharing.modulePrunes;
 		}
+		pruneCertificates = sharing == null ? new PruneCertificates() : sharing.pruneCertificates;
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		programObjectOrder = sharing == null
 			? new FrontendCompilation.ProgramObjectOrder() : sharing.programObjectOrder;
