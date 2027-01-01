@@ -286,7 +286,7 @@ class IrRuntimeSurface {
 				fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun);
 			if (summary == null) {
 				walk.begin(stageMemos.database);
-				IrRuntimeNeeds.readAhead(allFunctions, stageMemos);
+				IrRuntimeNeeds.readAhead(walk.unsummarized(allFunctions), stageMemos);
 				var cNativeSet:Array<String> = [];
 				for (index in 0...allFunctions.length) {
 					var fn = allFunctions[index],

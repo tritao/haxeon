@@ -268,11 +268,64 @@ class StaticConstantFoldMain {
 		build(init(b -> b.constInt(12), b -> b.call("read", [], I32)), null, "a read moves before the store");
 	}
 
+	/**
+	 * An edit of what a function the initializers run calls: the constant stands only while no added or removed call moves a
+	 * read of it across its store, whichever shortcut the next build takes (`IrStaticConstantResult.holdsForCalls`).
+	 */
+	static function checkCallEdit(checks:Bool):Void {
+		var kept = session(), read = reader("read");
+		function caller(name:String, calls:Array<String>):IrFunction {
+			var b = new IrBuilder();
+			for (callee in calls)
+				b.call(callee, [], I32);
+			b.returnVoid();
+			return finish(b, name, Void);
+		}
+		function leaf(name:String):IrFunction {
+			var b = new IrBuilder();
+			b.returnValue(b.constInt(1));
+			return finish(b, name, I32);
+		}
+		// `main` keeps every function reached, so the prune leaves the list the same from build to build.
+		var main = mainCalling(["after", "read", "other", "reached"]), initializer = init(b -> b.constInt(12), b -> {
+			b.call("reached", [], I32);
+			b.call("helper", [], Void);
+		}), reached = leaf("reached"), other = leaf("other"), plain = caller("after", []);
+
+		function build(helper:IrFunction, after:IrFunction, expected:Null<Int>, label:String):Void {
+			var functions = [main, initializer, helper, after, reached, other, read],
+				program = programOf(functions.copy()),
+				fresh = programOf(functions.copy());
+			kept.database.newRevision(checks);
+			kept.memos.startBuild(program.functions, checks);
+			IrWholeProgramNullFold.run(program, null, new IrPassScratch(), kept.memos);
+			IrWholeProgramNullFold.run(fresh, null, new IrPassScratch());
+			for (index in 0...fresh.functions.length)
+				expect(IrFunctionStateEquality.same(program.functions[index], fresh.functions[index]),
+					'$label: ${fresh.functions[index].name} differs from a fresh build');
+			if (expected == null)
+				expect(count(program, "read", IrOpcode.GlobalGet) == 1, '$label: the read folded');
+			else
+				expect(returned(program, "read") == expected, '$label: the read is not $expected');
+		}
+
+		build(caller("helper", []), plain, 12, "first build");
+		build(caller("helper", ["reached"]), plain, 12, "a call of what ran already");
+		build(caller("helper", ["reached", "other"]), plain, 12, "a call of what had not run");
+		build(caller("helper", ["reached", "read"]), plain, null, "a call that reads before the store");
+		build(caller("helper", ["reached"]), plain, 12, "that call removed");
+		build(caller("helper", ["reached"]), caller("after", ["read", "other"]), 12, "a call after the store");
+		build(caller("helper", ["read"]), caller("after", ["read", "other"]), null, "one call for another");
+		build(caller("helper", []), plain, 12, "no calls again");
+	}
+
 	static function main():Void {
 		checkFolds();
 		checkKeeps();
 		checkWarmEdit(false);
 		checkWarmEdit(true);
+		checkCallEdit(false);
+		checkCallEdit(true);
 		println("PASS: statics that hold one constant fold, and no others");
 	}
 }

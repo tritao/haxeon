@@ -37,6 +37,20 @@ class IrStaticConstant {
 	}
 }
 
+/**
+ * Where the walk of `IrStaticConstants` first reached each function and external name: after how many candidate stores, and
+ * from which function.
+ */
+class IrStaticReach {
+	public final epochs = new SymbolMap<Int>();
+	public final givers = new SymbolMap<SymbolId>();
+
+	/** How many candidate stores the walk passed. */
+	public var stores = 0;
+
+	public function new() {}
+}
+
 /** The result of `IrStaticConstants.of` together with the inputs a warm edit checks before reusing it. */
 class IrStaticConstantResult {
 	public final constants:SymbolMap<IrStaticConstant>;
@@ -44,20 +58,66 @@ class IrStaticConstantResult {
 	/** Functions whose bodies were inspected row-by-row (`entryPoint` and reachable `FLAG_BOOT_INIT` functions). */
 	public final walkedBoots:SymbolMap<Bool>;
 
+	/** How the walk reached each function, for `holdsForCalls`. */
+	public final reach:IrStaticReach;
+
 	public final entryPoint:String;
 	public final exportedFunctions:Array<String>;
 	public final scalarStaticTypes:SymbolMap<IrType>;
 	public final objects:Array<IrObject>;
 
-	public function new(constants:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>, entryPoint:String,
-			exportedFunctions:Array<String>, scalarStaticTypes:SymbolMap<IrType>, objects:Array<IrObject>) {
+	public function new(constants:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>,
+			reach:IrStaticReach, entryPoint:String, exportedFunctions:Array<String>,
+			scalarStaticTypes:SymbolMap<IrType>, objects:Array<IrObject>) {
 		this.constants = constants;
 		this.walkedBoots = walkedBoots;
+		this.reach = reach;
 		this.entryPoint = entryPoint;
 		this.exportedFunctions = exportedFunctions;
 		this.scalarStaticTypes = scalarStaticTypes;
 		this.objects = objects;
 	}
+
+	/**
+	 * Whether `constants` hold when `changed`, which is no boot function of the walk and reads the same statics, follows the
+	 * edges `now` in place of `before`: the walk must reach every function after the same stores as it did. Only calls and
+	 * closures may differ. One that is gone must not be how the walk first reached its target, and one that is new must go to a
+	 * function reached by then.
+	 */
+	public function holdsForCalls(changed:SymbolId, before:IrEdges, now:IrEdges):Bool {
+		var epoch = reach.epochs.get(changed);
+		// Not reached, or only once every candidate had its value.
+		if (epoch == null || epoch >= reach.stores)
+			return true;
+		var old = new std.collections.HashMap<Int, Bool>();
+		for (index in 0...before.length)
+			old.set(before.at(index), true);
+		var kept = new std.collections.HashMap<Int, Bool>();
+		for (index in 0...now.length) {
+			var edge = now.at(index);
+			kept.set(edge, true);
+			if (old.exists(edge))
+				continue;
+			if (!isCall(edge))
+				return false;
+			var target = reach.epochs.get(SymbolId.fromInt(IrEdges.subject(edge)));
+			if (target == null || target > epoch)
+				return false;
+		}
+		for (index in 0...before.length) {
+			var edge = before.at(index);
+			if (!kept.exists(edge)
+				&& (!isCall(edge) || reach.givers.get(SymbolId.fromInt(IrEdges.subject(edge))) == changed))
+				return false;
+		}
+		return true;
+	}
+
+	static function isCall(edge:Int):Bool
+		return switch IrEdges.kindOf(edge) {
+			case IrEdgeKind.Call, IrEdgeKind.StaticClosure, IrEdgeKind.InstanceClosure: true;
+			default: false;
+		};
 
 	/** Whether `program`'s structure and exports match those `constants` was computed from. */
 	public function sameProgramInputs(program:IrProgram, exported:Null<Array<String>>):Bool {
@@ -117,7 +177,7 @@ class IrStaticConstants {
 	public static function of(program:IrProgram, functions:Array<IrFunction>,
 			facts:Array<IrNullFoldFacts>, exportedFunctions:Null<Array<String>>):IrStaticConstantResult {
 		var result = new SymbolMap<IrStaticConstant>();
-		var walkedBoots = new SymbolMap<Bool>();
+		var walkedBoots = new SymbolMap<Bool>(), reach = new IrStaticReach();
 		var types = new SymbolMap<IrType>(), any = false;
 		for (field in program.staticFields)
 			switch IrTypeTools.valueType(field.type) {
@@ -128,7 +188,7 @@ class IrStaticConstants {
 			}
 		var exportedCopy = exportedFunctions == null ? [] : exportedFunctions.copy();
 		if (!any)
-			return new IrStaticConstantResult(result, walkedBoots, program.entryPoint, exportedCopy, types,
+			return new IrStaticConstantResult(result, walkedBoots, reach, program.entryPoint, exportedCopy, types,
 				program.objects.copy());
 		var writes = new SymbolMap<Int>(), zero = new SymbolMap<Bool>(), read = new SymbolMap<Bool>();
 		for (fact in facts) {
@@ -153,9 +213,9 @@ class IrStaticConstants {
 			}
 		}
 		if (any)
-			new IrStaticInitializationWalk(program, functions, facts, candidates, result,
-				walkedBoots).run(exportedFunctions);
-		return new IrStaticConstantResult(result, walkedBoots, program.entryPoint, exportedCopy, types,
+			new IrStaticInitializationWalk(program, functions, facts, candidates, result, walkedBoots,
+				reach).run(exportedFunctions);
+		return new IrStaticConstantResult(result, walkedBoots, reach, program.entryPoint, exportedCopy, types,
 			program.objects.copy());
 	}
 
@@ -185,6 +245,10 @@ private class IrStaticInitializationWalk {
 	final candidates:SymbolMap<IrType>;
 	final result:SymbolMap<IrStaticConstant>;
 	final walkedBoots:SymbolMap<Bool>;
+	final reach:IrStaticReach;
+
+	/** The function whose calls are being followed; `NONE` for the exports. */
+	var giver:SymbolId = SymbolId.NONE;
 	// Function index until reached, then -1. Mark on enqueue so shared callees enter the worklist once.
 	final places = new std.collections.HashMap<Int, Int>();
 	final pendingFunctions:Array<Int> = [];
@@ -203,13 +267,15 @@ private class IrStaticInitializationWalk {
 	final followedClasses:Map<String, Bool> = [];
 
 	public function new(program:IrProgram, functions:Array<IrFunction>, facts:Array<IrNullFoldFacts>,
-			candidates:SymbolMap<IrType>, result:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>) {
+			candidates:SymbolMap<IrType>, result:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>,
+			reach:IrStaticReach) {
 		this.program = program;
 		this.functions = functions;
 		this.facts = facts;
 		this.candidates = candidates;
 		this.result = result;
 		this.walkedBoots = walkedBoots;
+		this.reach = reach;
 		places.reserve(functions.length);
 		for (index in 0...functions.length)
 			places.set(functions[index].symbol.symbolId().toInt(), index);
@@ -237,7 +303,7 @@ private class IrStaticInitializationWalk {
 			count = body.blockCount(),
 			straight = certain && !body.mayContain(IrOpcode.BeginTry);
 		if (count == 1) {
-			walkBlock(body, 0, straight);
+			walkBlock(id, body, 0, straight);
 			return;
 		}
 		var successors = [for (block in 0...count) successorsOf(body, block)],
@@ -261,12 +327,12 @@ private class IrStaticInitializationWalk {
 				if (before == null || before == block || walked[before])
 					continue;
 				walked[before] = true;
-				walkBlock(body, before, false);
+				walkBlock(id, body, before, false);
 				for (earlier in predecessors[before])
 					pending.push(earlier);
 			}
 			walked[block] = true;
-			walkBlock(body, block, once != null && once[block]);
+			walkBlock(id, body, block, once != null && once[block]);
 		}
 	}
 
@@ -371,7 +437,7 @@ private class IrStaticInitializationWalk {
 		return once;
 	}
 
-	function walkBlock(body:IrBody, block:Int, certain:Bool):Void {
+	function walkBlock(boot:SymbolId, body:IrBody, block:Int, certain:Bool):Void {
 		var row = body.firstRow(block);
 		while (row >= 0) {
 			switch body.opcode(row) {
@@ -381,11 +447,14 @@ private class IrStaticInitializationWalk {
 					var id = body.symbol(row).symbolId(), type = candidates.get(id);
 					if (certain && type != null && !read.exists(id))
 						take(body, id, type, body.operand(row, 0));
+					if (type != null)
+						reach.stores++;
 				case IrOpcode.Call:
 					var symbol = body.symbol(row), place = places.get(symbol.symbolId().toInt());
 					if (place != null && place >= 0 && symbol.hasFlag(IrSymbol.FLAG_BOOT_INIT))
 						walk(place, certain);
 					else {
+						giver = boot;
 						enqueue(symbol.symbolId());
 						drain();
 					}
@@ -393,6 +462,7 @@ private class IrStaticInitializationWalk {
 					reader.empty();
 					reader.addDispatchRow(body, row, opcode);
 					var index = 0;
+					giver = boot;
 					while (index < reader.list.length)
 						follow(reader.list[index++]);
 					drain();
@@ -425,6 +495,10 @@ private class IrStaticInitializationWalk {
 
 	/** Takes in `id` and all it can reach. */
 	function enqueue(id:SymbolId):Void {
+		if (!reach.epochs.exists(id)) {
+			reach.epochs.set(id, reach.stores);
+			reach.givers.set(id, giver);
+		}
 		var place = places.get(id.toInt());
 		if (place != null) {
 			if (place < 0)
@@ -447,6 +521,7 @@ private class IrStaticInitializationWalk {
 			var place = pendingFunctions.pop();
 			if (place == null)
 				break;
+			giver = functions[place].symbol.symbolId();
 			var fact = facts[place], reads = fact.reads, at = 0;
 			while (at < reads.length) {
 				if (reads[at + 1] == IrNullFoldFacts.GLOBAL)

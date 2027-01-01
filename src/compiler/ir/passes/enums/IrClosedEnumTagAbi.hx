@@ -426,7 +426,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			var session = stageMemos;
 			if (session != null)
 				ESCAPES.of(session)
-					.readAhead(functions, session, () -> {
+					.readAhead(memo.unsummarized(functions), session, () -> {
 						var own = new IrBodyBuilder();
 						fn -> IrTagEscapeRecord.of(fn, own);
 					});

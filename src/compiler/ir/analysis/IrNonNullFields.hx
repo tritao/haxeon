@@ -860,6 +860,45 @@ class IrNonNullFields {
 			return;
 		}
 		solve(program, contributions);
+		// An edit that gives the same solution keeps its identity (`sharesSolution`), so what read it still holds.
+		if (last != null && answersAs(last))
+			provenArguments = last.provenArguments;
+	}
+
+	/** Whether every question of this solution has the answer `other` gives it. */
+	function answersAs(other:IrNonNullFields):Bool {
+		if (objects.length != other.objects.length || candidates.length != other.candidates.length)
+			return false;
+		for (index in 0...objects.length)
+			if (objects[index] != other.objects[index])
+				return false;
+		for (index in 0...candidates.length)
+			if (candidates[index] != other.candidates[index])
+				return false;
+		if (!sameSymbols(provenReturns, other.provenReturns) || !sameSymbols(provenGlobals, other.provenGlobals))
+			return false;
+		var count = 0;
+		for (id in provenArguments.keys()) {
+			var mine = provenArguments.get(id), theirs = other.provenArguments.get(id);
+			if (mine == null || theirs == null || !IrFieldStores.sameInts(mine, theirs))
+				return false;
+			count++;
+		}
+		for (_ in other.provenArguments.keys())
+			count--;
+		return count == 0;
+	}
+
+	static function sameSymbols(left:SymbolMap<Bool>, right:SymbolMap<Bool>):Bool {
+		var count = 0;
+		for (id in left.keys()) {
+			if (!right.exists(id))
+				return false;
+			count++;
+		}
+		for (_ in right.keys())
+			count--;
+		return count == 0;
 	}
 
 	/**

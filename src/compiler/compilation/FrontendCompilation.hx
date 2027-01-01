@@ -98,6 +98,14 @@ typedef FrontendResult = {
 	final reuseMiss:Null<String>;
 }
 
+/** A unit a build deferred for the reachability walk, with the IR the last build had of it. */
+typedef DemandChangedUnit = {
+	module:String,
+	fn:compiler.types.TypedAst.TypedFunction,
+	previous:Null<IrFunction>,
+	generated:Bool
+}
+
 /**
  * One frontend build: its inputs, what its phases hand to each other, and the time and allocation readings taken at the phase
  * boundaries. `FrontendCompilation.run` makes one per compile.
@@ -298,12 +306,7 @@ class FrontendBuild {
 	public var demandSkipped = 0;
 	public var demandSkippedIds:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
 	public var demandPrunedAny = false;
-	public var demandChangedUnits:Array<{
-		module:String,
-		fn:compiler.types.TypedAst.TypedFunction,
-		previous:Null<IrFunction>,
-		generated:Bool
-	}> = [];
+	public var demandChangedUnits:Array<DemandChangedUnit> = [];
 	public var demandPreviousIr:Map<String, IrFunction> = [];
 	/** The shared helpers this build published as typed anew, which alone count as typed again when they had no IR before. */
 	public var newlyTypedHelpers:Map<String, Bool> = [];

@@ -983,6 +983,14 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return key < summaries.length && functions[key] == fn ? summaries[key] : null;
 	}
 
+	/**
+	 * Those of `functions` this walk holds no summary of, whose bodies `summary` would read: what a caller reads ahead of a walk. A
+	 * cache of the same summaries kept beside the walk is swept between builds, so reading ahead every function it no longer holds
+	 * would decode the program for values `summary` never asks it for.
+	 */
+	public function unsummarized(functions:Array<IrFunction>):Array<IrFunction>
+		return [for (fn in functions) if (settledSummary(fn.symbol.functionKey(), fn) == null) fn];
+
 	/** The result of the last completed walk (before `end` replaces it), or null if none. */
 	public function previousResult():Null<R> {
 		ensureLoaded();

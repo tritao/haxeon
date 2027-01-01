@@ -186,7 +186,10 @@ class IrNullFoldAnswers {
 			if (boots.exists(functions[index].symbol.symbolId()))
 				return false;
 			var now = facts[index], prev = previousFacts[index];
-			if (!IrNullFoldFacts.sameGlobalReads(now, prev) || !IrNullFoldFacts.sameWalked(now, prev))
+			if (!IrNullFoldFacts.sameGlobalReads(now, prev))
+				return false;
+			if (!IrNullFoldFacts.sameWalked(now, prev)
+				&& !constantResult.holdsForCalls(functions[index].symbol.symbolId(), prev.edges(), now.edges()))
 				return false;
 		}
 		return true;

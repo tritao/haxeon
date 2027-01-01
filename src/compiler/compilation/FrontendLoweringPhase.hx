@@ -28,6 +28,12 @@ import std.time.Clock;
  */
 class FrontendLoweringPhase {
 	/**
+	 * How many retyped functions a build lowers one by one, checking that the reachability edges still hold, before it walks the
+	 * program instead. A line added to a file retypes every function below it, so this covers a large file.
+	 */
+	static inline final MAX_HELD_EDGE_UNITS = 1024;
+
+	/**
 	 * The IR of `fn`, whose body a build let go (`releaseTypedBodies`): the IR the database holds under its name, which that build
 	 * made from the body. A helper a build takes as it is from the last build is published so, wherever it is published.
 	 */
@@ -1003,18 +1009,25 @@ class FrontendLoweringPhase {
 		}
 		var snapshot = !checkReuse && session != null ? session.demandIrSnapshot : null;
 		if (snapshot != null && !build.demandPrunedAny && !hadPending && !build.loweringFactsChanged
-			&& build.liveInitializers.length == 0 && build.demandChangedUnits.length <= 32
+			&& build.liveInitializers.length == 0 && build.demandChangedUnits.length <= MAX_HELD_EDGE_UNITS
 			&& snapshot.tablesMatch(build.semanticAssembly.entryPoint, context.exportedFunctions(), declaredMethods,
 			context.isWasmTarget(), build.objects, build.interfaces, build.irNatives, build.irCNatives,
 			staticFields, rp.probeVersions)) {
-			var canFast = true;
+			var canFast = true, lowered:Array<compiler.compilation.FrontendCompilation.DemandChangedUnit> = [];
 			for (entry in build.demandChangedUnits) {
 				var symId = compiler.core.Symbol.SymbolTable.intern(entry.fn.name),
 					prev = entry.previous;
+				// One the walk left out whole, which is no root, stays deferred: no reached function calls what it did not call.
+				if (prev == null && !declaredMethods && snapshot.skippedIds.exists(symId)
+					&& !snapshot.stubSet.exists(symId)
+					&& entry.fn.isExposed != true && entry.fn.isKept != true
+					&& generator.providerRowOf(entry.fn) == null)
+					continue;
 				if (prev == null || !snapshot.reached.exists(symId)) {
 					canFast = false;
 					break;
 				}
+				lowered.push(entry);
 				var newRet:compiler.ir.IrFunction.IrRetention = entry.fn.isExposed == true ? Expose
 					: entry.fn.isKept == true ? Keep : Reachable;
 				if (newRet != prev.retention || !sameProviderRow(generator.providerRowOf(entry.fn), prev.provides)) {
@@ -1024,7 +1037,7 @@ class FrontendLoweringPhase {
 			}
 			if (canFast) {
 				var edgesHeld = true;
-				for (entry in build.demandChangedUnits) {
+				for (entry in lowered) {
 					checkCancelled(build.token);
 					generator.takeReads();
 					var ir = generator.generateFunction(entry.fn),
