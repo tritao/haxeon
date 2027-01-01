@@ -11,6 +11,7 @@ import platform.HostSystem;
 import platform.ProcessRunner;
 import platform.Target;
 import project.Sdk;
+import std.fs.Files;
 import std.process.Environment;
 
 /**
@@ -143,10 +144,31 @@ class AotBuild {
 			files.set('$output.pdb', Paths.withoutExtension(published) + ".pdb");
 		for (from => to in files)
 			NativeFileOps.replaceFile(from, to);
+		// On macOS the stack traces read the dSYM beside the executable, which a release ships too.
+		publishSymbols('$output.dSYM', '$published.dSYM');
 		HostFiles.writeText(stamp + ".tmp", digest + "\n");
 		HostFiles.rename(stamp + ".tmp", stamp);
 		println('Published $published');
 		return 0;
+	}
+
+	/**
+	 * Makes the directory `to` a copy of the dSYM `from`. Without one (another host, or a toolchain that writes none) `to` is
+	 * removed, so no earlier build's symbols stay beside the new executable.
+	 */
+	public static function publishSymbols(from:String, to:String):Void {
+		if (HostFiles.exists(to))
+			switch Files.removeTree(to) {
+				case Ok():
+				case Err(error):
+					throw new InternalError('Could not remove $to: ${error.describe()}');
+			}
+		if (HostFiles.exists(from))
+			switch Files.copyTree(from, to) {
+				case Ok():
+				case Err(error):
+					throw new InternalError('Could not copy $from to $to: ${error.describe()}');
+			}
 	}
 
 	/** Builds the executable `output` from its C in `directory`/build (`AotProgram.link`). */

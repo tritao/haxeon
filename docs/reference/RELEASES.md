@@ -15,14 +15,14 @@ how to install them. [Get started](../guides/00-get-started.md) walks through in
 | `haxeon-sdk.toml` | The SDK's manifest: `version`, `commit`, `platform`, the digest of the compiler's sources the release was made from, and `[roots]` naming `stdlib`, `templates` and `registry`. |
 | `bin/haxeon` | The command. |
 | `bin/hl` | The VM, which runs a program's module. |
-| `bin/haxeon-aot` | The CLI and the compiler built ahead of time, with its stamp (`.sources`) and, with MSVC, its `haxeon-aot.pdb`, which its stack traces read. Present where the release job builds it (below). |
+| `bin/haxeon-aot` | The CLI and the compiler built ahead of time, with its stamp (`.sources`) and the debug information its stack traces read: with MSVC `haxeon-aot.pdb`, on macOS the `haxeon-aot.dSYM` directory (the CLI's `haxeon-cli-aot` has its own). Present where the release job builds it (below). |
 | `bin/haxeon-cli.hl`, `bin/haxeon-compiler.hl` | The CLI and the compiler as bytecode, each with its stamp: what runs when there is no `haxeon-aot`. The compiler's bytecode also carries the language server, the typed lint rules and `haxeon ffi`. |
 | `bin/haxeon-live-host.hl`, `bin/haxeon-live-host-instrument.hl` | The program `run --watch` runs a program in, and its instrumented flavor for `--profile`. |
 | `bin/hlprof-live` | The profiler's recorder, which `run --profile` runs. |
 | `bin/*.dll`, `*.hdll`, `*.so`, `*.dylib`, `*.lib` | Shared libraries beside the VM, if any (Linux has none), and on Windows the VM's import library, which native packages link against. |
 | `stdlib/` | The standard library. |
 | `templates/` | The project templates of `haxeon create` ([Create](cli/project.md#create)). |
-| `registry/` | The `haxeon` registry ([MANIFEST.md](MANIFEST.md)): `index.json` and each first-party package at `NAME/VERSION/` (`ui`, `platform`, `nativekit`, ...). |
+| `registry/` | The `haxeon` registry ([MANIFEST.md](MANIFEST.md)): `index.json` and each first-party package at `NAME/VERSION/` (`ui`, `platform`, `nativekit`, ...). A package whose manifest says `publish = false` is not in it: it is used from a checkout ([Packages](PACKAGES.md)). |
 | `platforms/` | Target platform support assets: the Android host AAR (`platforms/android/haxeon-host.aar`) and web loader (`platforms/web/host/`). |
 | `lib/<target>/`, `include/`, `src/`, `cmake/` | The VM libraries, runtime headers, entry points and the CMake package that an app's runner, or any build of a program compiled ahead of time (`haxeon_add_c_executable`), finds with `find_package(Haxeon)`. The SDK also includes the CMake project that builds console release executables. |
 | `LICENSE`, `NOTICE`, `README.md` | |
@@ -34,11 +34,10 @@ Platforms, as the release workflow builds them:
 | `linux-x86_64` | Supported | Built ahead of time (`bin/haxeon-aot`). |
 | `linux-arm64` | Supported | Built ahead of time (`bin/haxeon-aot`). |
 | `windows-x86_64` | Supported | Built ahead of time with clang-cl against MSVC (`bin/haxeon-aot.exe` and `bin/haxeon-aot.pdb`). |
-| `macos-arm64` | Experimental | Built ahead of time (`bin/haxeon-aot`), without Haxe stack traces. |
+| `macos-arm64` | Experimental | Built ahead of time (`bin/haxeon-aot` and `bin/haxeon-aot.dSYM`). |
 
-On macOS, a program compiled ahead of time captures no stack frames yet, and `haxeon-aot` is one: an exception it reports
-names no Haxe functions or lines, and neither does one in a program built with `--build-mode release`. A development run on
-the VM has them.
+On macOS, the stack traces of a program compiled ahead of time, `haxeon-aot` included, name Haxe functions and lines
+from the `.dSYM` directory beside the executable, so keep the two together. This has not been verified on a Mac yet.
 
 There is no archive for other systems, such as Intel Macs or Windows on ARM.
 

@@ -1,4 +1,6 @@
+import BuildSystemTestSupport.temporaryDirectory;
 import build.execution.CompilerClient;
+import cli.dev.AotBuild;
 import cli.dev.ReleasePackage;
 import cli.dev.StdlibStoreBuild;
 import compiler.core.Paths;
@@ -10,6 +12,7 @@ import platform.HostFiles;
 import platform.ProcessStatus;
 import platform.UserCache;
 import runtime.SystemRandom;
+import std.fs.FileTree;
 import std.process.Environment;
 
 /**
@@ -58,6 +61,7 @@ class StoredBuildResultMain {
 		testWithQueryStoreAutoDetection(root);
 		testStdlibStoreBuildSeeding(root);
 		testReleasePackageStdlibCache();
+		testPublishSymbols();
 		println("PASS: a query store answers an unchanged one-shot build, and builds again once an input or output changed");
 	}
 
@@ -368,6 +372,25 @@ class StoredBuildResultMain {
 			&& cacheOptions.targets.join(",") == StdlibStoreBuild.ALL_TARGETS.join(",")
 			&& cacheOptions.buildModes.join(",") == StdlibStoreBuild.ALL_BUILD_MODES.join(","),
 			"ReleasePackage stdlibCacheArguments builds <release>/unit-cache for all targets and build modes");
+	}
+
+	/** `haxeon dev aot` publishes the dSYM the link wrote beside the executable, and no earlier build's stays. */
+	static function testPublishSymbols():Void {
+		var root = temporaryDirectory("publish-symbols"),
+			built = Paths.join([root, "built.dSYM"]),
+			published = Paths.join([root, "published.dSYM"]),
+			dwarf = ["Contents", "Resources", "DWARF", "haxeon-aot"];
+		HostFiles.createDirectory(Paths.join([built].concat(dwarf.slice(0, 3))));
+		HostFiles.writeText(Paths.join([built].concat(dwarf)), "new");
+		HostFiles.createDirectory(published);
+		HostFiles.writeText(Paths.join([published, "stale"]), "old");
+		AotBuild.publishSymbols(built, published);
+		expect(HostFiles.readText(Paths.join([published].concat(dwarf))) == "new"
+			&& !HostFiles.exists(Paths.join([published, "stale"])),
+			"publishSymbols replaces the published dSYM with the built one");
+		AotBuild.publishSymbols(Paths.join([root, "none.dSYM"]), published);
+		expect(!HostFiles.exists(published), "publishSymbols removes the published dSYM of a build without one");
+		FileTree.removeAll(root).unwrap();
 	}
 
 	/** One build in a session of its own, as a process of its own runs it, with the store in `root`. */

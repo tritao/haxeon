@@ -63,6 +63,7 @@ import project.PackageManifest;
 import project.PackageManifest.InstrumentManifest;
 import project.PackageResolver;
 import project.ProjectDiscovery;
+import project.Sdk;
 import project.sources.HaxelibSourceAcquirer;
 import project.sources.PackageSourceCodec;
 import project.sources.PackageSourceTools;
@@ -75,6 +76,7 @@ import project.sources.SourceAcquirer;
 import runtime.ValueText;
 import std.bytes.Bytes;
 import std.fs.FileTree;
+import std.fs.Files;
 import std.json.JsonObject;
 import std.process.Environment;
 import std.thread.Mutex;
@@ -101,6 +103,7 @@ class PackageRegistryMain {
 		testDefaultRegistryShorthand();
 		testRegistryPublisher();
 		testLiveRegistry();
+		testCheckoutRegistry();
 		testRegistryRepick();
 		testRegistryPatch();
 		testResolverDelegatesAcquisition();
@@ -957,6 +960,32 @@ class PackageRegistryMain {
 			== "0.3.0",
 			"the published packages should resolve from the release's registry, with checksums");
 		FileTree.removeAll(root).unwrap();
+	}
+
+	/**
+	 * The checkout's haxeon registry, which `haxeon dev package` publishes into a release: it lists each package in packages/
+	 * but those whose manifest says `publish = false`, and every listed package's path dependencies are listed too.
+	 */
+	static function testCheckoutRegistry():Void {
+		var home = Files.workingDirectory().toString(),
+			index = Needed.present(RegistryIndex.load(Needed.present(Sdk.registryRoot(sdk()), "Sdk.registryRoot")),
+				"RegistryIndex.load"),
+			directories = index.liveDirectories(),
+			unpublished = 0;
+		for (folder in HostFiles.readDirectory(Paths.join([home, "packages"]))) {
+			var manifest = Paths.join([home, "packages", folder, "haxeon.toml"]);
+			if (!HostFiles.exists(manifest))
+				continue;
+			var enabled = PackageManifest.parse(manifest, HostFiles.readText(manifest)).publish.enabled,
+				live = index.live(folder);
+			expect((live != null) == enabled,
+				'the checkout\'s haxeon registry should ${enabled ? "list" : "leave out"} packages/$folder');
+			if (live == null)
+				unpublished++;
+			else
+				RegistryPublisher.publishedManifest(manifest, folder, live.version, directories);
+		}
+		expect(unpublished > 0, "packages/ should hold a publish = false package for this test to cover");
 	}
 
 	/** A locked registry version an upgrade removed is picked again within the range, unless the resolution is strict. */

@@ -72,7 +72,7 @@ function main() {
 	println(version);
 	var commit =
 		Regex.compile('(?m)^commit = "(.*)"').unwrap().find(Files.readText(join([root, "haxeon-sdk.toml"])).unwrap());
-	if (commit == null || version.indexOf('compiler ${(commit.group(1) ?? "").trim()}') < 0)
+	if (commit == null || !version.contains('compiler ${(commit.group(1) ?? "").trim()}'))
 		fail("--version does not name the release's commit");
 
 	println("== haxeon doctor");
@@ -139,7 +139,7 @@ function main() {
 	var refusal = execute(haxeon, ["dev", "tool-build-mode"], projects);
 	if (refusal.status == 0)
 		fail('haxeon dev ran in a release: ${refusal.out}');
-	if ((refusal.out + refusal.err).indexOf("is a release") < 0)
+	if (!(refusal.out + refusal.err).contains("is a release"))
 		fail('haxeon dev\'s refusal does not say why: ${refusal.out}${refusal.err}');
 
 	// The live host the release ships, the compile server's patches, and the edit seen in the running program.
@@ -152,7 +152,7 @@ function main() {
 	watch.waitFor(liveLog, "(?m)^live value one", 300);
 	writeLiveSource("two", live);
 	watch.waitFor(liveLog, "(?m)^live value two", 120);
-	if (content(join([live, "build", "host", "main.hl.watch-events.jsonl"])).indexOf('"kind":"patch-applied"') < 0)
+	if (!content(join([live, "build", "host", "main.hl.watch-events.jsonl"])).contains('"kind":"patch-applied"'))
 		watch.fail("the edit reached the program, but not as a patch");
 	Files.writeText(join([live, "stop"]), "").unwrap();
 	var status = watch.waitExit(120);
@@ -215,7 +215,7 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 	if (!captured(capture))
 		fail("the app captured no rendered frame");
 	must("haxeon install of the app", haxeon, ["install"], app);
-	if (content(join([app, "haxeon.lock"])).indexOf('"checksum"') < 0)
+	if (!content(join([app, "haxeon.lock"])).contains('"checksum"'))
 		fail("the release wrote no checksums into the app's haxeon.lock");
 	must("haxeon build --build-mode=release of the app", haxeon, ["build", "--build-mode=release"], app);
 	var appDirectory = join([app, "build", PLATFORM, "app"]);
@@ -244,7 +244,7 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 			watch = Watch(command[0], command.slice(1), app, log),
 			events = join([app, "build", "host", "main.hl.watch-events.jsonl"]),
 			source = join([app, "src", "Main.hx"]),
-			patched = () -> content(events).indexOf('"kind":"patch-applied"') >= 0;
+			patched = () -> content(events).contains('"kind":"patch-applied"');
 		watch.waitFor(events, null, 300);
 		for (edit in 1...7) {
 			Files.writeText(source,
@@ -336,7 +336,7 @@ function checkLsp(haxeon:String, cwd:String):Void {
 	], cwd);
 	var status = code(finished.status);
 	var out = finished.stdout.toString();
-	if (status != 0 || out.indexOf('"capabilities"') < 0)
+	if (status != 0 || !out.contains('"capabilities"'))
 		fail('haxeon lsp failed (status $status): $out${finished.stderr.toString()}');
 }
 
@@ -347,7 +347,7 @@ function checkDebugAdapter(haxeon:String, cwd:String):Void {
 		'{"seq":2,"type":"request","command":"disconnect","arguments":{}}'
 	];
 	var finished = converse(haxeon, "debug-adapter", requests, cwd);
-	if (code(finished.status) != 0 || finished.stdout.toString().indexOf('"supportsConfigurationDoneRequest"') < 0)
+	if (code(finished.status) != 0 || !finished.stdout.toString().contains('"supportsConfigurationDoneRequest"'))
 		fail('haxeon debug-adapter failed: ${finished.stdout.toString()}${finished.stderr.toString()}');
 }
 
@@ -386,7 +386,7 @@ function checkCompiler(root:String, aot:Bool):Void {
 	var built:Null<String> = null;
 	walk(variable("HOME"),
 		(file) -> if (built == null && Path.of(file).extension() == "hl"
-		&& file.indexOf("compiler") >= 0) built = file);
+		&& file.contains("compiler")) built = file);
 	if (built != null)
 		fail('the compiler was built from sources: $built');
 	if (!WINDOWS) {
@@ -395,7 +395,7 @@ function checkCompiler(root:String, aot:Bool):Void {
 		if (execute("pgrep", ["-f", worker], work).status != 0) {
 			var running = [
 				for (line in execute("ps", ["-ax", "-o", "command="], work).out.split("\n"))
-					if (line.indexOf("haxeon") >= 0 || line.indexOf(" serve") >= 0) line
+					if (line.contains("haxeon") || line.contains(" serve")) line
 			];
 			// What the release's client left in its session directory: none means it never started a server.
 			var sessions = join([variable("XDG_CACHE_HOME"), "haxeon", "compiler"]), left = [];
@@ -734,7 +734,7 @@ function lastLines(text:String, count:Int):String {
 
 function trimEnd(text:String):String {
 	while (text.endsWith("\n") || text.endsWith("\r"))
-		text = text.substring(0, text.length - 1);
+		text = text.removeSuffix(text.endsWith("\n") ? "\n" : "\r");
 	return text;
 }
 

@@ -1,4 +1,6 @@
 rootPackage = "haxeon.plugins"
+# A checkout's only: it compiles with haxeon-compiler (embed/), the compiler's sources, which a release does not carry.
+publish = false
 
 [package]
 name = "haxeon-plugins"
@@ -8,6 +10,3 @@ documentation = "required"
 haxeon-plugin-core = { path = "../plugin-core" }
 haxeon-plugin-host = { path = "../plugin-host" }
 haxeon-compiler = { path = "../../embed" }
-
-[publish]
-exclude = ["tests"]

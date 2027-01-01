@@ -254,7 +254,8 @@ set(_registry_index "{\"version\": 1, \"packages\": {}}")
 foreach(_registry_manifest IN LISTS _registry_manifests)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_registry_manifest}")
   file(READ "${_registry_manifest}" _registry_text)
-  string(REGEX MATCH "(^|\n)[ \t]*publish[ \t]*=[ \t]*false([ \t\r#]|$)" _registry_no_publish "${_registry_text}")
+  # CMake's ^ and $ are the ends of the whole text, not of a line, so a line's end is spelled out.
+  string(REGEX MATCH "(^|\n)[ \t]*publish[ \t]*=[ \t]*false([ \t\r\n#]|$)" _registry_no_publish "${_registry_text}")
   if(_registry_no_publish)
     continue()
   endif()
@@ -428,6 +429,13 @@ if(HAXEON_CLI_AOT)
     set(_cli_aot_publish_pdb COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_dir}/haxeon-cli-aot.pdb"
       "-DTO=${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-cli-aot.pdb" -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake")
   endif()
+  # On macOS they read the dSYM beside the executable, a directory, which the link's dsymutil wrote beside the built one.
+  set(_cli_aot_publish_dsym)
+  if(APPLE)
+    set(_cli_aot_publish_dsym
+      COMMAND "${CMAKE_COMMAND}" -E rm -rf "${HAXEON_CLI_AOT_EXECUTABLE}.dSYM"
+      COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_cli_aot_built}.dSYM" "${HAXEON_CLI_AOT_EXECUTABLE}.dSYM")
+  endif()
   foreach(_architecture IN LISTS CMAKE_OSX_ARCHITECTURES)
     list(APPEND _cli_aot_link --c-flag=-arch "--c-flag=${_architecture}" --link-flag=-arch "--link-flag=${_architecture}")
   endforeach()
@@ -436,6 +444,7 @@ if(HAXEON_CLI_AOT)
     COMMAND ${_haxeon_cli_compile} --target=hlc "--output=${_cli_aot_dir}/haxeon-cli-aot"
     COMMAND "${CMAKE_COMMAND}" -E env ${_cli_aot_environment} "$<TARGET_FILE:hl>" "${HAXEON_CLI_BYTECODE}" ${_cli_aot_link}
     ${_cli_aot_publish_pdb}
+    ${_cli_aot_publish_dsym}
     COMMAND "${CMAKE_COMMAND}" "-DFROM=${_cli_aot_built}" "-DTO=${HAXEON_CLI_AOT_EXECUTABLE}"
       -P "${CMAKE_SOURCE_DIR}/cmake/haxeon-replace.cmake"
     COMMAND "${CMAKE_COMMAND}" -E touch "${HAXEON_CLI_AOT_EXECUTABLE}"
