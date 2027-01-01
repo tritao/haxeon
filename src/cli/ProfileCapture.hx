@@ -45,8 +45,17 @@ typedef ProfileControls = {
 	counters as an HLPC capture, and the finished capture is also exported as a Perfetto trace next to it.
  **/
 class ProfileCapture {
+	/**
+		hlprof-live's exit status when the profiling session ended without its final frame, because the program died or
+		disconnected: the capture is written and readable, but partial.
+	 **/
+	public static inline final TRUNCATED_STATUS = 3;
+
 	public final capture:String;
 	public final port:Int;
+
+	/** Whether the recorder started by startRecorder left a partial capture; set by finishRecorder. */
+	public var truncated:Bool = false;
 
 	final profiler:String;
 	final processName:String;
@@ -252,15 +261,20 @@ class ProfileCapture {
 	public function recorderLog():String
 		return Paths.join([directory, "recorder.log"]);
 
-	/** The exit status of a recorder started by startRecorder that has already failed, or null while it runs or after it succeeded. */
+	/**
+		The exit status of a recorder started by startRecorder that has already failed, or null while it runs or after it
+		wrote a capture, complete or partial: a partial one means the program is gone or no longer profiled, so nothing
+		holds it.
+	 **/
 	public function recorderFailure():Null<Int> {
 		var status = recorder == null ? null : ProcessStatus.poll(recorder);
-		return status == null || status == 0 ? null : status;
+		return status == null || status == 0 || status == TRUNCATED_STATUS ? null : status;
 	}
 
 	/**
 		Waits for the recorder started by startRecorder to finalize the capture after the program exits, then exports it.
-		Returns the Perfetto trace, or null when the capture could not be finalized or exported.
+		Returns the Perfetto trace, or null when the capture could not be finalized or exported. A partial capture is
+		exported too, with a warning.
 	 **/
 	public function finishRecorder():Null<String> {
 		var recorder = this.recorder;
@@ -268,11 +282,22 @@ class ProfileCapture {
 			return null;
 		this.recorder = null;
 		var status = waitOrStop(recorder, 15.0);
-		if (status != 0) {
+		truncated = status == TRUNCATED_STATUS;
+		if (status != 0 && !truncated) {
 			Console.writeError('haxeon: profiler capture did not finalize cleanly (status $status); see ${recorderLog()}\n');
 			return null;
 		}
-		return complete();
+		var trace = complete();
+		if (truncated)
+			warnTruncated();
+		return trace;
+	}
+
+	/** Says on stderr that the capture holds only what reached the recorder, and where it is. */
+	public function warnTruncated():Void {
+		Console.writeError('haxeon: warning: the profiler capture is truncated: the program ended or disconnected before its profiling session did. '
+			+ 'The partial capture is $capture\n');
+		Console.flushError();
 	}
 
 	/** An export taking longer than this is stopped: a 4 GiB capture exports in a few minutes. */

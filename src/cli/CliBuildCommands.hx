@@ -956,7 +956,10 @@ class CliBuildCommands {
 		pumpProcessOutput(ProcessStatus.errors(profilerProcess), Stdio.stderr(), stderrLock, done);
 		readers += 2;
 		var profilerStatus = ProcessStatus.wait(profilerProcess);
-		if (profilerStatus != 0)
+		// A partial capture means the program is gone or no longer profiled: it keeps its own exit status.
+		var truncated = profilerStatus == ProfileCapture.TRUNCATED_STATUS,
+			recorderFailed = profilerStatus != 0 && !truncated;
+		if (recorderFailed)
 			app.kill();
 		var runtimeStatus = ProcessStatus.wait(app);
 		for (_ in 0...readers)
@@ -965,14 +968,19 @@ class CliBuildCommands {
 		app.close();
 		Console.flush();
 		Console.flushError();
-		if (profilerStatus != 0)
+		if (recorderFailed)
 			throw new InternalError('Profiler capture did not finalize cleanly (status $profilerStatus)');
 		var trace = profile.complete();
-		println('Capture: $capture');
+		println(truncated ? 'Partial capture: $capture' : 'Capture: $capture');
 		if (trace != null)
 			println('Perfetto trace: $trace (open it at https://ui.perfetto.dev)');
 		ProcessRunner.run(profiler, ["report", "--top", "40", capture], projectDirectory, new Map());
-		return runtimeStatus == 0 && trace == null ? 1 : runtimeStatus;
+		// Last, so the report does not scroll it away.
+		if (truncated) {
+			Console.flush();
+			profile.warnTruncated();
+		}
+		return runtimeStatus == 0 && (trace == null || truncated) ? 1 : runtimeStatus;
 	}
 
 	/** Identifies the lockfile's current state without reading it. */

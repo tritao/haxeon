@@ -367,7 +367,8 @@ class WatchRun {
 			return;
 		var trace = profile.finishRecorder();
 		if (trace != null)
-			println(formatLine(color, GREEN, 'profile written to $trace (open it at https://ui.perfetto.dev)'));
+			println(formatLine(color, profile.truncated ? YELLOW : GREEN,
+				'${profile.truncated ? "partial profile" : "profile"} written to $trace (open it at https://ui.perfetto.dev)'));
 	}
 
 	static function stop(process:Child):Void {

@@ -380,6 +380,22 @@ capture ends with a completion record; one without it is partial, and readers
 use the records it has. If `HL_DIAGNOSTICS_TOKEN` is set in the program's
 environment, set it in the recorder's too.
 
+The recorder's exit status says what it wrote:
+
+| Status | Meaning |
+| --- | --- |
+| 0 | The session ended with its final frame: the capture is complete. |
+| 1 | Recording failed: no connection, a refused session, or the capture could not be written. |
+| 2 | Bad arguments. |
+| 3 | The session ended without its final frame, because the program crashed or was killed or the connection dropped: the capture is written and readable, but partial. |
+
+A program that ends through its own exit, `Sys.exit` or an uncaught exception
+ends the session first, so its capture is complete. On status 3,
+`haxeon run --profile` still exports the capture, warns on stderr that it is
+truncated, and exits with the program's status, or 1 if that was 0. With
+`--watch` it warns as the launch finishes; restarting an app that is still
+running stops it mid-session, so that launch's capture is partial too.
+
 `--top`, `--lines` and `--raw-leaf` are not accepted while recording; they
 belong to `report`. The `report` and `export` subcommands read both HLPC v1
 and v2 captures:

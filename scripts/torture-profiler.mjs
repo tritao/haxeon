@@ -510,6 +510,7 @@ class Suite {
 		);
 		await run.succeed(120000);
 		assert(run.output.includes("torture target done"), `profiled program did not finish\n${run.tail()}`);
+		assert(!/truncated|[Pp]artial/.test(run.output), `a program that exited was reported truncated\n${run.tail()}`);
 		const directory = path.dirname(capture);
 		const manifest = JSON.parse(fs.readFileSync(path.join(directory, "capture.json"), "utf8"));
 		assert(manifest.artifacts.perfetto === "profile.pftrace", "capture.json names no Perfetto trace");
@@ -636,13 +637,37 @@ class Suite {
 			target.kill();
 			const status = await within(recorder.exited, 10000, `the recorder to notice its target died\n${recorder.tail()}`);
 			assert(status.signal === null, `recorder was killed by ${status.signal}`);
+			assert(status.code === 3, `recorder exited ${status.code} for a truncated capture\n${recorder.tail()}`);
 			assert(/disconnected/.test(recorder.output), `recorder did not say the target went away\n${recorder.tail()}`);
+			assert(/capture is partial/.test(recorder.output), `recorder did not call the capture partial\n${recorder.tail()}`);
 			assert(fs.statSync(capture).size > 24, "partial capture is empty");
 			const samples = await this.report(capture);
 			assert(samples > 0, "partial capture holds no samples");
 			notes.push(`${sources}: recorder exit ${status.code}, ${samples} samples kept`);
 		}
+		notes.push(await this.crashedRun());
 		return notes.join("; ");
+	}
+
+	/** The same through `haxeon run --profile`: it warns, keeps the partial capture and exits as the program did. */
+	async crashedRun() {
+		const capture = path.join(this.scratch, "crashed-run/profile.hlpc");
+		const run = this.haxeon("haxeon-run", ["run", "--project", this.manifest, "--profile=sampling", "--profile-output", capture]);
+		await waitUntil(() => (run.tick >= 12 && /^recorded /m.test(run.output)) || run.status, 120000, "recording to be under way");
+		assert(!run.status, `ended early\n${run.tail()}`);
+		const target = processesNaming(this.scratch).find((line) => line.includes("--diagnostics-wait"));
+		assert(target, "found no profiled program to kill");
+		process.kill(Number.parseInt(target, 10), "SIGKILL");
+		const status = await within(run.exited, 60000, `haxeon run to finish after its program died\n${run.tail()}`);
+		assert(status.code !== 0 && status.signal === null, `haxeon run exited ${status.code ?? status.signal}\n${run.tail()}`);
+		if (!WINDOWS) assert(status.code === 128 + 9, `haxeon run did not exit as its program did: ${status.code}\n${run.tail()}`);
+		assert(/profiler capture is truncated/.test(run.output), `haxeon run did not warn of truncation\n${run.tail()}`);
+		assert(run.output.includes(capture), `haxeon run did not say where the capture is\n${run.tail()}`);
+		const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(capture), "capture.json"), "utf8"));
+		assert(manifest.artifacts.perfetto === "profile.pftrace", "the partial capture was not exported");
+		const samples = await this.report(capture);
+		assert(samples > 0, "partial capture of haxeon run holds no samples");
+		return `run --profile: exit ${status.code}, warned, ${samples} samples kept`;
 	}
 
 	/** 5. Back-to-back launch, record and stop. */

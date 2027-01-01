@@ -73,4 +73,64 @@ if ! rg -q 'samples=[1-9]' "$temp_dir/report.log"; then
 	echo "profiler capture holds no samples" >&2
 	exit 1
 fi
-echo "PASS: profiler retries startup connection and finalizes a complete capture when the target exits"
+# A longer target, recorded twice: Ctrl-C on the recorder ends the session properly (complete, status 0), and a target
+# killed mid-capture leaves a partial but readable one (status 3).
+long_target="$root/out/profiler-restart-target.hl"
+"$root/scripts/haxeon" "$root/tests/hxml/profiler-restart-target.hxml" --hl "$long_target"
+
+record_long_target() { # name
+	port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+	"$runtime" --diagnostics "$port" --diagnostics-wait "$long_target" >"$temp_dir/$1-runtime.log" 2>&1 &
+	runtime_pid=$!
+	"$client" --connect-timeout 5 --rate 500 --interval 200 --output "$temp_dir/$1.hlpc" "$port" \
+		>"$temp_dir/$1-client.log" 2>&1 &
+	client_pid=$!
+	# The second progress line: samples have arrived.
+	for _ in $(seq 100); do
+		[[ $(grep -c '^recorded ' "$temp_dir/$1-client.log" || true) -ge 2 ]] && return 0
+		sleep 0.05
+	done
+	cat "$temp_dir/$1-client.log" >&2
+	echo "profiler recorded nothing from the $1 target" >&2
+	return 1
+}
+
+finish_recording() { # name expected-status
+	local status=0
+	wait "$client_pid" || status=$?
+	client_pid=
+	if [[ $status != "$2" ]]; then
+		cat "$temp_dir/$1-client.log" >&2
+		echo "recorder of the $1 target exited $status, expected $2" >&2
+		exit 1
+	fi
+	"$client" report "$temp_dir/$1.hlpc" >"$temp_dir/$1-report.log" 2>"$temp_dir/$1-report.err"
+	if ! rg -q 'samples=[1-9]' "$temp_dir/$1-report.log"; then
+		echo "capture of the $1 target holds no samples" >&2
+		exit 1
+	fi
+}
+
+# Windows has no SIGINT to send a background process.
+if [[ "$(uname -s)" == "Linux" || "$(uname -s)" == "Darwin" ]]; then
+	record_long_target interrupted
+	kill -INT "$client_pid"
+	finish_recording interrupted 0
+	if rg -q 'partial|disconnected' "$temp_dir/interrupted-client.log" "$temp_dir/interrupted-report.err"; then
+		cat "$temp_dir/interrupted-client.log" >&2
+		echo "capture stopped with Ctrl-C was partial" >&2
+		exit 1
+	fi
+	kill "$runtime_pid" 2>/dev/null || true
+	wait "$runtime_pid" 2>/dev/null || true
+	runtime_pid=
+fi
+
+record_long_target killed
+kill -9 "$runtime_pid"
+wait "$runtime_pid" 2>/dev/null || true
+runtime_pid=
+finish_recording killed 3
+rg --crlf -q 'the capture is partial$' "$temp_dir/killed-client.log"
+rg -q 'partial capture' "$temp_dir/killed-report.err"
+echo "PASS: profiler retries startup connection, finalizes a complete capture when the target exits or on Ctrl-C, and reports a killed target's capture as partial"
