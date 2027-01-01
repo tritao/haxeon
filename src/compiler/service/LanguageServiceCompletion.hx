@@ -215,9 +215,13 @@ class LanguageServiceCompletion {
 		var workspaceIndexIncomplete = false;
 		if (qualifier != null) {
 			var qualifiedModule:Null<ModuleState> = null;
-			var hasReceiver = semanticContext != null && semanticContext.receiver != null;
-			if (hasReceiver && semanticContext != null && semanticContext.receiver != null)
-				addInstanceMembers(service, semanticContext.receiver, prefix, result, seen);
+			var receiver = semanticContext == null ? null : semanticContext.receiver;
+			// A field the class inherits is read without `this` too, and its module's index does not hold it.
+			if (receiver == null && model != null && isSimpleIdentifier(qualifier))
+				receiver = inheritedFieldType(service, model, position, qualifier);
+			var hasReceiver = receiver != null;
+			if (receiver != null)
+				addInstanceMembers(service, receiver, prefix, result, seen);
 			if (!hasReceiver || result.length == 0) {
 				for (enumDecl in ast.enums)
 					if (enumDecl.name == qualifier) {
@@ -446,40 +450,17 @@ class LanguageServiceCompletion {
 				addInstanceMembers(service, element, prefix, result, seen, visitedClasses);
 			case TInstance(Class, declaration, _):
 				var name = declaration.name,
-					visited = visitedClasses ?? [],
-					found = false;
+					visited = visitedClasses ?? [];
 				if (visited.exists(name))
 					return;
 				visited.set(name, true);
-				function inspectClassState(state:ModuleState):Void {
-					var ast = LanguageService.effectiveAst(state);
-					if (ast != null)
-						for (classDecl in ast.classes)
-							if (classDecl.name == name
-								|| ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
-								classDecl.visibility) == name) {
-								found = true;
-								addClassMembers(state, ast, classDecl, false, prefix, result, seen);
-								if (classDecl.base != null)
-									addInstanceMembers(service, TInstance(Class,
-										DeclarationId.of(ModuleCanonicalizer.astTypeName(classDecl.base)),
-										[]), prefix, result, seen, visited);
-							}
-				}
-				var direct = service.compiler.modules.get(name);
-				if (direct != null)
-					inspectClassState(direct);
-				if (!found) {
-					var split = name.splitOnceLast(".");
-					if (split != null && !split.before.isEmpty()) {
-						var parentMod = service.compiler.modules.get(split.before);
-						if (parentMod != null && parentMod != direct)
-							inspectClassState(parentMod);
-					}
-				}
-				if (!found)
-					for (state in service.compiler.modules)
-						inspectClassState(state);
+				eachClass(service, name, (state, ast, classDecl) -> {
+					addClassMembers(state, ast, classDecl, false, prefix, result, seen);
+					if (classDecl.base != null)
+						addInstanceMembers(service, TInstance(Class,
+							DeclarationId.of(ModuleCanonicalizer.astTypeName(classDecl.base)),
+							[]), prefix, result, seen, visited);
+				});
 			case TInstance(Interface, declaration, []):
 				var name = declaration.name,
 					found = false;
@@ -534,6 +515,84 @@ class LanguageServiceCompletion {
 					addBuiltinMethods(service, module, type, prefix, result, seen);
 			default:
 		}
+	}
+
+	/** Gives `found` each declaration of the class `name`: its module's, else whichever modules declare one of that name. */
+	static function eachClass(service:LanguageService, name:String,
+			found:(ModuleState, compiler.syntax.Ast.AstProgram, compiler.syntax.Ast.AstClass) -> Void):Void {
+		var any = false, written = name;
+		function inspect(state:ModuleState):Void {
+			var ast = LanguageService.effectiveAst(state);
+			if (ast != null)
+				for (classDecl in ast.classes)
+					if (classDecl.name == written
+						|| ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+						classDecl.visibility) == name) {
+						any = true;
+						found(state, ast, classDecl);
+					}
+		}
+		var direct = service.compiler.modules.get(name);
+		if (direct != null)
+			inspect(direct);
+		if (!any) {
+			var split = name.splitOnceLast(".");
+			if (split != null && !split.before.isEmpty()) {
+				var parentMod = service.compiler.modules.get(split.before);
+				if (parentMod != null && parentMod != direct) {
+					inspect(parentMod);
+					// A type a module declares beside the one of its name is also written `Module.Type`.
+					if (!any) {
+						written = split.after;
+						inspect(parentMod);
+						written = name;
+					}
+				}
+			}
+		}
+		if (!any)
+			for (state in service.compiler.modules)
+				inspect(state);
+	}
+
+	/**
+	 * The type of the field `name` that the class whose function holds `position` inherits: the nearest superclass declaring
+	 * that name decides, and one declaring a method of it gives none. Each class is visited once, as a program that does not
+	 * type may extend itself.
+	 */
+	static function inheritedFieldType(service:LanguageService, model:compiler.semantic.SemanticModel, position:Int,
+			name:String):Null<CompilerType> {
+		var className = model.index.classAt(position),
+			visited:Map<String, Bool> = [],
+			result:Null<CompilerType> = null,
+			declared = false;
+		while (className != null && !declared && !visited.exists(className)) {
+			visited.set(className, true);
+			var next:Null<String> = null;
+			eachClass(service, className, (state, ast, classDecl) -> {
+				if (declared)
+					return;
+				var base = classDecl.base;
+				if (base != null)
+					next = ModuleCanonicalizer.astTypeName(base);
+				if (classDecl.methods.exists(method -> method.name == name)) {
+					declared = true;
+					return;
+				}
+				for (field in classDecl.fields)
+					if (field.name == name && !field.isStatic) {
+						declared = true;
+						var owner = service.modelOf(state);
+						if (owner != null)
+							result = owner.index.memberType(classDecl.name, name) ?? owner.index
+								.memberType(ModuleCanonicalizer.typePath(state.name, ast.packageName, classDecl.name,
+								classDecl.visibility), name);
+						return;
+					}
+			});
+			className = next;
+		}
+		return result;
 	}
 
 	/**

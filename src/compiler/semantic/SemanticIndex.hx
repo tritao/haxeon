@@ -776,6 +776,13 @@ class SemanticIndex {
 
 	/** The type of the field `name` of the class whose function holds `position`, which is read there without `this`. */
 	function bareFieldType(position:Int, name:String):Null<CompilerType> {
+		var owner = classAt(position);
+		return owner == null ? null : memberType(owner, name);
+	}
+
+	/** The class or other nominal type whose function holds `position`, by its declaration's name; null outside any. */
+	public function classAt(position:Int):Null<String> {
+		indexDeclarations();
 		var owner:Null<String> = null;
 		for (candidate in functionReceivers)
 			if (position >= candidate.span.start && position <= candidate.span.end)
@@ -783,8 +790,12 @@ class SemanticIndex {
 					case TInstance(_, declaration, _): owner = declaration.name;
 					default:
 				}
-		if (owner == null)
-			return null;
+		return owner;
+	}
+
+	/** The type of the field `name` that `owner`, a type of this module, declares; null for none, and for a method. */
+	public function memberType(owner:String, name:String):Null<CompilerType> {
+		indexDeclarations();
 		var field = owner + "." + name;
 		// A method of that name is no value: its declared type is its result.
 		if (declaredFunctions.exists(field))

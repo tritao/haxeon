@@ -1052,6 +1052,7 @@ class LanguageServiceMain {
 		deferredImportedBodies();
 		dependentsAnalyzedFirst();
 		memberCompletionAnswersOnlyMembers();
+		inheritedBareFieldCompletes();
 		failureWithRootsIsCached();
 		reusedDeclarations();
 		println("PASS: compiler-backed language service snapshot works");
@@ -1263,6 +1264,43 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 		var unknown = after("nothing.");
 		if (unknown.length != 0)
 			throw 'an unknown qualifier completed with what is in scope: $unknown';
+	}
+
+	/** A field a superclass declares completes without `this`, however far up and in whatever module it is. */
+	static function inheritedBareFieldCompletes():Void {
+		for (defers in [false, true]) {
+			var service = new LanguageService("stdlib", null, true),
+				base = "class Box { public function new() {} public function put():Void {} } "
+					+ "class Root { final box:Box = new Box(); final inferred = new Box(); } ",
+				main =
+					"import Base; class Middle extends Base.Root {} class Sub extends Middle { function open():Void { } } "
+					+ "class Main { static function main():Void {} }";
+			service.defersImportedBodies = defers;
+			service.update("Base.hx", base);
+			service.update("Main.hx", main);
+			service.analyze("Main");
+			function after(text:String, dotted:String):Array<String> {
+				var broken = text.replace("{ } }", "{ " + dotted + " } }");
+				service.update("Main.hx", broken);
+				try
+					service.analyze("Main")
+				catch (_:CompileError) {}
+				var position = byteOf(broken, dotted) + dotted.byteLength();
+				return [for (item in service.complete("Main.hx", position)) item.label];
+			}
+			for (dotted in ["box.", "inferred."]) {
+				var members = after(main, dotted);
+				if (members.indexOf("put") < 0 || members.indexOf("Main") >= 0)
+					throw 'an inherited bare field did not complete with its members ($dotted, defers=$defers): $members';
+			}
+			var unknown = after(main, "nothing.");
+			if (unknown.length != 0)
+				throw 'a name no superclass declares completed (defers=$defers): $unknown';
+			// A class that extends itself does not type, and the walk up its superclasses still ends.
+			var cycle = after(main.replace("class Middle extends Base.Root", "class Middle extends Sub"), "nothing.");
+			if (cycle.length != 0)
+				throw 'a cycle of superclasses completed (defers=$defers): $cycle';
+		}
 	}
 
 	/** A failed analysis with roots is kept for those roots alone, so a query of the same sources analyses once. */
