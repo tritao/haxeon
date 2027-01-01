@@ -335,7 +335,8 @@ class LspDispatcher {
 					if (protocol.workspaceSymbolsIndexNeedsWork())
 						scheduleWorkspaceIndexFromWorker();
 				}
-				ProcessMemory.maintainLanguageServer();
+				// Memory is given back only once the editor pauses (`settle`): a trim or compaction waits for a concurrent mark under
+				// way to end (`hl_gc_trim`), and run here it held the request already queued behind this one for that long.
 			}
 		} catch (_:Exception) {}
 		stopped.release();

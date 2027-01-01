@@ -93,25 +93,10 @@ class ProcessMemory {
 
 	static inline final LSP_MIN_TRIGGER_BYTES:Int64 = 16 * MEGABYTE;
 	static inline final LSP_LIVE_TRIGGER_RATIO = 0.30;
-	static inline final LSP_TRIM_ALLOC_BYTES:Int64 = 24 * MEGABYTE;
-	static inline final LSP_COMPACT_ALLOC_BYTES:Int64 = 256 * MEGABYTE;
-	static inline final LSP_COMPACT_HEAP_GROWTH_BYTES:Int64 = 48 * MEGABYTE;
-	static inline final LSP_COMPACT_COPY_LIMIT_BYTES:Int64 = 16 * MEGABYTE;
-	static inline final LSP_COMPACT_MIN_FREED_BYTES:Int64 = 32 * MEGABYTE;
-	static inline final LSP_COMPACT_MIN_FREED_FRACTION = 0.10;
 	static inline final LSP_IDLE_COPY_LIMIT_BYTES:Int64 = 16 * MEGABYTE;
 	static inline final LSP_IDLE_COMPACT_MAX_PASSES = 3;
 	static inline final LSP_IDLE_COMPACT_CONTINUE_FREED_BYTES:Int64 = 12 * MEGABYTE;
 	static inline final LSP_IDLE_COMPACT_MIN_FREED_FRACTION = 0.05;
-
-	@:processWide("LSP allocation watermark for idle trims, which is the process's")
-	static var lspLastTrimAllocated:Int64 = 0;
-
-	@:processWide("LSP allocation watermark for idle compactions, which is the process's")
-	static var lspLastCompactAllocated:Int64 = 0;
-
-	@:processWide("LSP heap-bytes watermark for idle compactions, which is the process's")
-	static var lspLastCompactHeap:Int64 = 0;
 
 	@:processWide("allocation watermark for compile requests or editor compactions")
 	static var allocatedAtRequestEnd:Int64 = 0;
@@ -169,7 +154,7 @@ class ProcessMemory {
 	 * Sets the policy of a language server (`haxeon lsp`), before its first request: called first, as `oneShotCompile` is.
 	 *
 	 * Cold open builds the initial workspace session before the user starts typing, so it marks with the world stopped
-	 * (`FullOnly`) without concurrent floating garbage or card tables. Once the first maintenance or idle pass compacts cold-open
+	 * (`FullOnly`) without concurrent floating garbage or card tables. Once the first idle pass compacts cold-open
 	 * pages, concurrent marking is turned on for low-pause interactive edits. Explicit `HAXEON_GC_*` or
 	 * `HL_GC_CONCURRENT_MARK` overrides apply from startup.
 	 */
@@ -177,32 +162,6 @@ class ProcessMemory {
 		#if !wasm
 		Collector.allowMoving();
 		applyProfile("interactive");
-		#end
-	}
-
-	/**
-	 * Performs idle LSP memory maintenance after foreground work drains: trims empty collector pages once allocation
-	 * crosses `LSP_TRIM_ALLOC_BYTES`, and compacts sparse pages when both allocation and heap growth cross their bounds.
-	 * Trim-only passes leave `allocatedAtRequestEnd` untouched so `whileEditorIdle` still compacts once the editor pauses.
-	 */
-	public static function maintainLanguageServer():Void {
-		#if !wasm
-		var allocated = Collector.allocatedBytes();
-		if (allocated - lspLastTrimAllocated < LSP_TRIM_ALLOC_BYTES)
-			return;
-		var heap = Collector.heapBytes();
-		if (lspLastCompactHeap <= 0)
-			lspLastCompactHeap = heap;
-		if (allocated - lspLastCompactAllocated >= LSP_COMPACT_ALLOC_BYTES
-			&& heap - lspLastCompactHeap >= LSP_COMPACT_HEAP_GROWTH_BYTES) {
-			Parallel.releaseWorkers();
-			Collector.compactFreeing(LSP_COMPACT_COPY_LIMIT_BYTES, LSP_COMPACT_MIN_FREED_BYTES,
-				LSP_COMPACT_MIN_FREED_FRACTION);
-			finishEditorCompaction();
-			return;
-		}
-		Collector.trim();
-		lspLastTrimAllocated = allocated;
 		#end
 	}
 
@@ -237,21 +196,13 @@ class ProcessMemory {
 			if (!moved || before - Collector.heapBytes() < LSP_IDLE_COMPACT_CONTINUE_FREED_BYTES)
 				break;
 		}
-		finishEditorCompaction();
-	}
-
-	static function finishEditorCompaction():Void {
 		if (pendingPolicy == ConcurrentMark) {
 			pendingPolicy = null;
 			Collector.setPolicy(ConcurrentMark);
 		}
 		Collector.trim();
 		QueryStoreFiles.evictMapped();
-		var after = Collector.allocatedBytes();
-		allocatedAtRequestEnd = after;
-		lspLastTrimAllocated = after;
-		lspLastCompactAllocated = after;
-		lspLastCompactHeap = Collector.heapBytes();
+		allocatedAtRequestEnd = Collector.allocatedBytes();
 	}
 
 	/**
