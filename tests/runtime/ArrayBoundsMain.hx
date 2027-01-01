@@ -7,7 +7,7 @@ import std.process.Environment;
 class ArrayBoundsMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		compiler.registerNative("array_int_alloc", "haxeon_runtime", "array_int_alloc", [CompilerType.TInt],
+		compiler.registerNative("array_int_alloc", "runtime_array_interop", "array_int_alloc", [CompilerType.TInt],
 			CompilerType.TArray(CompilerType.TInt));
 		compiler.update("Main.hx",
 			"function main():Int { var values:Array<Int> = array_int_alloc(1); return values[1]; }");

@@ -30,6 +30,20 @@ set_target_properties(jit_native_properties PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${HAXEON_RUNTIME_OUTPUT_DIR}"
 )
 
+# The natives of the Array<Int> and collection object runtime tests (ArrayMain, ArrayBoundsMain, CollectionMain).
+add_library(runtime_array_interop SHARED runtime_array_interop.c)
+target_include_directories(runtime_array_interop PRIVATE "${CMAKE_SOURCE_DIR}/vendor/hashlink/src")
+target_link_libraries(runtime_array_interop PRIVATE hl)
+if(APPLE)
+  target_link_options(runtime_array_interop PRIVATE "-Wl,-undefined,dynamic_lookup")
+endif()
+set_target_properties(runtime_array_interop PROPERTIES
+  PREFIX ""
+  SUFFIX ".hdll"
+  RUNTIME_OUTPUT_DIRECTORY "${HAXEON_RUNTIME_OUTPUT_DIR}"
+  LIBRARY_OUTPUT_DIRECTORY "${HAXEON_RUNTIME_OUTPUT_DIR}"
+)
+
 # A library that declares its stores go through the write barrier and one that does not (test-gc-young.sh).
 foreach(variant marked plain)
   add_library(gc_library_${variant} SHARED gc_native_library.c)

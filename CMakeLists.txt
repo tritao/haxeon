@@ -580,7 +580,7 @@ foreach(_hooks IN ITEMS hlprof_penter hlprof_hooks)
 endforeach()
 
 add_custom_target(haxeon-native DEPENDS ${HAXEON_PUBLISHED_PROGRAMS} ${HAXEON_CLI_BYTECODE} hldump hlvm jit_native_properties
-  gc_library_marked gc_library_plain
+  runtime_array_interop gc_library_marked gc_library_plain
   haxeon-sdk
   haxeon-native-tests)
 # What the haxeon launchers bring up to date before running it: the command, the CLI's bytecode, and the VM beside it, which
