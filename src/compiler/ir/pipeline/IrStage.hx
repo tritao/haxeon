@@ -57,6 +57,12 @@ class IrStage extends IrStageHooks {
 		return this;
 	}
 
+	/** The stage never mutates its input `functions` array in place, so a borrowed stage baseline stays shared. */
+	public function readsFunctions():IrStage {
+		functionsReadOnly = true;
+		return this;
+	}
+
 	public function when(@:escaping predicate:(IrProgram, IrPipelineContext) -> Bool):IrStage {
 		enabled = predicate;
 		return this;
@@ -124,6 +130,12 @@ class IrStageHooks {
 	 * per-function run clears them. `--check-reuse` compares the places after each such stage.
 	 */
 	public var placesKept(default, null) = false;
+
+	/**
+	 * Whether the stage treats its input `functions` array as read-only (never pushing, splicing, or overwriting elements in place),
+	 * so `IrStageList` / `IrAssemblyStageList` need not detach `memos.borrowedBaseline` before running it.
+	 */
+	public var functionsReadOnly(default, null) = false;
 
 	function new(name:String)
 		this.name = name;
@@ -253,6 +265,12 @@ class IrAssemblyStage extends IrStageHooks {
 	public function keepsPlaces(?end:(IrAssembly) -> Int):IrAssemblyStage {
 		placesKept = true;
 		placesEnd = end;
+		return this;
+	}
+
+	/** The stage never mutates its input `functions` array in place, so a borrowed stage baseline stays shared. */
+	public function readsFunctions():IrAssemblyStage {
+		functionsReadOnly = true;
 		return this;
 	}
 
@@ -393,7 +411,7 @@ class IrStageList {
 							program.functions = memos.detachBorrowed(program.functions);
 						program = runner(program, context, changes);
 					} else if (stage.placesKept) {
-						if (memos != null)
+						if (memos != null && !stage.functionsReadOnly)
 							program.functions = memos.detachBorrowed(program.functions);
 						var given = context.options.checkReuse ? program.functions.copy() : null;
 						program = stage.runSettled(program, context);
@@ -420,23 +438,34 @@ class IrStageList {
 				prevStat = memos.prevFinalStatics,
 				prevNat = memos.prevFinalNatives,
 				prevCNat = memos.prevFinalCNatives;
-			changes.tablesUnchanged = !memos.checks
-				&& prevObj != null && prevEnum != null && prevIface != null
-				&& prevStat != null && prevNat != null && prevCNat != null
-				&& memos.prevFinalClassIds == program.classIds.ids
-				&& compiler.ir.IrDeclarationEquality.sameObjects(prevObj, program.objects)
-				&& compiler.ir.IrDeclarationEquality.sameEnums(prevEnum, program.enums)
-				&& compiler.ir.IrDeclarationEquality.sameInterfaces(prevIface, program.interfaces)
-				&& compiler.ir.IrDeclarationEquality.sameStaticFields(prevStat, program.staticFields)
-				&& compiler.ir.IrDeclarationEquality.sameNatives(prevNat, program.natives)
+			var sameObj = !memos.checks && prevObj != null
+				&& compiler.ir.IrDeclarationEquality.sameObjects(prevObj, program.objects);
+			var sameEnum = !memos.checks && prevEnum != null
+				&& compiler.ir.IrDeclarationEquality.sameEnums(prevEnum, program.enums);
+			var sameIface = !memos.checks && prevIface != null
+				&& compiler.ir.IrDeclarationEquality.sameInterfaces(prevIface, program.interfaces);
+			var sameStat = !memos.checks && prevStat != null
+				&& compiler.ir.IrDeclarationEquality.sameStaticFields(prevStat, program.staticFields);
+			var sameNat = !memos.checks && prevNat != null
+				&& compiler.ir.IrDeclarationEquality.sameNatives(prevNat, program.natives);
+			var sameCNat = !memos.checks && prevCNat != null
 				&& compiler.ir.IrDeclarationEquality.sameCNatives(prevCNat, program.cNatives);
+			changes.tablesUnchanged = !memos.checks
+				&& memos.prevFinalClassIds == program.classIds.ids
+				&& sameObj && sameEnum && sameIface && sameStat && sameNat && sameCNat;
 			if (!memos.checks) {
-				memos.prevFinalObjects = program.objects.copy();
-				memos.prevFinalEnums = program.enums.copy();
-				memos.prevFinalInterfaces = program.interfaces.copy();
-				memos.prevFinalStatics = program.staticFields.copy();
-				memos.prevFinalNatives = program.natives.copy();
-				memos.prevFinalCNatives = program.cNatives.copy();
+				if (!sameObj)
+					memos.prevFinalObjects = program.objects.copy();
+				if (!sameEnum)
+					memos.prevFinalEnums = program.enums.copy();
+				if (!sameIface)
+					memos.prevFinalInterfaces = program.interfaces.copy();
+				if (!sameStat)
+					memos.prevFinalStatics = program.staticFields.copy();
+				if (!sameNat)
+					memos.prevFinalNatives = program.natives.copy();
+				if (!sameCNat)
+					memos.prevFinalCNatives = program.cNatives.copy();
 				memos.prevFinalClassIds = program.classIds.ids;
 			}
 			memos.finalChanges = changes;
@@ -733,7 +762,7 @@ class IrAssemblyStageList {
 									assembly.functions = memos.detachBorrowed(assembly.functions);
 								assembly = stage.runSettledWithChanges(assembly, context, changes);
 							} else if (stage.placesKept) {
-								if (memos != null)
+								if (memos != null && !stage.functionsReadOnly)
 									assembly.functions = memos.detachBorrowed(assembly.functions);
 								var kept = stage.keptPlaces(assembly),
 									given = context.options.checkReuse ? assembly.functions.slice(0, kept) : null;

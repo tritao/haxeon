@@ -91,9 +91,10 @@ class IrPipeline {
 		new IrAssemblyStage("dispatch-walk", dispatchWalk).withChanges(dispatchWalkWithChanges)
 			.when(walking)
 			.keepsPlaces(),
-		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).keepsPlaces(),
+		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).keepsPlaces().readsFunctions(),
 		IrFunctionStages.stage(IrEnumDynamicDispatch.STAGE, enumDynamicDispatch),
-		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces(),
+		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces()
+			.readsFunctions(),
 		IrFunctionStages.stage(IrValueDynamicDispatch.STAGE, valueDynamicDispatch),
 		IrFunctionStages.stage("override-bridges", overrideBridges, bridgedObjects),
 		IrFunctionStages.stage(IrUninstantiatedTypeNulls.STAGE, uninstantiatedTypeNulls).when(walking).inRelease(),
@@ -103,7 +104,7 @@ class IrPipeline {
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls),
 		new IrAssemblyStage("typed-interface-dispatch",
 			typedInterfaceDispatch).withChanges(typedInterfaceDispatchWithChanges).selfSettled(),
-		new IrAssemblyStage("class-ids", classIds).keepsPlaces(),
+		new IrAssemblyStage("class-ids", classIds).keepsPlaces().readsFunctions(),
 		IrFunctionStages.stage("interface-calls", interfaceCalls),
 		new IrAssemblyStage("interface-dispatch", interfaceDispatch).withChanges(interfaceDispatchWithChanges)
 			.selfSettled(),
@@ -124,10 +125,10 @@ class IrPipeline {
 		IrFunctionStages.stage("optional-scalar-flow", optionalScalarFlow,
 			optionalScalarObjects).checksPrune(),
 		IrFunctionStages.stage(IrStaticNullChecks.STAGE, staticNullChecks).checksPrune(),
-		new IrAssemblyStage("reflectable-objects", reflectableObjects).keepsPlaces(),
-		new IrAssemblyStage(IrObjectReflection.STAGE, objectReflection).keepsPlaces(),
+		new IrAssemblyStage("reflectable-objects", reflectableObjects).keepsPlaces().readsFunctions(),
+		new IrAssemblyStage(IrObjectReflection.STAGE, objectReflection).keepsPlaces().readsFunctions(),
 		// It rewrites the reflection helpers, which the object reflection added from `generatedStart` on.
-		new IrAssemblyStage("reflection-casts", reflectionCasts).keepsPlaces(generatedStart),
+		new IrAssemblyStage("reflection-casts", reflectionCasts).keepsPlaces(generatedStart).readsFunctions(),
 		// Resolve logical optional-field place operations right before optional-field storage replaces fields with slots.
 		IrFunctionStages.stage(IrOptionalFieldPlaces.STAGE, optionalFieldPlaces).when(hasOptionalFields),
 		IrFunctionStages.stage(IrOptionalFieldStorage.STAGE, optionalFieldStorage,
@@ -152,7 +153,7 @@ class IrPipeline {
 		IrFunctionStages.programStage(IrValueConstructorJoins.STAGE, valueConstructorJoins),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(usesScalarArguments),
 		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(usesScalarClosures),
-		new IrStage("scalar-replacement-objects", scalarReplacementObjects).keepsPlaces(),
+		new IrStage("scalar-replacement-objects", scalarReplacementObjects).keepsPlaces().readsFunctions(),
 		IrFunctionStages.programStage(IrValueScalarReplacement.STAGE, valueScalarReplacement),
 		IrFunctionStages.programStage("nullable-scalar-flow", nullableScalarFlow),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
@@ -172,10 +173,10 @@ class IrPipeline {
 		// Nothing after it makes or removes an allocation: what it finds left in a `@:noGc` function is an error.
 		IrFunctionStages.programStage(compiler.ir.analysis.IrNoGcAudit.STAGE,
 			compiler.ir.analysis.IrNoGcAudit.stage).when(compiler.ir.analysis.IrNoGcAudit.auditsHere),
-		new IrStage("opportunity-census", opportunityCensus).when(reportsCensus).keepsPlaces(),
+		new IrStage("opportunity-census", opportunityCensus).when(reportsCensus).keepsPlaces().readsFunctions(),
 		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
-		new IrStage("verifier-check", verifierCheck).when(checksVerification).keepsPlaces()
+		new IrStage("verifier-check", verifierCheck).when(checksVerification).keepsPlaces().readsFunctions()
 	]);
 
 	/** The enums each function names, read at the enum specializations (`IrEnumRuntimeSpecializations.mentionsAt`). */
@@ -1333,8 +1334,12 @@ class IrPipeline {
 				}
 				assembly.generatedStart = functions.length;
 				assembly.natives = cache.nativesOut.copy();
-				for (fn in cache.generated)
-					functions.push(fn);
+				if (cache.generated.length > 0) {
+					functions = memos.detachBorrowed(functions);
+					assembly.functions = functions;
+					for (fn in cache.generated)
+						functions.push(fn);
+				}
 				return assembly;
 			}
 		}
@@ -1351,6 +1356,10 @@ class IrPipeline {
 			? IrReflectableTypes.filter(objects, interfaces, enums, functions, natives, cNatives,
 			entryPoint, reflectable, assembly.reachedNatives)
 			: reflectable;
+		if (memos != null) {
+			functions = memos.detachBorrowed(functions);
+			assembly.functions = functions;
+		}
 		assembly.generatedStart = start;
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
 			escapedReflectable, functions, context.profile, IrProgramIndex.ofAssembly(assembly),
