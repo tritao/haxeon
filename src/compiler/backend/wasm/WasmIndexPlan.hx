@@ -5,12 +5,10 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmFieldType;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
-import compiler.backend.wasm.WasmTypes.WasmStorageType;
 import compiler.backend.wasm.WasmTypes.WasmSubtype;
 import compiler.backend.wasm.WasmTypes.WasmTypeGroup;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
-import std.text.StringBuilder;
 
 /** A run of the table that an element segment fills: the function written in each slot from `offset` on. */
 typedef WasmElementRun = {
@@ -46,8 +44,8 @@ class WasmIndexPlan {
 
 	public var needsTable(default, null) = false;
 
-	/** Each type's number among the types the engine tells apart: structurally equal types have one (`numberTypes`). */
-	final canonicalTypes:Array<Int> = [];
+	/** Each type's number among the types the engine tells apart: structurally equal types have one (`WasmModule.canonicalTypeIds`). */
+	final canonicalTypes:Array<Int>;
 
 	final module:WasmModule;
 	final functionUses:Array<Int>;
@@ -68,7 +66,7 @@ class WasmIndexPlan {
 			module.signatureIndex(fn);
 		functionUses = [for (_ in 0...module.functionCount()) 0];
 		typeUses = [for (_ in 0...module.typeCount()) 0];
-		numberTypes();
+		canonicalTypes = module.canonicalTypeIds();
 		orderFunctions();
 		orderTypes();
 	}
@@ -85,78 +83,6 @@ class WasmIndexPlan {
 		if (written < 0)
 			throw new InternalError('Wasm type $index is used but not written');
 		return written;
-	}
-
-	/**
-	 * Numbers types as Wasm GC compares them: two are one when their groups are written alike and they are at the same place in
-	 * them. A group refers only to earlier groups, by their numbers, and to itself, by place.
-	 */
-	function numberTypes():Void {
-		var groups:Map<String, Int> = [], count = 0;
-		for (group in module.types) {
-			var members = switch group {
-				case Single(type): [type];
-				case RecGroup(members): members;
-			};
-			var start = canonicalTypes.length,
-				end = start + members.length,
-				key = new StringBuilder();
-			function reference(type:Int):Void
-				key.append(type >= start && type < end ? '@${type - start};' : '${canonicalTypes[type]};');
-			for (member in members)
-				appendTypeKey(key, member, reference);
-			var text = key.toString(),
-				first = groups.get(text);
-			if (first == null) {
-				first = count;
-				count += members.length;
-				groups.set(text, first);
-			}
-			for (place in 0...members.length)
-				canonicalTypes.push(first + place);
-		}
-	}
-
-	static function appendTypeKey(key:StringBuilder, type:WasmSubtype, reference:(Int) -> Void):Void {
-		key.append(type.finalType ? "f" : "o");
-		for (supertype in type.supertypes)
-			reference(supertype);
-		function value(value:WasmValueType):Void
-			switch value {
-				case Ref({nullable: nullable, heap: Type(index)}):
-					key.append(nullable ? "?" : "!");
-					reference(index);
-				default:
-					key.append(WasmModule.valueTypeKey(value));
-			}
-		function field(field:WasmFieldType):Void {
-			key.append(field.mutable ? "m" : "c");
-			switch field.type {
-				case Value(type):
-					value(type);
-				case I8:
-					key.append("b");
-				case I16:
-					key.append("h");
-			}
-		}
-		switch type.composite {
-			case Func(signature):
-				key.append("F");
-				for (parameter in signature.parameters)
-					value(parameter);
-				key.append("R");
-				for (result in signature.results)
-					value(result);
-			case Struct(fields):
-				key.append("S");
-				for (member in fields)
-					field(member);
-			case Array(member):
-				key.append("A");
-				field(member);
-		}
-		key.append("|");
 	}
 
 	/** Counts the uses in every function that exports, the start function or another such function reach, by call or table. */
@@ -207,19 +133,14 @@ class WasmIndexPlan {
 				var index = elements[slot],
 					declared = index < imports ? module.importTypeIndex(module.imports[index].type)
 						: module.signatureIndex(module.functions[index - imports]);
-				var types = [declared];
-				while (types.length > 0) {
-					var type = types[types.length - 1];
-					types.truncate(types.length - 1);
+				module.visitTypeAncestors(declared, type -> {
 					var canonical = canonicalTypes[type],
 						slots = waiting.get(canonical);
 					if (slots == null)
 						waiting.set(canonical, [slot]);
 					else
 						slots.push(slot);
-					for (supertype in module.typeAt(type).supertypes)
-						types.push(supertype);
-				}
+				});
 			}
 		while (pending.length > 0) {
 			var position = pending[pending.length - 1];

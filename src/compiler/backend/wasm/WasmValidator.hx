@@ -881,7 +881,7 @@ class WasmValidator {
 			case Type(index) if (index >= 0 && index < module.knownTypeCount()):
 				switch expected {
 					case Type(superIndex) if (superIndex >= 0 && superIndex < module.knownTypeCount()):
-						isTypeSubtype(index, superIndex, module, []);
+						module.isTypeSubtype(index, superIndex, []);
 					case Any, Eq, I31, Struct, Array, Func, Extern, None, NoExtern, NoFunc, Exn, NoExn:
 						var root:WasmHeapType = switch module.knownTypeAt(index).composite {
 							case WasmCompositeType.Func(_): WasmHeapType.Func;
@@ -943,18 +943,6 @@ class WasmValidator {
 				});
 			default: false;
 		};
-	}
-
-	static function isTypeSubtype(actual:Int, expected:Int, module:WasmModule, seen:Array<Int>):Bool {
-		if (actual == expected)
-			return true;
-		if (seen.indexOf(actual) >= 0)
-			return false;
-		seen.push(actual);
-		for (supertype in module.knownTypeAt(actual).supertypes)
-			if (isTypeSubtype(supertype, expected, module, seen))
-				return true;
-		return false;
 	}
 
 	/** Whether `actual` stands where `expected` is: the same type, or a non-null reference where a nullable one is. */
