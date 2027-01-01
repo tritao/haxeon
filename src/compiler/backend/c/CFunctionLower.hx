@@ -292,39 +292,14 @@ class CFunctionLower {
 			nullValues.push(false);
 		}
 		markReachable();
-		uses.truncate(0);
-		for (_ in 0...limit)
-			uses.push(0);
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				for (operand in 0...body.operandCount(row))
-					uses[body.operand(row, operand)]++;
-				row = body.nextRow(row);
-			}
-		}
+		CFunctionAnalysis.countUses(body, uses);
 		scalarLocalTypes.truncate(0);
 		scalarLocals.reset(body, module.view, type -> {
 			scalarLocalTypes.push(module.typeIndex(type));
 			return scalarLocalTypes.length - 1;
 		});
-		hasTry = false;
+		hasTry = CFunctionAnalysis.scanBodyFacts(body, reachable, valueArrayAccesses, viewedArrays, nullValues, phis);
 		arrayBounds.startFunction(body, graph);
-		viewedArrays.clear();
-		phis.clear();
-		eachRow((block, row) -> {
-			if (body.opcode(row) == IrOpcode.Call && valueArrayAccesses.isInline(body, row))
-				viewedArrays.set(body.operand(row, 0), true);
-			switch body.opcode(row) {
-				case IrOpcode.ConstNull:
-					nullValues[body.output(row)] = true;
-				case IrOpcode.BeginTry:
-					hasTry = true;
-				case IrOpcode.Phi:
-					phis.add(body.output(row));
-				default:
-			}
-		});
 		var signature = types.signature(module.slotType(slot));
 		functionResult = signature.result;
 		var arguments = [for (index in 0...body.argumentCount()) body.argument(index)];
@@ -586,181 +561,24 @@ class CFunctionLower {
 	}
 
 	/**
-	 * Finds `varray` values whose `data` pointer and `size` cannot change after definition.
-	 * Skips functions with `BeginTry` to avoid `volatile`/`setjmp` interactions.
-	 *
-	 * Uses `IrEffectQueries.keepsArrayLengths` (plus checked `ArraySet`, which throws on OOB and never resizes)
-	 * so `CNativeCall`, `CallClosure`, `MethodCall`, `Iterator*`, `MemoryStore`, and unknown calls all invalidate
-	 * `pureCallsOnly`. For non-escaping `freshAlloc` arrays, holding `ad<id> = hl_aptr(a, T)` across a GC cycle is
-	 * sound on HashLink because the collector unconditionally enables `GC_INTERIOR_POINTERS` (`gc.c`, `gc_concurrent.c`)
-	 * and pins stack-referenced blocks (`gc_move.c`); zero-capacity `varray->data` points to the static shared type word.
+	 * Finds `varray` values whose `data` pointer and `size` cannot change after definition (`CFunctionAnalysis.computeCachedArrays`).
 	 */
-	function computeCachedArrays(arguments:Array<IrValueId>):Void {
-		cachedArrays.clear();
-		if (hasTry)
-			return;
-		var pureCallsOnly = true;
-		var candidates:Map<Int, {elemType:String, needData:Bool, needSize:Bool, valid:Bool}> = [];
-		var escaped:Map<Int, Bool> = [];
-		var freshAlloc:Map<Int, Bool> = [];
-		for (argument in arguments) {
-			if (types.kind(typeOf(argument)) == HlType.Array)
-				candidates.set(argument, {elemType: "", needData: false, needSize: false, valid: true});
-		}
-		eachRow((_, row) -> {
-			var op = body.opcode(row);
-			if (pureCallsOnly && op != IrOpcode.ArraySet
-				&& !compiler.ir.analysis.IrEffectQueries.keepsArrayLengths(body, row, false, false))
-				pureCallsOnly = false;
-			if (op == IrOpcode.Call) {
-				var outVal = body.output(row);
-				if (outVal.exists() && types.kind(typeOf(outVal)) == HlType.Array
-					&& body.symbol(row).name.startsWith("__array_alloc_")) {
-					freshAlloc.set(outVal, true);
-					candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
-				}
-			}
-			var outVal = body.output(row);
-			if (outVal.exists() && op != IrOpcode.Phi && op != IrOpcode.Catch
-				&& types.kind(typeOf(outVal)) == HlType.Array && !candidates.exists(outVal))
-				candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
-			// Track whether any array value escapes its role as operand 0 of ArrayGet/ArraySet/ArraySize.
-			var count = body.operandCount(row);
-			for (i in 0...count) {
-				if (i == 0 && (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.ArraySize))
-					continue;
-				escaped.set(body.operand(row, i), true);
-			}
-		});
-		eachRow((_, row) -> {
-			var op = body.opcode(row);
-			switch op {
-				case IrOpcode.ArrayGet:
-					var arr = body.operand(row, 0);
-					var info = candidates.get(arr);
-					if (info != null && info.valid) {
-						var storage = integerStorageCType(body.valueType(arr));
-						var t = storage != null ? storage : cTypeOf(typeOf(body.output(row)));
-						if (info.elemType == "" || info.elemType == t) {
-							info.elemType = t;
-							info.needData = true;
-							if (!IrBoundsCheckElimination.unchecked(body.aux(row))
-								&& !inRange(arr, body.operand(row, 1)))
-								info.needSize = true;
-						} else
-							info.valid = false;
-					}
-				case IrOpcode.ArraySet:
-					var arr = body.operand(row, 0);
-					var info = candidates.get(arr);
-					if (info != null && info.valid) {
-						var storage = integerStorageCType(body.valueType(arr));
-						var t = storage != null ? storage : cTypeOf(typeOf(body.operand(row, 2)));
-						if (info.elemType == "" || info.elemType == t) {
-							info.elemType = t;
-							info.needData = true;
-							if (!IrBoundsCheckElimination.unchecked(body.aux(row))
-								&& !inRange(arr, body.operand(row, 1)))
-								info.needSize = true;
-						} else
-							info.valid = false;
-					}
-				case IrOpcode.ArraySize:
-					var arr = body.operand(row, 0);
-					var info = candidates.get(arr);
-					if (info != null && info.valid)
-						info.needSize = true;
-				default:
-			}
-		});
-		for (arr => info in candidates) {
-			if (!info.valid || (!info.needData && !info.needSize))
-				continue;
-			// A layout-immutable array is either in a function with no resizing calls, or a fresh allocation that never escapes.
-			if (!pureCallsOnly && !(freshAlloc.exists(arr) && !escaped.exists(arr)))
-				continue;
-			cachedArrays.set(arr, {elemType: info.elemType, needData: info.needData, needSize: info.needSize});
-		}
-	}
+	function computeCachedArrays(arguments:Array<IrValueId>):Void
+		CFunctionAnalysis.computeCachedArrays(body, reachable, hasTry, arguments, types, module, usage, valueTypes,
+			arrayBounds, currentBlock, cachedArrays);
 
 	/** The blocks control reaches from the entry, through branches and traps: as for `HlLower`, the others are not written. */
-	function markReachable():Void {
-		reachable.truncate(0);
-		for (_ in 0...body.blockCount())
-			reachable.push(false);
-		var pending = [0];
-		while (true) {
-			var block = pending.pop() ?? break;
-			if (reachable[block])
-				continue;
-			reachable[block] = true;
-			var terminator = body.terminatorRow(block), row = body.firstRow(block);
-			while (row >= 0 && row != terminator) {
-				if (body.opcode(row) == IrOpcode.BeginTry)
-					pending.push(body.blockIndex(body.auxInt(row, 0)));
-				row = body.nextRow(row);
-			}
-			if (terminator >= 0)
-				for (index in 0...body.successorCount(terminator))
-					pending.push(body.blockIndex(body.successor(terminator, index)));
-		}
-	}
+	inline function markReachable():Void
+		CFunctionAnalysis.markReachable(body, reachable);
 
 	/**
-	 * Marks in `catchUsed` and `catchScalarLocals` the SSA values and scalar locals read in any block reachable from a `BeginTry` catch handler. Only those values can
-	 * be observed after a `longjmp`, so locals outside catch-reachable blocks need not be `volatile`.
+	 * Marks in `catchUsed` and `catchScalarLocals` the SSA values and scalar locals read in any block reachable from a `BeginTry` catch handler.
 	 */
-	function markCatchUsed():Void {
-		var catchReachable = [for (_ in 0...body.blockCount()) false];
-		var pending:Array<Int> = [];
-		eachRow((_, row) -> {
-			if (body.opcode(row) == IrOpcode.BeginTry)
-				pending.push(body.blockIndex(body.auxInt(row, 0)));
-		});
-		while (true) {
-			var block = pending.pop() ?? break;
-			if (!reachable[block] || catchReachable[block])
-				continue;
-			catchReachable[block] = true;
-			var terminator = body.terminatorRow(block), row = body.firstRow(block);
-			while (row >= 0 && row != terminator) {
-				if (body.opcode(row) == IrOpcode.BeginTry)
-					pending.push(body.blockIndex(body.auxInt(row, 0)));
-				row = body.nextRow(row);
-			}
-			if (terminator >= 0)
-				for (index in 0...body.successorCount(terminator))
-					pending.push(body.blockIndex(body.successor(terminator, index)));
-		}
-		for (block in 0...body.blockCount()) {
-			if (!catchReachable[block])
-				continue;
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				for (operand in 0...body.operandCount(row)) {
-					var value = body.operand(row, operand);
-					catchUsed.add(value);
-				}
-				if (body.opcode(row) == IrOpcode.FieldGet) {
-					var place = body.operand(row, 0);
-					if (scalarLocals.get(place) != null)
-						catchScalarLocals.add(scalarSlot(place, body.symbol(row).name));
-				}
-				row = body.nextRow(row);
-			}
-		}
-	}
+	function markCatchUsed():Void
+		CFunctionAnalysis.markCatchUsed(body, reachable, catchUsed, catchScalarLocals, scalarLocals, scalarSlot);
 
-	function eachRow(visit:(block:Int, row:Int) -> Void):Void
-		for (block in 0...body.blockCount()) {
-			if (!reachable[block])
-				continue;
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				visit(block, row);
-				row = body.nextRow(row);
-			}
-		}
+	inline function eachRow(visit:(block:Int, row:Int) -> Void):Void
+		CFunctionAnalysis.eachReachableRow(body, reachable, visit);
 
 	function lowerBlock(block:Int, traps:Map<Int, Bool>):Void {
 		var id = body.blockId(block);
@@ -1070,30 +888,14 @@ class CFunctionLower {
 			: 'hlc_new_prefix$suffix($args,$name,${types.fields(type)[count - 1].cName},$bytes)';
 	}
 
-	/**
-	 * Whether the prologue fetches the thread info for the inline allocations: with two or more of them, or one inside a loop.
-	 * A single one outside loops fetches it where it is, so a call that does not reach it (a `throw new` on an error branch) pays
-	 * no TLS lookup, which is a call on Mach-O and in Windows DLLs.
-	 */
-	function hoistsThread():Bool {
-		var count = 0, block = -1;
-		eachRow((at, row) -> {
-			if (allocatesInline(row)) {
-				count++;
-				block = at;
-			}
-		});
-		return count > 1 || (count == 1 && graph.loopForest().loopOf(body.blockId(block)) >= 0);
-	}
+	inline function hoistsThread():Bool
+		return CFunctionAnalysis.hoistsThread(body, reachable, graph, module.inlineAllocation, scalarLocals, types,
+			module, valueTypes);
 
 	/** Whether row `row` allocates inline (`inlineNew`), for what `collectRow` collects and `lowerRow` writes. */
-	function allocatesInline(row:Int):Bool {
-		var opcode = body.opcode(row);
-		if (!module.inlineAllocation || (opcode != IrOpcode.NewObject && opcode != IrOpcode.ValueInit))
-			return false;
-		var output = body.output(row);
-		return scalarLocals.get(output) == null && types.kind(typeOf(output)) == HlType.Obj;
-	}
+	inline function allocatesInline(row:Int):Bool
+		return CFunctionAnalysis.allocatesInline(body, row, module.inlineAllocation, scalarLocals, types, module,
+			valueTypes);
 
 	function lowerRow(row:Int, traps:Map<Int, Bool>):Void {
 		var opcode = body.opcode(row), output = body.output(row);
@@ -1718,16 +1520,8 @@ class CFunctionLower {
 	}
 
 	/** The C type an array of a sized integer keeps its element as, or null for any other array. */
-	static function integerStorageCType(array:IrType):Null<String>
-		return switch array {
-			case Array(I8): "int8_t";
-			case Array(U8): "uint8_t";
-			case Array(I16): "int16_t";
-			case Array(U16): "uint16_t";
-			case Array(U32): "uint32_t";
-			case Array(U64): "uint64_t";
-			default: null;
-		};
+	static inline function integerStorageCType(array:IrType):Null<String>
+		return CFunctionAnalysis.integerStorageCType(array);
 
 	/** The unsigned C type an `I32` or `I64` is read as by the unsigned operations. */
 	function unsignedCType(type:Int):String

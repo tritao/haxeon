@@ -2,7 +2,7 @@ package compiler.ir.reuse;
 
 import compiler.core.ColdArena;
 import compiler.ir.IrFunction;
-import compiler.ir.passes.IrInliner.IrInlineQueries;
+import compiler.ir.passes.IrInlineQueries;
 
 /**
  * The bodies the build holds decoded until it ends (`IrStageMemos.pack`): the forms its stages made, to be held packed, and the

@@ -74,7 +74,7 @@ class IrStageMemos {
 	final queries:SymbolMap<IrStageQueries> = new SymbolMap();
 
 	/** The inliner's memo (`IrInlineQueries`). */
-	final inlineQueries:compiler.ir.passes.IrInliner.IrInlineQueries;
+	final inlineQueries:compiler.ir.passes.IrInlineQueries;
 
 	/** The answers verification's facts were worked out from (`IrVerifyStage`). */
 	public final verifyAnswers:compiler.ir.IrVerifyStage.IrVerifyAnswers;
@@ -379,7 +379,7 @@ class IrStageMemos {
 		}
 		for (key in declarations.summaries)
 			summaries.set(SymbolTable.intern(key.name()), key.register(database, table));
-		inlineQueries = new compiler.ir.passes.IrInliner.IrInlineQueries(database, table);
+		inlineQueries = new compiler.ir.passes.IrInlineQueries(database, table);
 		typeEncodings = database.register(new compiler.query.ComputedQueryKind<String>("ir-type-encodings",
 			(left, right) -> left == right), Recomputable);
 		for (configuration in declarations.laneConfigurations)
@@ -540,7 +540,7 @@ class IrStageMemos {
 	}
 
 	/** The inliner's memo (`IrInlineQueries`). */
-	public inline function inliner():compiler.ir.passes.IrInliner.IrInlineQueries
+	public inline function inliner():compiler.ir.passes.IrInlineQueries
 		return inlineQueries;
 
 	/**
