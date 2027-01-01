@@ -147,6 +147,8 @@ class CFunctionLower {
 			scalarLocalTypes.push(module.collectType(type));
 			return scalarLocalTypes.length - 1;
 		});
+		for (index in 0...body.argumentCount())
+			collectValue(body.argument(index));
 		eachRow((_, row) -> {
 			var output = body.output(row);
 			if (output.exists())
