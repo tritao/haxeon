@@ -177,6 +177,15 @@ class PurityInference {
 			note(FactAspect.Shape, owner);
 	}
 
+	/** Like `noteAnnotation` when `owner` (from `QualifiedName.parent(key)`) is already known. */
+	function noteAnnotationWithOwner(key:String, owner:Null<String>):Void {
+		if (recordedFacts == null && drafted == null)
+			return;
+		note(FactAspect.Signature, key);
+		if (owner != null)
+			note(FactAspect.Shape, owner);
+	}
+
 	/**
 	 * What `compute` finds for a function or a constructor fact, with what it read recorded in `table`'s database, from the facts of
 	 * `own` (pairs of an aspect and a name) on.
@@ -525,7 +534,15 @@ class PurityInference {
 	public function roleOf(name:String, fn:AstFunction, abstracts:Map<String, AstAbstract>):Int {
 		if (fn.isExtern == true || names.isAnnotatedPure(name))
 			return 0;
-		var owner = compiler.core.QualifiedName.parent(name), role = isCandidate(name) ? CANDIDATE : 0;
+		return roleOfWithOwner(name, fn, abstracts, compiler.core.QualifiedName.parent(name), true);
+	}
+
+	/** Like `roleOf` when the caller already computed `owner` (from `QualifiedName.parent(name)`). */
+	public function roleOfWithOwner(name:String, fn:AstFunction, abstracts:Map<String, AstAbstract>,
+			owner:Null<String>, annotatedChecked:Bool = false):Int {
+		if (fn.isExtern == true || (!annotatedChecked && names.isAnnotatedPure(name)))
+			return 0;
+		var role = isCandidateWithOwner(name, owner) ? CANDIDATE : 0;
 		role |= operatorRole(fn, owner, abstracts);
 		if (!fn.isStatic && fn.name == "toString" && owner != null && classOf(owner) != null)
 			role |= STRING;
@@ -705,8 +722,13 @@ class PurityInference {
 	 * theirs is too. Injecting those keys here lets the ordinary fixpoint in `infer` decide it,
 	 * exactly as it already does for an ordinary callee.
 	 */
-	public function dependenciesOf(fn:AstFunction, name:String):Null<Map<String, Bool>> {
-		return PurityWalker.walk(this, name, walker -> {
+	public function dependenciesOf(fn:AstFunction, name:String):Null<Map<String, Bool>>
+		return dependenciesOfWithOwner(fn, name, compiler.core.QualifiedName.parent(name));
+
+	/** Like `dependenciesOf` when the caller already computed `owner` (from `QualifiedName.parent(name)`). */
+	public function dependenciesOfWithOwner(fn:AstFunction, name:String,
+			owner:Null<String>):Null<Map<String, Bool>> {
+		return PurityWalker.walkWithOwner(this, name, owner, walker -> {
 			walker.declare("this");
 			for (argument in fn.arguments) {
 				if (argument.defaultValue != null && !walker.value(argument.defaultValue))
@@ -832,14 +854,23 @@ class PurityInference {
 		return classOf(name) != null ? name : null;
 	}
 
-	public function resolveCall(name:String, functionName:String):Null<String> {
-		var keys = name.contains(".") ? [name] : [sibling(functionName, name), name];
-		for (key in keys) {
-			noteAnnotation(key);
-			if (signatureOf(key) != null || names.isAnnotatedPure(key))
-				return key;
+	public function resolveCall(name:String, functionName:String):Null<String>
+		return resolveCallWithOwner(name, compiler.core.QualifiedName.parent(functionName));
+
+	/** Like `resolveCall` when the caller already computed `owner` (from `QualifiedName.parent(functionName)`). */
+	public function resolveCallWithOwner(name:String, owner:Null<String>):Null<String> {
+		if (name.contains(".")) {
+			noteAnnotation(name);
+			return signatureOf(name) != null || names.isAnnotatedPure(name) ? name : null;
 		}
-		return null;
+		if (owner != null) {
+			var qualified = owner + "." + name;
+			noteAnnotationWithOwner(qualified, owner);
+			if (signatureOf(qualified) != null || names.isAnnotatedPure(qualified))
+				return qualified;
+		}
+		noteAnnotationWithOwner(name, null);
+		return signatureOf(name) != null || names.isAnnotatedPure(name) ? name : null;
 	}
 
 	/** Whether the direct call declares a numeric result, recording the signature it resolved to. */
@@ -850,23 +881,36 @@ class PurityInference {
 	}
 
 	/** A method on the enclosing class, called through `this`. */
-	public function resolveOwnMethod(name:String, functionName:String):Null<String> {
-		var key = sibling(functionName, name);
+	public function resolveOwnMethod(name:String, functionName:String):Null<String>
+		return resolveOwnMethodWithOwner(name, compiler.core.QualifiedName.parent(functionName));
+
+	/** Like `resolveOwnMethod` when `owner` is already known. */
+	public function resolveOwnMethodWithOwner(name:String, owner:Null<String>):Null<String> {
+		var key = owner == null ? name : owner + "." + name;
 		note(FactAspect.Signature, key);
 		return signatureOf(key) != null ? key : null;
 	}
 
-	public function resolveStatic(typeName:String, method:String, functionName:String):Null<String> {
-		var owner = compiler.core.QualifiedName.parent(functionName),
-			packageName = owner == null ? null : compiler.core.QualifiedName.parent(owner);
-		var candidates = [typeName + "." + method];
-		if (packageName != null)
-			candidates.push(packageName + "." + typeName + "." + method);
-		for (candidate in candidates) {
-			noteAnnotation(candidate);
+	public function resolveStatic(typeName:String, method:String, functionName:String):Null<String>
+		return resolveStaticWithOwner(typeName, method, compiler.core.QualifiedName.parent(functionName));
+
+	/** Like `resolveStatic` when `owner` is already known. */
+	public function resolveStaticWithOwner(typeName:String, method:String, owner:Null<String>):Null<String> {
+		var direct = typeName + "." + method;
+		noteAnnotationWithOwner(direct, typeName);
+		if (names.isAnnotatedPure(direct))
+			return direct;
+		var signature = signatureOf(direct);
+		if (signature != null && signature.isStatic)
+			return direct;
+		var packageName = owner == null ? null : compiler.core.QualifiedName.parent(owner);
+		if (packageName != null) {
+			var candidateOwner = packageName + "." + typeName;
+			var candidate = candidateOwner + "." + method;
+			noteAnnotationWithOwner(candidate, candidateOwner);
 			if (names.isAnnotatedPure(candidate))
 				return candidate;
-			var signature = signatureOf(candidate);
+			signature = signatureOf(candidate);
 			if (signature != null && signature.isStatic)
 				return candidate;
 		}
@@ -885,7 +929,10 @@ class PurityInference {
 	 * makes its acceptance depend on every concrete override sharing the same answer.
 	 */
 	public function isCandidate(key:String):Bool {
-		noteAnnotation(key);
+		var recording = recordedFacts != null || drafted != null;
+		var owner = recording ? compiler.core.QualifiedName.parent(key) : null;
+		if (recording)
+			noteAnnotationWithOwner(key, owner);
 		var fn = signatureOf(key);
 		if (fn == null || fn.isExtern == true)
 			return names.isAnnotatedPure(key);
@@ -893,7 +940,23 @@ class PurityInference {
 			return false;
 		if (fn.isStatic)
 			return true;
-		var owner = compiler.core.QualifiedName.parent(key);
+		if (!recording)
+			owner = compiler.core.QualifiedName.parent(key);
+		if (owner == null || !names.isTypeName(owner))
+			return true;
+		return classOf(owner) != null && fn.name != "new";
+	}
+
+	/** Like `isCandidate` when `owner` (from `QualifiedName.parent(key)`) is already known. */
+	public function isCandidateWithOwner(key:String, owner:Null<String>):Bool {
+		noteAnnotationWithOwner(key, owner);
+		var fn = signatureOf(key);
+		if (fn == null || fn.isExtern == true)
+			return names.isAnnotatedPure(key);
+		if (fn.isDynamic == true)
+			return false;
+		if (fn.isStatic)
+			return true;
 		if (owner == null || !names.isTypeName(owner))
 			return true;
 		return classOf(owner) != null && fn.name != "new";
@@ -1052,10 +1115,10 @@ private class PurityWalker {
 	final functionName:String;
 	final ownerName:Null<String>;
 
-	function new(inference:PurityInference, functionName:String, tables:PurityWalkTables) {
+	function new(inference:PurityInference, functionName:String, ownerName:Null<String>, tables:PurityWalkTables) {
 		this.inference = inference;
 		this.functionName = functionName;
-		this.ownerName = compiler.core.QualifiedName.parent(functionName);
+		this.ownerName = ownerName;
 		this.tables = tables;
 		dependencies = tables.dependencies;
 		privateMaps = tables.privateMaps;
@@ -1067,9 +1130,13 @@ private class PurityWalker {
 	 * walker's own tables.
 	 */
 	public static function walk<T>(inference:PurityInference, functionName:String,
+			find:(walker:PurityWalker) -> Null<T>):Null<T>
+		return walkWithOwner(inference, functionName, compiler.core.QualifiedName.parent(functionName), find);
+
+	public static function walkWithOwner<T>(inference:PurityInference, functionName:String, ownerName:Null<String>,
 			find:(walker:PurityWalker) -> Null<T>):Null<T> {
 		var tables = PurityWalkTables.take(),
-			found = find(new PurityWalker(inference, functionName, tables));
+			found = find(new PurityWalker(inference, functionName, ownerName, tables));
 		tables.giveBack();
 		return found;
 	}
@@ -1521,7 +1588,7 @@ private class PurityWalker {
 					return false;
 				if (!isLocal(name) && inference.isConstructor(name))
 					return true;
-				var key = isLocal(name) ? null : inference.resolveCall(name, functionName);
+				var key = isLocal(name) ? null : inference.resolveCallWithOwner(name, ownerName);
 				if (key == null || !inference.isCandidate(key))
 					return false;
 				dependencies.set(key, true);
@@ -1540,9 +1607,9 @@ private class PurityWalker {
 			case MethodCall(Variable("this", _), _, _, _) if (freshReceiver != null): false;
 			case MethodCall(object, name, arguments, _):
 				var key = switch object {
-					case Variable("this", _): inference.resolveOwnMethod(name, functionName);
-					case Variable(typeName, _) if (!isLocal(typeName)): inference.resolveStatic(typeName, name,
-						functionName);
+					case Variable("this", _): inference.resolveOwnMethodWithOwner(name, ownerName);
+					case Variable(typeName, _) if (!isLocal(typeName)): inference.resolveStaticWithOwner(typeName, name,
+						ownerName);
 					case Variable(local, _):
 						var localClass = classNameOfLocal(local);
 						localClass != null ? inference.resolveInstance(localClass, name) : null;
@@ -1614,10 +1681,10 @@ private class PurityWalker {
 		return switch value {
 			case Variable(name, _):
 				var fact = localFact(name);
-				fact == null ? isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+				fact == null ? isMapType(inference.ownFieldType(ownerName, name))
 					&& readsProperty(name) : fact.map;
 			case Member(Variable("this", _), name,
-				_): isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
+				_): isMapType(inference.ownFieldType(ownerName,
 				name)) && readsProperty(name);
 			default: false;
 		};
@@ -1679,12 +1746,12 @@ private class PurityWalker {
 			case Variable(name, _):
 				var fact = localFact(name);
 				fact == null
-					? (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name)) {
+					? (switch (inference.ownFieldType(ownerName, name)) {
 						case StringType: true;
 						default: false;
 					}) : fact.string;
 			case Member(Variable("this", _), name,
-				_): (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name)) {
+				_): (switch (inference.ownFieldType(ownerName, name)) {
 						case StringType: true;
 						default: false;
 					});
@@ -1755,10 +1822,10 @@ private class PurityWalker {
 			case Variable(name, _):
 				var fact = localFact(name);
 				fact == null
-					? isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+					? isArrayType(inference.ownFieldType(ownerName, name))
 					&& readsProperty(name) : fact.array;
 			case Member(Variable("this", _), field,
-				_): isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
+				_): isArrayType(inference.ownFieldType(ownerName,
 				field)) && readsProperty(field);
 			default: false;
 		};
@@ -1931,10 +1998,10 @@ private class PurityWalker {
 
 	/** The known concrete class of `this`'s own field, when its declared type names one. */
 	function fieldClassName(field:String):Null<String>
-		return classNameOfType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), field));
+		return classNameOfType(inference.ownFieldType(ownerName, field));
 
 	function fieldIsIterable(field:String):Bool
-		return PurityWalker.isIterableType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
+		return PurityWalker.isIterableType(inference.ownFieldType(ownerName,
 			field));
 
 	public function body(b:AstBody):Bool
@@ -2318,7 +2385,7 @@ private class PurityWalker {
 					else if (!isLocal(name) && inference.isConstructor(name))
 						true;
 					else {
-						var key = isLocal(name) ? null : inference.resolveCall(name, functionName);
+						var key = isLocal(name) ? null : inference.resolveCallWithOwner(name, ownerName);
 						if (key == null || !inference.isCandidate(key))
 							false;
 						else {
@@ -2353,8 +2420,8 @@ private class PurityWalker {
 					var key:Null<String> = switch b.exprKindAt(objId) {
 						case KVariable:
 							var vname = b.strings[b.exprArg0At(objId)];
-							if (vname == "this") inference.resolveOwnMethod(name, functionName);
-							else if (!isLocal(vname)) inference.resolveStatic(vname, name, functionName);
+							if (vname == "this") inference.resolveOwnMethodWithOwner(name, ownerName);
+							else if (!isLocal(vname)) inference.resolveStaticWithOwner(vname, name, ownerName);
 							else {
 								var localClass = classNameOfLocal(vname);
 								localClass != null ? inference.resolveInstance(localClass, name) : null;
@@ -2446,13 +2513,13 @@ private class PurityWalker {
 			case KVariable:
 				var name = b.strings[b.exprArg0At(id)];
 				var fact = localFact(name);
-				fact == null ? isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+				fact == null ? isMapType(inference.ownFieldType(ownerName, name))
 					&& readsProperty(name) : fact.map;
 			case KMember:
 				var objId:AstExprId = b.exprArg0At(id);
 				var name = b.strings[b.exprArg1At(id)];
 				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
-					&& isMapType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+					&& isMapType(inference.ownFieldType(ownerName, name))
 					&& readsProperty(name);
 			default: false;
 		};
@@ -2478,14 +2545,14 @@ private class PurityWalker {
 				var name = b.strings[b.exprArg0At(id)];
 				var fact = localFact(name);
 				fact == null
-					? (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name)) {
+					? (switch (inference.ownFieldType(ownerName, name)) {
 						case StringType: true;
 						default: false;
 					}) : fact.string;
 			case KMember:
 				var objId:AstExprId = b.exprArg0At(id);
 				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
-					&& (switch (inference.ownFieldType(compiler.core.QualifiedName.parent(functionName),
+					&& (switch (inference.ownFieldType(ownerName,
 					b.strings[b.exprArg1At(id)])) {
 						case StringType: true;
 						default: false;
@@ -2535,13 +2602,13 @@ private class PurityWalker {
 				var name = b.strings[b.exprArg0At(id)];
 				var fact = localFact(name);
 				fact == null
-					? isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), name))
+					? isArrayType(inference.ownFieldType(ownerName, name))
 					&& readsProperty(name) : fact.array;
 			case KMember:
 				var objId:AstExprId = b.exprArg0At(id);
 				var field = b.strings[b.exprArg1At(id)];
 				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
-					&& isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), field))
+					&& isArrayType(inference.ownFieldType(ownerName, field))
 					&& readsProperty(field);
 			case KTemporaryVariable: isAsyncSlotCol(b, id);
 			default: false;

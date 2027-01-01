@@ -984,8 +984,11 @@ class CallResolver {
 		var b = bodyTyper.activeBuilder;
 		name = session.staticReference(name);
 		var calledMethod = session.methodInfoOf(name);
-		if (calledMethod != null)
-			MemberAccess.method(session, calledMethod.owner, compiler.core.QualifiedName.last(name), span);
+		var calledMember:Null<String> = null;
+		if (calledMethod != null) {
+			calledMember = compiler.core.QualifiedName.last(name);
+			MemberAccess.method(session, calledMethod.owner, calledMember, span);
+		}
 		var signature = session.signatureOf(name),
 			hasSignature = signature != null;
 		if (calledMethod == null && signature != null) {
@@ -1000,7 +1003,7 @@ class CallResolver {
 				throw new InternalError("Dynamic method without a declaring type");
 			var owner = DynamicMethods.staticOwner(session, calledMethod.owner),
 				type = DynamicMethods.functionType(session, signature, DynamicMethods.eraseParameters(signature, [])),
-				calleeId = b.emitStaticField(owner, compiler.core.QualifiedName.last(name), type, span);
+				calleeId = b.emitStaticField(owner, calledMember ?? compiler.core.QualifiedName.last(name), type, span);
 			return functionValues.callDynamicMethodId(calleeId, name, arguments, span, scope, signature, expectedType);
 		}
 		if (signature != null && BodyTyper.functionTypeParameters(signature).length > 0) {
@@ -1154,9 +1157,10 @@ class CallResolver {
 				return dimSqrtId;
 		}
 		var b = bodyTyper.activeBuilder;
-		var dotted = name.contains("."),
-			qualifier = compiler.core.QualifiedName.parentOrEmpty(name),
-			member = compiler.core.QualifiedName.last(name),
+		var dot = name.utf8Bytes().lastIndexOf("."),
+			dotted = dot >= 0,
+			qualifier = dotted ? name.utf8Bytes().slice(0, dot) : "",
+			member = dotted ? name.utf8Bytes().slice(dot + 1, name.byteLength()) : name,
 			qualifierAbstract = qualifier.isEmpty() ? null : session.enumAbstractName(qualifier);
 		if (qualifierAbstract != null) {
 			var declaration = session.enumAbstractDecls.get(qualifierAbstract);

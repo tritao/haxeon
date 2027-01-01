@@ -266,23 +266,25 @@ class BodyCallTyper {
 			argCount:Int, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId {
 		var b = typer.activeBuilder;
-		var ownerPath = compiler.core.QualifiedName.parent(name);
-		if (ownerPath != null && !ownerPath.isEmpty()) {
+		var dot = name.utf8Bytes().lastIndexOf(".");
+		if (dot > 0) {
 			var method = typer.session.signatureOf(name);
 			if (method != null && method.isExtern != true
 				&& (method.typeParameters == null || method.typeParameters.length == 0)
 				&& method.arguments.length == argCount && !hasRestParam(method)
-				&& typer.session.enumAbstractDecls.get(ownerPath) == null) {
+				&& typer.session.enumAbstractDecls.get(name.utf8Bytes().slice(0, dot)) == null) {
 				var info = typer.session.methodInfoOf(name);
+				var memberName:Null<String> = null;
 				if (info == null || (info.isStatic
-					&& DynamicMethods.declaration(typer.session, info.owner, compiler.core.QualifiedName.last(name),
-					true) == null)) {
+					&& DynamicMethods.declaration(typer.session, info.owner,
+					(memberName = name.utf8Bytes().slice(dot + 1, name.byteLength())), true) == null)) {
 					var argTypes = argumentTypesOf(typer, method, TypingContext.EMPTY_SUBSTITUTIONS);
 					var resType = typer.session.declarations.types.resultType(method,
 						TypingContext.EMPTY_SUBSTITUTIONS);
 					if (argTypes.length == argCount && areSimpleCallTypes(typer, method, argTypes, resType)) {
 						if (info != null)
-							MemberAccess.method(typer.session, info.owner, compiler.core.QualifiedName.last(name),
+							MemberAccess.method(typer.session, info.owner,
+								memberName ?? name.utf8Bytes().slice(dot + 1, name.byteLength()),
 								span);
 						else if (method.visibility.isInternal())
 							compiler.types.InternalAccess.require(typer.session.declarations.sourcePackages, name,

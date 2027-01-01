@@ -48,6 +48,17 @@ class PurityAnnotations {
 		return owner != null && hasPureMetadata(owner.metadata);
 	}
 
+	/** Like `hasPureAnnotation` when the caller already holds `fn` and its `owner` (from `QualifiedName.parent(name)`). */
+	public static function hasPureAnnotationOf(fn:AstFunction, owner:Null<String>,
+			classDecls:Map<String, AstClass>):Bool {
+		if (hasPureMetadata(fn.metadata))
+			return true;
+		if (!fn.isStatic || owner == null)
+			return false;
+		var declaration = classDecls.get(owner);
+		return declaration != null && hasPureMetadata(declaration.metadata);
+	}
+
 	public static function hasPureMetadata(metadata:Null<Array<AstMetadata>>):Bool {
 		if (metadata != null)
 			for (entry in metadata)

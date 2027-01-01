@@ -804,7 +804,8 @@ class StatementTyper {
 			return builder.emitExpressionStmtId(bodyTyper.typeWrittenId(valueExpr, scope), span);
 		var written = name;
 		name = sourceTarget(name, span, reference, scope);
-		var qualifier = compiler.core.QualifiedName.parent(name);
+		var dot = name.utf8Bytes().lastIndexOf(".");
+		var qualifier = dot < 0 ? null : name.utf8Bytes().slice(0, dot);
 		if (qualifier == null) {
 			var binding = bound != null ? bound : bodyTyper.referenceBinding(written, span, name, scope);
 			if (binding != null && binding.scoped)
@@ -891,7 +892,7 @@ class StatementTyper {
 		}
 
 		var objectName = qualifier,
-			fieldName = compiler.core.QualifiedName.last(name),
+			fieldName = name.utf8Bytes().slice(dot + 1, name.byteLength()),
 			objRecvSpan = objectSpan != null && !objectName.contains(".") ? objectSpan : span,
 			declaredObjectId = bodyTyper.typeVariableExpressionId(objectName, objRecvSpan, null, scope, null, null,
 				false, true);

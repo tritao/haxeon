@@ -973,21 +973,27 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				compiler.core.Parallel.forEachWith(count, threads, () -> 0, (index, _) -> {
 					var key = sigKeys[index],
 						fn = sigFns[index],
-						role = currentInference.roleOf(key, fn, abstracts);
+						owner = compiler.core.QualifiedName.parent(key),
+						annotated = PurityAnnotations.hasPureAnnotationOf(fn, owner, classes),
+						role = annotated || PurityAnnotations.isPureByName(key)
+							? 0 : currentInference.roleOfWithOwner(key, fn, abstracts, owner, true);
 					rolesOut[index] = role;
-					depsOut[index] = role != 0 ? currentInference.dependenciesOf(fn, key) : null;
+					depsOut[index] = role != 0 ? currentInference.dependenciesOfWithOwner(fn, key, owner) : null;
 					noRetOut[index] = NoReturnDeclarations.has(fn);
-					annotatedOut[index] = PurityAnnotations.hasPureAnnotation(key, signatures, classes);
+					annotatedOut[index] = annotated;
 				});
 			else
 				for (index in 0...count) {
 					var key = sigKeys[index],
 						fn = sigFns[index],
-						role = currentInference.roleOf(key, fn, abstracts);
+						owner = compiler.core.QualifiedName.parent(key),
+						annotated = PurityAnnotations.hasPureAnnotationOf(fn, owner, classes),
+						role = annotated || PurityAnnotations.isPureByName(key)
+							? 0 : currentInference.roleOfWithOwner(key, fn, abstracts, owner, true);
 					rolesOut[index] = role;
-					depsOut[index] = role != 0 ? currentInference.dependenciesOf(fn, key) : null;
+					depsOut[index] = role != 0 ? currentInference.dependenciesOfWithOwner(fn, key, owner) : null;
 					noRetOut[index] = NoReturnDeclarations.has(fn);
-					annotatedOut[index] = PurityAnnotations.hasPureAnnotation(key, signatures, classes);
+					annotatedOut[index] = annotated;
 				}
 			for (index in 0...count) {
 				var key = sigKeys[index];
@@ -1151,11 +1157,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			if (index < functionCount) {
 				var key = keys[index],
 					fn = fns[index],
-					role = worker.roleOf(key, fn, abstracts);
+					owner = compiler.core.QualifiedName.parent(key),
+					annotated = PurityAnnotations.hasPureAnnotationOf(fn, owner, classes),
+					role = annotated || PurityAnnotations.isPureByName(key)
+						? 0 : worker.roleOfWithOwner(key, fn, abstracts, owner, true);
 				rolesOut[index] = role;
 				noRetOut[index] = NoReturnDeclarations.has(fn);
-				annotatedOut[index] = PurityAnnotations.hasPureAnnotation(key, signatures, classes);
-				drafts[index] = role == 0 ? null : worker.draft(() -> worker.dependenciesOf(fn, key));
+				annotatedOut[index] = annotated;
+				drafts[index] = role == 0 ? null : worker.draft(() -> worker.dependenciesOfWithOwner(fn, key, owner));
 			} else {
 				var name = classNames[index - functionCount],
 					fn = signatures.get(name + ".new");

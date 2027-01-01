@@ -141,8 +141,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	function resolveStaticReference(name:String):String {
+		if (hasSignature(name) || externals.exists(name))
+			return name;
 		var qualifier = compiler.core.QualifiedName.parentOrEmpty(name);
-		if (qualifier.isEmpty() || hasSignature(name) || externals.exists(name))
+		if (qualifier.isEmpty())
 			return name;
 		var alias = declarations.aliases.get(qualifier);
 		if (alias == null)
