@@ -32,7 +32,7 @@ import haxeon.ui.widgets.layout.Divider;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextField;
+import haxeon.ui.widgets.text.TextInput;
 import std.reactive.Signal;
 
 // A stable component lets the virtual list handle scroll changes in its own scope.
@@ -246,7 +246,7 @@ class Main implements UiApplication {
 		if (!store.reviewing) {
 			var field = box(44, transparent, 8);
 			field.padding = new Insets(8, 11, 8, 8);
-			var input = new TextField(store.query, search, field,
+			var input = new TextInput(store.query, search, field,
 				label: "Search products or SKU", textColor: color(ink), placeholder: "Search products or SKU");
 			var clear = box(44, transparent, 8);
 			clear.width = LayoutAxis.fixed(54);
