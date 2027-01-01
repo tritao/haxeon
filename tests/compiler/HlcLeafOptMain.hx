@@ -26,6 +26,19 @@ class Box {
 	}
 }
 
+interface Resizer {
+	function grow(a:Array<Int>):Void;
+}
+
+class PushResizer implements Resizer {
+	public function new() {}
+
+	public function grow(a:Array<Int>):Void {
+		for (i in 0...64)
+			a.push(i);
+	}
+}
+
 class Main {
 	static function mayThrow(x:Int):Int {
 		if (x < 0) throw "neg";
@@ -84,6 +97,28 @@ class Main {
 		return popped ?? 0;
 	}
 
+	static function arrayReadAfterClosureResize(a:Array<Int>, grow:() -> Void):Int {
+		var before = a.length;
+		grow();
+		return before + a.length + a[a.length - 1];
+	}
+
+	static function arrayReadAfterMethodResize(a:Array<Int>, resizer:Resizer):Int {
+		var before = a.length;
+		resizer.grow(a);
+		return before + a.length + a[a.length - 1];
+	}
+
+	static function pureArrayLoop(a:Array<Float>):Float {
+		var sum = 0.0;
+		var i = 0;
+		while (i < a.length) {
+			sum += a[i] * a[i];
+			i++;
+		}
+		return sum;
+	}
+
 	static function coldAllocation(x:Int):Int {
 		if (x < 0) {
 			var box = new Box(x);
@@ -113,8 +148,15 @@ class Main {
 
 	static function main():Int {
 		var arr = [1, 2, 3];
+		var r:Resizer = new PushResizer();
 		return tryWithLoop(5) + tryWithCatchPhi(3) + stringOps("haxeon", "haxeon", 0)
-			+ mathAndInt64(2.5, 4.0, 0, 1) + arrayOps(arr) + coldAllocation(1) + twoAllocations(2) + loopAllocation(3);
+			+ mathAndInt64(2.5, 4.0, 0, 1) + arrayOps(arr)
+			+ arrayReadAfterClosureResize(arr, () -> {
+				for (i in 0...64) arr.push(i);
+			})
+			+ arrayReadAfterMethodResize(arr, r)
+			+ pureArrayLoop([1.0, 4.0, 9.0]).toInt()
+			+ coldAllocation(1) + twoAllocations(2) + loopAllocation(3);
 	}
 }
 ';
@@ -169,6 +211,7 @@ class Main {
 			'tryWithCatchPhi should keep catch-reachable phi volatile, got $mergeVolatile:\n$mergeFn');
 
 		checkThreadHoisting();
+		checkArrayHeaderHoisting();
 
 		// Verify CUnitCache restart + --check-reuse produces byte-identical C.
 		var store = cold.state.queries.save("hlc-leaf-opt", true).bytes();
@@ -186,6 +229,24 @@ class Main {
 		}
 
 		println("HlcLeafOptMain: OK");
+	}
+
+	/** Closures and interface/virtual calls must inhibit caching of parameter arrays, while pure scalar loops hoist. */
+	static function checkArrayHeaderHoisting():Void {
+		var compiler = makeCompiler();
+		compiler.options = new CompileOptions({inlining: false});
+		compiler.update("Main.hx", SOURCE);
+		var mainC = requireFile(compiler.compile("Main").artifact.c().files, "Main.c");
+
+		var closureResizeFn = extractFunction(mainC, "arrayReadAfterClosureResize");
+		expect(!closureResizeFn.contains("ad0") && !closureResizeFn.contains("as0"),
+			'arrayReadAfterClosureResize should not hoist array data/size across closure call:\n$closureResizeFn');
+		var methodResizeFn = extractFunction(mainC, "arrayReadAfterMethodResize");
+		expect(!methodResizeFn.contains("ad0") && !methodResizeFn.contains("as0"),
+			'arrayReadAfterMethodResize should not hoist array data/size across interface/method call:\n$methodResizeFn');
+		var pureLoopFn = extractFunction(mainC, "pureArrayLoop");
+		expect(pureLoopFn.contains("ad0 = hl_aptr("),
+			'pureArrayLoop should hoist array data pointer:\n$pureLoopFn');
 	}
 
 	/** The thread info is fetched in the prologue only when two allocations or a loop can share it. */

@@ -588,6 +588,12 @@ class CFunctionLower {
 	/**
 	 * Finds `varray` values whose `data` pointer and `size` cannot change after definition.
 	 * Skips functions with `BeginTry` to avoid `volatile`/`setjmp` interactions.
+	 *
+	 * Uses `IrEffectQueries.keepsArrayLengths` (plus checked `ArraySet`, which throws on OOB and never resizes)
+	 * so `CNativeCall`, `CallClosure`, `MethodCall`, `Iterator*`, `MemoryStore`, and unknown calls all invalidate
+	 * `pureCallsOnly`. For non-escaping `freshAlloc` arrays, holding `ad<id> = hl_aptr(a, T)` across a GC cycle is
+	 * sound on HashLink because the collector unconditionally enables `GC_INTERIOR_POINTERS` (`gc.c`, `gc_concurrent.c`)
+	 * and pins stack-referenced blocks (`gc_move.c`); zero-capacity `varray->data` points to the static shared type word.
 	 */
 	function computeCachedArrays(arguments:Array<IrValueId>):Void {
 		cachedArrays.clear();
@@ -603,14 +609,13 @@ class CFunctionLower {
 		}
 		eachRow((_, row) -> {
 			var op = body.opcode(row);
+			if (pureCallsOnly && op != IrOpcode.ArraySet
+				&& !compiler.ir.analysis.IrEffectQueries.keepsArrayLengths(body, row, false, false))
+				pureCallsOnly = false;
 			if (op == IrOpcode.Call) {
-				var sym = body.symbol(row);
-				if (!compiler.ir.analysis.IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
-					&& !compiler.ir.analysis.IrEffectQueries.isBytesHeld(body, row))
-					pureCallsOnly = false;
 				var outVal = body.output(row);
 				if (outVal.exists() && types.kind(typeOf(outVal)) == HlType.Array
-					&& sym.name.startsWith("__array_alloc_")) {
+					&& body.symbol(row).name.startsWith("__array_alloc_")) {
 					freshAlloc.set(outVal, true);
 					candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
 				}
