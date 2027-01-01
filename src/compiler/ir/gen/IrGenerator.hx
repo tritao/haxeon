@@ -494,12 +494,15 @@ class IrGenerator {
 			if (type.match(Void))
 				continue;
 			builder.argument(argument.local.text, type);
-			if (strictFn && fn.isExposed != true && argument.filledByCallee != true && argIndex < 30
+			if (strictFn && fn.isExposed != true && argument.filledByCallee != true
+				&& argIndex < compiler.ir.IrBody.MASKED_ARGUMENTS
 				&& !compiler.types.typing.NullSafety.acceptsNull(argument.type)
 				&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(type))
 				nonNullMask |= 1 << (argIndex + 1);
 			argIndex++;
 		}
+		if (isUnchecked(fn))
+			nonNullMask |= compiler.ir.IrBody.UNCHECKED;
 		builder.unreachable();
 		var resultType = isValueCtor && owner != null ? Obj(SymbolTable.intern(owner)) : lowerResult(fn.result);
 		if (strictFn && !fn.isConstructor
@@ -508,6 +511,13 @@ class IrGenerator {
 			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
 		return builder.finish(fn.name, resultType, kindOf(fn), null, false, retentionOf(fn), nonNullMask);
 	}
+
+	/**
+	 * Whether `fn`'s body is not null-checked (`IrBody.UNCHECKED`). A specialization of a generic is not counted: one of a
+	 * strict generic of another module is typed unchecked too, and would say nothing of where a null can come from.
+	 */
+	static function isUnchecked(fn:TypedFunction):Bool
+		return fn.isNullSafe == false && !fn.name.contains("$generic:");
 
 	public function generateFunction(fn:TypedFunction):IrFunction {
 		try {
@@ -609,7 +619,8 @@ class IrGenerator {
 				units.push(local);
 			} else {
 				builder.localArgument(local, type);
-				if (strictFn && fn.isExposed != true && argument.filledByCallee != true && argIndex < 30
+				if (strictFn && fn.isExposed != true && argument.filledByCallee != true
+					&& argIndex < compiler.ir.IrBody.MASKED_ARGUMENTS
 					&& !compiler.types.typing.NullSafety.acceptsNull(argument.type)
 					&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(type))
 					nonNullMask |= 1 << (argIndex + 1);
@@ -661,6 +672,8 @@ class IrGenerator {
 			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
 			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
 			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
+		if (isUnchecked(fn))
+			nonNullMask |= compiler.ir.IrBody.UNCHECKED;
 		return builder.finish(fn.name, resultType, kind, null, fn.isInline == true, retention, nonNullMask);
 	}
 

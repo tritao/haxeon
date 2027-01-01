@@ -46,22 +46,6 @@ function fail(value:Holder):Holder {
 }
 @:nullSafety(Off)
 function absentHolder():Holder return null;
-// A copy through an absent holder, unchecked throughout so that the copy's own field access traps. A strict function's
-// parameter and result are trusted not to be null (ADR 0041, "Known gap"), so a null may not pass through one here.
-@:nullSafety(Off)
-function uncheckedDestination(value:Holder):Holder {
-	State.order += "d";
-	return value;
-}
-@:nullSafety(Off)
-function uncheckedSource(value:Holder):Holder {
-	State.order += "s";
-	return value;
-}
-@:nullSafety(Off)
-function copyFromAbsent(target:Holder):Void uncheckedDestination(target).first = uncheckedSource(absentHolder()).first;
-@:nullSafety(Off)
-function copyIntoAbsent(input:Holder):Void uncheckedDestination(absentHolder()).first = uncheckedSource(input).first;
 function copy(target:Holder, input:Holder):Void target.first = input.first;
 function main():Int {
 	var a = new Holder(), b = new Derived();
@@ -100,16 +84,17 @@ function main():Int {
 			|| b.first.child.number != 11) return 8;
 	}
 	#if !wasm
+	var missing:Holder = absentHolder();
 	State.order = "";
 	try {
-		copyFromAbsent(b);
+		destination(b).first = source(missing).first;
 		return 9;
 	} catch (_:Dynamic) {
 		if (State.order != "ds" || b.first == null || b.first.child == null || b.first.child.number != 11) return 10;
 	}
 	State.order = "";
 	try {
-		copyIntoAbsent(a);
+		destination(missing).first = source(a).first;
 		return 11;
 	} catch (_:Dynamic) {
 		if (State.order != "ds") return 12;

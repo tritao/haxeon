@@ -118,8 +118,17 @@ class IrBody extends AtomicIntSpan {
 	 */
 	public static inline final NO_GC = 1 << 31;
 
+	/**
+	 * Bit 30 of `nonNullMask`, which no argument uses: the function's body is not null-checked (`@:nullSafety(Off)` or `warn`),
+	 * so a value it makes may be null where its type says otherwise (`IrUncheckedNulls`, ADR 0041).
+	 */
+	public static inline final UNCHECKED = 1 << 30;
+
+	/** How many arguments, from the first, `nonNullMask` has a bit for. */
+	public static inline final MASKED_ARGUMENTS = 29;
+
 	/** The bits of `nonNullMask` that say an argument is not null. */
-	public static inline final NON_NULL_ARGUMENTS = ~(NON_NULL_RETURN | NO_GC);
+	public static inline final NON_NULL_ARGUMENTS = ~(NON_NULL_RETURN | NO_GC | UNCHECKED);
 
 	public final name:String;
 	public final kind:IrFunctionKind;
@@ -128,7 +137,7 @@ class IrBody extends AtomicIntSpan {
 
 	/**
 	 * Declared non-nullability bitmask for a `@:nullSafety(Strict)` function (ADR 0041):
-	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < 30`), and beside them bit 31, `NO_GC`.
+	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < MASKED_ARGUMENTS`), and beside them bit 30, `UNCHECKED`, and bit 31, `NO_GC`.
 	 */
 	public final nonNullMask:Int;
 

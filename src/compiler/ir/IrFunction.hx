@@ -478,7 +478,11 @@ class IrFunction {
 		return (nonNullMask & IrBody.NO_GC) != 0;
 
 	public inline function hasNonNullArgument(index:Int):Bool
-		return index >= 0 && index < 30 && (nonNullMask & (1 << (index + 1))) != 0;
+		return index >= 0 && index < IrBody.MASKED_ARGUMENTS && (nonNullMask & (1 << (index + 1))) != 0;
+
+	/** Whether the body is not null-checked (`IrBody.UNCHECKED`). */
+	public inline function isUnchecked():Bool
+		return (nonNullMask & IrBody.UNCHECKED) != 0;
 
 	function new(name:String, arguments:Array<IrValue>, result:IrType, inlineHint:Bool, retention:IrRetention,
 			kind:IrFunctionKind, nonNullMask:Int,

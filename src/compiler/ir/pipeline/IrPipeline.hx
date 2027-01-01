@@ -37,6 +37,7 @@ import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.scalars.IrScalarClosures;
 import compiler.ir.passes.scalars.IrValueScalarReplacement;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
+import compiler.ir.passes.nullability.IrUncheckedNulls;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.objects.IrClassIds;
 import compiler.ir.passes.objects.IrInterfaceDispatch;
@@ -84,6 +85,8 @@ class IrPipeline {
 		// Before every other pass: generated IR is the same for every target, and the passes read what this target makes of it.
 		IrFunctionStages.stage(IrTargetLowering.STAGE, targetLowering),
 		IrFunctionStages.stage("constant-branches", constantBranches),
+		// On the generated program, where every body is still its own function's.
+		IrFunctionStages.stage(IrUncheckedNulls.STAGE, uncheckedNulls, uncheckedDeclarations).when(hasUncheckedBodies),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
 		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure)
@@ -340,6 +343,22 @@ class IrPipeline {
 		return context.options.irCensus;
 
 	// Assembly stages.
+
+	static function hasUncheckedBodies(assembly:IrAssembly, context:IrPipelineContext):Bool
+		return IrUncheckedNulls.applies(assembly.functions);
+
+	static function uncheckedNulls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
+		return new IrUncheckedNulls(assembly.objects, assembly.staticFields, context.passScratch.bodyBuilder);
+
+	static function uncheckedDeclarations(assembly:IrAssembly, pass:IrFunctionPass):Void {
+		var unchecked = cast(pass, IrUncheckedNulls),
+			objects = unchecked.updatedObjects,
+			staticFields = unchecked.updatedStaticFields;
+		if (objects != null)
+			assembly.objects = objects;
+		if (staticFields != null)
+			assembly.staticFields = staticFields;
+	}
 
 	/** What the target makes of generated IR (ADR 0003 layer 6); with `--verify-ir`, each function's IR is checked target-free first. */
 	static function targetLowering(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass

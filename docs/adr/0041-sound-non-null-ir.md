@@ -61,10 +61,31 @@ in typed arrays. Four remaining boundaries are sealed:
    When an unchecked module calls a strict function's non-nullable parameter or writes a strict non-nullable field, the
    caller inserts a null check at the boundary.
 
-   **Known gap.** The non-nullable reference *result* of an unchecked function is not checked when strict code takes
-   it. Strict code may test it (`!= null`) or trap where it uses it, but passing it through a strict function's
-   parameter or result, which the IR trusts, drops that use's null check: without inlining the program faults instead
-   of throwing.
+   The non-nullable reference *result* of an unchecked function is not checked when strict code takes it: strict code may
+   test it (`!= null`) or trap where it uses it. Instead, the IR stops trusting the places such a value can reach
+   (`IrUncheckedNulls`, below).
+
+#### Places unchecked code can reach
+
+A `null` can go on from strict code into a parameter, result, field or static declared non-null, whose null checks the IR
+would drop. Before inlining, `IrUncheckedNulls` follows possibly-null values through the whole program and clears the
+declaration of each place one can arrive, so its checks stay and the program throws there instead of faulting. Nothing
+else changes: no check is added at a call, and the `null` still arrives to be tested.
+
+A body that is not checked (`@:nullSafety(Off)` or `warn`) carries `IrBody.UNCHECKED`. In such a body these may be null:
+a `null`, a parameter other than a method's receiver, a nullable field or static, an array, enum or structure element, a
+native's result, and the result of any function that does not declare it non-null. From there values are followed through
+direct, method and closure calls, results, fields and statics, in strict bodies too. A value proven non-null where it is
+used carries nothing on, which covers the boundary check of an unchecked call of a strict function. A program with no
+unchecked body is not analysed and keeps every declaration.
+
+**Known gaps.**
+
+- Values stored in arrays, maps and enums are not followed: a strict `Array<T>` that takes an unchecked result still has its
+  reads trusted.
+- `@:nullSafety(Off)` on an expression or statement inside a strict body does not mark the body.
+- Specializations of generics are not marked, so an unchecked generic's own `null` is not followed. The typer types a
+  specialization of a strict generic of another module as unchecked, which would otherwise make strict code a source.
 
 ### 2. Carry non-nullability into IR declarations
 
