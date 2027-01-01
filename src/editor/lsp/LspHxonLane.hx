@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import editor.lsp.LspHostExtensions.LspDocumentLane;
 import std.time.Clock;
 
 private typedef HxonMessage = {
@@ -15,7 +16,7 @@ private typedef HxonMessage = {
  * worker, nor holds the requests of `LspSyntaxLane` up while it searches the workspace for schemas. Diagnostics come once no
  * message changed anything for the debounce, as the compiler's do.
  */
-class LspHxonLane {
+class LspHxonLane implements LspDocumentLane {
 	final protocol:LspProtocol;
 	final hxon:LspHxon;
 	final emit:(String) -> Void;
@@ -30,14 +31,14 @@ class LspHxonLane {
 	var due:Null<Float> = null;
 	final lane:LspLane<HxonMessage>;
 
-	/** Made before the worker of `protocol` starts, whose HXON documents it takes over. */
-	public function new(protocol:LspProtocol, @:escaping emit:(String) -> Void, debounceSeconds:Float,
+	/** Made before the worker of `protocol` starts, whose HXON documents `hxon` it takes over. */
+	public function new(protocol:LspProtocol, hxon:LspHxon, @:escaping emit:(String) -> Void, debounceSeconds:Float,
 			@:escaping handled:() -> Void) {
 		this.protocol = protocol;
 		this.emit = emit;
 		this.debounceSeconds = debounceSeconds;
 		this.handled = handled;
-		hxon = protocol.detachHxon();
+		this.hxon = hxon;
 		for (uri in hxon.opened.keys())
 			opened.set(uri, true);
 		if (hxon.pending)

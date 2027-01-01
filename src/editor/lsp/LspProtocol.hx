@@ -19,12 +19,10 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.LspHostExtensions.LspDocumentLane;
 import editor.lsp.LspWire.LspJson;
 import editor.lsp.LspWire.LspLocation;
 import editor.lsp.LspWire.LspRange;
-#if !wasm
-import profiler.ProfilerService;
-#end
 import runtime.DynamicAccess;
 import std.json.JsonWriter;
 import std.time.Clock;
@@ -118,9 +116,6 @@ class LspProtocol {
 
 	final documents = new DocumentStore();
 	final openDocumentPaths:Map<String, Bool> = [];
-	#if !wasm
-	final profiler = new ProfilerService();
-	#end
 
 	public final project = new ProjectWorkspace();
 
@@ -132,13 +127,8 @@ class LspProtocol {
 
 	final lint:LspLint;
 
-	#if !wasm
-	/** What answers for `.hxon` documents, in place of `documentSync`, `features` and the compiler. */
-	final hxon:LspHxon;
-
-	/** Whether `hxon` is another thread's (`detachHxon`), and nothing here touches it. */
-	var hxonDetached = false;
-	#end
+	/** What the host adds (`LspHostExtensions`), null for none. */
+	final extensions:Null<LspHostExtensions>;
 
 	final activeRequests:Map<String, CancellationToken> = [];
 	final preemptedWorkspaceDiagnostics:Map<String, Bool> = [];
@@ -171,8 +161,10 @@ class LspProtocol {
 	/**
 		Answers over the editor's own compiler that `makeService` makes, reading `stdlib`, on the first request no check session
 		serves. `checkSessions` off leaves every analysis and query in the editor's own compilers (`haxeon lsp --no-server`).
+		`extensions` are the host's (`DesktopLspHostExtensions`); without them there are no `.hxon` documents and no commands.
 	 **/
-	public function new(stdlib:String, @:escaping makeService:() -> LanguageService, checkSessions = true) {
+	public function new(stdlib:String, @:escaping makeService:() -> LanguageService, checkSessions = true,
+			?extensions:LspHostExtensions) {
 		this.stdlib = stdlib;
 		this.makeService = makeService;
 		this.checkSessions = new CheckSessions(checkSessions);
@@ -180,15 +172,14 @@ class LspProtocol {
 			var open = documents.forPath(path);
 			return open == null ? null : open.source;
 		});
-		#if !wasm
-		this.hxon = new LspHxon();
-		#end
+		this.extensions = extensions;
 		project.bundledPackages = bundledPackages(stdlib);
 	}
 
 	/** Answers over `service`, already made. */
-	public static function over(service:LanguageService, checkSessions = true):LspProtocol {
-		var protocol = new LspProtocol(service.stdlib, () -> service, checkSessions);
+	public static function over(service:LanguageService, checkSessions = true,
+			?extensions:LspHostExtensions):LspProtocol {
+		var protocol = new LspProtocol(service.stdlib, () -> service, checkSessions, extensions);
 		protocol.made = service;
 		return protocol;
 	}
@@ -234,10 +225,9 @@ class LspProtocol {
 		function feature(run:(LspProtocol, Dynamic, CancellationToken) -> Null<LspJson>):Array<String>
 			return cancellable(id, token -> run(this, request, token));
 		return guarded(id, () -> {
-			#if !wasm
-			if (!hxonDetached && hxon.handles(method, request))
-				return hxon.handle(this, method, request, id);
-			#end
+			final host = extensions;
+			if (host != null && host.handles(method, request))
+				return host.handle(this, method, request, id);
 			return switch method {
 				case "initialize": initialize(request, id);
 				case "initialized": [watcherRegistration()];
@@ -253,18 +243,14 @@ class LspProtocol {
 				case "textDocument/didOpen": documentSync.synchronize(this, request, true);
 				case "textDocument/didChange": documentSync.synchronize(this, request, false);
 				case "textDocument/didClose": documentSync.closeDocument(this, request);
-				case "workspace/didChangeWatchedFiles": documentSync.watchedFiles(this, request)
-					#if !wasm
-					.concat(hxonDetached ? [] : hxon.watchedFiles(this, request))
-					#end
-					;
+				case "workspace/didChangeWatchedFiles":
+					var responses = documentSync.watchedFiles(this, request);
+					host == null ? responses : responses.concat(host.watchedFiles(this, request));
 				case "workspace/willRenameFiles": feature(features.willRenameFiles);
 				case "workspace/didChangeConfiguration": changeConfiguration(request);
-				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request)
-					#if !wasm
-					.concat(hxonDetached ? [] : hxon.changeFolders(this, request))
-					#end
-					;
+				case "workspace/didChangeWorkspaceFolders":
+					var responses = documentSync.changeWorkspaceFolders(this, request);
+					host == null ? responses : responses.concat(host.changeFolders(this, request));
 				case "workspace/symbol": withAllSources(() -> feature(features.workspaceSymbols));
 				case "workspace/diagnostic": workspaceDiagnostic(request, id);
 				case "workspaceSymbol/resolve": withAllSources(() -> feature(features.resolveWorkspaceSymbol));
@@ -395,22 +381,11 @@ class LspProtocol {
 	public function shouldExit():Bool
 		return exitRequested;
 
-	public function enableProfilerNotifications(@:escaping emit:(String) -> Void):Void {
-		#if !wasm
-		profiler.setEmitter(message -> {
-			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
-			var method:Null<String> = DynamicAccess.field(message, "method");
-			if (method != null)
-				emit(notification(method, LspWire.untyped(DynamicAccess.field(message, "params"))));
-		});
-		#end
-	}
+	public function enableProfilerNotifications(@:escaping emit:(String) -> Void):Void
+		extensions?.enableNotifications(emit);
 
-	public function dispose():Void {
-		#if !wasm
-		profiler.close();
-		#end
-	}
+	public function dispose():Void
+		extensions?.dispose();
 
 	public function enablePartialResults(@:escaping emit:(String) -> Void):Void
 		partialResultEmitter = emit;
@@ -451,13 +426,10 @@ class LspProtocol {
 		return false;
 	}
 
-	#if !wasm
-	/** Leaves the `.hxon` documents to the caller, whose thread alone uses what this returns from then on (`LspHxonLane`). */
-	function detachHxon():LspHxon {
-		hxonDetached = true;
-		return hxon;
-	}
-	#end
+	/** Moves the documents the host answers for to a lane of their own (`LspHostExtensions.detachDocuments`), null without a host. */
+	function detachDocuments(@:escaping emit:(String) -> Void, debounceSeconds:Float,
+			@:escaping handled:() -> Void):Null<LspDocumentLane>
+		return extensions?.detachDocuments(this, emit, debounceSeconds, handled);
 
 	/**
 	 * The projects as they are once message `sequence` is handled, for the syntax requests answered on another thread
@@ -475,14 +447,17 @@ class LspProtocol {
 
 	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
 	public function hasPendingDiagnostics():Bool
-		return #if !wasm (!hxonDetached && hxon.pending) || #end documentSync.hasPendingDiagnostics();
+		return extensions?.hasPendingDiagnostics() == true || documentSync.hasPendingDiagnostics();
 
 	public function cancelPendingDiagnostics():Void
 		documentSync.cancelPendingDiagnostics();
 
-	public function analyzePendingDiagnostics():Array<String>
-		return #if !wasm (hxonDetached
-			? [] : hxon.diagnosePending()).concat #end(documentSync.analyzePendingDiagnostics(this));
+	public function analyzePendingDiagnostics():Array<String> {
+		var host = extensions;
+		if (host == null)
+			return documentSync.analyzePendingDiagnostics(this);
+		return host.diagnosePending().concat(documentSync.analyzePendingDiagnostics(this));
+	}
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
 		var params = LspWire.required(request, "params");
@@ -493,10 +468,7 @@ class LspProtocol {
 		refreshSupported.set("diagnostic", clientRefreshSupport(params, "diagnostics"));
 		refreshSupported.set("inlayHint", clientRefreshSupport(params, "inlayHint"));
 		project.initialize(params, sources);
-		#if !wasm
-		if (!hxonDetached)
-			hxon.initialize(request);
-		#end
+		extensions?.initialize(request);
 		if (project.configurations.length > 0)
 			configure(project.configurations[0]);
 		else if (project.implicitConfiguration != null)
@@ -645,13 +617,10 @@ class LspProtocol {
 			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
 		if (!(arguments is Array))
 			throw new InternalError('Field "arguments" must be an array');
-		#if wasm
-		throw new LspRequestError(-32602, 'Unsupported command "$command"');
-		#else
-		if (!command.startsWith("haxeon.profiler."))
+		var host = extensions;
+		if (host == null)
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
-		return LspWire.untyped(profiler.execute(command, arguments));
-		#end
+		return host.executeCommand(command, arguments);
 	}
 
 	function configurationForModule(module:String):Null<HaxeProjectConfiguration> {
@@ -846,10 +815,8 @@ class LspProtocol {
 		catch (error:CompileError) {
 			foregroundAnalysisFailure = error.diagnostic.format();
 		} catch (error:Exception) {
-			#if !wasm
 			if (dirty)
-				std.thread.Thread.recoverStackOverflow();
-			#end
+				extensions?.recoverStackOverflow();
 			foregroundAnalysisFailure = '$error';
 		}
 		if (dirty)

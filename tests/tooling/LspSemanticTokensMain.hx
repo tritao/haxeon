@@ -7,6 +7,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DynamicJson;
 import compiler.core.Source.SourceFile;
 import compiler.service.LanguageService;
+import editor.lsp.DesktopLspHostExtensions;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspFeatureHandlers;
 import editor.lsp.LspProtocol;
@@ -40,7 +41,7 @@ private class HeldServer {
 	var version = 1;
 
 	public function new() {
-		dispatcher = new LspDispatcher(LspProtocol.over(service), response -> {
+		dispatcher = new LspDispatcher(LspProtocol.over(service, true, new DesktopLspHostExtensions()), response -> {
 			var message:Dynamic = DynamicJson.parse(response), name = ValueText.of(message.id ?? message.method);
 			mutex.acquire();
 			order.push(name);

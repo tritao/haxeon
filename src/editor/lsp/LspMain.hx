@@ -56,7 +56,7 @@ class LspMain {
 				if (warmLimit != null)
 					service.configurationCompilerLimit = warmLimit;
 				service;
-			}, checkSessions),
+			}, checkSessions, new DesktopLspHostExtensions()),
 				input = BufferedReader(Stdio.stdin()),
 				output = Stdio.stdout(),
 				outputMutex = new Mutex(),

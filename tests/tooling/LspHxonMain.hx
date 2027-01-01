@@ -3,6 +3,7 @@ import LspTestSupport.watchedFileMessage;
 import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
+import editor.lsp.DesktopLspHostExtensions;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
@@ -76,7 +77,8 @@ class LspHxonMain {
 	}
 
 	static function serve():LspProtocol {
-		var protocol = new LspProtocol("stdlib", () -> throw "an HXON request asked for a compiler", false);
+		var protocol = new LspProtocol("stdlib", () -> throw "an HXON request asked for a compiler", false,
+			new DesktopLspHostExtensions());
 		request(protocol, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			id: 1,
@@ -265,7 +267,8 @@ class LspHxonMain {
 		write("outside.hxon", 'schema "Rig" { block "Rig" { field "axes" { type = "Int" } } }');
 		write("app/haxeon.toml", 'version = 1\n[package]\nname = "app"\n[[generate]]\nkind = "hxon-schema"\n'
 			+ 'input = "../outside.hxon"\npackage = "app"\nname = "RigGen"\n');
-		var app = new LspProtocol("stdlib", () -> throw "an HXON request asked for a compiler", false);
+		var app = new LspProtocol("stdlib", () -> throw "an HXON request asked for a compiler", false,
+			new DesktopLspHostExtensions());
 		same((open(app, "app/rigs/one.hxon", 'Rig { axes = "x" }').get("app/rigs/one.hxon") ?? []).length, 1,
 			"a schema of the manifest around a document no folder holds");
 
@@ -823,7 +826,8 @@ class LspHxonMain {
 	/** Behind the dispatcher, as `haxeon lsp` runs it: diagnostics come after a pause in typing, not with each key. */
 	static function deferred():Void {
 		workspace();
-		var protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib"), false),
+		var protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib"), false,
+			new DesktopLspHostExtensions()),
 			messages:Array<String> = [],
 			mutex = new Mutex(),
 			dispatcher = new LspDispatcher(protocol, message -> {

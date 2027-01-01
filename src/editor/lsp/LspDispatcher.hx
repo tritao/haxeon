@@ -3,6 +3,7 @@ package editor.lsp;
 import compiler.compilation.ProcessMemory;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import editor.lsp.LspHostExtensions.LspDocumentLane;
 import runtime.DynamicAccess;
 import std.thread.Condition;
 import std.thread.Semaphore;
@@ -26,7 +27,7 @@ private typedef LspDispatchTask = {
 
 /**
  * Ordered compiler lane with immediate cancellation and debounced diagnostics, and beside it the lanes that need no compiler:
- * requests of one document's syntax (`LspSyntaxLane`) and `.hxon` documents (`LspHxonLane`), which answer while it is busy.
+ * requests of one document's syntax (`LspSyntaxLane`) and the host's documents (`LspDocumentLane`), which answer while it is busy.
  */
 class LspDispatcher {
 	/** How long no message comes before the worker gives back memory: longer than the pauses inside a burst of requests. */
@@ -51,7 +52,9 @@ class LspDispatcher {
 	final debounceWake = new Semaphore();
 	final debounceStopped = new Semaphore();
 	final syntax:LspSyntaxLane;
-	final hxon:LspHxonLane;
+
+	/** Null when the host has no documents of its own (`LspHostExtensions`). */
+	final hostDocuments:Null<LspDocumentLane>;
 
 	/** How many messages that change the projects or open a document came (the reader thread's). */
 	var projectMessages = 0;
@@ -78,7 +81,7 @@ class LspDispatcher {
 		protocol.enableProfilerNotifications(emit);
 		protocol.enablePartialResults(emit);
 		syntax = new LspSyntaxLane(protocol, emit);
-		hxon = new LspHxonLane(protocol, emit, debounceSeconds, wakeForGarbage);
+		hostDocuments = protocol.detachDocuments(emit, debounceSeconds, wakeForGarbage);
 		// Requests and diagnostics as the person types: else a loaded machine may answer them from efficiency cores.
 		_ = Thread.spawn("haxeon.lsp.dispatch", () -> run(), Interactive);
 		_ = Thread.spawn("haxeon.lsp.debounce", () -> runDebounce());
@@ -101,8 +104,9 @@ class LspDispatcher {
 			shuttingDown = true;
 		if (!shuttingDown && method != null) {
 			final requestMethod = method;
-			if (hxon.concerns(requestMethod, parsed)) {
-				answerApart(requestId, () -> hxon.submit(requestMethod, parsed, requestId));
+			final lane = hostDocuments;
+			if (lane != null && lane.concerns(requestMethod, parsed)) {
+				answerApart(requestId, () -> lane.submit(requestMethod, parsed, requestId));
 				return false;
 			}
 			if (requestId != null && LspSyntax.answers(requestMethod)) {
@@ -191,11 +195,11 @@ class LspDispatcher {
 				projectMessages;
 			case "initialize", "workspace/didChangeWorkspaceFolders", "workspace/didChangeConfiguration":
 				if (method != "workspace/didChangeConfiguration")
-					hxon.submit(method, parsed, null);
+					hostDocuments?.submit(method, parsed, null);
 				syntax.projectsWillChange(++projectMessages);
 				projectMessages;
 			case "workspace/didChangeWatchedFiles":
-				hxon.submit(method, parsed, null);
+				hostDocuments?.submit(method, parsed, null);
 				if (protocol.changesProjects(parsed)) {
 					syntax.projectsWillChange(++projectMessages);
 					projectMessages;
@@ -254,7 +258,7 @@ class LspDispatcher {
 		stopped.acquire();
 		debounceStopped.acquire();
 		syntax.finish();
-		hxon.finish();
+		hostDocuments?.finish();
 		protocol.dispose();
 	}
 

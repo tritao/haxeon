@@ -11,7 +11,7 @@ import project.ModuleBoundary;
  * language server (`editor.lsp.WebLspMain`). A program is every module its sources import or name, so one line such as
  * `import compiler.driver.InputsReport` can link the HashLink and C backends into all of them. Each is a `ModuleBoundary`, as
  * `[[boundaries]]` of a haxeon.toml declares one: every backend, driver or whole-compiler module it reaches must be listed here,
- * and every entry listed must still be reached.
+ * and every entry listed must still be reached. The browser's server links none of the desktop's extensions either.
  */
 class BackendBoundary {
 	static inline final LSP_ROOT = "editor.lsp.LspMain";
@@ -43,7 +43,7 @@ class BackendBoundary {
 	/**
 	 * What the browser's language server compiles the page's programs with: the whole compiler and the linear Wasm backend
 	 * (`Wasm32OnlyBackendRegistry`). HashLink's and C's backends are not listed, and the Wasm-GC one, which `wasm.*` would
-	 * take back, is denied on its own (`WEB_LSP_DENIED`).
+	 * take back, is denied on its own (`WEB_LSP_DENIED`), as the desktop server's extensions and all they own are.
 	 */
 	static final WEB_LSP_ONLY = [
 		"compiler.CodegenCompiler",
@@ -54,7 +54,13 @@ class BackendBoundary {
 		"compiler.backend.wasm.*"
 	];
 
-	static final WEB_LSP_DENIED = ["compiler.backend.wasm.gc.*"];
+	static final WEB_LSP_DENIED = [
+		"compiler.backend.wasm.gc.*",
+		"editor.lsp.DesktopLspHostExtensions",
+		"editor.lsp.LspHxon",
+		"editor.lsp.LspHxonLane",
+		"profiler.*"
+	];
 
 	/** What it reaches besides, through the workspace: nothing, and nothing of the driver in particular. Keep it empty. */
 	static final WEB_LSP_DEBT:Array<String> = [];

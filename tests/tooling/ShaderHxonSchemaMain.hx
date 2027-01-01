@@ -5,6 +5,7 @@ import build.shader.ShaderSchema;
 import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.UsageError;
+import editor.lsp.DesktopLspHostExtensions;
 import editor.lsp.LspProtocol;
 import platform.HostFiles;
 import runtime.DynamicAccess;
@@ -434,7 +435,8 @@ class ShaderHxonSchemaMain {
 			writeFile(root, "materials/floor.material.hxon", validSource);
 			writeFile(root, "materials/broken.material.hxon", brokenSource);
 
-			var protocol = new LspProtocol("stdlib", () -> throw "HXON LSP must not start compiler", false);
+			var protocol = new LspProtocol("stdlib", () -> throw "HXON LSP must not start compiler", false,
+				new DesktopLspHostExtensions());
 			request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
 				id: 1,

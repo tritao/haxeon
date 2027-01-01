@@ -1,4 +1,5 @@
 import compiler.core.DynamicJson;
+import editor.lsp.DesktopLspHostExtensions;
 import editor.lsp.LspDispatcher;
 import editor.lsp.LspProtocol;
 import runtime.DynamicAccess;
@@ -17,7 +18,8 @@ class ProfilerHotReloadLspMain {
 		var messages:Array<String> = [],
 			mutex = new Mutex(),
 			available = new Semaphore(),
-			protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib")),
+			protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib"), true,
+				new DesktopLspHostExtensions()),
 			dispatcher = new LspDispatcher(protocol, message -> {
 				mutex.acquire();
 				messages.push(message);
