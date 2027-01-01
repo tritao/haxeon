@@ -48,6 +48,15 @@ typedef SemanticCompletionLocal = {
 	final depth:Int;
 }
 
+/** How a local is bound, which says what it is in scope in. */
+private enum LocalBindingForm {
+	Argument;
+	/** In the block that holds it. */
+	Declared;
+	/** In the block after the parentheses that hold it. */
+	Heading;
+}
+
 typedef SemanticCompletionContext = {
 	final locals:Array<SemanticCompletionLocal>;
 	final receiver:Null<CompilerType>;
@@ -182,6 +191,12 @@ class SemanticIndex {
 	final callEdges:Array<SemanticCallEdge> = [];
 	final callEdgesByStart:Map<Int, Array<SemanticCallEdge>> = [];
 	final completionLocals:Array<SemanticCompletionLocal> = [];
+
+	/** Where the function being indexed ends: no block of it reaches further. */
+	var completionFunctionEnd = 0;
+
+	/** What the declaration part of a local's id starts with. */
+	static inline final LOCAL_ID = "local:";
 	final functionReceivers:Array<{span:SourceSpan, type:CompilerType}> = [];
 	final completionTypes:Array<{span:SourceSpan, type:CompilerType}> = [];
 	final declarationTypes:Map<SemanticSymbolId, CompilerType> = [];
@@ -508,9 +523,10 @@ class SemanticIndex {
 			token.check();
 		cancellation = token;
 		checkpoint();
+		completionFunctionEnd = fn.span.end;
 		for (argument in fn.arguments) {
 			declareLocal(fn, argument.local.text, fn.span);
-			addCompletionLocal(argument.local.text, argument.type, fn.span, fn.span, 0);
+			addCompletionLocal(argument.local.text, argument.type, fn.span, fn.span, 0, Argument);
 		}
 		if (fn.owner != null)
 			functionReceivers.push({span: fn.span, type: TInstance(ownerKind, DeclarationId.of(fn.owner), [])});
@@ -837,17 +853,72 @@ class SemanticIndex {
 		return symbol == null ? null : declarationTypes.get(symbol);
 	}
 
-	function addCompletionLocal(identity:String, type:CompilerType, declaration:SourceSpan, scope:SourceSpan,
-			depth:Int):Void {
+	function addCompletionLocal(identity:String, type:CompilerType, declaration:SourceSpan, statement:SourceSpan,
+			depth:Int, binding:LocalBindingForm):Void {
 		var token = declarationToken(tokens, declaration, sourceLocalName(identity));
-		if (token != null)
-			completionLocals.push({
-				name: sourceLocalName(identity),
-				type: type,
-				declaration: token.span,
-				scope: scope,
-				depth: depth
-			});
+		if (token == null)
+			return;
+		var end = switch binding {
+			// An argument is in scope in the whole function.
+			case Argument: statement.end;
+			case Declared: blockEnd(token.span.end, statement.end);
+			case Heading: headedBlockEnd(token.span.end, statement.end);
+		};
+		completionLocals.push({
+			name: sourceLocalName(identity),
+			type: type,
+			declaration: token.span,
+			scope: new SourceSpan(token.span.file, token.span.start, end),
+			depth: depth
+		});
+	}
+
+	/**
+	 * Where the block holding `offset` ends: at the brace closing it, or at the next case of the switch it is a case of. A
+	 * statement's span ends with its last statement, before that brace. `otherwise` for a block that is not closed in the
+	 * function.
+	 */
+	function blockEnd(offset:Int, otherwise:Int):Int {
+		var index = tokenIndexAtOrAfter(tokens, offset), depth = 0;
+		while (index < tokens.length) {
+			var token = TokenId.ofRow(index++);
+			if (tokens.start(token) >= completionFunctionEnd)
+				break;
+			switch tokens.kind(token) {
+				case LeftBrace:
+					depth++;
+				case RightBrace:
+					if (depth == 0)
+						return tokens.start(token);
+					depth--;
+				case Case | Default if (depth == 0):
+					return tokens.start(token);
+				default:
+			}
+		}
+		return otherwise;
+	}
+
+	/**
+	 * Where the scope of a name bound in the parentheses of a `for` or a `catch` ends: with the block that follows them, or
+	 * with the statement (`otherwise`) when no block does.
+	 */
+	function headedBlockEnd(offset:Int, otherwise:Int):Int {
+		var index = tokenIndexAtOrAfter(tokens, offset), depth = 0;
+		while (index < tokens.length) {
+			var token = TokenId.ofRow(index++);
+			switch tokens.kind(token) {
+				case LeftParen:
+					depth++;
+				case RightParen:
+					if (depth == 0)
+						return index < tokens.length && tokens.kind(TokenId.ofRow(index)) == LeftBrace
+							? blockEnd(tokens.end(TokenId.ofRow(index)), otherwise) : otherwise;
+					depth--;
+				default:
+			}
+		}
+		return otherwise;
 	}
 
 	function indexCompletionLocals(body:TypedBody, start:Int, count:Int, scope:SourceSpan, depth:Int):Void {
@@ -857,10 +928,11 @@ class SemanticIndex {
 			switch body.stmtKindAt(id) {
 				case SDeclare:
 					addCompletionLocal(body.locals[body.stmtArg0At(id)].text, body.types[body.stmtArg1At(id)],
-						body.decodeStmtSpan(id), scope, depth);
+						body.decodeStmtSpan(id), scope, depth, Declared);
 				case SVar:
 					addCompletionLocal(body.locals[body.stmtArg0At(id)].text,
-						body.types[body.exprTypeAt(body.stmtArg1At(id))], body.decodeStmtSpan(id), scope, depth);
+						body.types[body.exprTypeAt(body.stmtArg1At(id))], body.decodeStmtSpan(id), scope, depth,
+						Declared);
 				case SIf:
 					var span = body.decodeStmtSpan(id);
 					var meta = body.stmtArg1At(id);
@@ -879,14 +951,14 @@ class SemanticIndex {
 							case TArray(element), TMap(element, _): element;
 							default: TDynamic;
 						};
-						addCompletionLocal(body.locals[kId].text, keyType, span, span, depth + 1);
+						addCompletionLocal(body.locals[kId].text, keyType, span, span, depth + 1, Heading);
 					}
 					if (vId >= 0) {
 						var valueType = switch iterableType {
 							case TMap(_, value): value;
 							default: TDynamic;
 						};
-						addCompletionLocal(body.locals[vId].text, valueType, span, span, depth + 1);
+						addCompletionLocal(body.locals[vId].text, valueType, span, span, depth + 1, Heading);
 					}
 					indexCompletionLocals(body, body.poolAt(meta + 2), body.poolAt(meta + 3), span, depth + 1);
 				case STry:
@@ -902,7 +974,7 @@ class SemanticIndex {
 							var caughtSpan = new SourceSpan(body.files[caught.spanFile], caught.spanStart,
 								caught.spanEnd);
 							addCompletionLocal(body.locals[caught.local].text, body.types[caught.type], caughtSpan,
-								caughtSpan, depth + 1);
+								caughtSpan, depth + 1, Heading);
 							indexCompletionLocals(body, caught.stmtsStart, caught.stmtsCount, caughtSpan, depth + 1);
 						}
 				case SDefer:
@@ -922,7 +994,8 @@ class SemanticIndex {
 							var first = armTable[item.armsStart];
 							var firstSpan = new SourceSpan(body.files[first.spanFile], first.spanStart, first.spanEnd);
 							for (binding in first.bindings)
-								addCompletionLocal(binding.local.text, binding.type, firstSpan, firstSpan, depth + 1);
+								addCompletionLocal(binding.local.text, binding.type, firstSpan, firstSpan, depth + 1,
+									Declared);
 							indexCompletionLocals(body, item.stmtsStart, item.stmtsCount, firstSpan, depth + 1);
 						}
 					indexCompletionLocals(body, body.poolAt(meta + 2), body.poolAt(meta + 3), span, depth + 1);
@@ -1463,7 +1536,11 @@ class SemanticIndex {
 		return localIdIn(fn.name, identity);
 
 	function localIdIn(functionName:String, identity:String):SemanticSymbolId
-		return new SemanticSymbolId(module, 'local:$functionName:$identity');
+		return new SemanticSymbolId(module, LOCAL_ID + '$functionName:$identity');
+
+	/** Whether `id` is a local or a parameter of a function, which is no declaration of its module. */
+	public static function isLocal(id:SemanticSymbolId):Bool
+		return (id:String).contains(":" + LOCAL_ID);
 
 	static function captureKey(lambda:String, name:String):String
 		return lambda + "\n" + name;

@@ -850,6 +850,46 @@ class LspRecoveryNavigationMain {
 		var point = "var p = new Point(1);\n",
 			items = "var items = Util.points();\n";
 
+		// A local is offered inside its block only, whether the body types or not.
+		function scoped(name:String, body:String, visible:Array<String>, hidden:Array<String>):Void {
+			var found = labels(body);
+			for (label in visible)
+				if (found.indexOf(label) < 0)
+					throw '$name: completion lost the local "$label": ' + found.join(",");
+			for (label in hidden)
+				if (found.indexOf(label) >= 0)
+					throw '$name: completion offered the local "$label" outside its block: ' + found.join(",");
+		}
+		var flag = "var flag = true;\n";
+		for (broken in ["", "p.nope;\n"]) {
+			var head = flag + point + broken, kind = broken == "" ? "typed" : "recovered";
+			scoped('$kind if', head + "if (flag) {\nvar inside = 1;\n}\n|", ["flag"], ["inside"]);
+			scoped('$kind inside if', head + "if (flag) {\nvar inside = 1;\n|\n}", ["inside"], []);
+			scoped('$kind else', head + "if (flag) {\nvar inside = 1;\n} else {\n|\n}", ["flag"], ["inside"]);
+			scoped('$kind after else', head + "if (flag) {} else {\nvar other = 1;\n}\n|", ["flag"], ["other"]);
+			scoped('$kind braceless if', head + "if (flag) trace(1);\nelse trace(2);\n|", ["flag"], []);
+			scoped('$kind block', head + "{\nvar inside = 1;\n}\n|", ["flag"], ["inside"]);
+			scoped('$kind while', head + "while (flag) {\nvar inside = 1;\n}\n|", ["flag"], ["inside"]);
+			scoped('$kind do', head + "do {\nvar inside = 1;\n} while (flag);\n|", ["flag"], ["inside"]);
+			scoped('$kind for', head + "for (item in [1]) {\nvar inside = item;\n}\n|", ["flag"], ["item", "inside"]);
+			scoped('$kind try', head + "try {\nvar inside = 1;\n} catch (e:Exception) {\n|\n}", ["flag", "e"],
+				["inside"]);
+			scoped('$kind after catch', head + "try {} catch (e:Exception) {\nvar caught = 1;\n}\n|", ["flag"],
+				["e", "caught"]);
+			scoped('$kind switch', head + "switch (p.x) {\ncase 1:\nvar one = 1;\ncase _:\n|\n}", ["flag"], ["one"]);
+			scoped('$kind after switch', head + "switch (p.x) {\ncase _:\nvar one = 1;\n}\n|", ["flag"], ["one"]);
+			scoped('$kind lambda', head + "var f = function(arg:Int) {\nvar inside = arg;\n};\n|", ["flag", "f"],
+				["arg", "inside"]);
+			scoped('$kind block value', head + "var v = {\nvar inside = 1;\ninside;\n};\n|", ["flag", "v"],
+				["inside"]);
+		}
+
+		// A built-in method's call that fails still gives its local what the method returns.
+		completes("failed map", items + "var out = items.map(missing);\nout.|", "push");
+		completes("failed filter element", items + "var out = items.filter(1);\nout[0].|", "moved");
+		completes("failed join", items + "var out = items.join(1);\nout.|", "contains");
+		completes("failed nested map", items + "var out = items.filter(1).map(missing);\nout.|", "push");
+
 		// The receiver of a dot is the expression before it, whatever shape it has.
 		completes("local", point + "p.|", "norm");
 		completes("statements after the dot", point + "p.|\nvar q = p.x;", "norm");

@@ -83,8 +83,9 @@ served over LSP (`haxeon lsp`) and the JSON-lines protocol.
   remains.
 - [~] The parser repairs incomplete code (`tests/compiler/ParserRecoveryMain.hx`), and the service falls back to
   last-good snapshots where that is not enough. A type error
-  drops only its function body, and the rest of the module keeps its typed information (`7baff2763`); inside the failed
-  body the service still falls back to syntax.
+  drops only its function body, and the rest of the module keeps its typed information (`7baff2763`). The failed body
+  is typed again for the editor, statement by statement, keeping what types on its own (`c05ffaa5a`); what depends on
+  the failed expression itself has no type.
 
 ### E. Self-hosting and release
 

@@ -654,7 +654,8 @@ class SemanticWorkspace {
 			var model = effectiveModel(state);
 			if (model != null)
 				for (symbol in model.index.symbols)
-					if (!seen.exists(symbol.id)) {
+					// A function's locals are in scope in their blocks alone, which `SemanticIndex.completionContext` answers.
+					if (!SemanticIndex.isLocal(symbol.id) && !seen.exists(symbol.id)) {
 						seen.set(symbol.id, true);
 						result.push(symbol);
 					}

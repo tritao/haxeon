@@ -2090,6 +2090,9 @@ class BodyTyper implements BodyTyping {
 		var known = try knownExpressionType(expression) catch (_:CompileError) null;
 		if (known != null)
 			return known;
+		var builtin = salvagedBuiltinResult(expression, scope);
+		if (builtin != null)
+			return builtin;
 		var callee = salvagedCallee(body, id, scope);
 		if (callee == null)
 			return null;
@@ -2107,28 +2110,76 @@ class BodyTyper implements BodyTyping {
 			scope:Scope):Null<compiler.types.TypedBody.TypedStmtId> {
 		switch compiler.syntax.AstPredicates.unannotatedExpression(body.decodeExpression(id)) {
 			case MethodCall(object, name, _, span):
-				return readsBuiltinMethod(object, name, span,
-					scope) ? null : salvagedValue(Member(object, name, span), span, scope);
+				return builtinMethodReceiver(object, name, span,
+					scope) != null ? null : salvagedValue(Member(object, name, span), span, scope);
 			case Call(name, _, span):
 				var split = name.splitOnceLast(".");
 				return split != null
-					&& readsBuiltinMethod(Variable(split.before, span), split.after, span,
-					scope) ? null : salvagedValue(Variable(name, span), span, scope);
+					&& builtinMethodReceiver(Variable(split.before, span), split.after, span,
+					scope) != null ? null : salvagedValue(Variable(name, span), span, scope);
 			default:
 				return null;
 		}
 	}
 
-	/** Whether `name` of `object` is a built-in type's method, which read as a value is a lambda the typer writes. */
-	function readsBuiltinMethod(object:AstExpression, name:String, span:SourceSpan, scope:Scope):Bool {
+	/**
+	 * The type of `object` when `name` is a built-in type's method of it, and null otherwise. Read as a value, such a method is a
+	 * lambda the typer writes, whose own failure would be salvaged by reading it again, without end.
+	 */
+	function builtinMethodReceiver(object:AstExpression, name:String, span:SourceSpan,
+			scope:Scope):Null<CompilerType> {
 		var receiver = salvagedValue(object, span, scope);
-		if (receiver == null)
-			return false;
-		var type = switch activeBuilder.exprTypeAt(activeBuilder.stmtArg0At(receiver)) {
+		// A receiver that is such a failed call itself (`items.filter(bad).map(f)`) has its method's result.
+		var read = receiver == null ? salvagedBuiltinResult(object,
+			scope) : activeBuilder.exprTypeAt(activeBuilder.stmtArg0At(receiver));
+		if (read == null)
+			return null;
+		var type = switch read {
 			case TNullable(element): element;
 			case other: other;
 		};
-		return compiler.types.typing.calls.FunctionValueCalls.builtinMethodModule(type, name) != null;
+		return compiler.types.typing.calls.FunctionValueCalls.builtinMethodModule(type, name) == null ? null : type;
+	}
+
+	/**
+	 * What the call `expression` of a built-in type's method returns, from the method's declaration and the receiver alone, as
+	 * the arguments failed: a type parameter only they give is Dynamic (`items.map(...)` is an `Array<Dynamic>`). Null for any
+	 * other expression.
+	 */
+	function salvagedBuiltinResult(expression:AstExpression, scope:Scope):Null<CompilerType> {
+		var object:AstExpression, name:String, span:SourceSpan;
+		switch expression {
+			case MethodCall(receiver, method, _, at):
+				object = receiver;
+				name = method;
+				span = at;
+			case Call(path, _, at):
+				var split = path.splitOnceLast(".");
+				if (split == null)
+					return null;
+				object = Variable(split.before, at);
+				name = split.after;
+				span = at;
+			default:
+				return null;
+		}
+		var receiver = builtinMethodReceiver(object, name, span, scope);
+		if (receiver == null)
+			return null;
+		var module = compiler.types.typing.calls.FunctionValueCalls.builtinMethodModule(receiver, name),
+			method = session.signatureOf(module + "." + name);
+		if (method == null || method.arguments.length == 0)
+			return null;
+		var parameters = functionTypeParameters(method);
+		if (parameters.length == 0)
+			return functionResultType(method, method.span);
+		var substitutions:Map<String, CompilerType> = [];
+		genericInstantiation.inferArgumentTypeParameters(method, 0, method.arguments[0], receiver, parameters,
+			substitutions, span);
+		for (parameter in parameters)
+			if (!substitutions.exists(parameter))
+				substitutions.set(parameter, TDynamic);
+		return session.declarations.types.resultType(method, substitutions);
 	}
 
 	/** `value` typed by itself as a statement, not yet of any block, or null when it does not type so. */
