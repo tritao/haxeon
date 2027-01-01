@@ -6,5 +6,3 @@ project(aot_debug_printers C)
 find_package(Haxeon REQUIRED CONFIG)
 
 haxeon_add_c_executable(probe SOURCES_DIR "${SOURCES_DIR}" DEVELOPMENT)
-# After the SDK's -g1, which keeps no variables.
-target_compile_options(probe PRIVATE -g)

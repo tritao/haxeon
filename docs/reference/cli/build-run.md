@@ -335,6 +335,13 @@ function that takes breakpoints and that stepping enters. It applies to the root
 dependencies, and does not disable the other IR passes. `inline = false` in `haxeon.toml` turns inlining off for every
 build of the project.
 
+`build --aot` and `run --aot` compile a host console program ahead of time (`--target=hlc`, as a release build does) in
+either build mode. A development one is for a native debugger: no inlining, `-O0`, full debug information, into
+`build/<platform>-debug/bin/`, with its C under `build/host/aot-debug/`. With `--launch-plan`, the plan's `command` and
+`program` are the executable, and `debugScripts` is the SDK's directory of debugger scripts
+([tools/debug](../../../tools/debug/README.md)), `stdlib` its standard library. `--aot` takes no `--watch`, `--profile`,
+`--debug-port` or `--diagnostics-port`, and does not apply to apps.
+
 ### Profiling
 
 `run --profile[=SOURCES]` supports host development programs, not app runners or release builds.

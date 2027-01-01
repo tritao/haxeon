@@ -38,7 +38,8 @@
     "build": "npm run compile",
     "vscode:prepublish": "npm run build",
     "check": "tsc -p ./ --noEmit && tsc -p ./tsconfig.webview.json",
-    "test": "node scripts/test-cli-resolve.cjs && node scripts/test-explorer-parse.cjs && node scripts/test-lsp-status.cjs && node scripts/test-grammar.cjs"
+    "pretest": "tsc -p ./",
+    "test": "node scripts/test-cli-resolve.cjs && node scripts/test-explorer-parse.cjs && node scripts/test-lsp-status.cjs && node scripts/test-grammar.cjs && node scripts/test-aot-debug.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
@@ -55,7 +56,16 @@
           "launch": {
             "properties": {
               "cwd": {"type": "string", "description": "Project directory.", "default": "${workspaceFolder}"},
-              "args": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Arguments passed to the app."}
+              "args": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Arguments passed to the app."},
+              "backend": {"type": "string", "enum": ["hl", "aot"], "enumDescriptions": ["Run on the HashLink VM under the Haxeon debugger.", "Compile ahead of time to a native program and debug it with a native debugger."], "default": "hl", "description": "What runs the program."},
+              "nativeDebugger": {"type": "string", "enum": ["auto", "lldb", "gdb", "vsdbg"], "enumDescriptions": ["The Visual Studio debugger on Windows with the C/C++ extension, else lldb-dap, else gdb.", "lldb-dap.", "gdb 14 or newer.", "The Visual Studio debugger of the C/C++ extension (Windows)."], "default": "auto", "description": "aot: the native debugger."},
+              "debuggerPath": {"type": "string", "description": "aot: the lldb-dap or gdb to run, instead of the one on PATH."},
+              "program": {"type": "string", "description": "aot: a native program built already, relative to cwd or absolute; nothing is built."},
+              "noBuild": {"type": "boolean", "default": false, "description": "aot: debug the program the last \"haxeon build --aot\" left."},
+              "sourceRoots": {"type": "array", "items": {"type": "string"}, "description": "aot: where the program's sources are. Default: those of the build, else [\"src\"]."},
+              "env": {"type": "object", "additionalProperties": {"type": "string"}, "default": {}, "description": "aot: environment variables for the program."},
+              "stopOnEntry": {"type": "boolean", "default": false, "description": "aot: stop when the program starts."},
+              "initCommands": {"type": "array", "items": {"type": "string"}, "default": [], "description": "aot: commands of the native debugger run before the program loads."}
             }
           },
           "attach": {
@@ -71,6 +81,10 @@
           {
             "label": "Haxeon: Launch",
             "body": {"type": "haxeon", "request": "launch", "name": "Launch Haxeon"}
+          },
+          {
+            "label": "Haxeon: Launch native (AOT)",
+            "body": {"type": "haxeon", "request": "launch", "name": "Launch Haxeon (AOT)", "backend": "aot"}
           },
           {
             "label": "Haxeon: Attach",

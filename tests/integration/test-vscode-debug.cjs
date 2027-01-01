@@ -605,6 +605,153 @@ async function hotReload(cwd) {
   return "the debugger records a module's lifecycle through hot reload and retirement";
 }
 
+/** The extension's debug providers, compiled, over as much of the "vscode" module as an AOT launch uses. */
+function extension() {
+  const Module = require("node:module");
+  const registered = {errors: []};
+  class Emitter {
+    constructor() {
+      this.listeners = [];
+      this.event = listener => this.listeners.push(listener);
+    }
+    fire(value) { for (const listener of this.listeners) listener(value); }
+    dispose() { this.listeners = []; }
+  }
+  const vscode = {
+    window: {
+      showErrorMessage: message => { registered.errors.push(message); },
+      createOutputChannel: () => ({append: text => process.stderr.write(text), clear() {}, show() {}, dispose() {}}),
+      withProgress: (_options, task) => Promise.resolve(task({}, {onCancellationRequested() {}}))
+    },
+    workspace: {getConfiguration: () => ({get: () => cli})},
+    extensions: {getExtension: () => undefined},
+    debug: {
+      registerDebugConfigurationProvider: (_type, provider, trigger) => { if (!trigger) registered.provider = provider; },
+      registerDebugAdapterDescriptorFactory: (_type, factory) => { registered.factory = factory; }
+    },
+    DebugAdapterExecutable: class { constructor(command, args) { Object.assign(this, {command, args}); } },
+    DebugAdapterInlineImplementation: class { constructor(implementation) { this.implementation = implementation; } },
+    EventEmitter: Emitter,
+    ProgressLocation: {Notification: 15},
+    DebugConfigurationProviderTriggerKind: {Dynamic: 2}
+  };
+  const load = Module._load;
+  Module._load = function (request, ...rest) {
+    return request === "vscode" ? vscode : load.call(this, request, ...rest);
+  };
+  try {
+    require(join(root, "extensions/vscode/dist/debug.js")).registerDebugger({subscriptions: []});
+  } finally {
+    Module._load = load;
+  }
+  return registered;
+}
+
+/**
+ * The "aot" backend with gdb, as VS Code drives it: the extension's providers build the program and choose the adapter, which
+ * is sent `launch` before the breakpoints. A breakpoint stops at a .hx line, values print as Haxe values, and the step that
+ * follows stays in the source.
+ */
+async function aot() {
+  const {pathProbes, selectDebugger} = require(join(root, "extensions/vscode/dist/aotDebug.js"));
+  try {
+    await selectDebugger("gdb", undefined, pathProbes(process.env, false));
+  } catch (error) {
+    return `SKIP: AOT launch: ${error.message}`;
+  }
+  // A directory with a space, which gdb's commands would otherwise split.
+  const cwd = await mkdtemp(join(tmpdir(), "debug aot-"));
+  const file = "DapAotProbe.hx", path = join(cwd, "src", file);
+  let adapter, child;
+  try {
+    await mkdir(join(cwd, "src"));
+    await copyFile(join(probes, file), path);
+    await writeFile(join(cwd, "haxeon.toml"),
+      'version = 1\nentry = "DapAotProbe"\nsourceRoots = ["src"]\n\n[package]\nname = "aot_probe"\n');
+    const vscode = extension();
+    const resolved = await vscode.provider.resolveDebugConfigurationWithSubstitutedVariables(undefined,
+      {type: "haxeon", request: "launch", name: "AOT", cwd, backend: "aot", nativeDebugger: "gdb"});
+    assert.ok(resolved, vscode.errors.join("\n"));
+    const descriptor = vscode.factory.createDebugAdapterDescriptor({configuration: resolved});
+
+    const messages = [], waiting = new Set();
+    const receive = message => {
+      messages.push(message);
+      for (const wake of waiting) wake();
+    };
+    let send;
+    if (descriptor.implementation) {
+      adapter = descriptor.implementation;
+      adapter.onDidSendMessage(receive);
+      send = message => adapter.handleMessage(message);
+    } else {
+      const {GdbAdapter} = require(join(root, "extensions/vscode/dist/aotDebug.js"));
+      child = new GdbAdapter(descriptor.command, descriptor.args, receive,
+        reason => receive({type: "event", event: "closed", body: reason}), () => {}, false);
+      send = message => child.send(message);
+    }
+    const take = match => new Promise((done, fail) => {
+      const timer = setTimeout(() => fail(new Error(`timed out: ${JSON.stringify(messages)}`)), 60_000);
+      const look = () => {
+        const index = messages.findIndex(match);
+        if (index < 0) return;
+        clearTimeout(timer);
+        waiting.delete(look);
+        done(messages.splice(index, 1)[0]);
+      };
+      waiting.add(look);
+      look();
+    });
+    let sequence = 0;
+    const request = async (command, args = {}) => {
+      const seq = ++sequence;
+      send({seq, type: "request", command, arguments: args});
+      const response = await take(message => message.type === "response" && message.request_seq === seq);
+      assert.ok(response.success, `${command}: ${JSON.stringify(response)}`);
+      return response.body;
+    };
+    const stop = async line => {
+      const {body} = await take(message => message.event === "stopped");
+      const {stackFrames} = await request("stackTrace", {threadId: body.threadId});
+      assert.equal(stackFrames[0].source?.path, path, JSON.stringify(stackFrames));
+      assert.equal(stackFrames[0].line, line, JSON.stringify(stackFrames));
+      return {threadId: body.threadId, frames: stackFrames};
+    };
+
+    await request("initialize", {adapterID: "haxeon", linesStartAt1: true, columnsStartAt1: true, pathFormat: "path"});
+    const launched = request("launch", resolved);
+    await take(message => message.event === "initialized");
+    const line = await lineOf(file, "var sum = name.byteLength();");
+    await request("setBreakpoints", {source: {path}, breakpoints: [{line}]});
+    await request("configurationDone");
+    await launched;
+    const {threadId, frames} = await stop(line);
+    assert.equal(frames[0].name, "hx_DapAotProbe_total");
+    assert.equal(frames[1].source.path, path);
+    const {scopes} = await request("scopes", {frameId: frames[0].id});
+    const {variables} = await request("variables", {variablesReference: scopes[0].variablesReference});
+    const named = name => variables.find(variable => variable.name === name);
+    assert.equal(named("v0")?.value, '"héllo"', JSON.stringify(variables));
+    assert.equal(named("v1")?.value, "Array<Int>(length=3)", JSON.stringify(variables));
+    const {variables: elements} = await request("variables", {variablesReference: named("v1").variablesReference});
+    assert.deepEqual(elements.map(element => element.value), ["1", "2", "3"]);
+    await request("next", {threadId});
+    const {body} = await take(message => message.event === "stopped");
+    const {stackFrames: [top]} = await request("stackTrace", {threadId: body.threadId});
+    assert.equal(top.source.path, path);
+    assert.ok(top.line > line, JSON.stringify(top));
+    await request("setBreakpoints", {source: {path}, breakpoints: []});
+    await request("continue", {threadId});
+    assert.equal((await take(message => message.event === "exited")).body.exitCode, 0);
+    await request("disconnect");
+    return "AOT build launched under gdb: breakpoint at a .hx line, pretty-printed String and Array, and a step";
+  } finally {
+    adapter?.dispose();
+    child?.dispose();
+    await rm(cwd, {recursive: true, force: true});
+  }
+}
+
 /** Each scenario's project: its entry, source roots besides `src`, and further manifest settings. */
 const scenarios = {
   interaction: ["DapInteractionProbe"],
@@ -626,11 +773,16 @@ const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions,
   topLevelFunctionBreakpoints, inlineFunctions, threads, threadBreakpoints,
   hotReload};
 
-/** Runs every scenario, or those named on the command line (`basics` is the debug-project fixture's). */
+/** Runs every scenario, or those named on the command line (`basics` is the debug-project fixture's,
+ * `aot` the native launch). */
 async function main() {
   const only = process.argv.slice(2);
   const chosen = name => only.length === 0 || only.includes(name);
   if (chosen("basics")) await basics();
+  if (chosen("aot")) {
+    const result = await aot();
+    console.log(result.startsWith("SKIP") ? result : "PASS: " + result);
+  }
   for (const [name, [entry, sourceRoots, settings]] of Object.entries(scenarios)) {
     if (!chosen(name)) continue;
     const cwd = await project(entry, [entry + ".hx"], sourceRoots, settings);

@@ -53,6 +53,12 @@ typedef BuildOptions = {
 
 	final compilerOnly:Bool;
 
+	/**
+	 * `--aot`: compile a console program ahead of time in either build mode; a development build of it is what a native
+	 * debugger launches (docs/adr/0026, decision 7).
+	 */
+	final aot:Bool;
+
 	/** `--no-inline`: compile without inlining, whatever the project's `inline` says, as a check that code does not rely on it. */
 	final noInline:Bool;
 
@@ -221,6 +227,7 @@ class CliBuildOptions {
 			color = "auto",
 			quiet = false,
 			compilerOnly = false,
+			aot = false,
 			noInline = false,
 			frozenFfi = false,
 			buildCache:Null<String> = null,
@@ -262,6 +269,8 @@ class CliBuildOptions {
 				quiet = true;
 			else if (argument == "--compiler-only")
 				compilerOnly = true;
+			else if (argument == "--aot")
+				aot = true;
 			else if (argument == "--no-inline")
 				noInline = true;
 			else if (argument == "--frozen-ffi")
@@ -458,6 +467,7 @@ class CliBuildOptions {
 			style: new ReportStyle(verbosity, diagnosticFormat, colorDiagnostics(color), Cli.invokedFrom),
 			quiet: quiet,
 			compilerOnly: compilerOnly,
+			aot: aot,
 			noInline: noInline,
 			frozenFfi: frozenFfi,
 			buildCache: buildCache,
@@ -514,6 +524,7 @@ class CliBuildOptions {
 			style: new ReportStyle(verbosity, DiagnosticFormat.Full, colorDiagnostics("auto"), Cli.invokedFrom),
 			quiet: quiet,
 			compilerOnly: false,
+			aot: false,
 			noInline: false,
 			frozenFfi: false,
 			buildCache: null,

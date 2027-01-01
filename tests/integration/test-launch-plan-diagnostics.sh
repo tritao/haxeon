@@ -84,8 +84,25 @@ PYTHON
 }
 
 check console --diagnostics-wait
+
+# `--aot` is a native debugger's launch, which the HashLink debugger's and profiler's options are no part of.
+refused() {
+	local message=$1
+	shift
+	if "$root/scripts/haxeon" "$@" --project "$work/project" >"$work/refused.log" 2>&1 ||
+		! grep -qF -- "$message" "$work/refused.log"; then
+		cat "$work/refused.log" >&2
+		echo "FAIL: haxeon $* was not refused with: $message" >&2
+		exit 1
+	fi
+}
+refused '"--aot" takes no' run --aot --debug-port 6112
+refused '"--aot" takes no' run --aot --watch
+refused '"--aot" is only valid with' check --aot
+refused '"--aot" is only available for host projects' build --aot --target wasm32
 printf '\n[app]\nname = "debug-probe"\nid = "org.example.debugprobe"\nversion = "1.0.0"\nplatforms = ["linux"]\n' \
 	>> "$work/project/haxeon.toml"
+refused '"--aot" is only available for console programs' build --aot
 if [[ $(uname -s) == Linux ]]; then
 	check app "--vm-diagnostics-port="
 fi

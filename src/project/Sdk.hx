@@ -104,6 +104,10 @@ class Sdk {
 	public static function includeDirectory(home:String):String
 		return Paths.join([home, "include"]);
 
+	/** The gdb, lldb and Visual Studio scripts that print Haxe values in an AOT build (tools/debug/README.md). */
+	public static function debugScripts(home:String):String
+		return Paths.join([home, "share", "debug"]);
+
 	/** The SDK's optional prebuilt read-only compilation unit cache (`unit-cache/`, built by `haxeon dev build-stdlib-cache`). */
 	public static function unitCache(home:String):String
 		return Paths.join([home, "unit-cache"]);

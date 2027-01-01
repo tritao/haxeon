@@ -35,6 +35,29 @@ program `args`. To attach locally, start the project with `haxeon run --debug-po
 other than `build/host/main.hl` relative to `cwd`. Set `sourceRoots` for sources outside the default `src` directory.
 Attaching requires permission to debug the already running process. Linux ptrace restrictions can prevent this even when F5 launch works.
 
+## Debug natively, ahead of time
+
+Set `"backend": "aot"` on a launch configuration (the **Haxeon: Launch native (AOT)** snippet) to debug a console program
+compiled to C and built by the C compiler, so that Haxe, the runtime and native libraries are frames of one native debugger:
+
+```json
+{"type": "haxeon", "request": "launch", "name": "Launch Haxeon (AOT)", "backend": "aot"}
+```
+
+The extension runs `haxeon build --aot` (no inlining, `-O0`, full debug information; into `build/<platform>-debug/bin/`)
+and starts the platform's debugger with the SDK's printers loaded, so Strings, arrays, maps, enums, objects and `Dynamic`
+boxes show as Haxe values. It needs a C compiler, and one of:
+
+| `nativeDebugger` | Needs | Chosen by `"auto"` |
+|---|---|---|
+| `lldb` | `lldb-dap` on `PATH` (macOS: or Xcode's) | first on Linux and macOS |
+| `gdb` | gdb 14 or newer, with Python | when there is no lldb-dap |
+| `vsdbg` | the C/C++ extension (Windows) | on Windows |
+
+Locals are named as the generated C names them (`v0`, `v1`, ...). Other settings: `debuggerPath`, `program` (debug an
+executable built already), `noBuild`, `sourceRoots`, `env`, `stopOnEntry` and `initCommands`. `attach` and apps (a manifest
+with `[app]`) are not supported.
+
 ## Build the extension from source
 
 From this directory, run `npm ci && npm run build`, then press F5 to run the Extension Development Host. The

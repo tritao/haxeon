@@ -26,14 +26,17 @@ import std.regex.Regex;
  * that can be linked into the executable (`linkedPackages`).
  */
 class ConsoleProgram {
-	/** The CMake tree the program is built in; `bin/` inside it holds what ships. */
-	public static function directory(buildDirectory:String, target:Target):String
-		return Paths.join([buildDirectory, Target.osName(target.os)]);
+	/**
+	 * The CMake tree the program is built in; `bin/` inside it holds what ships. A `development` build (`--aot`) has a tree of
+	 * its own, so it and the release build do not rebuild each other.
+	 */
+	public static function directory(buildDirectory:String, target:Target, development:Bool):String
+		return Paths.join([buildDirectory, Target.osName(target.os) + (development ? "-debug" : "")]);
 
 	/** Where the executable of the program named `name` is written. */
-	public static function executablePath(buildDirectory:String, target:Target, name:String):String
+	public static function executablePath(buildDirectory:String, target:Target, name:String, development:Bool):String
 		return Paths.join([
-			directory(buildDirectory, target),
+			directory(buildDirectory, target, development),
 			"bin",
 			name + (target.os == TargetOs.Windows ? ".exe" : "")
 		]);
@@ -77,8 +80,9 @@ class ConsoleProgram {
 			throw new InternalError("A console program's release build needs its project");
 		var target = context.environment.target,
 			sdk = context.compilerHome,
-			tree = directory(buildDirectory, target),
-			output = executablePath(buildDirectory, target, project.rootPackage.name),
+			development = context.developmentMetadata,
+			tree = directory(buildDirectory, target, development),
+			output = executablePath(buildDirectory, target, project.rootPackage.name, development),
 			shipped = Paths.directory(output),
 			key = executable.id.key(),
 			configureId = new ActionId('program-configure:$key'),
@@ -187,7 +191,7 @@ class ConsoleProgram {
 						buildDir: tree,
 						outputExecutable: output,
 						exports: exports,
-						development: false,
+						development: development,
 						// The libraries and the program are built with the same compilers.
 						compilerOverride: cmake == null ? null : cmake.cc,
 						linkerOverride: cmake == null || !statics.usesCxx ? null : cmake.cxx,

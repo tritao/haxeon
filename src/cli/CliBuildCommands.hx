@@ -162,7 +162,7 @@ class CliBuildCommands {
 		var resolved = program != null ? ProjectDiscovery.resolve(manifestPath, target, false, program.manifest,
 			requireNativeInputs) : Cli.discoverProject(manifestPath, target, requireNativeInputs);
 		// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
-		if (options.noInline || options.debugPort != null)
+		if (options.noInline || options.debugPort != null || (options.aot && options.buildMode == "development"))
 			resolved = ProjectDiscovery.resolve(manifestPath, target, false, resolved.manifest.withInlining(false),
 				requireNativeInputs);
 		if (options.buildDirectory != null)
@@ -213,6 +213,8 @@ class CliBuildCommands {
 			FfiProvider.syncProjectAudits(project, options.frozenFfi || FfiProvider.isCiEnvironment(),
 				args -> Cli.runCompilerRole("ffi-audit", "cli.ffi.AuditMain", args), Cli.displayPath,
 				options.quiet);
+		if (options.aot && command != Build && command != Run)
+			throw new UsageError('Option "--aot" is only valid with "haxeon build" and "haxeon run"');
 		if (command == Check || command == Doc) {
 			if (options.debugPort != null || options.diagnosticsPort != null || options.launchPlan != null)
 				throw new UsageError('"--debug-port", "--diagnostics-port" and "--launch-plan" require "haxeon run"');
@@ -272,6 +274,15 @@ class CliBuildCommands {
 			throw new UsageError('Profiling is currently available for "haxeon run" host builds only');
 		if (options.gcConcurrentMark && (command != Run || !hostBuild))
 			throw new UsageError('Option "--gc-concurrent-mark" is only valid with "haxeon run" on the host target');
+		if (options.aot) {
+			if (!hostBuild || program != null)
+				throw new UsageError('Option "--aot" is only available for host projects');
+			if (project.manifest.app != null)
+				throw new UsageError('Option "--aot" is only available for console programs; an app is compiled ahead of time by its release build');
+			if (options.compilerOnly || options.watch || options.profile || options.debugPort != null
+				|| options.diagnosticsPort != null || options.gcConcurrentMark)
+				throw new UsageError('Option "--aot" takes no --compiler-only, --watch, --profile, --debug-port, --diagnostics-port or --gc-concurrent-mark');
+		}
 		// The instrument source runs the instrumented build flavor, which builds into a directory of its own.
 		var instrument = options.profile && options.profileSources.indexOf("instrument") >= 0;
 		ProfileCapture.controls = options.profileControls;
@@ -304,27 +315,33 @@ class CliBuildCommands {
 			// A release build is compiled ahead of time: its program is C, which an app's runner compiles into the app's
 			// executable (docs/design/PROJECT_BUILDS.md) and which a console program's build compiles into one that ships with
 			// its native libraries (`ConsoleProgram`). A development build keeps the JIT, which --watch patches.
-			var consoleRelease = app == null && program == null && !options.compilerOnly
-				&& options.buildMode == "release",
-				aheadOfTime = options.buildMode == "release" && (app != null || consoleRelease);
+			// `--aot` compiles a console program ahead of time in either mode.
+			var consoleAot = app == null && program == null && !options.compilerOnly
+				&& (options.buildMode == "release" || options.aot),
+				aheadOfTime = consoleAot || (app != null && options.buildMode == "release"),
+				developmentAot = options.aot && options.buildMode == "development";
 			if (aheadOfTime && options.watch)
 				throw new UsageError((app == null ? "A console program's" : "An app's")
 					+ " release build is compiled ahead of time and cannot be watched or patched live; use the development build mode");
-			if (consoleRelease && options.profile)
+			if (consoleAot && options.profile)
 				throw new UsageError("Profiling a console program's release build is not supported yet; profile its development build");
-			if (consoleRelease && options.gcConcurrentMark)
+			if (consoleAot && options.gcConcurrentMark)
 				throw new UsageError('Option "--gc-concurrent-mark" is only available for host development builds');
 			// A watch patches the app in the live host when its entry class has the host's entry points, unless told to restart.
 			var live = options.patchable || (options.watch && !options.restart && watchesLive(project, options));
 			var buildDirectory = ProjectBuild.outputDirectory(project, instrument);
 			// A program compiled ahead of time is C, written at `main.c/`.
 			var output = options.output == null
-				? Paths.join([buildDirectory, "host", aheadOfTime ? "main" : "main.hl"])
+				? Paths.join([
+					buildDirectory,
+					"host",
+					developmentAot ? "aot-debug/main" : aheadOfTime ? "main" : "main.hl"
+				])
 				: Cli.resolvePath(options.output,
 				project.root),
-				executable = consoleRelease ? ConsoleProgram.executablePath(buildDirectory, Target.detectHost(),
-					project.rootPackage.name) : null;
-			if (consoleRelease && !options.plan)
+				executable = consoleAot ? ConsoleProgram.executablePath(buildDirectory, Target.detectHost(),
+					project.rootPackage.name, developmentAot) : null;
+			if (consoleAot && !options.plan)
 				ToolchainCheck.requireAheadOfTime();
 			// A stamp left by an earlier compiler would pin the live host to that revision if this compiler (a bootstrap
 			// one, say) writes none; without a stamp the host reads the description every tick.
@@ -378,7 +395,7 @@ class CliBuildCommands {
 				style: options.style,
 				aheadOfTime: aheadOfTime,
 				scriptModule: program == null ? null : program.scriptModule,
-				consoleProgram: consoleRelease,
+				consoleProgram: consoleAot,
 				upToDate: receipt == null ? null : (environment, execution) -> receipt.record({
 					name: project.rootPackage.name,
 					target: "host",
@@ -453,7 +470,7 @@ class CliBuildCommands {
 				arguments.push(output);
 			arguments = arguments.concat(options.runtimeArguments);
 			var environment = Cli.launchEnvironment(),
-				libraryPath = consoleRelease ? null : runtimeLibraryPath(home, nativeDirectories);
+				libraryPath = consoleAot ? null : runtimeLibraryPath(home, nativeDirectories);
 			if (libraryPath != null)
 				environment.set(libraryPath.name, libraryPath.value);
 			var launchPlan = options.launchPlan;
@@ -466,14 +483,21 @@ class CliBuildCommands {
 					: pathDirectories.concat([Paths.directory(runner)]);
 				var plan = JsonText.writer().beginObject();
 				plan.name("command").string(hashlink).name("arguments").strings(arguments).name("cwd").string(cwd);
-				plan.name("program").string(output).name("classPaths")
+				// An executable is its own program; its debugger scripts are the SDK's.
+				var planProgram = consoleAot ? hashlink : output;
+				plan.name("program").string(planProgram);
+				if (consoleAot)
+					plan.name("debugScripts").string(Sdk.debugScripts(home))
+						.name("stdlib").string(Sdk.stdlib(home));
+				plan.name("classPaths")
 					.strings([for (resolved in project.packages.packages) for (root in resolved.sourceRoots) root]);
 				plan.name("environment").beginObject();
 				for (key => value in environment)
 					plan.name(key).string(value);
 				plan.endObject().name("libraryDirectories").strings(libraryDirectories);
 				// What runs, as one digest: the module, the executable and the libraries it loads.
-				plan.name("identity").string(LaunchIdentity.of(hashlink, output, libraryDirectories));
+				plan.name("identity").string(LaunchIdentity.of(hashlink, consoleAot ? null : output,
+					libraryDirectories));
 				HostFiles.writeText(Cli.resolvePath(launchPlan, Cli.invokedFrom), plan.endObject().toString());
 				return 0;
 			}

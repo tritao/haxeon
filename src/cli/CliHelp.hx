@@ -37,6 +37,8 @@ class CliHelp {
 			"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
 			"  -j, --jobs COUNT             Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 			"  --no-inline                  Compile without inlining, whatever the project says",
+			"  --aot                        Compile a console program ahead of time in either build mode (build and run);",
+			"                               a development one is built without inlining, for a native debugger",
 			"  --frozen-ffi                 Fail if any [[ffi.audit]] .hxi file is stale instead of regenerating (default on CI)",
 			"  --build-cache=<dir>|off      Keep build cache in <dir> (or HAXEON_BUILD_CACHE), or off to disable",
 			"  --self-hosted                Compile with bootstrap/compiler.hl",

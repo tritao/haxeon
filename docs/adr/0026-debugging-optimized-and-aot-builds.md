@@ -92,7 +92,9 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
    stops in a program and checks locals by name, a local out of scope, and a field by name.
 2. **Debugger scripts** (decision 5): gdb and lldb first, natvis with the Windows launch. The test of 1 checks a String,
    an array, an enum with a payload and a `Dynamic` value print as Haxe values, and a backtrace through a C native.
-3. **The AOT launch in the extension** (decision 7), with a scenario in `test-vscode-debug.cjs` on Linux.
+3. **The AOT launch in the extension** (decision 7), with a scenario in `test-vscode-debug.cjs` on Linux. Done: the
+   extension builds with `haxeon run --aot` and starts lldb-dap, gdb (which the decision did not name, for systems without
+   lldb-dap) or the C/C++ extension's debugger.
 4. **The inlining split** (decision 3) in AOT builds, by the rule step 0 settles.
 5. **Inline frames in Haxeon's debug information** (decision 4): the HL debug section and the HL debugger's frames
    first, then `--debug-port` keeps inlining (the inline-function scenario then stops in an inlined copy), then the AOT

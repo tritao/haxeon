@@ -356,7 +356,7 @@ allocator a call, which costs binarytrees 8%. `-fno-math-errno` made no differen
 
 The release flags are
 `-O2 -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off -fvisibility=hidden` with
-`-std=gnu11`; `DEVELOPMENT` has `-O0` and `HLC_EXACT_FRAMES` (see Debug information). Haxe's `Int` wraps, and objects are read
+`-std=gnu11`; `DEVELOPMENT` has `-O0`, `HLC_EXACT_FRAMES` and full debug information, `-g` (see Debug information). Haxe's `Int` wraps, and objects are read
 through each other's structs; `-g1` keeps the line tables and inline records the stack traces read and leaves out the
 variables and types, most of the debug information's compile time. `-ffp-contract=off` keeps each `Float` operation
 rounded by itself, as the JIT does: `gnu11` would otherwise fuse a multiply and an add, across statements too, on targets
