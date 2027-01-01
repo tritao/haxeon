@@ -4,3 +4,17 @@ publish = false
 
 [lint]
 disable = ["style"]
+
+# Expressions are portable evaluation: no platform, native services, graphics or audio.
+[[boundaries]]
+name = "portable"
+roots = ["std.expression.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.platform.*",
+  "haxeon.ui.*",
+  "nativekit.*"
+]

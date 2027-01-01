@@ -9,3 +9,17 @@ haxeon-document = { path = "../document" }
 
 [lint]
 disable = ["style"]
+
+# Schemas are portable data, and neither they nor UI depend on the other (packages/README.md).
+[[boundaries]]
+name = "portable"
+roots = ["std.schema.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.platform.*",
+  "haxeon.ui.*",
+  "nativekit.*"
+]

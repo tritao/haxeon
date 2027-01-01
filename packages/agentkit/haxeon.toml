@@ -7,3 +7,17 @@ friends = ["haxeon-agentkit-check"]
 
 [publish]
 exclude = ["tests"]
+
+# A headless agent runtime independent of the platform; agentkit-nativekit supplies its transport (packages/README.md).
+[[boundaries]]
+name = "headless"
+roots = ["haxeon.agent.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.platform.*",
+  "haxeon.ui.*",
+  "nativekit.*"
+]

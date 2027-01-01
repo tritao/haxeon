@@ -33,7 +33,7 @@ manifest says `publish = false`; its `publish` section says what a release leave
 preset. A manifest states only where it differs. Dependencies between packages stay paths, which publishing turns into versions.
 
 Animation is renderer-independent; its optional `animation/native` provider builds glTF/ozz support.
-Audio, GPU, and Canvas depend on platform. NativeKit is built once, by the `nativekit` package; audio, credentials,
+GPU and Canvas depend on platform, and Audio on platform-core. NativeKit is built once, by the `nativekit` package; audio, credentials,
 and canvas each build their NativeKit module on it (`nativekit_add_module`, in
 `nativekit/cmake/NativeKitPackage.cmake`), so a program or app using several of them has one NativeKit core.
 Platform adds windows, web views, notifications and the application loop to platform-core, which has the event pump, the
@@ -45,6 +45,10 @@ UI depends on platform, GPU, canvas, editor, and nativekit. The editor
 package is independent of UI and native services. `ui-hxon` shows and edits HXON documents with UI and the schema package,
 neither of which depends on the other. SceneKit remains in Materia,
 including the orbit camera (`nativekit.scene.PerspectiveCamera`).
+
+The layering above is written as `[[boundaries]]` in the manifests of the packages it binds, which `haxeon lint` checks
+([MANIFEST.md](../docs/reference/MANIFEST.md#module-boundaries)): portable packages reach no platform, UI or graphics module,
+headless ones no window, GPU or audio module, and a change to a dependency has to keep them.
 
 Agentkit is a headless agent runtime independent of the platform; `agentkit-nativekit` supplies its
 streaming HTTP transport on NativeKit.

@@ -29,3 +29,13 @@ disable = ["nan-comparison", "no-dynamic", "no-unsafe-cast"]
 
 [publish]
 exclude = ["tests", "examples", "bench", "tools", "docs"]
+
+# UI and the schema package do not depend on each other; ui-hxon joins them. UI apps carry the plugin manifests, not the
+# compiler (packages/README.md).
+[[boundaries]]
+name = "layering"
+roots = ["haxeon.ui.*"]
+deny = [
+  "compiler.*",
+  "std.schema.*"
+]

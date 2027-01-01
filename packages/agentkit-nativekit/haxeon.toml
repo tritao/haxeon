@@ -14,3 +14,26 @@ haxeon-nativekit = ["io"]
 
 [publish]
 exclude = ["tests"]
+
+# Headless: these depend on platform-core only, so a server or command-line tool gets a NativeKit without windows, GPU,
+# audio or any desktop library (packages/README.md).
+[[boundaries]]
+name = "headless"
+roots = ["haxeon.agent.nativekit.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.ui.*",
+  "haxeon.platform.window.*",
+  "nativekit.ffi.NativeKitAudio",
+  "nativekit.ffi.NativeKitAudioTypes",
+  "nativekit.ffi.NativeKitCanvas",
+  "nativekit.ffi.NativeKitGpu",
+  "nativekit.ffi.NativeKitUI",
+  "nativekit.ffi.NativeKitVulkan",
+  "nativekit.ffi.NativeKitWindow",
+  "nativekit.ffi.NativeKitWindowConstants",
+  "nativekit.ffi.NativeKitWindowTypes"
+]

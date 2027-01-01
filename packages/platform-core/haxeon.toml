@@ -17,3 +17,26 @@ projections = ["bindings/nativekit.hxmap", "bindings/nativekit-net.hxmap"]
 
 [publish]
 exclude = ["tests", "tools"]
+
+# platform without windows: windows, web views and the application loop belong to haxeon-platform. HTTP and net build on
+# this, so it must stay free of GPU, audio and desktop libraries (packages/README.md).
+[[boundaries]]
+name = "headless"
+roots = ["haxeon.platform.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.ui.*",
+  "haxeon.platform.window.*",
+  "nativekit.ffi.NativeKitAudio",
+  "nativekit.ffi.NativeKitAudioTypes",
+  "nativekit.ffi.NativeKitCanvas",
+  "nativekit.ffi.NativeKitGpu",
+  "nativekit.ffi.NativeKitUI",
+  "nativekit.ffi.NativeKitVulkan",
+  "nativekit.ffi.NativeKitWindow",
+  "nativekit.ffi.NativeKitWindowConstants",
+  "nativekit.ffi.NativeKitWindowTypes"
+]

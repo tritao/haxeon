@@ -26,3 +26,17 @@ sourceLabel = "native/include/haxeon_plugin_host.h"
 
 [publish]
 exclude = ["tests"]
+
+# The host bridge and router work without the compiler, which only haxeon-plugins brings in (packages/README.md), and
+# without UI, which depends on this side of the plugin packages.
+[[boundaries]]
+name = "no-compiler"
+roots = ["haxeon.plugins.*"]
+deny = [
+  "compiler.*",
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.ui.*"
+]

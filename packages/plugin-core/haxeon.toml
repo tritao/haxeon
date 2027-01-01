@@ -6,3 +6,18 @@ documentation = "required"
 
 [publish]
 exclude = ["tests"]
+
+# Pure Haxeon manifests, load order and SDK generation (packages/README.md): no native services, and no compiler.
+[[boundaries]]
+name = "pure"
+roots = ["haxeon.plugins.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.platform.*",
+  "haxeon.ui.*",
+  "nativekit.*",
+  "compiler.*"
+]

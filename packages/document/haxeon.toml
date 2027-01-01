@@ -8,3 +8,17 @@ haxeon-expression = { path = "../expression" }
 
 [lint]
 disable = ["style"]
+
+# Documents are portable data: no platform, native services, graphics or audio.
+[[boundaries]]
+name = "portable"
+roots = ["std.document.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.platform.*",
+  "haxeon.ui.*",
+  "nativekit.*"
+]

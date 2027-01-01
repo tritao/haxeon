@@ -20,3 +20,25 @@ projections = ["bindings/nativekit-image.hxmap"]
 
 [publish]
 exclude = ["tests", "tools"]
+
+# Image decoding and encoding need only NativeKit's "io" feature: no windows, GPU or audio, so tools can use it.
+[[boundaries]]
+name = "headless"
+roots = ["haxeon.image.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.ui.*",
+  "haxeon.platform.window.*",
+  "nativekit.ffi.NativeKitAudio",
+  "nativekit.ffi.NativeKitAudioTypes",
+  "nativekit.ffi.NativeKitCanvas",
+  "nativekit.ffi.NativeKitGpu",
+  "nativekit.ffi.NativeKitUI",
+  "nativekit.ffi.NativeKitVulkan",
+  "nativekit.ffi.NativeKitWindow",
+  "nativekit.ffi.NativeKitWindowConstants",
+  "nativekit.ffi.NativeKitWindowTypes"
+]

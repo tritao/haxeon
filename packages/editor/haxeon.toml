@@ -6,3 +6,16 @@ documentation = "required"
 
 [publish]
 exclude = ["tests"]
+
+# The editor model is independent of UI and native services (packages/README.md).
+[[boundaries]]
+name = "independent"
+roots = ["haxeon.editor.*"]
+deny = [
+  "haxeon.audio.*",
+  "haxeon.canvas.*",
+  "haxeon.gpu.*",
+  "haxeon.platform.*",
+  "haxeon.ui.*",
+  "nativekit.*"
+]

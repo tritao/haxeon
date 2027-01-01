@@ -24,3 +24,22 @@ disable = ["nan-comparison", "no-unsafe-cast"]
 
 [publish]
 exclude = ["tests", "tools", "examples"]
+
+# Audio runs without windows or a GPU: NativeKit's audio variant builds with neither OpenGL nor GTK (nativekit/haxeon.toml).
+[[boundaries]]
+name = "headless"
+roots = ["haxeon.audio.*"]
+deny = [
+  "haxeon.canvas.*",
+  "haxeon.editor.*",
+  "haxeon.gpu.*",
+  "haxeon.ui.*",
+  "haxeon.platform.window.*",
+  "nativekit.ffi.NativeKitCanvas",
+  "nativekit.ffi.NativeKitGpu",
+  "nativekit.ffi.NativeKitUI",
+  "nativekit.ffi.NativeKitVulkan",
+  "nativekit.ffi.NativeKitWindow",
+  "nativekit.ffi.NativeKitWindowConstants",
+  "nativekit.ffi.NativeKitWindowTypes"
+]
