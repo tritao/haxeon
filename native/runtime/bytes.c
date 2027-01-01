@@ -11,7 +11,7 @@ _Static_assert(sizeof(void*) != 8 || offsetof(hx_bytes, data) == 8,
    moved block either way, and the collector leaves the rest alone. */
 static unsigned int hx_bytes_mark_bits[1] = {
 	(1u << (offsetof(hx_bytes,data) / sizeof(void*))) |
-	(1u << (offsetof(hx_bytes,owned_utf8) / sizeof(void*))) |
+	(1u << (offsetof(hx_bytes,kept) / sizeof(void*))) |
 	(1u << (offsetof(hx_bytes,owner) / sizeof(void*))) |
 	(1u << (offsetof(hx_bytes,roots) / sizeof(void*)))
 };
@@ -280,32 +280,34 @@ HL_PRIM void HL_NAME(__bytes_set_i32)( hx_bytes *bytes, int position, int value 
 }
 DEFINE_PRIM(_VOID,__bytes_set_i32,_ABSTRACT(hx_bytes) _I32 _I32);
 
-static bool hx_bytes_owned_utf8_overlaps( int field_offset, int offset, int length ) {
+static bool hx_bytes_kept_overlaps( int field_offset, int offset, int length ) {
 	return field_offset < offset + length && field_offset + (int)sizeof(void *) > offset;
 }
 
-static void hx_bytes_owned_utf8_check_range( hx_bytes *bytes, int offset, int length ) {
-	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
-		int field_offset = bytes->owned_utf8[index].offset;
-		if( hx_bytes_owned_utf8_overlaps(field_offset,offset,length)
+static void hx_bytes_kept_check_range( hx_bytes *bytes, int offset, int length ) {
+	for( int index = 0; index < bytes->kept_count; index++ ) {
+		int field_offset = bytes->kept[index].offset;
+		if( hx_bytes_kept_overlaps(field_offset,offset,length)
 			&& (field_offset < offset || field_offset + (int)sizeof(void *) > offset + length) )
 			hl_error("HXI structure operation splits an owned UTF-8 field");
 	}
 }
 
-// The list of UTF-8 copies, grown to hold `capacity`: a raw block, so the copies it points to stay alive.
-static void hx_bytes_owned_utf8_reserve( hx_bytes *bytes, int capacity ) {
-	if( capacity <= bytes->owned_utf8_capacity ) return;
-	if( capacity < bytes->owned_utf8_capacity * 2 ) capacity = bytes->owned_utf8_capacity * 2;
-	hx_bytes_owned_utf8 *grown = (hx_bytes_owned_utf8 *)hl_gc_alloc_gen(&hlt_abstract,
+/* The list of the pointers given to the structure's fields, grown to hold `capacity`: a raw block, which the collector
+   reads conservatively, so what it points to stays alive and is never moved. The words written into the structure's data
+   are not scanned, and a compaction could not rewrite them. */
+static void hx_bytes_kept_reserve( hx_bytes *bytes, int capacity ) {
+	if( capacity <= bytes->kept_capacity ) return;
+	if( capacity < bytes->kept_capacity * 2 ) capacity = bytes->kept_capacity * 2;
+	hx_bytes_kept_pointer *grown = (hx_bytes_kept_pointer *)hl_gc_alloc_gen(&hlt_abstract,
 		(int)((size_t)capacity * sizeof(*grown)),MEM_KIND_RAW | MEM_ZERO);
-	if( bytes->owned_utf8_count > 0 ) memcpy(grown,bytes->owned_utf8,(size_t)bytes->owned_utf8_count * sizeof(*grown));
-	hl_gc_store_ref(&bytes->owned_utf8,grown,&hlt_abstract);
-	bytes->owned_utf8_capacity = capacity;
+	if( bytes->kept_count > 0 ) memcpy(grown,bytes->kept,(size_t)bytes->kept_count * sizeof(*grown));
+	hl_gc_store_ref(&bytes->kept,grown,&hlt_abstract);
+	bytes->kept_capacity = capacity;
 }
 
 // A copy of the `length` bytes at `value` and a NUL, in a block of the collector's without pointers (NULL for NULL).
-static char *hx_bytes_owned_utf8_clone( const char *value, int length ) {
+static char *hx_bytes_utf8_clone( const char *value, int length ) {
 	if( value == NULL ) return NULL;
 	char *copy = (char *)hl_gc_alloc_gen(&hlt_bytes,length + 1,MEM_KIND_NOPTR);
 	memcpy(copy,value,(size_t)length);
@@ -313,34 +315,41 @@ static char *hx_bytes_owned_utf8_clone( const char *value, int length ) {
 	return copy;
 }
 
-static void hx_bytes_owned_utf8_remove_range( hx_bytes *bytes, int offset, int length ) {
+static void hx_bytes_kept_remove_range( hx_bytes *bytes, int offset, int length ) {
 	int write = 0;
-	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
-		hx_bytes_owned_utf8 entry = bytes->owned_utf8[index];
-		if( hx_bytes_owned_utf8_overlaps(entry.offset,offset,length) ) continue;
-		bytes->owned_utf8[write].offset = entry.offset;
-		hl_gc_store_ref(&bytes->owned_utf8[write++].value,entry.value,&hlt_bytes);
+	for( int index = 0; index < bytes->kept_count; index++ ) {
+		hx_bytes_kept_pointer entry = bytes->kept[index];
+		if( hx_bytes_kept_overlaps(entry.offset,offset,length) ) continue;
+		if( write != index ) {
+			bytes->kept[write].offset = entry.offset;
+			hl_gc_store_ref(&bytes->kept[write].value,entry.value,&hlt_bytes);
+		}
+		write++;
 	}
-	bytes->owned_utf8_count = write;
+	bytes->kept_count = write;
 }
 
-// Points the field at `offset` at `copy`, a copy of the collector's, and keeps it, in place of the one there was.
-static void hx_bytes_owned_utf8_keep( hx_bytes *bytes, int offset, char *copy ) {
-	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
-		if( bytes->owned_utf8[index].offset != offset ) continue;
-		hl_gc_store_ref(&bytes->owned_utf8[index].value,copy,&hlt_bytes);
+// Points the field at `offset` at `copy` and keeps it, in place of what there was.
+static void hx_bytes_kept_keep( hx_bytes *bytes, int offset, char *copy ) {
+	for( int index = 0; index < bytes->kept_count; index++ ) {
+		if( bytes->kept[index].offset != offset ) continue;
+		hl_gc_store_ref(&bytes->kept[index].value,copy,&hlt_bytes);
 		memcpy(bytes->data + offset,&copy,sizeof(copy));
 		return;
 	}
-	hx_bytes_owned_utf8_reserve(bytes,bytes->owned_utf8_count + 1);
-	bytes->owned_utf8[bytes->owned_utf8_count].offset = offset;
-	hl_gc_store_ref(&bytes->owned_utf8[bytes->owned_utf8_count].value,copy,&hlt_bytes);
-	bytes->owned_utf8_count++;
+	hx_bytes_kept_reserve(bytes,bytes->kept_count + 1);
+	bytes->kept[bytes->kept_count].offset = offset;
+	hl_gc_store_ref(&bytes->kept[bytes->kept_count].value,copy,&hlt_bytes);
+	bytes->kept_count++;
 	memcpy(bytes->data + offset,&copy,sizeof(copy));
 }
 
 void hx_bytes_owned_utf8_set( hx_bytes *bytes, int offset, const char *value, int length ) {
-	hx_bytes_owned_utf8_keep(bytes,offset,hx_bytes_owned_utf8_clone(value,length));
+	hx_bytes_kept_keep(bytes,offset,hx_bytes_utf8_clone(value,length));
+}
+
+void hx_bytes_borrow_set( hx_bytes *bytes, int offset, hx_bytes *value ) {
+	hx_bytes_kept_keep(bytes,offset,(char *)value->data);
 }
 
 HL_PRIM hx_bytes *HL_NAME(__bytes_sub)( hx_bytes *bytes, int position, int length ) {
@@ -353,14 +362,14 @@ DEFINE_PRIM(_ABSTRACT(hx_bytes),__bytes_sub,_ABSTRACT(hx_bytes) _I32 _I32);
 
 HL_PRIM hx_bytes *HL_NAME(structSlice)( hx_bytes *bytes, int offset, int length ) {
 	hx_bytes_bounds(bytes,offset,length);
-	hx_bytes_owned_utf8_check_range(bytes,offset,length);
+	hx_bytes_kept_check_range(bytes,offset,length);
 	hx_bytes *result = hx_bytes_make_uninitialized(length);
 	if( length > 0 ) memcpy(result->data,bytes->data + offset,(size_t)length);
-	for( int index = 0; index < bytes->owned_utf8_count; index++ ) {
-		hx_bytes_owned_utf8 entry = bytes->owned_utf8[index];
+	for( int index = 0; index < bytes->kept_count; index++ ) {
+		hx_bytes_kept_pointer entry = bytes->kept[index];
 		if( entry.offset < offset || entry.offset + (int)sizeof(void *) > offset + length ) continue;
-		// the copies are the collector's and never written: the slice shares them
-		hx_bytes_owned_utf8_keep(result,entry.offset - offset,entry.value);
+		// what the fields point to stays where it is: the slice shares it
+		hx_bytes_kept_keep(result,entry.offset - offset,entry.value);
 	}
 	return result;
 }
@@ -369,20 +378,20 @@ DEFINE_PRIM(_ABSTRACT(hx_bytes),structSlice,_ABSTRACT(hx_bytes) _I32 _I32);
 HL_PRIM void HL_NAME(structCopy)( hx_bytes *bytes, int offset, hx_bytes *value, int length ) {
 	hx_bytes_bounds(bytes,offset,length);
 	hx_bytes_bounds(value,0,length);
-	hx_bytes_owned_utf8_check_range(bytes,offset,length);
+	hx_bytes_kept_check_range(bytes,offset,length);
 	// Plain records need no ownership snapshot. Views may share backing storage.
-	if( bytes->owned_utf8_count == 0 && value->owned_utf8_count == 0 ) {
+	if( bytes->kept_count == 0 && value->kept_count == 0 ) {
 		if( length > 0 ) memmove(bytes->data + offset,value->data,(size_t)length);
 		return;
 	}
 	hx_bytes *snapshot = HL_NAME(structSlice)(value,0,length);
-	hx_bytes_owned_utf8_reserve(bytes,bytes->owned_utf8_count + snapshot->owned_utf8_count);
-	hx_bytes_owned_utf8_remove_range(bytes,offset,length);
+	hx_bytes_kept_reserve(bytes,bytes->kept_count + snapshot->kept_count);
+	hx_bytes_kept_remove_range(bytes,offset,length);
 	if( length > 0 ) memcpy(bytes->data + offset,snapshot->data,(size_t)length);
-	for( int index = 0; index < snapshot->owned_utf8_count; index++ ) {
-		hx_bytes_owned_utf8 *entry = &snapshot->owned_utf8[index];
+	for( int index = 0; index < snapshot->kept_count; index++ ) {
+		hx_bytes_kept_pointer *entry = &snapshot->kept[index];
 		int target_offset = offset + entry->offset;
-		hx_bytes_owned_utf8_keep(bytes,target_offset,entry->value);
+		hx_bytes_kept_keep(bytes,target_offset,entry->value);
 	}
 }
 DEFINE_PRIM(_VOID,structCopy,_ABSTRACT(hx_bytes) _I32 _ABSTRACT(hx_bytes) _I32);

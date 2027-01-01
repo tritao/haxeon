@@ -1,0 +1,12 @@
+interface BorrowedBytes @target("portable") @library("borrowed_bytes_none") {
+	// Never called: a module is made for an interface that declares a function.
+	extern fn borrowedUnused() -> void @symbol("borrowed_unused");
+	struct borrowed_view {
+		data: ptr<const<void>> @borrowed @length_field("size");
+		size: u32;
+	}
+	struct borrowed_pair {
+		first: borrowed_view;
+		second: borrowed_view;
+	}
+}

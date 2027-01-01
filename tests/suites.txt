@@ -131,6 +131,7 @@ gc-young-jit                     ci          pool=gc -- bash tests/integration/t
 gc-compact                       ci          pool=gc -- bash tests/integration/test-gc-compact.sh
 float-text                       ci          pool=gc -- bash tests/integration/test-float-text.sh
 gc-move-stress                   ci          pool=gc -- bash tests/integration/test-gc-move-stress.sh
+gc-borrowed-bytes                ci          pool=gc -- bash tests/integration/test-gc-borrowed-bytes.sh
 gc-move-prereqs                  ci          pool=gc -- bash tests/integration/test-gc-move-prereqs.sh
 map-compaction                   ci          pool=gc -- bash tests/integration/test-map-compaction.sh
 gc-flush-scan                    ci          pool=gc -- bash tests/integration/test-gc-flush-scan.sh

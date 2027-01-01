@@ -146,15 +146,15 @@ int hx_expand_frames( void **frames, int count, void **out, int size );
 
 /* Bytes: a Haxe Bytes object. Its data is a block of the collector's without pointers, or views another Bytes' or a String's (`owner`),
    or is memory it does not own (an FFI callback's argument), or a mapped file's, which a finalized object it keeps (`owner`)
-   unmaps (store.c). The UTF-8 copies that HXI structure fields point to are blocks
-   of the collector's too, listed in `owned_utf8`, as the data they are written into is not scanned. The object is a typed
+   unmaps (store.c). What HXI structure fields point to, UTF-8 copies and borrowed Bytes'
+   data, is listed in `kept`, as the data the pointers are written into is not scanned. The object is a typed
    block whose references the collector knows (`hx_bytes_type` in bytes.c), so its fields keep all of these alive, a Bytes
    needs no finalizer, and a compaction can move its data: read word by word, every Bytes would hold its data where it lies,
    and the pages that data is spread over could never be emptied. */
 typedef struct {
 	int offset;
 	char *value;
-} hx_bytes_owned_utf8;
+} hx_bytes_kept_pointer;
 
 typedef struct hx_bytes {
 	// the object's type for the collector (`hx_bytes_type`): `data` and `length` then lie at the words compiled code reads
@@ -162,9 +162,9 @@ typedef struct hx_bytes {
 	void *header;
 	vbyte *data;
 	int length;
-	hx_bytes_owned_utf8 *owned_utf8;
-	int owned_utf8_count;
-	int owned_utf8_capacity;
+	hx_bytes_kept_pointer *kept;
+	int kept_count;
+	int kept_capacity;
 	// what keeps `data` alive, never read: the Bytes or the String this one views, or the mapping its data lies in (store.c)
 	void *owner;
 	varray *roots;
@@ -203,6 +203,10 @@ HX_INTERNAL hx_bytes *hx_bytes_wrap( vbyte *data, int length );
 
 /* Points the HXI structure field at `offset` of `bytes` at a copy of `value` (NULL: at NULL), which `bytes` keeps (bytes.c). */
 HX_INTERNAL void hx_bytes_owned_utf8_set( hx_bytes *bytes, int offset, const char *value, int length );
+
+/* Points the HXI structure field at `offset` of `bytes` at the data of `value`, which stays alive and where it is while
+   `bytes` has the field (bytes.c). */
+HX_INTERNAL void hx_bytes_borrow_set( hx_bytes *bytes, int offset, hx_bytes *value );
 
 /* Throws unless `length` bytes from `position` are inside `bytes` (bytes.c). */
 HX_INTERNAL void hx_bytes_bounds( hx_bytes *bytes, int position, int length );

@@ -195,13 +195,17 @@ class HttpWebSocket {
 
 	/** The first message that waits, or null for none. */
 	function takeWaiting():Null<Result<HttpWebSocketMessage, NativeKitError>> {
-		var event = waiting.popFront();
-		if (event == null)
+		if (waiting.isEmpty())
 			return null;
-		var decoded = NativeKitNet.nk_http_server_ws_event_message(event);
-		if (decoded.status != NativeResult.Ok)
+		// The decoded message points into the event's payload, which the event alone keeps: it stays in the queue until
+		// the payload is copied out.
+		var decoded = NativeKitNet.nk_http_server_ws_event_message(waiting.get(0));
+		if (decoded.status != NativeResult.Ok) {
+			_ = waiting.popFront();
 			return Err(NativeKitStatus.reported(decoded.status, NativeKit.nk_last_error()));
+		}
 		var bytes = decoded.out_message.get_data_bytes();
+		_ = waiting.popFront();
 		return Ok(decoded.out_message.get_opcode() == HttpServerWsOpcode.Text ? Text(bytes.toString()) : Binary(bytes));
 	}
 

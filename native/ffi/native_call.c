@@ -241,8 +241,7 @@ DEFINE_PRIM(_VOID,structSetPointer,_ABSTRACT(hx_bytes) _I32 _ABSTRACT(native_poi
 HL_PRIM void HL_NAME(structSetBorrowedBytes)( hx_bytes *bytes, int offset, hx_bytes *value ) {
 	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	if( value == NULL ) hl_error("Cannot assign NULL to a borrowed HXI structure array");
-	void *pointer = value->data;
-	memcpy(bytes->data + offset,&pointer,sizeof(pointer));
+	hx_bytes_borrow_set(bytes,offset,value);
 }
 DEFINE_PRIM(_VOID,structSetBorrowedBytes,_ABSTRACT(hx_bytes) _I32 _ABSTRACT(hx_bytes));
 
