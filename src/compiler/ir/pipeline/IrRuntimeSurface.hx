@@ -98,53 +98,10 @@ class IrRuntimeSurface {
 		var stageMemos = context.stageMemos,
 			cache = stageMemos != null && !hasUnreachedNeeds
 				? stageMemos.runtimeSurfaceCache.active(stageMemos.checks) : null;
-		var cNativeNames:Null<Map<String, Bool>> = null,
-			runtimeSymbols:Null<Map<String, String>> = null,
-			callNeeds:Null<Map<String, IrRuntimeNeeds>> = null,
-			givenNatives:Null<Array<String>> = null,
-			nativesGeneration = -2;
 		// Built only when a function's runtime needs change or the surface is rebuilt, so unchanged body edits pay none of it.
-		function ensureNativeLookup():Void {
-			if (cNativeNames != null)
-				return;
-			var cNames:Map<String, Bool> = [for (native in cNatives) native.name => true];
-			// A call reaches a runtime native by its symbol, whatever it was declared as (a std extern has its own name).
-			var symbols:Map<String, String> = [
-				for (native in natives)
-					if (native.symbol != native.name)
-					native.name => native.symbol
-			];
-			var bindings = [for (name => symbol in symbols) name + "=" + symbol];
-			std.Comparison.sort(bindings);
-			var given = [for (native in cNatives) native.name].concat(bindings);
-			cNativeNames = cNames;
-			runtimeSymbols = symbols;
-			callNeeds = [];
-			givenNatives = given;
-			// The natives a call is read against, by generation: a function's needs are read again only when they change.
-			var memos = stageMemos;
-			nativesGeneration = memos == null ? -1 : memos.runtimeNatives(given.join("\n"));
-		}
-		// What a call of each name needs in this program, worked out once.
-		function callOf(declared:String):IrRuntimeNeeds {
-			var known = callNeeds,
-				cNames = cNativeNames,
-				symbols = runtimeSymbols;
-			if (known == null || cNames == null || symbols == null) {
-				ensureNativeLookup();
-				known = callNeeds;
-				cNames = cNativeNames;
-				symbols = runtimeSymbols;
-			}
-			var call = known == null ? null : known.get(declared);
-			if (call == null) {
-				call = IrRuntimeNeeds.ofCall(cNames != null && cNames.exists(declared),
-					(symbols == null ? null : symbols.get(declared)) ?? declared);
-				if (known != null)
-					known.set(declared, call);
-			}
-			return call;
-		}
+		var nativeLookup:Null<IrNativeLookup> = null;
+		inline function lookup():IrNativeLookup
+			return nativeLookup ?? (nativeLookup = new IrNativeLookup(natives, cNatives, stageMemos));
 		if (cache != null && stageMemos != null
 			&& cache.entryPoint == entryPoint
 			&& cache.hasInit == hasInit
@@ -194,7 +151,7 @@ class IrRuntimeSurface {
 			// is still needed by some function, and no other is.
 			var shift:Null<IrRuntimeNeedsTally> = null;
 			if (ok && changedNeeds.length > 0) {
-				ensureNativeLookup();
+				var nativesLookup = lookup();
 				var tally = cache.tally;
 				if (tally == null) {
 					tally = new IrRuntimeNeedsTally();
@@ -203,19 +160,23 @@ class IrRuntimeSurface {
 					for (fn in prevIn) {
 						var needs = held.settledSummary(fn.symbol.functionKey(), fn)
 							?? IrRuntimeNeeds.of(fn, stageMemos);
-						tally.count(needs.resolve(nativesGeneration, callOf), 1);
+						tally.count(needs.resolve(nativesLookup.generation, nativesLookup.callOf), 1);
 					}
 					stageMemos.runtimeSurfaceCache.changeInPlace();
 					cache.tally = tally;
 				}
 				shift = new IrRuntimeNeedsTally();
 				for (i in changedNeeds) {
-					var needs = IrRuntimeNeeds.of(allFunctions[i], stageMemos).resolve(nativesGeneration, callOf);
+					var needs = IrRuntimeNeeds.of(allFunctions[i], stageMemos)
+						.resolve(nativesLookup.generation, nativesLookup.callOf);
 					// A new call of a C native is rewritten, which only making the surface does.
-					if (needs.flags & IrRuntimeNeeds.C_NATIVES != 0)
+					if (needs.flags & IrRuntimeNeeds.C_NATIVES != 0) {
 						ok = false;
+						break;
+					}
 					shift.count(needs, 1);
-					shift.count(IrRuntimeNeeds.of(prevIn[i], stageMemos).resolve(nativesGeneration, callOf), -1);
+					shift.count(IrRuntimeNeeds.of(prevIn[i], stageMemos)
+						.resolve(nativesLookup.generation, nativesLookup.callOf), -1);
 				}
 				ok = ok && tally.sameNeededWith(shift);
 			}
@@ -316,10 +277,12 @@ class IrRuntimeSurface {
 		if (classIds != null)
 			program.classIds = classIds;
 		program.cNatives = cNatives;
-		ensureNativeLookup();
-		var cNativeNames = cNativeNames ?? [],
-			runtimeSymbols = runtimeSymbols ?? [],
-			givenNatives = givenNatives ?? [];
+		var nativesLookup = lookup(),
+			cNativeNames = nativesLookup.cNativeNames,
+			runtimeSymbols = nativesLookup.runtimeSymbols,
+			givenNatives = nativesLookup.givenNatives,
+			nativesGeneration = nativesLookup.generation,
+			callOf = nativesLookup.callOf;
 		var builder = context.passScratch.bodyBuilder;
 		// What a function needs of the runtime surface.
 		var needFlags = 0;
@@ -1264,6 +1227,44 @@ class IrRuntimeNeeds {
 		}
 		needs.flags = flags;
 		return needs.sealed();
+	}
+}
+
+/**
+ * Lazy lookup of a program's C native names, runtime native symbol aliases, and per-call runtime needs.
+ */
+class IrNativeLookup {
+	public final cNativeNames:Map<String, Bool>;
+	public final runtimeSymbols:Map<String, String>;
+	public final givenNatives:Array<String>;
+	public final generation:Int;
+	final callNeeds:Map<String, IrRuntimeNeeds> = [];
+
+	public function new(natives:Array<IrNative>, cNatives:Array<compiler.ir.Ir.IrCNative>,
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>) {
+		cNativeNames = [for (native in cNatives) native.name => true];
+		// A call reaches a runtime native by its symbol, whatever it was declared as (a std extern has its own name).
+		runtimeSymbols = [
+			for (native in natives)
+				if (native.symbol != native.name)
+				native.name => native.symbol
+		];
+		var bindings = [for (name => symbol in runtimeSymbols) name + "=" + symbol];
+		std.Comparison.sort(bindings);
+		givenNatives = [for (native in cNatives) native.name].concat(bindings);
+		// The natives a call is read against, by generation: a function's needs are read again only when they change.
+		generation = stageMemos == null ? -1 : stageMemos.runtimeNatives(givenNatives.join("\n"));
+	}
+
+	/** What a call of each name needs in this program, worked out once. */
+	public function callOf(declared:String):IrRuntimeNeeds {
+		var call = callNeeds.get(declared);
+		if (call == null) {
+			call = IrRuntimeNeeds.ofCall(cNativeNames.exists(declared),
+				runtimeSymbols.get(declared) ?? declared);
+			callNeeds.set(declared, call);
+		}
+		return call;
 	}
 }
 
