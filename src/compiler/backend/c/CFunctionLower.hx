@@ -111,6 +111,13 @@ class CFunctionLower {
 	/** The array values read or written inline (`ValueArrayAccessSymbols.isInline`), whose value array view is resolved where they are defined. */
 	final viewedArrays:Map<Int, Bool> = [];
 
+	/**
+	 * `varray` values whose `data` pointer and `size` cannot change after definition (either in a function with no
+	 * array-resizing calls, or freshly allocated and used only as the array operand of `ArrayGet`/`ArraySet`/`ArraySize`).
+	 * Hoisted into local C variables so `-fno-strict-aliasing` and `vbyte` writes cannot force per-iteration header reloads.
+	 */
+	final cachedArrays:Map<Int, {elemType:String, needData:Bool, needSize:Bool}> = [];
+
 	final valueArrayAccesses = new ValueArrayAccessSymbols();
 
 	public function new(module:CModule) {
@@ -382,6 +389,13 @@ class CFunctionLower {
 			var qualifier = catchUsed.has(array) ? " volatile" : "";
 			write('\tvbyte *$qualifier va$array = NULL; int$qualifier vs$array = 0;\n');
 		}
+		computeCachedArrays(arguments);
+		for (array => info in cachedArrays) {
+			if (info.needData)
+				write('\t${info.elemType}* ad$array = NULL;\n');
+			if (info.needSize)
+				write('\tint as$array = 0;\n');
+		}
 		// The thread info the inline allocations read, fetched once (gc_inline.h) when that can save a fetch.
 		hoistedThread = hoistsThread();
 		if (hoistedThread)
@@ -402,6 +416,7 @@ class CFunctionLower {
 			typedInterfacePrologue(key, arguments, signature);
 		for (argument in arguments) {
 			defineView(argument);
+			defineCachedArray(argument);
 			var statements = mirrors.get(argument);
 			if (statements != null)
 				for (statement in statements) {
@@ -559,6 +574,110 @@ class CFunctionLower {
 		if (viewedArrays.exists(array))
 			line('{ int vs = 0; va$array = hlc_value_array_view(${v(array)},&vs); vs$array = vs; }');
 
+	/** Populates the hoisted `data` pointer and `size` locals of a layout-immutable `varray`. */
+	function defineCachedArray(array:IrValueId):Void {
+		var info = cachedArrays.get(array);
+		if (info == null)
+			return;
+		var ref = v(array);
+		var assign = (info.needData ? 'ad$array = hl_aptr($ref,${info.elemType}); ' : "")
+			+ (info.needSize ? 'as$array = $ref->size; ' : "");
+		line('if( HLC_LIKELY($ref) ) { $assign}');
+	}
+
+	/**
+	 * Finds `varray` values whose `data` pointer and `size` cannot change after definition.
+	 * Skips functions with `BeginTry` to avoid `volatile`/`setjmp` interactions.
+	 */
+	function computeCachedArrays(arguments:Array<IrValueId>):Void {
+		cachedArrays.clear();
+		if (hasTry)
+			return;
+		var pureCallsOnly = true;
+		var candidates:Map<Int, {elemType:String, needData:Bool, needSize:Bool, valid:Bool}> = [];
+		var escaped:Map<Int, Bool> = [];
+		var freshAlloc:Map<Int, Bool> = [];
+		for (argument in arguments) {
+			if (types.kind(typeOf(argument)) == HlType.Array)
+				candidates.set(argument, {elemType: "", needData: false, needSize: false, valid: true});
+		}
+		eachRow((_, row) -> {
+			var op = body.opcode(row);
+			if (op == IrOpcode.Call) {
+				var sym = body.symbol(row);
+				if (!compiler.ir.analysis.IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
+					&& !compiler.ir.analysis.IrEffectQueries.isBytesHeld(body, row))
+					pureCallsOnly = false;
+				var outVal = body.output(row);
+				if (outVal.exists() && types.kind(typeOf(outVal)) == HlType.Array
+					&& sym.name.startsWith("__array_alloc_")) {
+					freshAlloc.set(outVal, true);
+					candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
+				}
+			}
+			var outVal = body.output(row);
+			if (outVal.exists() && op != IrOpcode.Phi && op != IrOpcode.Catch
+				&& types.kind(typeOf(outVal)) == HlType.Array && !candidates.exists(outVal))
+				candidates.set(outVal, {elemType: "", needData: false, needSize: false, valid: true});
+			// Track whether any array value escapes its role as operand 0 of ArrayGet/ArraySet/ArraySize.
+			var count = body.operandCount(row);
+			for (i in 0...count) {
+				if (i == 0 && (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.ArraySize))
+					continue;
+				escaped.set(body.operand(row, i), true);
+			}
+		});
+		eachRow((_, row) -> {
+			var op = body.opcode(row);
+			switch op {
+				case IrOpcode.ArrayGet:
+					var arr = body.operand(row, 0);
+					var info = candidates.get(arr);
+					if (info != null && info.valid) {
+						var storage = integerStorageCType(body.valueType(arr));
+						var t = storage != null ? storage : cTypeOf(typeOf(body.output(row)));
+						if (info.elemType == "" || info.elemType == t) {
+							info.elemType = t;
+							info.needData = true;
+							if (!IrBoundsCheckElimination.unchecked(body.aux(row))
+								&& !inRange(arr, body.operand(row, 1)))
+								info.needSize = true;
+						} else
+							info.valid = false;
+					}
+				case IrOpcode.ArraySet:
+					var arr = body.operand(row, 0);
+					var info = candidates.get(arr);
+					if (info != null && info.valid) {
+						var storage = integerStorageCType(body.valueType(arr));
+						var t = storage != null ? storage : cTypeOf(typeOf(body.operand(row, 2)));
+						if (info.elemType == "" || info.elemType == t) {
+							info.elemType = t;
+							info.needData = true;
+							if (!IrBoundsCheckElimination.unchecked(body.aux(row))
+								&& !inRange(arr, body.operand(row, 1)))
+								info.needSize = true;
+						} else
+							info.valid = false;
+					}
+				case IrOpcode.ArraySize:
+					var arr = body.operand(row, 0);
+					var info = candidates.get(arr);
+					if (info != null && info.valid)
+						info.needSize = true;
+				default:
+			}
+		});
+		for (arr => info in candidates) {
+			if (!info.valid || (!info.needData && !info.needSize))
+				continue;
+			// A layout-immutable array is either in a function with no resizing calls, or a fresh allocation that never escapes.
+			if (!pureCallsOnly && !(freshAlloc.exists(arr) && !escaped.exists(arr)))
+				continue;
+			cachedArrays.set(arr, {elemType: info.elemType, needData: info.needData, needSize: info.needSize});
+		}
+	}
+
 	/** The blocks control reaches from the entry, through branches and traps: as for `HlLower`, the others are not written. */
 	function markReachable():Void {
 		reachable.truncate(0);
@@ -659,8 +778,11 @@ class CFunctionLower {
 					default: null;
 				});
 			lowerRow(row, traps);
-			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Catch)
+			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Catch) {
 				defineView(body.output(row));
+				if (body.opcode(row) != IrOpcode.Phi)
+					defineCachedArray(body.output(row));
+			}
 			// A phi's value is taken on the edges into its block (`writeEdge`).
 			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Phi)
 				mirror(body.output(row));
@@ -1187,9 +1309,12 @@ class CFunctionLower {
 					var converted = beginAssign(row, typeOf(output));
 					writeElement(array, cTypeOf(typeOf(output)), index);
 					endAssign(converted);
-				} else
-					assign(row, '(${cTypeOf(typeOf(output))})hl_aptr(${v(array)},$storage)[${v(index)}]',
-						typeOf(output));
+				} else {
+					var info = cachedArrays.get(array);
+					var base = info != null && info.needData && info.elemType == storage
+						? 'ad$array' : 'hl_aptr(${v(array)},$storage)';
+					assign(row, '(${cTypeOf(typeOf(output))})$base[${v(index)}]', typeOf(output));
+				}
 			case IrOpcode.ArraySet:
 				var array = body.operand(row, 0), index = body.operand(row, 1), value = body.operand(row, 2);
 				requireArray(array);
@@ -1204,13 +1329,21 @@ class CFunctionLower {
 					storedValue(typeOf(value));
 					out.add(v(value));
 					endStore(typeOf(value));
-				} else
-					line('hl_aptr(${v(array)},$storage)[${v(index)}] = ($storage)${v(value)};');
+				} else {
+					var info = cachedArrays.get(array);
+					var base = info != null && info.needData && info.elemType == storage
+						? 'ad$array' : 'hl_aptr(${v(array)},$storage)';
+					line('$base[${v(index)}] = ($storage)${v(value)};');
+				}
 			case IrOpcode.ArraySize:
 				var array = body.operand(row, 0);
 				requireArray(array);
 				var converted = beginAssign(row, module.i32);
-				out.add(v(array)).add("->size");
+				var info = cachedArrays.get(array);
+				if (info != null && info.needSize)
+					out.add('as$array');
+				else
+					out.add(v(array)).add("->size");
 				endAssign(converted);
 			case IrOpcode.IteratorNew:
 				callSlot(row, module.requireSlot("__iterator_new"), ['(vdynamic*)${v(body.operand(row, 0))}'],
@@ -1303,11 +1436,13 @@ class CFunctionLower {
 
 	/** Writes the check that `index` is inside `array`. */
 	function checkBounds(array:IrValueId, index:IrValueId):Void {
-		open().add("if( (unsigned)")
-			.add(v(index))
-			.add(" >= (unsigned)")
-			.add(v(array))
-			.add("->size ) hl_array_out_of_bounds(")
+		var info = cachedArrays.get(array);
+		open().add("if( (unsigned)").add(v(index)).add(" >= (unsigned)");
+		if (info != null && info.needSize)
+			out.add('as$array');
+		else
+			out.add(v(array)).add("->size");
+		out.add(" ) hl_array_out_of_bounds(")
 			.add(v(array))
 			.add(",")
 			.add(v(index))
@@ -1316,7 +1451,11 @@ class CFunctionLower {
 
 	/** Writes the element at `index` of `array`, of C type `type`, as a C place. */
 	function writeElement(array:IrValueId, type:String, index:IrValueId):Void {
-		out.add("hl_aptr(").add(v(array)).add(",").add(type).add(")[").add(v(index)).add("]");
+		var info = cachedArrays.get(array);
+		if (info != null && info.needData && info.elemType == type)
+			out.add('ad$array[').add(v(index)).add("]");
+		else
+			out.add("hl_aptr(").add(v(array)).add(",").add(type).add(")[").add(v(index)).add("]");
 	}
 
 	/** The IR name of an object or interface value's type, which the symbol table's method slots are keyed by. */
