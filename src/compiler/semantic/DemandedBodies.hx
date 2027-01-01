@@ -126,6 +126,9 @@ class DemandedBodies {
 	/** Whether a kept scan the walk follows is made again and compared (`--check-reuse`). */
 	final checksKept:Bool;
 
+	/** Whether scanning a body whose syntax was skipped throws `BodyRequired` instead of treating it as empty. */
+	final requireBodies:Bool;
+
 	/** Whether the walk reached a body `within` did not, settled or not, or followed a declaration it did not. */
 	var beyond = false;
 
@@ -158,11 +161,12 @@ class DemandedBodies {
 			names:ProgramNames,
 			invalid:Map<String, Bool>, invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool,
 			scanned:Map<String, StoredReferences>, retainScanned:Bool, records:Bool, within:Null<EdgeGivers>,
-			facts:Null<DeclarationFacts>, checksKept:Bool) {
+			facts:Null<DeclarationFacts>, checksKept:Bool, requireBodies:Bool) {
 		this.whole = whole;
 		this.within = within;
 		this.facts = facts;
 		this.checksKept = checksKept;
+		this.requireBodies = requireBodies;
 		givers = records ? new EdgeGivers(reached) : null;
 		this.lowers = lowers;
 		var pendingIr = false;
@@ -317,9 +321,10 @@ class DemandedBodies {
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
 			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
 			?derivedNamesByModule:Map<String, Array<String>>, records = false, ?within:EdgeGivers,
-			?facts:DeclarationFacts, checksKept = false, ?again:Array<String>):DemandedWalk {
+			?facts:DeclarationFacts, checksKept = false, ?again:Array<String>, requireBodies = false):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, canonicalOf, names, invalid,
-			invalidModules, whole, lowers, scanned ?? [], retainScanned, records, within, facts, checksKept);
+			invalidModules, whole, lowers, scanned ?? [], retainScanned, records, within, facts, checksKept,
+			requireBodies);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
 			keptClasses, derivedNamesByModule, again);
 		var givers = walk.givers;
@@ -916,6 +921,8 @@ class DemandedBodies {
 	}
 
 	function scanFunction(fn:AstFunction):Void {
+		if (requireBodies && fn.body.skipped)
+			throw new compiler.syntax.AstBody.BodyRequired(fn.name, fn.span.file.path);
 		var dependencies = scanner(),
 			references = required(dependencies),
 			typeParameters = fn.typeParameters;

@@ -99,6 +99,7 @@ class StoredModulesRestartMain {
 		bodyEditKeepsReflectedEnum();
 		recursiveInterfaceContractPersists();
 		restartKeepsKeptHelperOpenings();
+		restartedBuildHeaderOnly();
 		println("PASS: a restarted session keeps the modules its store holds, and builds what a fresh compiler builds");
 	}
 
@@ -1464,6 +1465,153 @@ class StoredModulesRestartMain {
 			expect(result.retyped.length == 1 && sameBytes(expected, result),
 				'an edit beside a kept helper must keep its structures open (checkReuse=$check)');
 		}
+	}
+
+	/**
+	 * Restarted lowering builds (`haxeon build`, `indexSemantics = false`) keep unchanged store-restored modules header-only
+	 * across lazy edits, eager static-initializer fallbacks, warm follow-up builds, late demand-body retries, eager unit
+	 * lowering with shared helpers and generic specializations, and purity invalidations, while upgrading cleanly on body reads
+	 * and matching fresh builds byte-for-byte.
+	 */
+	static function restartedBuildHeaderOnly():Void {
+		var item = "struct Item implements Equatable implements Hashable { public final id:Int; }";
+		var box = "class Box<T> { public var value:T; public function new(v:T) { value = v; } "
+			+ "public function get():T { return value; } }";
+		var other = "class Other { public static function keep(x:Int):Int { var n = x + 1; return n * 2; } }";
+		var config = "class Config { public static var BASE:Int = Math.trunc(Math.floor(10.5)); }";
+		var widget = "class Widget { public static var FACTOR:Int = Math.trunc(Math.floor(3.5)); "
+			+ "public static function scale(x:Int):Int { return x * FACTOR; } }";
+		var helper = "class Helper { public static var log:Int = 0; "
+			+ "public static function touch():Int { return 1; } }";
+		var watcher = "class Watcher { public static function observe(x:Int):Int { return Helper.touch() + x; } }";
+		var lib = "import std.Hashing;\nclass Lib {\n"
+			+ "\tpublic static function used(x:Int):Int { return Other.keep(x); }\n"
+			+ "\tpublic static function unused(a:Item, b:Item):Int { "
+			+ "var boxed = new Box<Item>(a); return boxed.get() == b ? Hashing.hash(a) + 7 : 9; }\n"
+			+ "}";
+		var main = "function main():Int { "
+			+ "return Config.BASE + Widget.scale(2) + Lib.used(3) + Watcher.observe(1); }";
+		var sources = [
+			"Item.hx" => item,
+			"Box.hx" => box,
+			"Other.hx" => other,
+			"Config.hx" => config,
+			"Widget.hx" => widget,
+			"Helper.hx" => helper,
+			"Watcher.hx" => watcher,
+			"Lib.hx" => lib,
+			"Main.hx" => main
+		];
+		function freshBuild(files:Map<String, String>, eager:Bool):compiler.Compiler.CompileResult {
+			var fresh = compiler(files);
+			fresh.livePatching = false;
+			fresh.eagerUnitLowering = eager;
+			return fresh.compile("Main", null, false);
+		}
+		var first = compiler(sources);
+		first.livePatching = false;
+		var initialResult = first.compile("Main", null, false);
+		expect(run(initialResult) == 10, "restartedBuildHeaderOnly initial build runs");
+		var whole = save(first, true);
+
+		// 1. Lazy 1-line edit in Main.hx: unchanged modules stay unparsed or header-only across build 1 and warm build 2.
+		var lazyEdited = sources.copy();
+		lazyEdited.set("Main.hx", main.replace("Watcher.observe(1)", "Watcher.observe(2)"));
+		var lazySession = loaded([whole], false);
+		lazySession.livePatching = false;
+		update(lazySession, lazyEdited);
+		var lazyResult = lazySession.compile("Main", null, false);
+		expect(run(lazyResult) == 11, "lazy restarted build runs");
+		expect(sameBytes(freshBuild(lazyEdited, false), lazyResult),
+			"lazy restarted build matches fresh build byte-for-byte");
+		var otherState = lazySession.modules.get("Other");
+		var libState = lazySession.modules.get("Lib");
+		expect(otherState != null && (otherState.ast == null || otherState.headerOnly),
+			"lazy restarted build keeps Other unparsed or header-only");
+		expect(libState != null && (libState.ast == null || libState.headerOnly),
+			"lazy restarted build keeps Lib unparsed or header-only");
+
+		// Warm follow-up edit in the same session keeps restored header-only modules without upgrading them.
+		var warmEdited = lazyEdited.copy();
+		warmEdited.set("Main.hx", main.replace("Watcher.observe(1)", "Watcher.observe(3)"));
+		update(lazySession, warmEdited);
+		var warmResult = lazySession.compile("Main", null, false);
+		expect(run(warmResult) == 12, "warm follow-up build runs");
+		expect(sameBytes(freshBuild(warmEdited, false), warmResult),
+			"warm follow-up build matches fresh build byte-for-byte");
+		var libAfterWarm = lazySession.modules.get("Lib");
+		expect(libAfterWarm != null && (libAfterWarm.ast == null || libAfterWarm.headerOnly),
+			"warm follow-up build keeps Lib header-only");
+
+		// A subsequent body-reading analysis upgrades restored header-only syntax to full.
+		lazySession.analyze("Main", null, {readsBodies: true});
+		var libAfterRead = lazySession.modules.get("Lib");
+		expect(libAfterRead != null && libAfterRead.ast != null && !libAfterRead.headerOnly,
+			"readsBodies analysis upgrades restored header-only build module to full syntax");
+
+		// 2. Eager fallback (`stayLazy = false` via edited module with static initializer): unchanged Other/Lib parse header-only.
+		var widgetEdited = sources.copy();
+		widgetEdited.set("Widget.hx", widget.replace("return x * FACTOR;", "return x * FACTOR + 1;"));
+		var eagerFallback = loaded([whole], false);
+		eagerFallback.livePatching = false;
+		update(eagerFallback, widgetEdited);
+		var eagerFallbackResult = eagerFallback.compile("Main", null, false);
+		expect(run(eagerFallbackResult) == 11, "eager-fallback restarted build runs");
+		expect(sameBytes(freshBuild(widgetEdited, false), eagerFallbackResult),
+			"eager-fallback restarted build matches fresh build byte-for-byte");
+		var otherEager = eagerFallback.modules.get("Other");
+		expect(otherEager != null && otherEager.ast != null && otherEager.headerOnly,
+			"eager-fallback restarted build parses unchanged Other header-only");
+
+		// 3. Late body demand: Main.hx newly calls Lib.unused (stored deferred without IR + generic Box<Item> + shared helpers).
+		// Targeted retry parses Lib full while keeping unrelated Other unparsed or header-only.
+		var demandEdited = sources.copy();
+		demandEdited.set("Main.hx",
+			"function main():Int { return Config.BASE + Widget.scale(2) + Lib.used(3) + Watcher.observe(1) "
+			+ "+ Lib.unused(new Item(1), new Item(2)); }");
+		var demandSession = loaded([whole], false);
+		demandSession.livePatching = false;
+		update(demandSession, demandEdited);
+		var demandResult = demandSession.compile("Main", null, false);
+		expect(run(demandResult) == 19, "late-demand restarted build runs");
+		expect(sameBytes(freshBuild(demandEdited, false), demandResult),
+			"late-demand restarted build matches fresh build byte-for-byte");
+		var otherDemand = demandSession.modules.get("Other");
+		expect(otherDemand != null && (otherDemand.ast == null || otherDemand.headerOnly),
+			"targeted DemandBodiesNeeded/BodyRequired retry keeps unrelated Other unparsed or header-only");
+
+		// 4. Eager unit lowering (`eagerUnitLowering = true`) after restart: unreached Lib.unused + shared helpers + Box<Item>
+		// lower cleanly without throwing missing-IR errors while unrelated Other stays header-only or unparsed.
+		for (check in [false, true]) {
+			var eagerSession = loaded([whole], check);
+			eagerSession.livePatching = false;
+			eagerSession.eagerUnitLowering = true;
+			update(eagerSession, lazyEdited);
+			var eagerResult = eagerSession.compile("Main", null, false);
+			expect(run(eagerResult) == 11, 'eagerUnitLowering restarted build (check=$check) runs');
+			expect(sameBytes(freshBuild(lazyEdited, true), eagerResult),
+				'eagerUnitLowering restarted build (check=$check) matches fresh eager build byte-for-byte');
+			if (!check) {
+				var otherAfterEager = eagerSession.modules.get("Other");
+				expect(otherAfterEager != null && (otherAfterEager.ast == null || otherAfterEager.headerOnly),
+					"eagerUnitLowering restarted build keeps Other without deferred units header-only or unparsed");
+			}
+		}
+
+		// 5. Purity invalidation under eager header-only fallback: making Helper.touch impure invalidates Watcher.observe's
+		// purity node, so ProgramPurity upgrades Watcher instead of assuming its skipped placeholder body is pure.
+		var purityEdited = sources.copy();
+		purityEdited.set("Helper.hx", helper.replace("return 1;", "log++; return 1;"));
+		purityEdited.set("Widget.hx", widget.replace("return x * FACTOR;", "return x * FACTOR + 2;"));
+		var puritySession = loaded([whole], false);
+		puritySession.livePatching = false;
+		update(puritySession, purityEdited);
+		var purityResult = puritySession.compile("Main", null, false);
+		expect(run(purityResult) == 12, "purity-invalidated restarted build runs");
+		expect(!puritySession.state.purity.pure.exists("Watcher.observe"),
+			"purity-invalidated Watcher.observe must become impure rather than keeping placeholder purity");
+		expect(sameBytes(freshBuild(purityEdited, false), purityResult),
+			"purity-invalidated restarted build matches fresh build byte-for-byte");
 	}
 
 	static function matchesFresh(session:Compiler, result:compiler.Compiler.CompileResult, sources:Map<String, String>,

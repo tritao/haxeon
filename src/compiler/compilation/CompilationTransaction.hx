@@ -28,7 +28,9 @@ class CompilationTransaction {
 
 	public function run():BaseCompileResult {
 		var attempts = 0,
+			headerRetries = 0,
 			allowHeaders = true,
+			fullBodyModules:Null<Map<String, Bool>> = null,
 			forceDemandUnits:Null<Map<String, Bool>> = null,
 			typesStaticInitializers = false;
 		while (true) {
@@ -45,6 +47,7 @@ class CompilationTransaction {
 				context.forceDemandUnits = forceDemandUnits;
 				context.typesStaticInitializers = typesStaticInitializers;
 				context.allowRestoredHeaders = allowHeaders && !inPlace && !indexSemantics;
+				context.fullBodyModules = fullBodyModules;
 				var frontendStartedAt = Clock.unixTime() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,
@@ -60,19 +63,36 @@ class CompilationTransaction {
 				if (!allowHeaders || inPlace)
 					throw needed;
 				compiler.state.undoUntaken();
-				allowHeaders = false;
+				var addedFull = false,
+					sourcePath = needed.sourcePath;
+				if (sourcePath != null && headerRetries < 8) {
+					if (fullBodyModules == null)
+						fullBodyModules = [];
+					for (name => state in compiler.state.modules)
+						if (state.source.path == sourcePath && !fullBodyModules.exists(name)) {
+							fullBodyModules.set(name, true);
+							addedFull = true;
+						}
+				}
+				if (addedFull)
+					headerRetries++;
+				else
+					allowHeaders = false;
 				continue;
 			} catch (needed:DemandBodiesNeeded) {
 				if (!inPlace)
 					compiler.state.undoUntaken();
 				if (forceDemandUnits == null)
 					forceDemandUnits = [];
+				if (fullBodyModules == null)
+					fullBodyModules = [];
 				var addedNew = false;
 				for (entry in needed.missing) {
 					if (!forceDemandUnits.exists(entry.name)) {
 						forceDemandUnits.set(entry.name, true);
 						addedNew = true;
 					}
+					fullBodyModules.set(entry.module, true);
 					var mod = compiler.writableModule(entry.module);
 					if (mod != null && mod.units.hasTyped(entry.name)) {
 						mod.units.removeFunction(entry.name);

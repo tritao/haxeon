@@ -63,6 +63,9 @@ class CompilationContext {
 	/** Restored modules needed only for declaration lookup after the demand walk. */
 	public var restoredHeaders:Null<Map<String, Bool>>;
 
+	/** Modules a prior retry (`BodyRequired` or `DemandBodiesNeeded`) proved require full syntax bodies. */
+	public var fullBodyModules:Null<Map<String, Bool>> = null;
+
 	/** `AnalysisRequest.tolerateUnresolved`: tolerate missing modules and unknown types or variables as `Dynamic`. */
 	public final tolerateUnresolved:Bool;
 

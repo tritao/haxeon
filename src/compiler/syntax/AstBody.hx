@@ -3311,4 +3311,12 @@ private final class AstSpanBufferStorage {
 }
 
 /** A late body request invalidates a declaration-only restart. */
-class BodyRequired extends Exception {}
+class BodyRequired extends Exception {
+	/** Source file path of the declaration whose skipped body was required, when known. */
+	public final sourcePath:Null<String>;
+
+	public function new(message:String, ?sourcePath:String) {
+		super(message);
+		this.sourcePath = sourcePath;
+	}
+}

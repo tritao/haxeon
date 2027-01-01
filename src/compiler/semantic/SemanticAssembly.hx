@@ -478,6 +478,33 @@ class SemanticAssembly {
 			&& demandRoots == session.lastBuild.demandRoots && !reachMayDrop
 			&& facts.declarationsChangedAt < facts.buildRevision
 			&& (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
+		var eagerLower = lowers && (context.eagerUnitLowering || context.savesUnitsAfterTables != null
+			|| entryModule == compiler.modules.ModuleReachability.NO_ENTRY);
+		var restoredHeaders:Null<Map<String, Bool>> = null;
+		if (context.allowRestoredHeaders && !context.options.checkReuse && sameRestoredUniverse
+			&& !context.tolerateUnresolved) {
+			restoredHeaders = [];
+			var excludedFull = context.fullBodyModules;
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null || state.ast != null)
+					continue;
+				if (arriving != null && arriving.get(SymbolTable.known(name)) == true)
+					continue;
+				if (state.lastGoodRevision != state.revision || state.outline == null || state.typedDeclarations == null
+					|| state.embeddedInputs.length > 0 || facts.prints.of(name) == null
+					|| state.staticExtensionKey() != staticExtensions.keyOfModule(name))
+					continue;
+				if (excludedFull != null && excludedFull.exists(name))
+					continue;
+				if (lowers && state.units.anyPending())
+					continue;
+				if (eagerLower && hasDeferredWithoutIr(state))
+					continue;
+				restoredHeaders.set(name, true);
+			}
+			context.restoredHeaders = restoredHeaders;
+		}
 		var lazySet = new SymbolMap<Bool>();
 		if (canTryLazy) {
 			for (name in names) {
@@ -805,6 +832,12 @@ class SemanticAssembly {
 		if (stayLazy && declarationsChanged) {
 			var readers = changedReaders(facts, unitsToCheck(facts, lastUnitCheck, names), modules);
 			readerDeclarations = readers.declarations;
+			if (restoredHeaders != null) {
+				for (name in readers.modules.keys())
+					restoredHeaders.remove(name);
+				for (name in readers.declarations.keys())
+					restoredHeaders.remove(name);
+			}
 			loadModules([for (name in names)
 				if (readers.modules.exists(name) && lazySet.exists(SymbolTable.known(name))) name]);
 		}
@@ -882,12 +915,13 @@ class SemanticAssembly {
 					}
 				}
 		// The edited bodies' purity answers (ADR 0025 F5.3): one that moves types its readers again, which can be in any module.
+		var strictBodies = !context.bodyLoading.parsesHeaders();
 		if (stayLazy) {
 			var purity = context.state.purity;
 			stayLazy = purity.updateRestored(editedModules, addedFunctions,
 				name -> programNames.moduleDeclaring(name, module -> modules.exists(module)),
 				name -> session.queries.untracked(() -> session.canonicalModules.get(session.queries,
-				session.inputs.moduleId(name))));
+				session.inputs.moduleId(name))), strictBodies);
 		}
 		// Materialize any lazy module whose class/interface is inherited by an eager class so derived methods are exact.
 		if (stayLazy) {
@@ -941,6 +975,13 @@ class SemanticAssembly {
 				stayLazy = false;
 		}
 		if (lazyActive && !stayLazy) {
+			if (declarationsChanged && restoredHeaders != null) {
+				var readers = changedReaders(facts, unitsToCheck(facts, lastUnitCheck, names), modules);
+				for (name in readers.modules.keys())
+					restoredHeaders.remove(name);
+				for (name in readers.declarations.keys())
+					restoredHeaders.remove(name);
+			}
 			materializeAllEager();
 			lazyActive = false;
 		}
@@ -1697,7 +1738,7 @@ class SemanticAssembly {
 		var purity = context.state.purity,
 			keepPurityNodes = context.session != null;
 		if (!stayLazy) {
-			purity.update(session.canonicalOf, names, derivedClasses, derived, owners, keepPurityNodes);
+			purity.update(session.canonicalOf, names, derivedClasses, derived, owners, keepPurityNodes, strictBodies);
 			if (context.options.checkReuse)
 				checkPurity(purity, keepPurityNodes, classes, interfaces, enums, abstracts, typeAliases,
 					programFunctions);
@@ -1985,7 +2026,7 @@ class SemanticAssembly {
 			invalidModules,
 			false, null, retainScanned, settledWarm, keptClasses, derivedByModule,
 			demandScope != null && givers == null, givers, context.session == null ? null : facts,
-			context.options.checkReuse, reachMayDrop ? null : declarationsAgain);
+			context.options.checkReuse, reachMayDrop ? null : declarationsAgain, strictBodies);
 		if (walk.dropped)
 			reachMayDrop = true;
 		var scannedBodies = walk.scans;
@@ -2141,7 +2182,7 @@ class SemanticAssembly {
 					}
 			indexClassMetadata();
 			context.state.purity.update(session.canonicalOf, names, derivedClasses, derived, owners,
-				keepPurityNodes);
+				keepPurityNodes, strictBodies);
 			canonicalProgram = {
 				packageName: null,
 				imports: [],
@@ -2167,7 +2208,7 @@ class SemanticAssembly {
 				true,
 				walk.scanned, true, false, null, null, demandScope != null, null,
 				context.session == null ? null : facts,
-				context.options.checkReuse);
+				context.options.checkReuse, null, strictBodies);
 			scannedBodies += walk.scans;
 			if (fromUnits)
 				unitsReach = new compiler.compilation.ProgramUnits.RestoredReach(context.state, owners, classes,
@@ -2248,23 +2289,19 @@ class SemanticAssembly {
 		var materializeNameFn:Null<(SemanticProgram, String) -> Void> = null;
 		var materializeAllFn:Null<(SemanticProgram) -> Void> = null;
 		if (stayLazy) {
-			// Only after invalidation, purity and body selection have settled. An eager fallback above
-			// always gets full syntax, as do the owners of selected bodies and invalid declarations.
-			if (context.allowRestoredHeaders) {
-				var headers:Map<String, Bool> = [];
-				for (mod in lazySet.keys()) {
-					var name = mod.name(), state = modules.get(name);
-					if (state != null && !invalidModules.exists(name) && !readerDeclarations.exists(name)
-						&& state.embeddedInputs.length == 0 && state.lastGoodRevision == state.revision
-						&& state.typedDeclarations != null && facts.prints.of(name) != null)
-						headers.set(name, true);
-				}
+			// Only after invalidation, purity and body selection have settled. Exclude the owners of
+			// selected bodies and invalid declarations so lazy materialization parses them in full.
+			if (restoredHeaders != null) {
+				for (name in invalidModules.keys())
+					restoredHeaders.remove(name);
+				for (name in readerDeclarations.keys())
+					restoredHeaders.remove(name);
 				for (unit in selected.keys()) {
 					var owner = owners.get(unit);
 					if (owner != null)
-						headers.remove(owner);
+						restoredHeaders.remove(owner);
 				}
-				context.restoredHeaders = headers;
+				context.restoredHeaders = restoredHeaders;
 			}
 			function resolveLazyModule(target:String):Null<String> {
 				var mod = owners.get(target);
@@ -3240,4 +3277,12 @@ class SemanticAssembly {
 		return result;
 	}
 
+	static function hasDeferredWithoutIr(state:ModuleState):Bool {
+		if (!state.units.anyDeferred())
+			return false;
+		for (_ => unit in state.units.all)
+			if (unit.irDeferred && unit.ir == null && unit.typed != null)
+				return true;
+		return false;
+	}
 }

@@ -414,7 +414,7 @@ class BodyTyper implements BodyTyping {
 			?ownerTypeArguments:Array<CompilerType>,
 			?inference:DeclarationTypeTable.FunctionInference):TypedFunction {
 		if (fn.body.skipped)
-			throw new compiler.syntax.AstBody.BodyRequired(fn.name);
+			throw new compiler.syntax.AstBody.BodyRequired(fn.name, fn.span.file.path);
 		var name = specializedName == null ? (owner == null ? fn.name : owner + "." + fn.name) : specializedName,
 			declarations = session.declarations,
 			enclosingFunction = declarations.typingFunction;
@@ -953,6 +953,8 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeGenericBody(fn:AstFunction, owner:Null<String>, isStatic:Bool,
 			terms:() -> {substitutions:Map<String, CompilerType>, receiver:Null<CompilerType>}):GenericBody {
+		if (fn.body.skipped)
+			throw new compiler.syntax.AstBody.BodyRequired(fn.name, fn.span.file.path);
 		var name = owner == null ? fn.name : owner + "." + fn.name,
 			partial = partialBody,
 			mark = session.checkpoint(),

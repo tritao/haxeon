@@ -38,6 +38,15 @@ class FrontendGraphPhase {
 	static function needsFullUpgrade(state:ModuleState, headerOnly:Bool):Bool
 		return state.ast != null && state.headerOnly && !headerOnly;
 
+	/**
+	 * Whether a module already parsed header-only on a previous restored build can keep its header-only syntax tree in this
+	 * build rather than eagerly upgrading to full syntax during graph resolution.
+	 */
+	static function keepsRestoredHeader(context:CompilationContext, state:ModuleState):Bool
+		return state.headerOnly && context.allowRestoredHeaders && !context.options.checkReuse
+			&& !context.tolerateUnresolved && state.lastGoodRevision == state.revision
+			&& (context.fullBodyModules == null || !context.fullBodyModules.exists(state.name));
+
 	public static function resolveGraph(build:FrontendBuild):Void {
 		var context = build.context,
 			entryModule = build.entryModule,
@@ -117,7 +126,8 @@ class FrontendGraphPhase {
 					continue;
 				}
 				var current:ModuleState = state,
-					wantHeaderOnly = headerOnlyActive && allowsHeaderOnly(context, entryModule, name);
+					wantHeaderOnly = (headerOnlyActive && allowsHeaderOnly(context, entryModule, name))
+						|| keepsRestoredHeader(context, current);
 				if (needsFullUpgrade(current, wantHeaderOnly)) {
 					var writable = context.state.writableState(name, build.rollbackModules);
 					writable.invalidateHeaderOnly();
@@ -180,7 +190,7 @@ class FrontendGraphPhase {
 							wave.push(reachability.next());
 						var unparsed:Array<ModuleState> = [];
 						for (state in wave) {
-							var header = wantHeader(state.name);
+							var header = wantHeader(state.name) || keepsRestoredHeader(context, state);
 							if (needsFullUpgrade(state, header)) {
 								var writable = context.state.writableState(state.name, build.rollbackModules);
 								writable.invalidateHeaderOnly();
@@ -200,7 +210,7 @@ class FrontendGraphPhase {
 						for (reachableState in wave) {
 							var latest = modules.get(reachableState.name);
 							var current = latest != null ? latest : reachableState;
-							var header = wantHeader(current.name);
+							var header = wantHeader(current.name) || keepsRestoredHeader(context, current);
 							if (needsFullUpgrade(current, header)) {
 								current = context.state.writableState(current.name, build.rollbackModules);
 								current.invalidateHeaderOnly();
@@ -211,7 +221,7 @@ class FrontendGraphPhase {
 						}
 					} else {
 						var reachableState = reachability.next();
-						var header = wantHeader(reachableState.name);
+						var header = wantHeader(reachableState.name) || keepsRestoredHeader(context, reachableState);
 						if (needsFullUpgrade(reachableState, header)) {
 							reachableState = context.state.writableState(reachableState.name, build.rollbackModules);
 							reachableState.invalidateHeaderOnly();

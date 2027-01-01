@@ -122,6 +122,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	final answersKind:WrittenQueryKind<PurityAnswers>;
 
+	/** Whether walking a function body whose syntax was skipped throws `BodyRequired` instead of treating it as empty. */
+	var requireBodies = false;
+
 	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
 	public var pure(get, never):Map<String, Bool>;
 
@@ -402,7 +405,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function update(canonicalOf:(String) -> Null<CanonicalModule>, names:Array<String>,
 			derived:Map<String, AstClass>,
-			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool):Void {
+			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool,
+			strictBodies:Bool = false):Void {
+		var previousRequire = requireBodies;
+		requireBodies = strictBodies;
+		defer requireBodies = previousRequire;
 		var prev = answersKind.value(0);
 		var canIncremental = prev != null && prev.version == cacheVersion && !prev.restoredAnswers && unique
 			&& prev.solvedAt >= 0 && keepNodes;
@@ -643,7 +650,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function updateRestored(edited:Array<String>, added:Map<String, Bool>,
 			@:escaping moduleOf:(String) -> Null<String>,
-			@:escaping canonicalOf:(String) -> Null<CanonicalModule>):Bool {
+			@:escaping canonicalOf:(String) -> Null<CanonicalModule>,
+			strictBodies:Bool = false):Bool {
+		var previousRequire = requireBodies;
+		requireBodies = strictBodies;
+		defer requireBodies = previousRequire;
 		var prev = answersKind.value(0), tables = prev == null ? null : prev.restoredTables;
 		if (prev == null || tables == null || !stored.hasNodes())
 			return false;
@@ -811,6 +822,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			role = fn == null ? 0 : local.roleOf(name, fn, loaded.abstracts);
 			if (fn == null || role == 0)
 				return null;
+			if (requireBodies && fn.body.skipped)
+				throw new compiler.syntax.AstBody.BodyRequired(name, fn.span.file.path);
 			found = local.record(facts, ownReads(name, fn), () -> local.dependenciesOf(fn, name));
 		}
 		return new PurityNodeRecord(role, module, stored.groupOf(module), found.revision, found.reads,
@@ -946,6 +959,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				depsOut:Array<Null<Map<String, Bool>>> = [],
 				noRetOut:Array<Bool> = [],
 				annotatedOut:Array<Bool> = [];
+			if (requireBodies)
+				for (index in 0...count)
+					if (sigFns[index].body.skipped
+						&& currentInference.roleOf(sigKeys[index], sigFns[index], abstracts) != 0)
+						throw new compiler.syntax.AstBody.BodyRequired(sigKeys[index], sigFns[index].span.file.path);
 			rolesOut.resize(count);
 			depsOut.resize(count);
 			noRetOut.resize(count);
@@ -1121,6 +1139,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			drafts:Array<Null<PurityDraft>> = [],
 			noRetOut:Array<Bool> = [],
 			annotatedOut:Array<Bool> = [];
+		if (requireBodies)
+			for (index in 0...functionCount)
+				if (fns[index].body.skipped && currentInference.roleOf(keys[index], fns[index], abstracts) != 0)
+					throw new compiler.syntax.AstBody.BodyRequired(keys[index], fns[index].span.file.path);
 		rolesOut.resize(count);
 		drafts.resize(count);
 		noRetOut.resize(functionCount);
@@ -1406,9 +1428,11 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var role = currentInference.roleOf(key, signature, abstracts), body = defaultBody(signature) ?? key;
 		// What was found over another body, which need not have changed, says nothing of this one: a copy of an interface's default
 		// is of another interface's now, or the class declares the method itself.
-		setNode(key, role, ownReads(key, signature),
-			() -> currentInference.dependenciesOf(signature, key), owners.get(key), nodesChanged,
-			force || !walkedOver(key, body), recordInStore);
+		setNode(key, role, ownReads(key, signature), () -> {
+			if (requireBodies && signature.body.skipped)
+				throw new compiler.syntax.AstBody.BodyRequired(key, signature.span.file.path);
+			return currentInference.dependenciesOf(signature, key);
+		}, owners.get(key), nodesChanged, force || !walkedOver(key, body), recordInStore);
 	}
 
 	/**
