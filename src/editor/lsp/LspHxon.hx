@@ -2,13 +2,15 @@ package editor.lsp;
 
 import compiler.core.CancellationToken;
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
 import editor.lsp.LspWire.FileEdit;
+import editor.lsp.LspWire.LspCompletionItem;
+import editor.lsp.LspWire.LspDiagnostic;
+import editor.lsp.LspWire.LspJson;
 import editor.lsp.LspWire.LspLocation;
 import editor.lsp.LspWire.LspRange;
 import project.PackageManifest;
@@ -181,7 +183,7 @@ class LspHxon {
 	}
 
 	function handle(protocol:LspProtocol, method:String, request:Dynamic, id:Dynamic):Array<String> {
-		function answer(query:() -> Dynamic):Array<String>
+		function answer(query:() -> Null<LspJson>):Array<String>
 			return protocol.cancellable(id, (_:CancellationToken) -> query());
 		return switch method {
 			case "textDocument/didOpen": synchronize(protocol, request, true);
@@ -193,8 +195,11 @@ class LspHxon {
 			case "textDocument/rename": answer(() -> rename(document(request), request));
 			case "textDocument/hover": answer(() -> hover(document(request), request));
 			case "textDocument/completion": answer(() -> completion(document(request), request));
-			case "textDocument/codeAction": answer(() -> codeActions(document(request), request));
-			case "textDocument/formatting": answer(() -> formatting(document(request)));
+			case "textDocument/codeAction": answer(() -> {
+					var actions = codeActions(document(request), request);
+					actions == null ? null : LspWire.list(actions);
+				});
+			case "textDocument/formatting": answer(() -> LspWire.list(formatting(document(request))));
 			// The server offers these for Haxeon sources, and a client asks for every document it sends.
 			default: id == null ? [] : answer(() -> null);
 		}
@@ -228,7 +233,7 @@ class LspHxon {
 		}
 		if (!opened.keys().hasNext())
 			programCache.clear();
-		return [LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []})]
+		return [LspProtocol.notification("textDocument/publishDiagnostics", LspWire.publishDiagnostics(uri, []))]
 			.concat(changed(protocol));
 	}
 
@@ -676,11 +681,11 @@ class LspHxon {
 			add(diag.file, diag.start, diag.end, severityCode(diag.severity), diag.message);
 	}
 
-	function diagnosticsJson(entry:HxonFile, diagnostics:Array<LspHxonDiagnostic>):Array<Dynamic> {
+	function diagnosticsJson(entry:HxonFile, diagnostics:Array<LspHxonDiagnostic>):Array<LspDiagnostic> {
 		var ordered = diagnostics.copy();
 		ordered.sort((left, right) -> left.start - right.start);
 		return [for (diagnostic in ordered)
-			LspWire.diagnostic(LspProtocol.sourceRange(entry.source, diagnostic.start, diagnostic.end),
+			new LspDiagnostic(LspProtocol.sourceRange(entry.source, diagnostic.start, diagnostic.end),
 			diagnostic.severity, SOURCE, diagnostic.message)];
 	}
 
@@ -714,33 +719,38 @@ class LspHxon {
 			var uri = documents.uri(path),
 				open = documents.forPath(path),
 				items = diagnosticsJson(entry, found.get(path) ?? []),
-				fingerprint = DynamicJson.stringify(items);
+				fingerprint = LspWire.encode(LspWire.list(items));
 			current.set(uri, true);
 			if (published.get(uri) == fingerprint)
 				continue;
 			published.set(uri, fingerprint);
-			var params:Dynamic = {uri: uri, diagnostics: items};
-			if (open != null)
-				DynamicAccess.setField(params, "version", open.version);
-			result.push(LspProtocol.notification("textDocument/publishDiagnostics", params));
+			var version:Null<Int> = open == null ? null : open.version;
+			result.push(LspProtocol.notification("textDocument/publishDiagnostics",
+				LspWire.publishDiagnostics(uri, items, version)));
 		}
 		for (uri in [for (uri in published.keys()) uri])
 			if (!current.exists(uri)) {
 				published.remove(uri);
-				result.push(LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []}));
+				result.push(LspProtocol.notification("textDocument/publishDiagnostics",
+					LspWire.publishDiagnostics(uri, [])));
 			}
 		if (PeakProbe.on())
 			PeakProbe.mark("lsp-hxon-diagnose-done");
 		return result;
 	}
 
-	function pull(document:LspDocument):Dynamic {
+	function pull(document:LspDocument):LspJson {
 		var path = normalized(document.path), found:Map<String, Array<LspHxonDiagnostic>> = [], entry = file(path);
 		for (main in mains(path))
 			diagnose(main, found);
 		if (PeakProbe.on())
 			PeakProbe.mark("lsp-hxon-pull-done");
-		return {kind: "full", items: entry == null ? [] : diagnosticsJson(entry, found.get(path) ?? [])};
+		var items = entry == null ? [] : diagnosticsJson(entry, found.get(path) ?? []);
+		return LspWire.json(out -> {
+			out.beginObject().name("kind").string("full");
+			LspWire.writeList(out.name("items"), items);
+			out.endObject();
+		});
 	}
 
 	// ---- Navigation ----
@@ -748,17 +758,17 @@ class LspHxon {
 	static function offsetOf(document:LspDocument, request:Dynamic):Int
 		return LspWire.positionOffset(document, LspWire.position(request)).toInt();
 
-	function definition(document:LspDocument, request:Dynamic):Dynamic {
+	function definition(document:LspDocument, request:Dynamic):Null<LspJson> {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		var found = firstProgram(path, (program, source) -> {
 			var parsed = program.document;
 			if (parsed == null)
 				return null;
 			var def = HxonAssist.definitionInDocument(parsed, source, offset, program.main);
-			return def == null ? null : ({
+			return def == null ? null : LspWire.location({
 				uri: documents.uri(def.file),
 				range: rangeJson(program, def.file, def.start, def.end)
-			}:LspLocation);
+			});
 		});
 		if (found != null)
 			return found;
@@ -773,25 +783,23 @@ class LspHxon {
 		if (file(target) == null)
 			return null;
 		var start = {line: 0, character: 0};
-		return {uri: documents.uri(target), range: {start: start, end: start}};
+		return LspWire.location({uri: documents.uri(target), range: {start: start, end: start}});
 	}
 
-	function prepareRename(document:LspDocument, request:Dynamic):Dynamic {
+	function prepareRename(document:LspDocument, request:Dynamic):Null<LspJson> {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		return firstProgram(path, (program, source) -> {
 			var parsed = program.document;
 			if (parsed == null)
 				return null;
 			var target = HxonAssist.prepareRenameInDocument(parsed, source, offset);
-			return target == null ? null : ({
-				range: LspProtocol.sourceRange(document.snapshot, target.range.start, target.range.end),
-				placeholder: target.id
-			}:Dynamic);
+			return target == null ? null : LspWire.renameTarget(LspProtocol.sourceRange(document.snapshot,
+				target.range.start, target.range.end), target.id);
 		});
 	}
 
 	/** Renames the ID under the cursor in every document that has its block, or in none. */
-	function rename(document:LspDocument, request:Dynamic):Dynamic {
+	function rename(document:LspDocument, request:Dynamic):LspJson {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			typed = LspWire.requiredString(LspWire.required(request, "params"), "newName"),
@@ -841,7 +849,7 @@ class LspHxon {
 
 	// ---- Hover ----
 
-	function hover(document:LspDocument, request:Dynamic):Dynamic {
+	function hover(document:LspDocument, request:Dynamic):Null<LspJson> {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		return firstProgram(path, (program, source) -> {
 			var parsed = program.document;
@@ -850,10 +858,8 @@ class LspHxon {
 			var contract = contractOf(program),
 				found = HxonAssist.hoverInDocument(parsed, source, offset, contract == null ? null : contract.schema,
 					schemaDocOf(contract), displayPath, program.main);
-			return found == null ? null : ({
-				contents: LspWire.markdown(found.doc),
-				range: LspProtocol.sourceRange(document.snapshot, found.range.start, found.range.end)
-			}:Dynamic);
+			return found == null ? null : LspWire.hover(LspWire.markdown(found.doc),
+				LspProtocol.sourceRange(document.snapshot, found.range.start, found.range.end));
 		});
 	}
 
@@ -868,13 +874,13 @@ class LspHxon {
 		}
 
 	/** Offers what the schema allows at the cursor. The document need not parse, as it seldom does while one is typed. */
-	function completion(document:LspDocument, request:Dynamic):Dynamic {
+	function completion(document:LspDocument, request:Dynamic):LspJson {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			current = file(path),
 			scan = current != null ? scanOf(current) : HxonAssist.scan(document.source),
 			needsDoc = scan.at(offset).place.match(ReferenceField(_)),
-			items:Array<Dynamic> = [],
+			items:Array<LspCompletionItem> = [],
 			offered:Map<String, Bool> = [],
 			roots = mains(path);
 		for (main in roots) {
@@ -894,7 +900,7 @@ class LspHxon {
 				offered.set(candidate.label, true);
 				var range = LspProtocol.sourceRange(document.snapshot, candidate.replaceStart, candidate.replaceEnd);
 				// Clients compare the filter text with what is typed, which has the quote or the "#".
-				items.push(LspWire.completionItem(candidate.label,
+				items.push(new LspCompletionItem(candidate.label,
 					completionKindCode(candidate.kind),
 					LspWire.textEdit(range, candidate.insertText),
 					1,
@@ -904,7 +910,7 @@ class LspHxon {
 					candidate.doc));
 			}
 		}
-		return {isIncomplete: false, items: items};
+		return LspWire.completionList(false, items);
 	}
 
 	/** The files of the document `main`, itself first, whether or not they parse. */
@@ -933,7 +939,7 @@ class LspHxon {
 	 * container may stand; without one they are offered only in a document that already lays blocks out with them. No action
 	 * is offered that would give the document a new diagnostic.
 	 */
-	function codeActions(document:LspDocument, request:Dynamic):Null<Array<Dynamic>> {
+	function codeActions(document:LspDocument, request:Dynamic):Null<Array<LspJson>> {
 		var path = normalized(document.path),
 			params:Dynamic = LspWire.required(request, "params"),
 			range:Dynamic = DynamicAccess.field(params, "range");
@@ -941,7 +947,7 @@ class LspHxon {
 			return null;
 		var offset = LspWire.positionOffset(document, LspWire.required(range, "start")).toInt(),
 			current = file(path),
-			result:Array<Dynamic> = [];
+			result:Array<LspJson> = [];
 		if (current == null || isSchema(path))
 			return result;
 		final entry = current, parsed = documentOf(current);
@@ -1079,7 +1085,7 @@ class LspHxon {
 	// ---- Formatting ----
 
 	/** The canonical layout, as an edit of the lines that change. A document that does not parse stays: its diagnostic says why. */
-	function formatting(document:LspDocument):Array<Dynamic> {
+	function formatting(document:LspDocument):Array<LspJson> {
 		var formatted = switch Document.parse(document.source).andThen(parsed -> parsed.format()) {
 			case Ok(next): next.source;
 			case Err(_): return [];
@@ -1097,7 +1103,8 @@ class LspHxon {
 			to = byteLength(before, before.length - tail),
 			text = [for (index in head...after.length - tail) after[index]
 				+ (index + 1 < after.length ? "\n" : "")].join("");
-		return [LspWire.textEdit(LspProtocol.sourceRange(document.snapshot, from, to), text)];
+		var edit = LspWire.textEdit(LspProtocol.sourceRange(document.snapshot, from, to), text);
+		return [LspWire.json(out -> LspWire.writeTextEdit(out, edit))];
 	}
 
 	/** The UTF-8 bytes of the first `count` lines, each but the last of all with its end. */

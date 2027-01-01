@@ -15,6 +15,8 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import editor.lsp.LspWire.LspDiagnostic;
+import editor.lsp.LspWire.LspJson;
 import editor.lsp.DocumentStore.LspDocument;
 import compiler.core.Paths;
 import lint.LintCommand;
@@ -329,8 +331,8 @@ class LspLint {
 	 * Returns `quickfix` CodeAction JSON objects for fixable lint findings overlapping `[start, end]`, and for the rewrites the
 	 * active rules offer without a finding.
 	 */
-	public function codeActions(document:LspDocument, start:Int, end:Int, ?token:CancellationToken):Array<Dynamic> {
-		var result:Array<Dynamic> = [];
+	public function codeActions(document:LspDocument, start:Int, end:Int, ?token:CancellationToken):Array<LspJson> {
+		var result:Array<LspJson> = [];
 		for (finding in allFindings(document, token)) {
 			if (finding.fixTitle == null || finding.edits.length == 0)
 				continue;
@@ -340,20 +342,23 @@ class LspLint {
 		return result;
 	}
 
-	/** Converts a `LintFinding` into an LSP `Diagnostic` JSON object. */
-	public static function diagnosticJson(file:SourceFile, finding:LintFinding):Dynamic
-		return LspWire.diagnostic(LspProtocol.sourceRange(file, finding.start, finding.end), finding.severity,
+	/** A `LintFinding` as an LSP `Diagnostic`. */
+	public static function diagnosticJson(file:SourceFile, finding:LintFinding):LspDiagnostic
+		return new LspDiagnostic(LspProtocol.sourceRange(file, finding.start, finding.end), finding.severity,
 			"haxeon-lint", finding.message, finding.rule, finding.unnecessary);
 
-	/** Converts a fixable `LintFinding` into an LSP `CodeAction` (`quickfix`) JSON object. */
-	public static function codeActionJson(file:SourceFile, uri:String, finding:LintFinding):Dynamic {
+	/** A fixable `LintFinding` as an LSP `CodeAction` (`quickfix`). */
+	public static function codeActionJson(file:SourceFile, uri:String, finding:LintFinding):LspJson {
 		var textEdits = [
 			for (edit in finding.edits)
 				LspWire.textEdit(LspProtocol.sourceRange(file, edit.start, edit.end), edit.newText)
 		];
-		var changes:Dynamic = {};
-		DynamicAccess.setField(changes, uri, textEdits);
-		return LspWire.codeAction(finding.fixTitle ?? finding.message, "quickfix", {changes: changes},
+		var changes = LspWire.json(out -> {
+			out.beginObject().name("changes").beginObject().name(uri);
+			LspWire.writeTextEdits(out, textEdits);
+			out.endObject().endObject();
+		});
+		return LspWire.codeAction(finding.fixTitle ?? finding.message, "quickfix", changes,
 			finding.reported == false ? [] : [diagnosticJson(file, finding)], finding.preferred != false);
 	}
 

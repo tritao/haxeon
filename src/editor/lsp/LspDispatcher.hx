@@ -249,11 +249,7 @@ class LspDispatcher {
 		available.release();
 		for (droppedId in droppedIds)
 			try
-				emit(DynamicJson.stringify({
-					jsonrpc: "2.0",
-					id: droppedId,
-					error: {code: -32800, message: "Request cancelled"}
-				}))
+				emit(LspProtocol.error(droppedId, -32800, "Request cancelled"))
 			catch (_:Exception) {}
 		stopped.acquire();
 		debounceStopped.acquire();
@@ -316,17 +312,17 @@ class LspDispatcher {
 						emit(response);
 					var method = task.method;
 					if (method == "textDocument/definition" || method == "textDocument/typeDefinition") {
-						emit(DynamicJson.stringify({
-							jsonrpc: "2.0",
-							method: "$/haxeon/requestTiming",
-							params: {
-								id: task.requestId,
-								method: method,
-								queueMs: task.submittedAt == null ? 0 : (started - task.submittedAt) * 1000,
-								analysisMs: protocol.lastForegroundAnalysisMs,
-								executionMs: (Clock.unixTime() - started) * 1000
-							}
-						}));
+						var id = task.requestId,
+							timed:String = method ?? "",
+							queueMs = task.submittedAt == null ? 0.0 : (started - task.submittedAt) * 1000,
+							analysisMs = protocol.lastForegroundAnalysisMs,
+							executionMs = (Clock.unixTime() - started) * 1000;
+						emit(LspProtocol.notification("$/haxeon/requestTiming", LspWire.json(out -> {
+							out.beginObject();
+							LspWire.writeUntyped(out.name("id"), id);
+							out.name("method").string(timed).name("queueMs").float(queueMs).name("analysisMs")
+								.float(analysisMs).name("executionMs").float(executionMs).endObject();
+						})));
 					}
 					if (protocol.shouldExit())
 						break;

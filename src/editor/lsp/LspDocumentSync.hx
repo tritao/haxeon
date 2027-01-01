@@ -10,6 +10,8 @@ import compiler.core.Source.SourceFile;
 import compiler.service.EditorMessages.FileLint;
 import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
+import editor.lsp.LspWire.LspDiagnostic;
+import editor.lsp.LspWire.LspJson;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
 import std.time.Clock;
@@ -860,7 +862,7 @@ class LspDocumentSync {
 		return parts.join("\n");
 	}
 
-	function documentDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
+	function documentDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):LspJson {
 		var document = protocol.document(request),
 			previous:Dynamic = LspWire.field(LspWire.required(request, "params"), "previousResultId");
 		if (previous != null && !(previous is String))
@@ -884,7 +886,7 @@ class LspDocumentSync {
 	}
 
 	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken,
-			?progress:(Array<Dynamic>) -> Void):Dynamic {
+			?progress:(Array<LspJson>) -> Void):LspJson {
 		var params = LspWire.required(request, "params"),
 			rawPrevious:Dynamic = LspWire.field(params, "previousResultIds"),
 			previous:Map<String, String> = [];
@@ -901,10 +903,10 @@ class LspDocumentSync {
 		var reported:Map<String, Bool> = [],
 			// A batch is reported while its own configuration is active; result ids name the one the user chose.
 			chosen = protocol.activeConfigurationId;
-		function reports(modules:Array<AnalysedModule>):Array<Dynamic> {
+		function reports(modules:Array<AnalysedModule>):Array<LspJson> {
 			modules.sort((left, right) -> std.Comparison.compare(protocol.project.diskPath(left.path),
 				protocol.project.diskPath(right.path)));
-			var items:Array<Dynamic> = [];
+			var items:Array<LspJson> = [];
 			for (module in modules) {
 				token.check();
 				if (reported.exists(module.name))
@@ -916,13 +918,9 @@ class LspDocumentSync {
 					version:Null<Int> = open == null ? null : open.version,
 					diagnostics = module.diagnostics,
 					lintFindings = open != null ? LspLint.together(protocol.lint.findings(open, token), module.lint)
-						: LspLint.EMPTY_FINDINGS,
-					report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath, chosen),
-						diagnostics,
-						previous.get(uri), open != null ? open.snapshot : null, lintFindings);
-				DynamicAccess.setField(report, "uri", uri);
-				DynamicAccess.setField(report, "version", version);
-				items.push(report);
+						: LspLint.EMPTY_FINDINGS;
+				items.push(diagnosticReport(uri, version, protocol.diagnosticContext(diskPath, chosen), diagnostics,
+					previous.get(uri), open != null ? open.snapshot : null, lintFindings, true));
 			}
 			return items;
 		}
@@ -947,7 +945,11 @@ class LspDocumentSync {
 				progress(items);
 			items = [];
 		}
-		return {items: items};
+		return LspWire.json(out -> {
+			out.beginObject();
+			LspWire.writeList(out.name("items"), items);
+			out.endObject();
+		});
 	}
 
 	static function workspaceDiagnosticTargets(protocol:LspProtocol):Array<String> {
@@ -983,7 +985,8 @@ class LspDocumentSync {
 	}
 
 	function diagnosticReport(uri:String, version:Null<Int>, context:String, diagnostics:Array<Diagnostic>,
-			previous:Null<String>, ?lintSource:SourceFile, ?lintFindings:Array<LspLint.LintFinding>):Dynamic {
+			previous:Null<String>, ?lintSource:SourceFile, ?lintFindings:Array<LspLint.LintFinding>,
+			workspace = false):LspJson {
 		var fingerprint = diagnosticFingerprint(diagnostics, lintFindings), resultId:String;
 		pullDiagnosticMutex.acquire();
 		var snapshot = pullDiagnosticSnapshots.get(uri);
@@ -1001,13 +1004,23 @@ class LspDocumentSync {
 			});
 		}
 		pullDiagnosticMutex.release();
-		if (previous == resultId)
-			return {kind: "unchanged", resultId: resultId};
-		return {
-			kind: "full",
-			resultId: resultId,
-			items: diagnosticItems(diagnostics, lintSource, lintFindings)
-		};
+		final items = previous == resultId ? null : diagnosticItems(diagnostics, lintSource, lintFindings);
+		return LspWire.json(out -> {
+			out.beginObject().name("kind").string(items == null
+				? "unchanged" : "full").name("resultId").string(resultId);
+			var reported = items;
+			if (reported != null)
+				LspWire.writeList(out.name("items"), reported);
+			// A report of the workspace names its document.
+			if (workspace) {
+				out.name("uri").string(uri).name("version");
+				if (version == null)
+					out.nil();
+				else
+					out.int(version);
+			}
+			out.endObject();
+		});
 	}
 
 	function clearPullDiagnosticSnapshot(uri:String):Void {
@@ -1028,12 +1041,12 @@ class LspDocumentSync {
 	 * lint` prints too, unless the warning settings raise `W1010` to an error, which fails a build and so stays in its place.
 	 */
 	static function diagnosticItems(diagnostics:Array<Diagnostic>, lintSource:Null<SourceFile>,
-			lintFindings:Null<Array<LspLint.LintFinding>>):Array<Dynamic> {
-		var found:Array<Dynamic> = lintSource == null || lintFindings == null ? [] : [
+			lintFindings:Null<Array<LspLint.LintFinding>>):Array<LspDiagnostic> {
+		var found:Array<LspDiagnostic> = lintSource == null || lintFindings == null ? [] : [
 			for (finding in lintFindings)
 				LspLint.diagnosticJson(lintSource, finding)
 		];
-		var items:Array<Dynamic> = [];
+		var items:Array<LspDiagnostic> = [];
 		for (diagnostic in diagnostics) {
 			var json = diagnosticJson(diagnostic);
 			if (diagnostic.code == compiler.core.DiagnosticCode.THROW_NON_EXCEPTION) {
@@ -1051,13 +1064,13 @@ class LspDocumentSync {
 		return items.concat(found);
 	}
 
-	static function diagnosticJson(diagnostic:Diagnostic):Dynamic {
+	static function diagnosticJson(diagnostic:Diagnostic):LspDiagnostic {
 		var code = diagnostic.code;
 		// LSP's `Unnecessary` tag: editors fade code that does nothing instead of underlining it.
 		var unnecessary = code == compiler.core.DiagnosticCode.UNUSED_LOCAL
 			|| code == compiler.core.DiagnosticCode.UNUSED_PRIVATE
 			|| code == compiler.core.DiagnosticCode.UNREACHABLE_AFTER_TRY;
-		return LspWire.diagnostic(LspProtocol.sourceRange(diagnostic.span.file, diagnostic.span.start,
+		return new LspDiagnostic(LspProtocol.sourceRange(diagnostic.span.file, diagnostic.span.start,
 			diagnostic.span.end), '${diagnostic.severity}' == "Warning" ? 2 : 1, "haxeon", diagnostic.message, code,
 			unnecessary);
 	}

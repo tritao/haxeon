@@ -19,24 +19,18 @@ import compiler.modules.ModulePath;
 import compiler.service.LanguageService;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
+import editor.lsp.LspWire.LspJson;
 import editor.lsp.LspWire.LspLocation;
 import editor.lsp.LspWire.LspRange;
 #if !wasm
 import profiler.ProfilerService;
 #end
 import runtime.DynamicAccess;
+import std.json.JsonWriter;
 import std.time.Clock;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
-
-/** A request's result already written as JSON: a large one a handler writes faster than `DynamicJson`, which boxes each number. */
-class EncodedResult {
-	public final json:String;
-
-	public function new(json:String)
-		this.json = json;
-}
 
 @:allow(editor.lsp)
 class LspRequestError extends Exception {
@@ -237,7 +231,7 @@ class LspProtocol {
 		final method = rawMethod;
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
-		function feature(run:(LspProtocol, Dynamic, CancellationToken) -> Dynamic):Array<String>
+		function feature(run:(LspProtocol, Dynamic, CancellationToken) -> Null<LspJson>):Array<String>
 			return cancellable(id, token -> run(this, request, token));
 		return guarded(id, () -> {
 			#if !wasm
@@ -331,10 +325,16 @@ class LspProtocol {
 	function workspaceDiagnostic(request:Dynamic, id:Dynamic):Array<String> {
 		var partialToken:Dynamic = DynamicAccess.field(LspWire.required(request, "params"), "partialResultToken"),
 			collected:Array<String> = [],
-			progress:Null<(Array<Dynamic>) -> Void> = null;
+			progress:Null<(Array<LspJson>) -> Void> = null;
 		if (partialToken != null)
 			progress = items -> {
-				var message = notification("$/progress", {token: partialToken, value: {items: items}}),
+				var message = notification("$/progress", LspWire.json(out -> {
+					out.beginObject();
+					LspWire.writeUntyped(out.name("token"), partialToken);
+					out.name("value").beginObject();
+					LspWire.writeList(out.name("items"), items);
+					out.endObject().endObject();
+				})),
 					emit = partialResultEmitter;
 				if (emit != null)
 					emit(message);
@@ -366,7 +366,7 @@ class LspProtocol {
 	}
 
 	/** The answer to a request of a document's syntax, when no lane beside the worker takes it (`LspSyntaxLane`). */
-	function syntaxAnswer(method:String, request:Dynamic, token:CancellationToken):Dynamic {
+	function syntaxAnswer(method:String, request:Dynamic, token:CancellationToken):Null<LspJson> {
 		var document = document(request),
 			defines = LspSyntax.definesOf(project.configurationFor(document.path, activeConfigurationId));
 		return LspSyntax.answer(method, request, document, defines, documents, sources, stdlib, token);
@@ -382,7 +382,10 @@ class LspProtocol {
 			if (id == null)
 				return [];
 			if (takePreemptedWorkspaceDiagnostic(id))
-				return [error(id, -32802, "Server cancelled workspace diagnostics", {retriggerRequest: true})];
+				return [
+					error(id, -32802, "Server cancelled workspace diagnostics",
+						LspWire.json(out -> out.beginObject().name("retriggerRequest").bool(true).endObject()))
+				];
 			return [error(id, -32800, "Request cancelled")];
 		} catch (failure:Exception) {
 			return id == null ? [] : [error(id, -32603, '$failure')];
@@ -398,7 +401,7 @@ class LspProtocol {
 			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
 			var method:Null<String> = DynamicAccess.field(message, "method");
 			if (method != null)
-				emit(notification(method, DynamicAccess.field(message, "params")));
+				emit(notification(method, LspWire.untyped(DynamicAccess.field(message, "params"))));
 		});
 		#end
 	}
@@ -508,7 +511,12 @@ class LspProtocol {
 
 	/** Tells the person of `message`, an error of the workspace's projects (`ProjectWorkspace.errors`). */
 	static function projectProblem(message:String):String
-		return notification("window/showMessage", {type: 1, message: 'Haxe project configuration: $message'});
+		return showMessage('Haxe project configuration: $message');
+
+	/** An error the person is told of. */
+	static function showMessage(message:String):String
+		return notification("window/showMessage",
+			LspWire.json(out -> out.beginObject().name("type").int(1).name("message").string(message).endObject()));
 
 	function changeConfiguration(request:Dynamic):Array<String> {
 		var params = LspWire.required(request, "params"),
@@ -519,16 +527,9 @@ class LspProtocol {
 		lint.invalidate();
 		var id:Dynamic = LspWire.field(selected, "configuration");
 		if (id != null && !(id is String))
-			return [
-				notification("window/showMessage", {
-					type: 1,
-					message: "haxeon.configuration must be a build id or configuration path"
-				})
-			];
+			return [showMessage("haxeon.configuration must be a build id or configuration path")];
 		if (!project.selectConfiguration(cast id))
-			return [
-				notification("window/showMessage", {type: 1, message: 'Unknown Haxe build configuration: $id'})
-			];
+			return [showMessage('Unknown Haxe build configuration: $id')];
 		var configuration = project.configurationFor(configurationSource ?? "");
 		if (configuration != null)
 			configure(configuration);
@@ -543,105 +544,101 @@ class LspProtocol {
 	}
 
 	function watcherRegistration():String
-		return serverRequest("haxeon/register-watchers", "client/registerCapability", {
-			registrations: [
-				{
-					id: "haxeon-workspace-files",
-					method: "workspace/didChangeWatchedFiles",
-					registerOptions: {
-						watchers: [
-							{globPattern: "**/*.hx", kind: 7},
-							{globPattern: "**/*.hxml", kind: 7},
-							{globPattern: "**/haxe.json", kind: 7},
-							{globPattern: "**/haxeon.toml", kind: 7},
-							{globPattern: "**/haxeon.json", kind: 7},
-							{globPattern: "**/*.workspace.toml", kind: 7},
-							{globPattern: "**/*.workspace.json", kind: 7},
-							{globPattern: "**/haxeon.lock", kind: 7},
-							{globPattern: "**/*.hxi", kind: 7},
-							{globPattern: "**/*.hxon", kind: 7},
-							{globPattern: "**/*.hxmap", kind: 7}
-						]
-					}
-				}
-			]
+		return serverRequest("haxeon/register-watchers", "client/registerCapability", LspWire.json(out -> {
+			out.beginObject().name("registrations").beginArray().beginObject();
+			out.name("id").string("haxeon-workspace-files").name("method").string("workspace/didChangeWatchedFiles");
+			out.name("registerOptions").beginObject().name("watchers").beginArray();
+			for (pattern in [
+				"**/*.hx",
+				"**/*.hxml",
+				"**/haxe.json",
+				"**/haxeon.toml",
+				"**/haxeon.json",
+				"**/*.workspace.toml",
+				"**/*.workspace.json",
+				"**/haxeon.lock",
+				"**/*.hxi",
+				"**/*.hxon",
+				"**/*.hxmap"
+			])
+				out.beginObject().name("globPattern").string(pattern).name("kind").int(7).endObject();
+			out.endArray().endObject().endObject().endArray().endObject();
+		}));
+
+	function initializeResult():LspJson
+		return LspWire.json(out -> {
+			out.beginObject().name("capabilities").beginObject();
+			out.name("positionEncoding").string("utf-16");
+			out.name("textDocumentSync").beginObject().name("openClose").bool(true).name("change").int(2).endObject();
+			out.name("documentSymbolProvider").bool(true);
+			// The quote and "#" start a value in HXON (`LspFeatureHandlers.completion`).
+			out.name("completionProvider").beginObject().name("triggerCharacters").strings([".", "\"", "#"])
+				.name("resolveProvider").bool(true).endObject();
+			out.name("documentHighlightProvider").bool(true);
+			out.name("diagnosticProvider").beginObject().name("identifier").string("haxeon")
+				.name("interFileDependencies")
+				.bool(true).name("workspaceDiagnostics").bool(true).endObject();
+			out.name("semanticTokensProvider").beginObject();
+			out.name("legend").beginObject().name("tokenTypes").strings(LspFeatureHandlers.SEMANTIC_TOKEN_TYPES)
+				.name("tokenModifiers").strings(LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS).endObject();
+			out.name("range").bool(true).name("full").beginObject().name("delta").bool(true).endObject();
+			out.endObject();
+			out.name("codeActionProvider").beginObject().name("codeActionKinds").strings([
+				"quickfix",
+				"refactor",
+				"refactor.extract",
+				"refactor.inline",
+				"refactor.rewrite",
+				"source.organizeImports"
+			]).endObject();
+			out.name("inlayHintProvider").bool(true);
+			out.name("callHierarchyProvider").bool(true);
+			out.name("typeHierarchyProvider").bool(true);
+			out.name("codeLensProvider").beginObject().name("resolveProvider").bool(false).endObject();
+			out.name("foldingRangeProvider").bool(true);
+			out.name("documentFormattingProvider").bool(true);
+			out.name("documentRangeFormattingProvider").bool(true);
+			out.name("selectionRangeProvider").bool(true);
+			out.name("documentLinkProvider").beginObject().name("resolveProvider").bool(false).endObject();
+			out.name("hoverProvider").bool(true);
+			out.name("signatureHelpProvider").beginObject().name("triggerCharacters").strings(["(", ","]).endObject();
+			out.name("definitionProvider").bool(true);
+			out.name("typeDefinitionProvider").bool(true);
+			out.name("implementationProvider").bool(true);
+			out.name("referencesProvider").bool(true);
+			out.name("renameProvider").beginObject().name("prepareProvider").bool(true).endObject();
+			out.name("workspaceSymbolProvider").beginObject().name("resolveProvider").bool(true).endObject();
+			out.name("executeCommandProvider").beginObject().name("commands").strings([
+				"haxeon.profiler.connect",
+				"haxeon.profiler.start",
+				"haxeon.profiler.pause",
+				"haxeon.profiler.poll",
+				"haxeon.profiler.reset",
+				"haxeon.profiler.snapshot",
+				"haxeon.profiler.captureStart",
+				"haxeon.profiler.captureStop",
+				"haxeon.profiler.disconnect"
+			]).endObject();
+			out.name("workspace").beginObject();
+			out.name("workspaceFolders").beginObject().name("supported").bool(true).name("changeNotifications")
+				.bool(true)
+				.endObject();
+			out.name("fileOperations").beginObject().name("willRename").beginObject().name("filters").beginArray();
+			writeRenameFilter(out, "**/*.hx", "file");
+			// A folder's rename moves the modules under it, and only a folder filter asks for it.
+			writeRenameFilter(out, "**/*", "folder");
+			out.endArray().endObject().endObject();
+			out.endObject().endObject();
+			out.name("serverInfo").beginObject().name("name").string("haxeon").name("version").string("0.1.0")
+				.endObject();
+			out.endObject();
 		});
 
-	function initializeResult():Dynamic
-		return {
-			capabilities: {
-				positionEncoding: "utf-16",
-				textDocumentSync: {openClose: true, change: 2},
-				documentSymbolProvider: true,
-				// The quote and "#" start a value in HXON (`LspFeatureHandlers.completion`).
-				completionProvider: {triggerCharacters: [".", "\"", "#"], resolveProvider: true},
-				documentHighlightProvider: true,
-				diagnosticProvider: {identifier: "haxeon", interFileDependencies: true, workspaceDiagnostics: true},
-				semanticTokensProvider: {
-					legend: {
-						tokenTypes: LspFeatureHandlers.SEMANTIC_TOKEN_TYPES,
-						tokenModifiers: LspFeatureHandlers.SEMANTIC_TOKEN_MODIFIERS
-					},
-					range: true,
-					full: {delta: true}
-				},
-				codeActionProvider: {codeActionKinds: [
-					"quickfix",
-					"refactor",
-					"refactor.extract",
-					"refactor.inline",
-					"refactor.rewrite",
-					"source.organizeImports"
-				]},
-				inlayHintProvider: true,
-				callHierarchyProvider: true,
-				typeHierarchyProvider: true,
-				codeLensProvider: {resolveProvider: false},
-				foldingRangeProvider: true,
-				documentFormattingProvider: true,
-				documentRangeFormattingProvider: true,
-				selectionRangeProvider: true,
-				documentLinkProvider: {
-					resolveProvider: false
-				},
-				hoverProvider: true,
-				signatureHelpProvider: {triggerCharacters: ["(", ","]},
-				definitionProvider: true,
-				typeDefinitionProvider: true,
-				implementationProvider: true,
-				referencesProvider: true,
-				renameProvider: {prepareProvider: true},
-				workspaceSymbolProvider: {resolveProvider: true},
-				executeCommandProvider: {
-					commands: [
-						"haxeon.profiler.connect",
-						"haxeon.profiler.start",
-						"haxeon.profiler.pause",
-						"haxeon.profiler.poll",
-						"haxeon.profiler.reset",
-						"haxeon.profiler.snapshot",
-						"haxeon.profiler.captureStart",
-						"haxeon.profiler.captureStop",
-						"haxeon.profiler.disconnect"
-					]
-				},
-				workspace: {
-					workspaceFolders: {supported: true, changeNotifications: true},
-					fileOperations: {
-						willRename: {
-							filters: [
-								{scheme: "file", pattern: {glob: "**/*.hx", matches: "file"}},
-								// A folder's rename moves the modules under it, and only a folder filter asks for it.
-								{scheme: "file", pattern: {glob: "**/*", matches: "folder"}}
-							]
-						}
-					}
-				}
-			},
-			serverInfo: {name: "haxeon", version: "0.1.0"}
-		};
+	static function writeRenameFilter(out:JsonWriter, glob:String, matches:String):Void
+		out.beginObject().name("scheme").string("file").name("pattern").beginObject().name("glob").string(glob)
+			.name("matches").string(matches).endObject().endObject();
 
-	function executeCommand(request:Dynamic):Dynamic {
+	function executeCommand(request:Dynamic):LspJson {
 		var params = LspWire.required(request, "params"),
 			command = LspWire.requiredString(params, "command"),
 			rawArguments:Dynamic = DynamicAccess.field(params, "arguments"),
@@ -653,7 +650,7 @@ class LspProtocol {
 		#else
 		if (!command.startsWith("haxeon.profiler."))
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
-		return profiler.execute(command, arguments);
+		return LspWire.untyped(profiler.execute(command, arguments));
 		#end
 	}
 
@@ -902,7 +899,7 @@ class LspProtocol {
 		Runs `query` under request `id`'s token: the one `admitRequest` registered when the request was queued, which a
 		`$/cancelRequest` may already have cancelled, else a new one.
 	 **/
-	function cancellable(id:Dynamic, query:(CancellationToken) -> Dynamic):Array<String> {
+	function cancellable(id:Dynamic, query:(CancellationToken) -> Null<LspJson>):Array<String> {
 		var key = requestKey(id);
 		requestMutex.acquire();
 		var admitted = activeRequests.get(key),
@@ -1023,7 +1020,7 @@ class LspProtocol {
 	}
 
 	static function requestKey(id:Dynamic):String
-		return DynamicJson.stringify(id);
+		return LspWire.encode(LspWire.untyped(id));
 
 	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no client can open. */
 	static function placeholderPath(path:String):Bool
@@ -1270,7 +1267,7 @@ class LspProtocol {
 			};
 		refreshPending.set(feature, id);
 		refreshByRequest.set(id, feature);
-		return serverRequest(id, method, null);
+		return serverRequest(id, method);
 	}
 
 	function serverResponse(id:Dynamic):Array<String> {
@@ -1288,28 +1285,48 @@ class LspProtocol {
 		return [beginRefresh(feature)];
 	}
 
-	static function response(id:Dynamic, result:Dynamic):String {
-		if (result is EncodedResult)
-			return '{"jsonrpc":"2.0","id":${DynamicJson.stringify(id)},"result":${(cast result : EncodedResult).json}}';
-		return DynamicJson.stringify({jsonrpc: "2.0", id: id, result: result});
+	/** A JSON-RPC message, whose fields after `jsonrpc` `body` writes. */
+	static function message(@:escaping body:(JsonWriter) -> Void):String
+		return LspWire.encode(LspWire.json(out -> {
+			out.beginObject().name("jsonrpc").string("2.0");
+			body(out);
+			out.endObject();
+		}));
+
+	static function writeValue(out:JsonWriter, value:Null<LspJson>):Void {
+		if (value == null)
+			out.nil();
+		else
+			value.write(out);
 	}
 
-	static function notification(method:String, params:Dynamic):String
-		return DynamicJson.stringify({jsonrpc: "2.0", method: method, params: params});
+	static function response(id:Dynamic, result:Null<LspJson>):String
+		return message(out -> {
+			LspWire.writeUntyped(out.name("id"), id);
+			writeValue(out.name("result"), result);
+		});
 
-	static function serverRequest(id:String, method:String, params:Dynamic):String {
-		var request:Dynamic = {jsonrpc: "2.0", id: id, method: method};
-		if (params != null)
-			DynamicAccess.setField(request, "params", params);
-		return DynamicJson.stringify(request);
-	}
+	static function notification(method:String, params:LspJson):String
+		return message(out -> {
+			out.name("method").string(method);
+			params.write(out.name("params"));
+		});
 
-	static function error(id:Dynamic, code:Int, message:String, ?data:Dynamic):String {
-		var payload:Dynamic = {code: code, message: message};
-		if (data != null)
-			DynamicAccess.setField(payload, "data", data);
-		return DynamicJson.stringify({jsonrpc: "2.0", id: id, error: payload});
-	}
+	static function serverRequest(id:String, method:String, ?params:LspJson):String
+		return message(out -> {
+			out.name("id").string(id).name("method").string(method);
+			if (params != null)
+				params.write(out.name("params"));
+		});
+
+	static function error(id:Dynamic, code:Int, text:String, ?data:LspJson):String
+		return message(out -> {
+			LspWire.writeUntyped(out.name("id"), id);
+			out.name("error").beginObject().name("code").int(code).name("message").string(text);
+			if (data != null)
+				data.write(out.name("data"));
+			out.endObject();
+		});
 
 	/**
 		Preempts any currently running `workspace/diagnostic` request so interactive requests and edits do not wait behind a

@@ -7,7 +7,8 @@ import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.service.SyntaxFeatures;
 import editor.lsp.DocumentStore.LspDocument;
-import runtime.DynamicAccess;
+import editor.lsp.LspWire.LspJson;
+import editor.lsp.LspWire.LspRange;
 import std.collections.ReadonlyArray;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
@@ -81,36 +82,42 @@ class LspSyntax {
 
 	/** The result of `request` for `method` (`answers`) of `document`, compiled with `defines`. */
 	public static function answer(method:String, request:Dynamic, document:LspDocument, defines:Map<String, String>,
-			documents:DocumentStore, sources:EditorSources, stdlib:String, token:CancellationToken):Dynamic
+			documents:DocumentStore, sources:EditorSources, stdlib:String, token:CancellationToken):Null<LspJson>
 		return switch method {
-			case "textDocument/foldingRange": foldingRanges(document, defines, token);
-			case "textDocument/selectionRange": selectionRanges(document, request, defines, token);
-			case "textDocument/formatting": formatting(document, request, false, token);
-			case "textDocument/rangeFormatting": formatting(document, request, true, token);
-			case _: documentLinks(document, defines, documents, sources, stdlib, token);
+			case "textDocument/foldingRange": LspWire.list(foldingRanges(document, defines, token));
+			case "textDocument/selectionRange": LspWire.list(selectionRanges(document, request, defines, token));
+			case "textDocument/formatting": LspWire.list(formatting(document, request, false, token));
+			case "textDocument/rangeFormatting": LspWire.list(formatting(document, request, true, token));
+			case _: LspWire.list(documentLinks(document, defines, documents, sources, stdlib, token));
 		}
 
 	static function foldingRanges(document:LspDocument, defines:Map<String, String>,
-			token:CancellationToken):Array<Dynamic> {
-		var result:Array<Dynamic> = [];
+			token:CancellationToken):Array<LspJson> {
+		var result:Array<LspJson> = [];
 		for (fold in SyntaxFeatures.foldingRanges(document.snapshot, defines)) {
 			token.check();
-			var start:Dynamic = document.position(ByteOffset.of(fold.span.start)),
-				end:Dynamic = document.position(ByteOffset.of(fold.span.end));
+			var start = document.position(ByteOffset.of(fold.span.start)),
+				end = document.position(ByteOffset.of(fold.span.end)),
+				kind = fold.kind;
 			if (start.line < end.line)
-				result.push({
-					startLine: start.line,
-					startCharacter: start.character,
-					endLine: end.line,
-					endCharacter: end.character,
-					kind: fold.kind
-				});
+				result.push(LspWire.json(out -> out.beginObject()
+					.name("startLine")
+					.int(start.line)
+					.name("startCharacter")
+					.int(start.character)
+					.name("endLine")
+					.int(end.line)
+					.name("endCharacter")
+					.int(end.character)
+					.name("kind")
+					.string(kind)
+					.endObject()));
 		}
 		return result;
 	}
 
 	static function formatting(document:LspDocument, request:Dynamic, ranged:Bool,
-			token:CancellationToken):Array<Dynamic> {
+			token:CancellationToken):Array<LspJson> {
 		token.check();
 		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.toml decides (ProjectFormat), so a file formats the
 		// same from every editor and from `haxeon fmt`. Read fresh per request, so an edit to the setting takes effect at once.
@@ -124,14 +131,18 @@ class LspSyntax {
 		}
 		var edits = SyntaxFeatures.format(document.path, document.snapshot, start.toInt(), end.toInt(),
 			new compiler.formatter.ProjectFormat().forFile(document.path));
-		return [for (edit in edits)
-			{
-				range: document.spanRange(edit.span), newText: edit.replacement
-			}];
+		return [for (edit in edits) editJson(document.spanRange(edit.span), edit.replacement)];
 	}
 
+	static function editJson(range:LspRange, newText:String):LspJson
+		return LspWire.json(out -> {
+			out.beginObject();
+			LspWire.writeRange(out.name("range"), range, true);
+			out.name("newText").string(newText).endObject();
+		});
+
 	static function selectionRanges(document:LspDocument, request:Dynamic, defines:Map<String, String>,
-			token:CancellationToken):Array<Dynamic> {
+			token:CancellationToken):Array<LspJson> {
 		var positions:Array<Dynamic> = cast LspWire.required(LspWire.required(request, "params"), "positions"),
 			offsets:Array<Int> = [];
 		for (position in positions) {
@@ -144,27 +155,37 @@ class LspSyntax {
 		];
 	}
 
-	static function selectionRange(document:LspDocument, spans:Array<SourceSpan>):Dynamic {
-		var parent:Dynamic = null, index = spans.length - 1;
-		while (index >= 0) {
-			var item:Dynamic = {range: document.spanRange(spans[index])};
-			if (parent != null)
-				DynamicAccess.setField(item, "parent", parent);
-			parent = item;
-			index--;
-		}
-		return parent;
+	/** The innermost of `spans` with each of the ones around it as its `parent`; `null` without any. */
+	static function selectionRange(document:LspDocument, spans:Array<SourceSpan>):LspJson {
+		var ranges = [for (span in spans) document.spanRange(span)];
+		return LspWire.json(out -> {
+			if (ranges.length == 0) {
+				out.nil();
+				return;
+			}
+			for (index in 0...ranges.length) {
+				if (index > 0)
+					out.name("parent");
+				out.beginObject();
+				LspWire.writeRange(out.name("range"), ranges[index], true);
+			}
+			for (_ in ranges)
+				out.endObject();
+		});
 	}
 
 	static function documentLinks(document:LspDocument, defines:Map<String, String>, documents:DocumentStore,
-			sources:EditorSources, stdlib:String, token:CancellationToken):Array<Dynamic>
+			sources:EditorSources, stdlib:String, token:CancellationToken):Array<LspJson>
 		return [for (link in SyntaxFeatures.documentLinks(document.snapshot, defines,
 			module -> moduleFile(module, sources, stdlib), token))
-			{
-				range: document.spanRange(link.span),
-				target: documents.uri(Paths.normalize(link.targetPath)),
-				tooltip: link.tooltip
-			}];
+			linkJson(document.spanRange(link.span), documents.uri(Paths.normalize(link.targetPath)), link.tooltip)];
+
+	static function linkJson(range:LspRange, target:String, tooltip:String):LspJson
+		return LspWire.json(out -> {
+			out.beginObject();
+			LspWire.writeRange(out.name("range"), range, true);
+			out.name("target").string(target).name("tooltip").string(tooltip).endObject();
+		});
 
 	/**
 	 * The file an import of `module` opens: a workspace module's or an open document's (`sources`), else the standard library's,

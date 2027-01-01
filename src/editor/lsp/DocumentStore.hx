@@ -1,5 +1,8 @@
 package editor.lsp;
 
+import editor.lsp.LspWire.LspPosition;
+import editor.lsp.LspWire.LspRange;
+
 import compiler.core.InternalError;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
@@ -37,14 +40,14 @@ class LspDocument {
 		return ByteOffset.of(snapshot.clampedByteOffsetAt(line, character));
 
 	/** The LSP position (zero-based line, UTF-16 character) of `offset`. */
-	public function position(offset:ByteOffset):Dynamic
+	public function position(offset:ByteOffset):LspPosition
 		return snapshot.lspPosition(offset.toInt());
 
-	public function range(start:ByteOffset, end:ByteOffset):Dynamic
+	public function range(start:ByteOffset, end:ByteOffset):LspRange
 		return {start: position(start), end: position(end)};
 
 	/** The LSP range of `span`, a span of this document's text. */
-	public function spanRange(span:SourceSpan):Dynamic
+	public function spanRange(span:SourceSpan):LspRange
 		return range(ByteOffset.of(span.start), ByteOffset.of(span.end));
 
 	/**

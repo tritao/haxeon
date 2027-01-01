@@ -1,6 +1,5 @@
 package editor.lsp;
 
-import compiler.core.DynamicJson;
 import compiler.service.LanguageServiceReferences;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
@@ -101,7 +100,7 @@ class ColdColors {
 		if (given)
 			awaited.set(uri, true);
 		mutex.release();
-		return given ? LspProtocol.response(DynamicAccess.field(request, "id"), {data: data}) : null;
+		return given ? LspProtocol.response(DynamicAccess.field(request, "id"), LspWire.semanticTokens(data)) : null;
 	}
 
 	/** Whether the document at `uri` was given colors of its text alone, and none of its analysis yet. */

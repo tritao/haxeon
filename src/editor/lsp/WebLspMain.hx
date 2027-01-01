@@ -11,6 +11,7 @@ import compiler.compilation.WasmArtifact;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiskFiles;
 import compiler.core.DynamicJson;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.SourceAnchor;
 import compiler.core.StdlibNames;
@@ -253,7 +254,7 @@ class WebLspMain {
 			}
 			var request = inputBytes.toString();
 			var responses = active.handle(request);
-			setOutputText(DynamicJson.stringify(responses));
+			setOutputText(JsonText.writer().strings(responses).toString());
 			return responses.length;
 		} catch (error:Exception) {
 			setOutputText('$error');
@@ -379,18 +380,14 @@ class WebLspMain {
 			outputBytes = WasmArtifact.of(result.artifact).bytes;
 			return 0;
 		} catch (error:CompileError) {
-			var items = [for (d in error.diagnostics) {
+			var out = JsonText.writer().beginObject().name("diagnostics").beginArray();
+			for (d in error.diagnostics) {
 				var lineCol = d.span.file.lineColumnAt(d.span.start);
-				{
-					file: d.span.file.path,
-					line: lineCol.line,
-					column: lineCol.column,
-					code: '${d.code}',
-					severity: d.severity == Warning ? "warning" : "error",
-					message: d.message
-				};
-			}];
-			setOutputText(DynamicJson.stringify({diagnostics: items}));
+				out.beginObject().name("file").string(d.span.file.path).name("line").int(lineCol.line).name("column")
+					.int(lineCol.column).name("code").string('${d.code}').name("severity")
+					.string(d.severity == Warning ? "warning" : "error").name("message").string(d.message).endObject();
+			}
+			setOutputText(out.endArray().endObject().toString());
 			return 1;
 		} catch (error:Exception) {
 			setOutputText('$error');
