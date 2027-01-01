@@ -24,6 +24,7 @@ import std.document.SourceFile as HxonSource;
 import std.fs.FileStamp;
 #end
 import std.fs.Path;
+import std.json.JsonValue;
 import std.schema.HxonAssist;
 import std.schema.HxonAssist.HxonCompletionKind;
 import std.schema.HxonAssist.HxonDiagnosticSeverity;
@@ -32,7 +33,6 @@ import std.schema.HxonAssist.HxonScanPart;
 import std.schema.Schema;
 import workspace.FileUri;
 import workspace.ProjectWorkspace;
-import runtime.DynamicAccess;
 
 /** A `.hxon` file as the editor sees it: an open document's text, else the disk's. */
 private typedef HxonFile = {
@@ -151,13 +151,13 @@ class LspHxon {
 	function new() {}
 
 	/** Follows the `initialize` request: the folders the editor opens. */
-	function initialize(request:Dynamic):Array<String> {
+	function initialize(request:JsonValue):Array<String> {
 		folders = ProjectWorkspace.workspaceRoots(LspWire.required(request, "params"));
 		return [];
 	}
 
 	/** Follows a `workspace/didChangeWorkspaceFolders`. */
-	function changeFolders(protocol:LspProtocol, request:Dynamic):Array<String> {
+	function changeFolders(protocol:LspProtocol, request:JsonValue):Array<String> {
 		var event = LspWire.required(LspWire.required(request, "params"), "event");
 		folders = ProjectWorkspace.changedFolders(folders,
 			LspProtocol.workspaceFolderUris(LspWire.required(event, "added")),
@@ -166,23 +166,22 @@ class LspHxon {
 	}
 
 	/** Whether `message` names an HXON document at `uri`, by its file or by the language it is opened with. */
-	static function isHxon(uri:String, message:Dynamic):Bool
+	static function isHxon(uri:String, message:JsonValue):Bool
 		return FileUri.toPath(uri).endsWith(EXTENSION)
-			|| DynamicAccess.field(DynamicAccess.field(DynamicAccess.field(message, "params"), "textDocument"),
-			"languageId") == "hxon";
+			|| LspWire.text(LspWire.dig(message, ["params", "textDocument", "languageId"])) == "hxon";
 
-	function document(request:Dynamic):LspDocument
+	function document(request:JsonValue):LspDocument
 		return documents.get(LspProtocol.documentUri(request));
 
 	/** Whether `request` is about an HXON document, which the compiler's handlers must not see. */
-	function handles(method:String, request:Dynamic):Bool {
+	function handles(method:String, request:JsonValue):Bool {
 		if (!method.startsWith("textDocument/"))
 			return false;
 		var uri = LspProtocol.namedDocument(request);
 		return uri != null && (opened.exists(uri) || isHxon(uri, request));
 	}
 
-	function handle(protocol:LspProtocol, method:String, request:Dynamic, id:Dynamic):Array<String> {
+	function handle(protocol:LspProtocol, method:String, request:JsonValue, id:Null<JsonValue>):Array<String> {
 		function answer(query:() -> Null<LspJson>):Array<String>
 			return protocol.cancellable(id, (_:CancellationToken) -> query());
 		return switch method {
@@ -205,7 +204,7 @@ class LspHxon {
 		}
 	}
 
-	function synchronize(protocol:LspProtocol, request:Dynamic, opening:Bool):Array<String> {
+	function synchronize(protocol:LspProtocol, request:JsonValue, opening:Bool):Array<String> {
 		var document = documents.synchronize(request, opening);
 		if (document == null)
 			return [];
@@ -219,7 +218,7 @@ class LspHxon {
 		return changed(protocol);
 	}
 
-	function close(protocol:LspProtocol, request:Dynamic):Array<String> {
+	function close(protocol:LspProtocol, request:JsonValue):Array<String> {
 		var uri = LspProtocol.documentUri(request), path = opened.get(uri);
 		documents.close(uri);
 		opened.remove(uri);
@@ -238,9 +237,8 @@ class LspHxon {
 	}
 
 	/** Files changed on disk: a document, a schema, or a manifest that may name one. */
-	function watchedFiles(protocol:LspProtocol, request:Dynamic):Array<String> {
-		var raw = LspWire.required(LspWire.required(request, "params"), "changes"),
-			changes:Null<Array<Dynamic>> = (raw is Array) ? raw : null,
+	function watchedFiles(protocol:LspProtocol, request:JsonValue):Array<String> {
+		var changes = LspWire.required(LspWire.required(request, "params"), "changes").asList(),
 			concerned = false;
 		for (change in changes ?? []) {
 			var path = ProjectWorkspace.pathFromUri(LspWire.requiredString(change, "uri"));
@@ -755,10 +753,10 @@ class LspHxon {
 
 	// ---- Navigation ----
 
-	static function offsetOf(document:LspDocument, request:Dynamic):Int
+	static function offsetOf(document:LspDocument, request:JsonValue):Int
 		return LspWire.positionOffset(document, LspWire.position(request)).toInt();
 
-	function definition(document:LspDocument, request:Dynamic):Null<LspJson> {
+	function definition(document:LspDocument, request:JsonValue):Null<LspJson> {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		var found = firstProgram(path, (program, source) -> {
 			var parsed = program.document;
@@ -786,7 +784,7 @@ class LspHxon {
 		return LspWire.location({uri: documents.uri(target), range: {start: start, end: start}});
 	}
 
-	function prepareRename(document:LspDocument, request:Dynamic):Null<LspJson> {
+	function prepareRename(document:LspDocument, request:JsonValue):Null<LspJson> {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		return firstProgram(path, (program, source) -> {
 			var parsed = program.document;
@@ -799,7 +797,7 @@ class LspHxon {
 	}
 
 	/** Renames the ID under the cursor in every document that has its block, or in none. */
-	function rename(document:LspDocument, request:Dynamic):LspJson {
+	function rename(document:LspDocument, request:JsonValue):LspJson {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			typed = LspWire.requiredString(LspWire.required(request, "params"), "newName"),
@@ -849,7 +847,7 @@ class LspHxon {
 
 	// ---- Hover ----
 
-	function hover(document:LspDocument, request:Dynamic):Null<LspJson> {
+	function hover(document:LspDocument, request:JsonValue):Null<LspJson> {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		return firstProgram(path, (program, source) -> {
 			var parsed = program.document;
@@ -874,7 +872,7 @@ class LspHxon {
 		}
 
 	/** Offers what the schema allows at the cursor. The document need not parse, as it seldom does while one is typed. */
-	function completion(document:LspDocument, request:Dynamic):LspJson {
+	function completion(document:LspDocument, request:JsonValue):LspJson {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			current = file(path),
@@ -939,10 +937,10 @@ class LspHxon {
 	 * container may stand; without one they are offered only in a document that already lays blocks out with them. No action
 	 * is offered that would give the document a new diagnostic.
 	 */
-	function codeActions(document:LspDocument, request:Dynamic):Null<Array<LspJson>> {
+	function codeActions(document:LspDocument, request:JsonValue):Null<Array<LspJson>> {
 		var path = normalized(document.path),
-			params:Dynamic = LspWire.required(request, "params"),
-			range:Dynamic = DynamicAccess.field(params, "range");
+			params = LspWire.required(request, "params"),
+			range = LspWire.field(params, "range");
 		if (range == null)
 			return null;
 		var offset = LspWire.positionOffset(document, LspWire.required(range, "start")).toInt(),

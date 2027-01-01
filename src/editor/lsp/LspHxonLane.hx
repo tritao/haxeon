@@ -1,14 +1,15 @@
 package editor.lsp;
 
 import editor.lsp.LspHostExtensions.LspDocumentLane;
+import std.json.JsonValue;
 import std.time.Clock;
 
 private typedef HxonMessage = {
 	final method:String;
-	final message:Dynamic;
+	final message:JsonValue;
 
 	/** The request's id, null for a notification. */
-	final id:Dynamic;
+	final id:Null<JsonValue>;
 }
 
 /**
@@ -47,7 +48,7 @@ class LspHxonLane implements LspDocumentLane {
 	}
 
 	/** Whether `message` is about an HXON document. Called on the reader thread alone, with every message in order. */
-	public function concerns(method:Null<String>, message:Dynamic):Bool {
+	public function concerns(method:Null<String>, message:JsonValue):Bool {
 		if (method == null || !method.startsWith("textDocument/"))
 			return false;
 		var uri = LspProtocol.namedDocument(message);
@@ -61,7 +62,7 @@ class LspHxonLane implements LspDocumentLane {
 	}
 
 	/** Has `message` handled: a request `id` answered, or a notification followed when `id` is null. False once closed. */
-	public function submit(method:String, message:Dynamic, id:Dynamic):Bool
+	public function submit(method:String, message:JsonValue, id:Null<JsonValue>):Bool
 		return lane.submit({method: method, message: message, id: id});
 
 	/** Answers every request before, and ends the thread. */

@@ -19,6 +19,9 @@ import project.Sdk;
 import runtime.ValueText;
 import std.Exception;
 import std.fs.FileTree;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.process.Environment;
 import std.time.Clock;
 import workspace.EditorSources;
@@ -29,6 +32,10 @@ import workspace.ProjectWorkspace;
  * followed by the command line's (`haxeon build -W`), and passed to the compile and the language server as `--warning=` rules.
  */
 class WarningSettingMain {
+	/** The parameters of an `initialize` request that opens the folder at `uri`. */
+	static function rootParams(uri:String):JsonValue
+		return JsonValue.Object(JsonObject.of([new JsonField("rootUri", JsonValue.Text(uri))]));
+
 	static function main():Void {
 		testManifest();
 		testCompilerInputs();
@@ -108,7 +115,7 @@ class WarningSettingMain {
 		expect(CompileOptions.fromArguments(flags).warnings.length == 4, "the compiler reads the flags back");
 		// The editor's compiler gets the project's rules, so it reports what the build reports.
 		var workspace = new ProjectWorkspace();
-		workspace.initialize({rootUri: "file://" + app}, new EditorSources());
+		workspace.initialize(rootParams("file://" + app), new EditorSources());
 		var configuration = workspace.configurationFor(Paths.join([app, "src", "Main.hx"]));
 		expect(configuration != null && spell(configuration.warnings.copy()) == spell(inputs.warnings([])),
 			"the language server's configuration has the build's rules");

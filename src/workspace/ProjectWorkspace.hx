@@ -25,7 +25,6 @@ import project.PackageManifest;
 import project.PackageResolver;
 import project.ProjectDiscovery;
 import project.ShaderInputs;
-import runtime.DynamicAccess;
 import std.collections.ReadonlyArray;
 import std.fs.Entry;
 import std.fs.EntryKind;
@@ -231,7 +230,7 @@ class ProjectWorkspace {
 
 	public function new() {}
 
-	public function initialize(params:Dynamic, sources:EditorSources):Void {
+	public function initialize(params:JsonValue, sources:EditorSources):Void {
 		for (root in workspaceRoots(params))
 			workspaceRootPaths.push(root);
 		discover(sources, _ -> false);
@@ -1316,18 +1315,16 @@ class ProjectWorkspace {
 	}
 
 	/** The directories an `initialize` request with `params` opens, as `Paths.normalize` spells them. */
-	public static function workspaceRoots(params:Dynamic):Array<String> {
-		var result:Array<String> = [],
-			folders:Dynamic = DynamicAccess.field(params, "workspaceFolders");
-		if (folders is Array)
-			for (folder in cast(folders, Array<Dynamic>)) {
-				var uri:Dynamic = DynamicAccess.field(folder, "uri");
-				if (uri is String)
-					result.push(uriPath(cast uri));
-			}
-		var root:Dynamic = DynamicAccess.field(params, "rootUri");
-		if (result.length == 0 && (root is String))
-			result.push(uriPath(cast root));
+	public static function workspaceRoots(params:JsonValue):Array<String> {
+		var result:Array<String> = [];
+		for (folder in params.field("workspaceFolders")?.asList() ?? []) {
+			var uri = folder.field("uri")?.asText();
+			if (uri != null)
+				result.push(uriPath(uri));
+		}
+		var root = params.field("rootUri")?.asText();
+		if (result.length == 0 && root != null)
+			result.push(uriPath(root));
 		return result;
 	}
 

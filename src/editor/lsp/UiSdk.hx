@@ -5,11 +5,11 @@ import compiler.backend.BackendTargets;
 import compiler.backend.MemoryContract;
 import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.hxi.HxiInterfaceOrder;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
 /**
@@ -31,8 +31,8 @@ class UiSdk {
 	}
 
 	public static function load(configPath:String):UiSdk {
-		var config:Dynamic = DynamicJson.parse(DiskFiles.readText(configPath));
-		var entries = cast(field(config, "packages"), Array<Dynamic>);
+		var config = JsonValues.parse(DiskFiles.readText(configPath));
+		var entries = JsonValues.items(field(config, "packages"));
 		var packages = [
 			for (entry in entries)
 				new SourcePackage(text(entry, "name"), text(entry, "root"), strings(entry, "friends"))
@@ -41,18 +41,25 @@ class UiSdk {
 			MemoryContractCodec.load(text(config, "memoryContract")));
 	}
 
-	static function field(object:Dynamic, name:String):Dynamic {
-		var value:Dynamic = DynamicAccess.field(object, name);
+	static function field(object:JsonValue, name:String):JsonValue {
+		var value = JsonValues.present(object.field(name));
 		if (value == null)
 			throw new InternalError('The UI SDK configuration has no "$name"');
 		return value;
 	}
 
-	static function text(object:Dynamic, name:String):String
-		return cast(field(object, name), String);
+	static function text(object:JsonValue, name:String):String
+		return string(field(object, name));
 
-	static function strings(object:Dynamic, name:String):Array<String> {
-		return [for (value in cast(field(object, name), Array<Dynamic>)) cast(value, String)];
+	static function strings(object:JsonValue, name:String):Array<String> {
+		return [for (value in JsonValues.items(field(object, name))) string(value)];
+	}
+
+	static function string(value:JsonValue):String {
+		var text = value.asText();
+		if (text == null)
+			throw new Exception(JsonValues.mismatch(value, "String"));
+		return text;
 	}
 
 	static function sources(paths:Array<String>):Array<{path:String, text:String}>

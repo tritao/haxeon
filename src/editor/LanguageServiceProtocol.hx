@@ -11,11 +11,12 @@ import compiler.core.DiagnosticCode;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.service.BuildingLanguageService;
 import compiler.service.BuildingLanguageService.DocumentSymbol;
 import compiler.service.BuildingLanguageService.SymbolLocation;
-import runtime.DynamicAccess;
 import std.encoding.Base64;
+import std.json.JsonValue;
 import std.json.JsonWriter;
 import std.thread.Mutex;
 
@@ -25,8 +26,8 @@ import std.thread.Mutex;
 	this class only translates editor messages to the existing service API.
 
 	Editors depend on the bytes of a response, the order of its fields included. Responses are written field by field
-	with `JsonText.writer`; requests, ids and the records passed on whole (metrics, completion items) are `DynamicJson`'s,
-	which takes a repeated field name and leaves out an unset optional field.
+	with `JsonText.writer`. Requests and ids are `JsonValues`', which take a repeated field name; the records passed on whole
+	(metrics, completion items) are written by `DynamicJson`, which leaves out an unset optional field.
  */
 class LanguageServiceProtocol {
 	final service:BuildingLanguageService;
@@ -50,20 +51,21 @@ class LanguageServiceProtocol {
 
 	/** Handle a request with a caller-owned token, suitable for a worker thread. */
 	public function handleWithToken(line:String, token:CancellationToken):String {
-		var request:Dynamic;
+		var request:JsonValue;
 		try {
-			request = DynamicJson.parse(line);
+			request = JsonValues.parse(line);
 		} catch (_:Exception)
 			return failure(null, DiagnosticCode.EDITOR_REQUEST, "Invalid JSON request");
-		var id:Dynamic = DynamicAccess.field(request, "id"),
-			rawMethod:Dynamic = DynamicAccess.field(request, "method");
+		var id = JsonValues.present(request.field("id")),
+			rawMethod = JsonValues.present(request.field("method"));
 		if (rawMethod == null)
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method is required");
-		if (!(rawMethod is String))
+		var name = rawMethod.asText();
+		if (name == null)
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method must be a string");
-		var method:String = cast rawMethod;
+		var method:String = name;
 		if (method == "cancel") {
-			var target = DynamicAccess.field(request, "requestId"),
+			var target = JsonValues.present(request.field("requestId")),
 				cancelled = JsonText.writer().beginObject().name("cancelled").bool(cancel(target)).endObject();
 			return success(id, cancelled);
 		}
@@ -214,7 +216,7 @@ class LanguageServiceProtocol {
 	}
 
 	/** Cancel a currently running request by its JSON id. */
-	public function cancel(requestId:Dynamic):Bool {
+	public function cancel(requestId:Null<JsonValue>):Bool {
 		activeRequestsMutex.acquire();
 		var request = activeRequests.get(key(requestId));
 		if (request == null) {
@@ -226,28 +228,29 @@ class LanguageServiceProtocol {
 		return true;
 	}
 
-	static function key(value:Dynamic):String {
+	static function key(value:Null<JsonValue>):String {
 		if (value == null)
 			return "null";
-		if (value is String)
-			return "string:" + cast(value, String);
+		var text = value.asText();
+		if (text != null)
+			return "string:" + text;
 		var out = JsonText.writer();
-		DynamicJson.write(out, value);
+		JsonValues.write(out, value);
 		return "value:" + out.toString();
 	}
 
-	static function requiredString(request:Dynamic, name:String):String {
-		var value:Dynamic = DynamicAccess.field(request, name);
-		if (value == null || !(value is String))
+	static function requiredString(request:JsonValue, name:String):String {
+		var value = JsonText.textOf(request.field(name));
+		if (value == null)
 			throw new InternalError('Request field "$name" must be a string');
-		return cast value;
+		return value;
 	}
 
-	static function requiredInt(request:Dynamic, name:String):Int {
-		var value:Dynamic = DynamicAccess.field(request, name);
-		if (value == null || !(value is Int))
+	static function requiredInt(request:JsonValue, name:String):Int {
+		var value = JsonText.intOf(request.field(name));
+		if (value == null)
 			throw new InternalError('Request field "$name" must be an integer');
-		return cast value;
+		return value;
 	}
 
 	static function writeDiagnostic(out:JsonWriter, diagnostic:compiler.core.Diagnostic):Void {
@@ -325,29 +328,29 @@ class LanguageServiceProtocol {
 	}
 
 	/** The envelope of a response that succeeded; `result` holds its one value. */
-	static function success(id:Dynamic, result:JsonWriter):String {
+	static function success(id:Null<JsonValue>, result:JsonWriter):String {
 		var out = envelope(id, true);
 		out.name("result").raw(result.toString());
 		return out.endObject().toString();
 	}
 
-	static function failureDiagnostic(id:Dynamic, diagnostic:compiler.core.Diagnostic):String {
+	static function failureDiagnostic(id:Null<JsonValue>, diagnostic:compiler.core.Diagnostic):String {
 		var out = envelope(id, false);
 		out.name("error");
 		writeDiagnostic(out, diagnostic);
 		return out.endObject().toString();
 	}
 
-	static function failure(id:Dynamic, code:String, message:String):String {
+	static function failure(id:Null<JsonValue>, code:String, message:String):String {
 		var out = envelope(id, false);
 		out.name("error").beginObject().name("code").string(code).name("message").string(message).endObject();
 		return out.endObject().toString();
 	}
 
 	/** A response opened past its `id` and `ok`, for the caller to end. The id is echoed as the request gave it. */
-	static function envelope(id:Dynamic, ok:Bool):JsonWriter {
+	static function envelope(id:Null<JsonValue>, ok:Bool):JsonWriter {
 		var out = JsonText.writer().beginObject().name("id");
-		DynamicJson.write(out, id);
+		JsonValues.write(out, id);
 		return out.name("ok").bool(ok);
 	}
 }

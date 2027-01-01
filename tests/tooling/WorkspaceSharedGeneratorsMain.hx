@@ -26,6 +26,9 @@ import project.ResolvedProject;
 import runtime.NumberText;
 import std.Exception;
 import std.fs.FileTree;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.process.ChildCapture;
 import std.process.Environment;
 import workspace.EditorSources;
@@ -37,6 +40,10 @@ import workspace.ProjectWorkspace;
  * built with `--build-dir`, and one outside any workspace, keeps its own.
  */
 class WorkspaceSharedGeneratorsMain {
+	/** The parameters of an `initialize` request that opens the folder at `uri`. */
+	static function rootParams(uri:String):JsonValue
+		return JsonValue.Object(JsonObject.of([new JsonField("rootUri", JsonValue.Text(uri))]));
+
 	static inline final MODULE = "ItemHxonGenerated.hx";
 
 	final root = BuildSystemTestSupport.temporaryDirectory("shared-generators");
@@ -105,7 +112,7 @@ class WorkspaceSharedGeneratorsMain {
 		onlyModule(shared);
 		for (name in ["alpha", "beta"]) {
 			var editor = new ProjectWorkspace();
-			editor.initialize({rootUri: "file://" + Paths.join([root, name])}, new EditorSources());
+			editor.initialize(rootParams("file://" + Paths.join([root, name])), new EditorSources());
 			var configuration = editor.configurationFor(Paths.join([root, name, "src/Main.hx"]));
 			expect(configuration != null && configuration.classPaths.contains(sourceRoot),
 				'the language server reads $name\'s module from $sourceRoot');

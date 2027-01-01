@@ -1,6 +1,7 @@
 import compiler.core.CancellationToken;
 import compiler.core.DynamicJson;
 import editor.LanguageServiceProtocol;
+import std.json.JsonValue;
 import std.thread.Semaphore;
 import std.thread.Thread;
 
@@ -211,9 +212,9 @@ class ProtocolMain {
 			DynamicJson.parse(protocol.handle('{"id":99,"method":"diagnostics","path":"Large.hx"}'));
 		if (duplicate == null || duplicate.ok || duplicate.error.code != "E_DUPLICATE_REQUEST")
 			throw "protocol did not reject a duplicate active request id";
-		if (protocol.cancel("99"))
+		if (protocol.cancel(JsonValue.Text("99")))
 			throw "protocol conflated string and numeric request ids";
-		if (!protocol.cancel(99))
+		if (!protocol.cancel(JsonValue.Integer(99)))
 			throw "protocol did not cancel an active request safely";
 		resume.release();
 		if (!done.tryAcquire(5.0))

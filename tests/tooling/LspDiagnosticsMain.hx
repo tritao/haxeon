@@ -7,6 +7,7 @@ import LspTestClient.request;
 import LspTestSupport.documentChangeMessage;
 import compiler.core.CancellationToken;
 import compiler.core.DynamicJson;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.service.LanguageService;
 import editor.lsp.LspDispatcher;
@@ -414,10 +415,10 @@ class LspDiagnosticsMain {
 				params: {rootUri: FileUri.fromPath(root), capabilities: {textDocument: {diagnostic: {}}}}
 			}));
 			function isTextLoaded(uri:String, text:String):Bool
-				return protocol.opensUnchangedDocument({
+				return protocol.opensUnchangedDocument(JsonValues.parse(DynamicJson.stringify({
 					method: "textDocument/didOpen",
 					params: {textDocument: {uri: uri, text: text}}
-				});
+				})));
 			if (isTextLoaded(directUri, directSource)
 				|| isTextLoaded(FileUri.fromPath(unrelatedPath), unrelatedSource))
 				throw "initialize eagerly read closed plain-root workspace files";

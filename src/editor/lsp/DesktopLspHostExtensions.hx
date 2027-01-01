@@ -5,6 +5,7 @@ import editor.lsp.LspProtocol.LspRequestError;
 import editor.lsp.LspWire.LspJson;
 import profiler.ProfilerArguments;
 import profiler.ProfilerService;
+import std.json.JsonValue;
 import std.thread.Thread;
 
 /** The desktop server's extensions: `.hxon` documents (`LspHxon`) and the `haxeon.profiler.*` commands (`ProfilerService`). */
@@ -20,21 +21,21 @@ class DesktopLspHostExtensions implements LspHostExtensions {
 
 	public function new() {}
 
-	public function initialize(request:Dynamic):Void {
+	public function initialize(request:JsonValue):Void {
 		if (!detached)
 			hxon.initialize(request);
 	}
 
-	public function handles(method:String, request:Dynamic):Bool
+	public function handles(method:String, request:JsonValue):Bool
 		return !detached && hxon.handles(method, request);
 
-	public function handle(protocol:LspProtocol, method:String, request:Dynamic, id:Dynamic):Array<String>
+	public function handle(protocol:LspProtocol, method:String, request:JsonValue, id:Null<JsonValue>):Array<String>
 		return hxon.handle(protocol, method, request, id);
 
-	public function watchedFiles(protocol:LspProtocol, request:Dynamic):Array<String>
+	public function watchedFiles(protocol:LspProtocol, request:JsonValue):Array<String>
 		return detached ? [] : hxon.watchedFiles(protocol, request);
 
-	public function changeFolders(protocol:LspProtocol, request:Dynamic):Array<String>
+	public function changeFolders(protocol:LspProtocol, request:JsonValue):Array<String>
 		return detached ? [] : hxon.changeFolders(protocol, request);
 
 	public function hasPendingDiagnostics():Bool
@@ -49,7 +50,7 @@ class DesktopLspHostExtensions implements LspHostExtensions {
 		return new LspHxonLane(protocol, hxon, emit, debounceSeconds, handled);
 	}
 
-	public function executeCommand(command:String, arguments:Array<Dynamic>):LspJson {
+	public function executeCommand(command:String, arguments:Array<JsonValue>):LspJson {
 		if (!command.startsWith("haxeon.profiler."))
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
 		return LspWire.written(profiler.execute(command, new ProfilerArguments(arguments)));

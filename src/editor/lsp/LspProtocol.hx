@@ -1,13 +1,13 @@
 package editor.lsp;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import std.thread.Mutex;
 import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.service.EditorMessages.EditorAnswer;
@@ -23,7 +23,7 @@ import editor.lsp.LspHostExtensions.LspDocumentLane;
 import editor.lsp.LspWire.LspJson;
 import editor.lsp.LspWire.LspLocation;
 import editor.lsp.LspWire.LspRange;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 import std.json.JsonWriter;
 import std.time.Clock;
 import workspace.EditorSources;
@@ -199,9 +199,9 @@ class LspProtocol {
 
 	/** Handle one JSON-RPC message and return zero or more JSON-RPC messages. */
 	public function handle(message:String):Array<String> {
-		var request:Dynamic;
+		var request:JsonValue;
 		try {
-			request = DynamicJson.parse(message);
+			request = JsonValues.parse(message);
 		} catch (_:Exception) {
 			return [error(null, -32700, "Parse error")];
 		}
@@ -209,20 +209,25 @@ class LspProtocol {
 	}
 
 	/** Handle an already-parsed JSON-RPC message and return zero or more JSON-RPC messages. */
-	public function handleParsed(request:Dynamic):Array<String> {
-		if (request == null)
+	public function handleParsed(parsed:Null<JsonValue>):Array<String> {
+		var present = JsonValues.present(parsed);
+		if (present == null)
 			return [error(null, -32600, "Invalid Request")];
-		final rawMethod:Null<String> = DynamicAccess.field(request, "method");
-		var id:Dynamic = DynamicAccess.field(request, "id");
-		if (rawMethod == null)
-			return (id != null
-				&& (DynamicAccess.hasField(request,
-				"result") || DynamicAccess.hasField(request, "error"))) ? serverResponse(id) : id == null
-				? [] : [error(id, -32600, "Invalid Request")];
-		final method = rawMethod;
+		final request = present;
+		var rawMethod = LspWire.field(request, "method");
+		var id = LspWire.field(request, "id");
+		if (rawMethod == null) {
+			var fields = request.asObject();
+			return (id != null && fields != null && (fields.has("result") || fields.has("error")))
+				? serverResponse(id) : id == null ? [] : [error(id, -32600, "Invalid Request")];
+		}
+		var name = LspWire.text(rawMethod);
+		if (name == null)
+			throw new Exception(JsonValues.mismatch(rawMethod, "String"));
+		final method = name;
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
-		function feature(run:(LspProtocol, Dynamic, CancellationToken) -> Null<LspJson>):Array<String>
+		function feature(run:(LspProtocol, JsonValue, CancellationToken) -> Null<LspJson>):Array<String>
 			return cancellable(id, token -> run(this, request, token));
 		return guarded(id, () -> {
 			final host = extensions;
@@ -308,8 +313,8 @@ class LspProtocol {
 		Answers `workspace/diagnostic`. With a `partialResultToken` the reports go out as `$/progress` notifications, a batch at
 		a time, and the response holds none.
 	 **/
-	function workspaceDiagnostic(request:Dynamic, id:Dynamic):Array<String> {
-		var partialToken:Dynamic = DynamicAccess.field(LspWire.required(request, "params"), "partialResultToken"),
+	function workspaceDiagnostic(request:JsonValue, id:Null<JsonValue>):Array<String> {
+		var partialToken = LspWire.field(LspWire.required(request, "params"), "partialResultToken"),
 			collected:Array<String> = [],
 			progress:Null<(Array<LspJson>) -> Void> = null;
 		if (partialToken != null)
@@ -352,14 +357,14 @@ class LspProtocol {
 	}
 
 	/** The answer to a request of a document's syntax, when no lane beside the worker takes it (`LspSyntaxLane`). */
-	function syntaxAnswer(method:String, request:Dynamic, token:CancellationToken):Null<LspJson> {
+	function syntaxAnswer(method:String, request:JsonValue, token:CancellationToken):Null<LspJson> {
 		var document = document(request),
 			defines = LspSyntax.definesOf(project.configurationFor(document.path, activeConfigurationId));
 		return LspSyntax.answer(method, request, document, defines, documents, sources, stdlib, token);
 	}
 
 	/** What `answer` gives for request `id`, null for a notification; else the error response its failure is, on any thread. */
-	function guarded(id:Dynamic, answer:() -> Array<String>):Array<String> {
+	function guarded(id:Null<JsonValue>, answer:() -> Array<String>):Array<String> {
 		try {
 			return answer();
 		} catch (failure:LspRequestError) {
@@ -399,7 +404,7 @@ class LspProtocol {
 		the request would then repeat it from the start. Once the current target finishes, the pass yields to the joined
 		foreground request.
 	 **/
-	public function joinsBackgroundAnalysis(request:Dynamic):Bool
+	public function joinsBackgroundAnalysis(request:Null<JsonValue>):Bool
 		return documentSync.joinsBackgroundAnalysis(request);
 
 	/**
@@ -407,20 +412,20 @@ class LspProtocol {
 		(`EditorSources.loadedText`), as an editor reopening its last session does: the sources the background pass types are the
 		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	 **/
-	public function opensUnchangedDocument(request:Dynamic):Bool
+	public function opensUnchangedDocument(request:Null<JsonValue>):Bool
 		return documentSync.opensUnchangedDocument(this, request);
 
 	/**
 	 * Whether parsed `workspace/didChangeWatchedFiles` `request` changes what the projects are or which sources they have: a
 	 * configuration, or a source made or deleted. Safe on the reader thread.
 	 */
-	function changesProjects(request:Dynamic):Bool {
-		var changes:Dynamic = DynamicAccess.field(DynamicAccess.field(request, "params"), "changes");
-		if (!(changes is Array))
+	function changesProjects(request:Null<JsonValue>):Bool {
+		var changes = LspWire.dig(request, ["params", "changes"])?.asList();
+		if (changes == null)
 			return false;
-		for (change in cast(changes, Array<Dynamic>)) {
-			var uri:Dynamic = DynamicAccess.field(change, "uri");
-			if ((uri is String) && (DynamicAccess.field(change, "type") != 2 || project.isConfiguration(uri)))
+		for (change in changes) {
+			var uri = LspWire.text(LspWire.field(change, "uri"));
+			if (uri != null && (LspWire.field(change, "type")?.asNumber() != 2 || project.isConfiguration(uri)))
 				return true;
 		}
 		return false;
@@ -459,7 +464,7 @@ class LspProtocol {
 		return host.diagnosePending().concat(documentSync.analyzePendingDiagnostics(this));
 	}
 
-	function initialize(request:Dynamic, id:Dynamic):Array<String> {
+	function initialize(request:JsonValue, id:Null<JsonValue>):Array<String> {
 		var params = LspWire.required(request, "params");
 		features.completionSnippets = clientCompletionSnippets(params);
 		documentSync.supportsPullDiagnostics = LspWire.dig(params,
@@ -490,17 +495,17 @@ class LspProtocol {
 		return notification("window/showMessage",
 			LspWire.json(out -> out.beginObject().name("type").int(1).name("message").string(message).endObject()));
 
-	function changeConfiguration(request:Dynamic):Array<String> {
+	function changeConfiguration(request:JsonValue):Array<String> {
 		var params = LspWire.required(request, "params"),
-			settings:Dynamic = DynamicAccess.field(params, "settings"),
-			selected:Dynamic = settings;
-		if (settings != null && DynamicAccess.hasField(settings, "haxeon"))
-			selected = DynamicAccess.field(settings, "haxeon");
+			settings = LspWire.field(params, "settings"),
+			selected = settings;
+		if (settings?.asObject()?.has("haxeon") == true)
+			selected = LspWire.field(settings, "haxeon");
 		lint.invalidate();
-		var id:Dynamic = LspWire.field(selected, "configuration");
-		if (id != null && !(id is String))
+		var chosen = LspWire.field(selected, "configuration"), id = LspWire.text(chosen);
+		if (chosen != null && id == null)
 			return [showMessage("haxeon.configuration must be a build id or configuration path")];
-		if (!project.selectConfiguration(cast id))
+		if (!project.selectConfiguration(id))
 			return [showMessage('Unknown Haxe build configuration: $id')];
 		var configuration = project.configurationFor(configurationSource ?? "");
 		if (configuration != null)
@@ -610,13 +615,11 @@ class LspProtocol {
 		out.beginObject().name("scheme").string("file").name("pattern").beginObject().name("glob").string(glob)
 			.name("matches").string(matches).endObject().endObject();
 
-	function executeCommand(request:Dynamic):LspJson {
+	function executeCommand(request:JsonValue):LspJson {
 		var params = LspWire.required(request, "params"),
 			command = LspWire.requiredString(params, "command"),
-			rawArguments:Dynamic = DynamicAccess.field(params, "arguments"),
-			arguments:Array<Dynamic> = rawArguments == null ? [] : cast rawArguments;
-		if (!(arguments is Array))
-			throw new InternalError('Field "arguments" must be an array');
+			rawArguments = LspWire.field(params, "arguments"),
+			arguments = rawArguments == null ? [] : JsonValues.items(rawArguments);
 		var host = extensions;
 		if (host == null)
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
@@ -866,7 +869,7 @@ class LspProtocol {
 		Runs `query` under request `id`'s token: the one `admitRequest` registered when the request was queued, which a
 		`$/cancelRequest` may already have cancelled, else a new one.
 	 **/
-	function cancellable(id:Dynamic, query:(CancellationToken) -> Null<LspJson>):Array<String> {
+	function cancellable(id:Null<JsonValue>, query:(CancellationToken) -> Null<LspJson>):Array<String> {
 		var key = requestKey(id);
 		requestMutex.acquire();
 		var admitted = activeRequests.get(key),
@@ -890,8 +893,8 @@ class LspProtocol {
 		}
 	}
 
-	function cancel(request:Dynamic):Void {
-		var id = DynamicAccess.field(LspWire.required(request, "params"), "id");
+	function cancel(request:JsonValue):Void {
+		var id = LspWire.field(LspWire.required(request, "params"), "id");
 		if (id == null)
 			return;
 		requestMutex.acquire();
@@ -907,7 +910,7 @@ class LspProtocol {
 		`coloring` is the request itself when it asks for semantic tokens, which an edit of its document cancels too
 		(`supersedeColoring`).
 	 **/
-	public function admitRequest(id:Dynamic, ?coloring:Dynamic):Void {
+	public function admitRequest(id:Null<JsonValue>, ?coloring:Null<JsonValue>):Void {
 		var key = requestKey(id),
 			uri = coloring == null ? null : namedDocument(coloring);
 		requestMutex.acquire();
@@ -922,7 +925,7 @@ class LspProtocol {
 		Cancels the requests for semantic tokens of the document that parsed notification `change` edits, queued or running: they
 		are answered "content modified", and the editor asks for the new text's.
 	 **/
-	public function supersedeColoring(change:Dynamic):Void {
+	public function supersedeColoring(change:Null<JsonValue>):Void {
 		var uri = namedDocument(change);
 		if (uri == null)
 			return;
@@ -938,13 +941,11 @@ class LspProtocol {
 	}
 
 	/** The document parsed message `message` names, or null when it names none. */
-	static function namedDocument(message:Dynamic):Null<String> {
-		var uri:Dynamic = LspWire.dig(message, ["params", "textDocument", "uri"]);
-		return (uri is String) ? cast uri : null;
-	}
+	static function namedDocument(message:Null<JsonValue>):Null<String>
+		return LspWire.text(LspWire.dig(message, ["params", "textDocument", "uri"]));
 
 	/** Drops request `id`'s token (`admitRequest`): it was answered, or will never run. */
-	public function retireRequest(id:Dynamic):Void {
+	public function retireRequest(id:Null<JsonValue>):Void {
 		var key = requestKey(id);
 		requestMutex.acquire();
 		activeRequests.remove(key);
@@ -957,7 +958,7 @@ class LspProtocol {
 	}
 
 	/** Whether queued request `id` has already been cancelled by `$/cancelRequest`. */
-	public function isRequestCancelled(id:Dynamic):Bool {
+	public function isRequestCancelled(id:Null<JsonValue>):Bool {
 		var key = requestKey(id);
 		requestMutex.acquire();
 		var token = activeRequests.get(key),
@@ -966,7 +967,7 @@ class LspProtocol {
 		return cancelled;
 	}
 
-	function takePreemptedWorkspaceDiagnostic(id:Dynamic):Bool {
+	function takePreemptedWorkspaceDiagnostic(id:Null<JsonValue>):Bool {
 		var key = requestKey(id);
 		requestMutex.acquire();
 		var preempted = preemptedWorkspaceDiagnostics.exists(key);
@@ -986,7 +987,7 @@ class LspProtocol {
 		requestMutex.release();
 	}
 
-	static function requestKey(id:Dynamic):String
+	static function requestKey(id:Null<JsonValue>):String
 		return LspWire.encode(LspWire.untyped(id));
 
 	/** Whether `path` is a placeholder module's (`ModuleReachability.placeholder`), which no client can open. */
@@ -1022,7 +1023,7 @@ class LspProtocol {
 	static function sourceRange(source:SourceFile, start:Int, end:Int):LspRange
 		return {start: source.lspPosition(start), end: source.lspPosition(end)};
 
-	function document(request:Dynamic):LspDocument
+	function document(request:JsonValue):LspDocument
 		return documents.get(documentUri(request));
 
 	function requireNavigationSyntax(document:LspDocument):Void {
@@ -1192,25 +1193,27 @@ class LspProtocol {
 		return configuration == null ? "default" : configuration.id;
 	}
 
-	static function documentUri(request:Dynamic):String
+	static function documentUri(request:JsonValue):String
 		return LspWire.requiredString(LspWire.required(LspWire.required(request, "params"), "textDocument"), "uri");
 
-	static function workspaceFolderUris(raw:Dynamic):Array<String> {
-		if (!(raw is Array))
+	static function workspaceFolderUris(raw:JsonValue):Array<String> {
+		var folders = raw.asList();
+		if (folders == null)
 			throw new LspRequestError(-32602, "Workspace folder changes must be arrays");
-		return [for (folder in cast(raw, Array<Dynamic>)) LspWire.requiredString(folder, "uri")];
+		return [for (folder in folders) LspWire.requiredString(folder, "uri")];
 	}
 
-	static function clientCompletionSnippets(params:Dynamic):Bool
+	static function clientCompletionSnippets(params:JsonValue):Bool
 		return LspWire.dig(params,
-			["capabilities", "textDocument", "completion", "completionItem", "snippetSupport"]) == true;
+			["capabilities", "textDocument", "completion", "completionItem", "snippetSupport"])?.asBool() == true;
 
 	/** Whether the client colors words, literals and comments itself, and wants of the server only what a grammar cannot tell. */
-	static function clientAugmentsSyntax(params:Dynamic):Bool
-		return LspWire.dig(params, ["capabilities", "textDocument", "semanticTokens", "augmentsSyntaxTokens"]) == true;
+	static function clientAugmentsSyntax(params:JsonValue):Bool
+		return LspWire.dig(params, ["capabilities", "textDocument", "semanticTokens", "augmentsSyntaxTokens"])?.asBool()
+			== true;
 
-	static function clientRefreshSupport(params:Dynamic, feature:String):Bool
-		return LspWire.dig(params, ["capabilities", "workspace", feature, "refreshSupport"]) == true;
+	static function clientRefreshSupport(params:JsonValue, feature:String):Bool
+		return LspWire.dig(params, ["capabilities", "workspace", feature, "refreshSupport"])?.asBool() == true;
 
 	function refreshRequests(?only:String):Array<String> {
 		var result:Array<String> = [];
@@ -1237,10 +1240,11 @@ class LspProtocol {
 		return serverRequest(id, method);
 	}
 
-	function serverResponse(id:Dynamic):Array<String> {
-		if (!(id is String))
+	function serverResponse(id:JsonValue):Array<String> {
+		var text = id.asText();
+		if (text == null)
 			return [];
-		var key:String = cast id, feature = refreshByRequest.get(key);
+		var key:String = text, feature = refreshByRequest.get(key);
 		if (feature == null)
 			return [];
 		refreshByRequest.remove(key);
@@ -1267,7 +1271,7 @@ class LspProtocol {
 			value.write(out);
 	}
 
-	static function response(id:Dynamic, result:Null<LspJson>):String
+	static function response(id:Null<JsonValue>, result:Null<LspJson>):String
 		return message(out -> {
 			LspWire.writeUntyped(out.name("id"), id);
 			writeValue(out.name("result"), result);
@@ -1286,7 +1290,7 @@ class LspProtocol {
 				params.write(out.name("params"));
 		});
 
-	static function error(id:Dynamic, code:Int, text:String, ?data:LspJson):String
+	static function error(id:Null<JsonValue>, code:Int, text:String, ?data:LspJson):String
 		return message(out -> {
 			LspWire.writeUntyped(out.name("id"), id);
 			out.name("error").beginObject().name("code").int(code).name("message").string(text);

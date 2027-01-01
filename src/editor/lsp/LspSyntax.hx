@@ -3,6 +3,7 @@ package editor.lsp;
 import compiler.backend.BackendTargets;
 import compiler.core.CancellationToken;
 import compiler.core.DiskFiles;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.Source.SourceSpan;
 import compiler.service.SyntaxFeatures;
@@ -10,6 +11,7 @@ import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspWire.LspJson;
 import editor.lsp.LspWire.LspRange;
 import std.collections.ReadonlyArray;
+import std.json.JsonValue;
 import workspace.EditorSources;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
 
@@ -81,7 +83,7 @@ class LspSyntax {
 	}
 
 	/** The result of `request` for `method` (`answers`) of `document`, compiled with `defines`. */
-	public static function answer(method:String, request:Dynamic, document:LspDocument, defines:Map<String, String>,
+	public static function answer(method:String, request:JsonValue, document:LspDocument, defines:Map<String, String>,
 			documents:DocumentStore, sources:EditorSources, stdlib:String, token:CancellationToken):Null<LspJson>
 		return switch method {
 			case "textDocument/foldingRange": LspWire.list(foldingRanges(document, defines, token));
@@ -116,7 +118,7 @@ class LspSyntax {
 		return result;
 	}
 
-	static function formatting(document:LspDocument, request:Dynamic, ranged:Bool,
+	static function formatting(document:LspDocument, request:JsonValue, ranged:Bool,
 			token:CancellationToken):Array<LspJson> {
 		token.check();
 		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.toml decides (ProjectFormat), so a file formats the
@@ -141,9 +143,9 @@ class LspSyntax {
 			out.name("newText").string(newText).endObject();
 		});
 
-	static function selectionRanges(document:LspDocument, request:Dynamic, defines:Map<String, String>,
+	static function selectionRanges(document:LspDocument, request:JsonValue, defines:Map<String, String>,
 			token:CancellationToken):Array<LspJson> {
-		var positions:Array<Dynamic> = cast LspWire.required(LspWire.required(request, "params"), "positions"),
+		var positions = JsonValues.items(LspWire.required(LspWire.required(request, "params"), "positions")),
 			offsets:Array<Int> = [];
 		for (position in positions) {
 			token.check();

@@ -3,11 +3,12 @@ package editor.lsp;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspSyntax.SyntaxProjects;
+import std.json.JsonValue;
 
 private typedef SyntaxRequest = {
-	final id:Dynamic;
+	final id:JsonValue;
 	final method:String;
-	final message:Dynamic;
+	final message:JsonValue;
 
 	/** The document as the messages before the request left it. */
 	final document:LspDocument;
@@ -21,12 +22,12 @@ private typedef SyntaxRequest = {
 
 private enum SyntaxMessage {
 	/** The notification `message` opens, edits or closes a document; `sequence` numbers it. */
-	Document(method:String, message:Dynamic, sequence:Int);
+	Document(method:String, message:JsonValue, sequence:Int);
 
 	/** The message numbered `sequence` changes the projects, once the compiler's worker handles it. */
 	ProjectsChange(sequence:Int);
 
-	Request(id:Dynamic, method:String, message:Dynamic);
+	Request(id:JsonValue, method:String, message:JsonValue);
 
 	/** The projects as the compiler's worker has them now. */
 	Projects(projects:SyntaxProjects);
@@ -71,14 +72,14 @@ class LspSyntaxLane {
 		lane = new LspLane("haxeon.lsp.syntax", handle, () -> null, () -> {});
 	}
 
-	public function documentChanged(method:String, message:Dynamic, sequence:Int):Void
+	public function documentChanged(method:String, message:JsonValue, sequence:Int):Void
 		lane.submit(Document(method, message, sequence));
 
 	public function projectsWillChange(sequence:Int):Void
 		lane.submit(ProjectsChange(sequence));
 
 	/** Has the request `id` answered. False once the lane is closed. */
-	public function request(id:Dynamic, method:String, message:Dynamic):Bool
+	public function request(id:JsonValue, method:String, message:JsonValue):Bool
 		return lane.submit(Request(id, method, message));
 
 	public function publish(projects:SyntaxProjects):Void
@@ -110,7 +111,7 @@ class LspSyntaxLane {
 				answerWaiting();
 		}
 
-	function follow(method:String, notification:Dynamic, sequence:Int):Void {
+	function follow(method:String, notification:JsonValue, sequence:Int):Void {
 		var uri = LspProtocol.documentUri(notification);
 		switch method {
 			case "textDocument/didClose":
@@ -124,7 +125,7 @@ class LspSyntaxLane {
 		}
 	}
 
-	function receive(id:Dynamic, method:String, message:Dynamic):Void {
+	function receive(id:JsonValue, method:String, message:JsonValue):Void {
 		var document:Null<LspDocument> = null, failure = protocol.guarded(id, () -> {
 			document = documents.get(LspProtocol.documentUri(message));
 			[];

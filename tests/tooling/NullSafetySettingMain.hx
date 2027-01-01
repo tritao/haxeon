@@ -22,6 +22,9 @@ import project.ProjectDiscovery;
 import project.Sdk;
 import runtime.ValueText;
 import std.fs.FileTree;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.process.Environment;
 import std.time.Clock;
 import workspace.EditorSources;
@@ -32,6 +35,10 @@ import workspace.ProjectWorkspace;
  * the compile as `--null-safety=` flags; and Haxe command lines' `--macro nullSafety(...)`, the one macro Haxeon takes.
  */
 class NullSafetySettingMain {
+	/** The parameters of an `initialize` request that opens the folder at `uri`. */
+	static function rootParams(uri:String):JsonValue
+		return JsonValue.Object(JsonObject.of([new JsonField("rootUri", JsonValue.Text(uri))]));
+
 	static function main():Void {
 		testManifest();
 		testCompilerInputs();
@@ -128,7 +135,7 @@ class NullSafetySettingMain {
 			"a self-hosted compile, by the bootstrap compiler, passes the same rules");
 		// The editor's compiler gets the same rules, so it reports what the build reports.
 		var service = new LanguageService("stdlib"), workspace = new ProjectWorkspace();
-		workspace.initialize({rootUri: "file://" + app}, new EditorSources());
+		workspace.initialize(rootParams("file://" + app), new EditorSources());
 		var configuration = Needed.present(workspace.configurationFor(Paths.join([app, "src", "Main.hx"])),
 			"the language server's configuration of the build");
 		expect([for (rule in configuration.nullSafety) rule.argument()].join(" ") == rules.join(" "),

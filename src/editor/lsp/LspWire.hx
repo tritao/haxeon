@@ -1,11 +1,12 @@
 package editor.lsp;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.service.EditorMessages.ServedRange;
 import editor.lsp.DocumentStore.LspDocument;
-import runtime.DynamicAccess;
+import std.json.JsonField;
+import std.json.JsonValue;
 import std.json.JsonWriter;
 
 /** A value of the wire that writes itself: what a response's result and a notification's params are. */
@@ -145,55 +146,59 @@ typedef FileEdit = {
  * A builder leaves an absent optional field out rather than writing it as null.
  */
 class LspWire {
-	/** Field `name` of `value`, null when there is no value. */
-	public static function field(value:Dynamic, name:String):Dynamic
-		return value == null ? null : DynamicAccess.field(value, name);
+	/** Field `name` of `value`: null when there is no such value or field, or it is `null`. */
+	public static function field(value:Null<JsonValue>, name:String):Null<JsonValue>
+		return value == null ? null : JsonValues.present(value.field(name));
 
 	/** The field at `path` below `value`, null when any step of it is missing. */
-	public static function dig(value:Dynamic, path:Array<String>):Dynamic {
+	public static function dig(value:Null<JsonValue>, path:Array<String>):Null<JsonValue> {
 		for (name in path)
 			value = field(value, name);
 		return value;
 	}
 
+	/** The string `value` is, or null when it is none. */
+	public static function text(value:Null<JsonValue>):Null<String>
+		return JsonText.textOf(value);
+
 	/** Field `name` of `value`, which a request must have. */
-	public static function required(value:Dynamic, name:String):Dynamic {
-		var found = DynamicAccess.field(value, name);
+	public static function required(value:Null<JsonValue>, name:String):JsonValue {
+		var found = field(value, name);
 		if (found == null)
 			throw new InternalError('Missing field "$name"');
 		return found;
 	}
 
-	public static function requiredString(value:Dynamic, name:String):String {
-		var found = required(value, name);
-		if (!(found is String))
+	public static function requiredString(value:Null<JsonValue>, name:String):String {
+		var found = text(required(value, name));
+		if (found == null)
 			throw new InternalError('Field "$name" must be a string');
-		return cast found;
+		return found;
 	}
 
-	public static function requiredInt(value:Dynamic, name:String):Int {
-		var found = required(value, name);
-		if (!(found is Int))
+	public static function requiredInt(value:Null<JsonValue>, name:String):Int {
+		var found = JsonText.intOf(required(value, name));
+		if (found == null)
 			throw new InternalError('Field "$name" must be an integer');
-		return cast found;
+		return found;
 	}
 
 	/** The `position` parameter of `request`. */
-	public static function position(request:Dynamic):Dynamic
+	public static function position(request:JsonValue):JsonValue
 		return required(required(request, "params"), "position");
 
 	/** The offset of the LSP position `value` in `document`, clamped to its bounds. */
-	public static function positionOffset(document:LspDocument, value:Dynamic):ByteOffset
+	public static function positionOffset(document:LspDocument, value:JsonValue):ByteOffset
 		return document.clampedOffset(requiredInt(value, "line"), requiredInt(value, "character"));
 
 	/** The offsets of the LSP range `value` in `document`, clamped to its bounds. */
-	public static function offsets(document:LspDocument, value:Dynamic):{start:ByteOffset, end:ByteOffset} return {
+	public static function offsets(document:LspDocument, value:JsonValue):{start:ByteOffset, end:ByteOffset} return {
 		start: positionOffset(document, required(value, "start")),
 		end: positionOffset(document, required(value, "end"))
 	};
 
 	/** The offsets of the `range` parameter of `request` in `document`. */
-	public static function rangeParameter(document:LspDocument, request:Dynamic):{start:ByteOffset,
+	public static function rangeParameter(document:LspDocument, request:JsonValue):{start:ByteOffset,
 		end:ByteOffset} return offsets(document,
 		required(required(request, "params"), "range"));
 
@@ -215,7 +220,7 @@ class LspWire {
 		return new LspBody(body);
 
 	/** `value`, JSON nothing here has a type for: a client's own. */
-	public static function untyped(value:Dynamic):LspJson
+	public static function untyped(value:Null<JsonValue>):LspJson
 		return json(out -> writeUntyped(out, value));
 
 	/** `text`, already the JSON of one value. */
@@ -233,17 +238,9 @@ class LspWire {
 		return out.toString();
 	}
 
-	/** Writes `value`, which a client sent: the ids of requests are strings or integers, written directly. */
-	public static function writeUntyped(out:JsonWriter, value:Dynamic):Void {
-		if (value == null)
-			out.nil();
-		else if (value is String)
-			out.string(cast(value, String));
-		else if (value is Int)
-			out.int(cast(value, Int));
-		else
-			DynamicJson.write(out, value);
-	}
+	/** Writes `value`, which a client sent, as it was read. */
+	public static function writeUntyped(out:JsonWriter, value:Null<JsonValue>):Void
+		JsonValues.write(out, value);
 
 	public static function writeList<T:LspJson>(out:JsonWriter, items:Array<T>):Void {
 		out.beginArray();
@@ -253,20 +250,26 @@ class LspWire {
 	}
 
 	/** The object `value` a client sent, with `fields` in place of its fields of those names, or after them. */
-	public static function echo(value:Dynamic, fields:Array<LspField>):LspJson
+	public static function echo(value:JsonValue, fields:Array<LspField>):LspJson
 		return json(out -> {
 			out.beginObject();
-			var names = DynamicAccess.fields(value);
-			for (name in names) {
-				out.name(name);
-				var replaced = fields.find(field -> field.name == name);
+			var sent:Array<JsonField> = [];
+			switch value {
+				case Object(object):
+					for (field in object)
+						sent.push(field);
+				case _:
+			}
+			for (entry in sent) {
+				out.name(entry.name);
+				var replaced = fields.find(field -> field.name == entry.name);
 				if (replaced != null)
 					replaced.value.write(out);
 				else
-					writeUntyped(out, DynamicAccess.field(value, name));
+					writeUntyped(out, entry.value);
 			}
 			for (field in fields)
-				if (names.indexOf(field.name) < 0)
+				if (!sent.exists(entry -> entry.name == field.name))
 					field.value.write(out.name(field.name));
 			out.endObject();
 		});

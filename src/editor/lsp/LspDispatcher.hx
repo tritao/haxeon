@@ -1,10 +1,10 @@
 package editor.lsp;
 
 import compiler.compilation.ProcessMemory;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import editor.lsp.LspHostExtensions.LspDocumentLane;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 import std.thread.Condition;
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -12,9 +12,9 @@ import std.time.Clock;
 
 private typedef LspDispatchTask = {
 	final message:String;
-	final ?parsed:Dynamic;
+	final ?parsed:Null<JsonValue>;
 	final ?method:Null<String>;
-	final ?requestId:Dynamic;
+	final ?requestId:Null<JsonValue>;
 	final diagnostics:Bool;
 	final workspaceIndex:Bool;
 	final stop:Bool;
@@ -99,10 +99,10 @@ class LspDispatcher {
 			available.release();
 			return false;
 		}
-		var requestId:Dynamic = parsed == null ? null : DynamicAccess.field(parsed, "id");
+		var requestId = LspWire.field(parsed, "id");
 		if (method == "shutdown")
 			shuttingDown = true;
-		if (!shuttingDown && method != null) {
+		if (!shuttingDown && method != null && parsed != null) {
 			final requestMethod = method;
 			final lane = hostDocuments;
 			if (lane != null && lane.concerns(requestMethod, parsed)) {
@@ -149,7 +149,7 @@ class LspDispatcher {
 		// Registered now rather than when the worker runs it, so a `$/cancelRequest` while it is queued is not lost.
 		if (requestId != null && method != null)
 			protocol.admitRequest(requestId, isColoring(method) ? parsed : null);
-		var projects = shuttingDown || method == null ? null : followApart(method, parsed);
+		var projects = shuttingDown || method == null || parsed == null ? null : followApart(method, parsed);
 		if (!enqueue({
 			message: message,
 			parsed: parsed,
@@ -174,7 +174,7 @@ class LspDispatcher {
 	}
 
 	/** Has a lane beside the worker answer request `id` (null for a notification) by `submit`, registered first as any request is. */
-	function answerApart(id:Dynamic, submit:() -> Bool):Void {
+	function answerApart(id:Null<JsonValue>, submit:() -> Bool):Void {
 		if (id != null)
 			protocol.admitRequest(id);
 		if (!submit() && id != null)
@@ -185,7 +185,7 @@ class LspDispatcher {
 	 * Tells the other lanes of notification or request `method`, before the worker is given it, when it concerns them. Returns the
 	 * number the worker publishes the projects under once it handled the message, null when that leaves them as they are.
 	 */
-	function followApart(method:String, parsed:Dynamic):Null<Int>
+	function followApart(method:String, parsed:JsonValue):Null<Int>
 		return switch method {
 			case "textDocument/didChange", "textDocument/didClose":
 				syntax.documentChanged(method, parsed, projectMessages);
@@ -234,12 +234,14 @@ class LspDispatcher {
 		for (task in coloring)
 			protocol.retireRequest(task.requestId);
 		coloring.truncate(0);
-		var droppedIds:Array<Dynamic> = [];
-		for (task in background)
-			if (task.requestId != null && task.method != null) {
-				protocol.retireRequest(task.requestId);
-				droppedIds.push(task.requestId);
+		var droppedIds:Array<JsonValue> = [];
+		for (task in background) {
+			var id = task.requestId;
+			if (id != null && task.method != null) {
+				protocol.retireRequest(id);
+				droppedIds.push(id);
 			}
+		}
 		background.truncate(0);
 		protocol.cancelPendingDiagnostics();
 		interactive.push({
@@ -583,14 +585,11 @@ class LspDispatcher {
 		return generation;
 	}
 
-	static function parseMessage(message:String):Dynamic {
-		return try DynamicJson.parse(message) catch (_:Exception) null;
+	/** The message, or null when it is not JSON (or is JSON's `null`), which the worker reports. */
+	static function parseMessage(message:String):Null<JsonValue> {
+		return try JsonValues.present(JsonValues.parse(message)) catch (_:Exception) null;
 	}
 
-	static function parsedMethod(parsed:Dynamic):Null<String> {
-		if (parsed == null)
-			return null;
-		var method:Dynamic = DynamicAccess.field(parsed, "method");
-		return (method is String) ? cast method : null;
-	}
+	static function parsedMethod(parsed:Null<JsonValue>):Null<String>
+		return LspWire.text(LspWire.field(parsed, "method"));
 }

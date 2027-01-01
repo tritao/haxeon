@@ -10,8 +10,8 @@ import compiler.backend.wasm.WasmLinearBackend.Wasm32OnlyBackendRegistry;
 import compiler.compilation.WasmArtifact;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.SourceAnchor;
 import compiler.core.StdlibNames;
@@ -22,8 +22,8 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
 import compiler.ir.IrText;
 import compiler.service.LanguageService;
-import runtime.DynamicAccess;
 import std.bytes.Bytes;
+import std.json.JsonValue;
 
 /**
  * WebAssembly entry point for running the Haxeon LSP and Wasm compiler inside a browser Web Worker.
@@ -274,19 +274,20 @@ class WebLspMain {
 	 */
 	@:expose public static function compileWasm():Int {
 		try {
-			var spec:Dynamic = DynamicJson.parse(inputBytes.toString());
-			var entryRaw:Null<String> = DynamicAccess.field(spec, "entry");
-			var targetRaw:Null<String> = DynamicAccess.field(spec, "target");
-			var nsRaw:Null<String> = DynamicAccess.field(spec, "nullSafety");
-			var werrorRaw:Null<Bool> = DynamicAccess.field(spec, "warningsAsErrors");
+			var spec = JsonValues.parse(inputBytes.toString());
+			var entryRaw = specText(spec, "entry");
+			var targetRaw = specText(spec, "target");
+			var nsRaw = specText(spec, "nullSafety");
+			var werrorRaw = specFlag(spec, "warningsAsErrors");
 			var entry:String = entryRaw ?? "Main";
 			var targetName:String = targetRaw ?? "wasm32";
-			var werror:Bool = werrorRaw == true;
+			var werror:Bool = werrorRaw;
 			var nsMode = NullSafetyMode.parse(nsRaw ?? "strict") ?? Strict;
-			var files:Null<Array<Dynamic>> = DynamicAccess.field(spec, "files");
-			var uiRaw:Null<Bool> = DynamicAccess.field(spec, "ui");
-			var ui = uiRaw == true ? uiSdk : null;
-			if (uiRaw == true && ui == null) {
+			var rawFiles = JsonValues.present(spec.field("files")),
+				files = rawFiles == null ? null : JsonValues.items(rawFiles);
+			var uiRaw = specFlag(spec, "ui");
+			var ui = uiRaw ? uiSdk : null;
+			if (uiRaw && ui == null) {
 				setOutputText("The UI SDK is not loaded");
 				return 2;
 			}
@@ -300,7 +301,7 @@ class WebLspMain {
 			var userPathMap:Map<String, Bool> = [];
 			if (files != null) {
 				for (item in files) {
-					var path:Null<String> = DynamicAccess.field(item, "path");
+					var path = specText(item, "path");
 					if (path != null) {
 						filePaths.push(path);
 						userPathMap.set(path, true);
@@ -363,8 +364,8 @@ class WebLspMain {
 			};
 			if (files != null) {
 				for (item in files) {
-					var path:Null<String> = DynamicAccess.field(item, "path");
-					var text:Null<String> = DynamicAccess.field(item, "text");
+					var path = specText(item, "path");
+					var text = specText(item, "text");
 					if (path != null && text != null)
 						compiler.update(path, text, null, ui == null ? null : '/workspace/src/$path');
 				}
@@ -392,6 +393,29 @@ class WebLspMain {
 		} catch (error:Exception) {
 			setOutputText('$error');
 			return 2;
+		}
+	}
+
+	/** The string in field `name` of `spec`, null when left out; anything else there fails the compile. */
+	static function specText(spec:JsonValue, name:String):Null<String> {
+		var value = JsonValues.present(spec.field(name));
+		if (value == null)
+			return null;
+		var text = value.asText();
+		if (text == null)
+			throw new Exception(JsonValues.mismatch(value, "String"));
+		return text;
+	}
+
+	/** Whether field `name` of `spec` is on: `true` or a number but zero. Anything else but `false` there fails the compile. */
+	static function specFlag(spec:JsonValue, name:String):Bool {
+		var value = JsonValues.present(spec.field(name));
+		return switch value {
+			case null: false;
+			case Bool(flag): flag;
+			case Integer(whole): whole != 0;
+			case Number(number): number != 0;
+			case _: throw new Exception(JsonValues.mismatch(value, "bool"));
 		}
 	}
 

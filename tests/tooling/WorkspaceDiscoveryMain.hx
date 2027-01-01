@@ -3,6 +3,9 @@ import platform.HostFiles;
 import platform.HostSystem;
 import runtime.SystemRandom;
 import std.fs.FileTree;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.process.Command;
 import std.process.Environment;
 import workspace.EditorSources;
@@ -14,6 +17,10 @@ import workspace.ProjectWorkspace;
  * with its own text, links to directories are followed once, and module conflicts and package roots come out the same.
  */
 class WorkspaceDiscoveryMain {
+	/** The parameters of an `initialize` request that opens the folder at `uri`. */
+	static function rootParams(uri:String):JsonValue
+		return JsonValue.Object(JsonObject.of([new JsonField("rootUri", JsonValue.Text(uri))]));
+
 	static inline final DIRECTORIES = 8;
 	static inline final FILES = 40;
 
@@ -94,7 +101,7 @@ class WorkspaceDiscoveryMain {
 
 	static function open(root:String, sources:EditorSources):ProjectWorkspace {
 		var project = new ProjectWorkspace();
-		project.initialize({rootUri: FileUri.fromPath(root)}, sources);
+		project.initialize(rootParams(FileUri.fromPath(root)), sources);
 		return project;
 	}
 

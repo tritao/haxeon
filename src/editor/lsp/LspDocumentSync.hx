@@ -5,6 +5,7 @@ import compiler.core.CancellationError;
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.service.EditorMessages.FileLint;
@@ -14,11 +15,11 @@ import editor.lsp.LspWire.LspDiagnostic;
 import editor.lsp.LspWire.LspJson;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
+import std.json.JsonValue;
 import std.time.Clock;
 import workspace.FileUri;
 import workspace.ProjectWorkspace;
 import workspace.ProjectWorkspace.HaxeProjectConfiguration;
-import runtime.DynamicAccess;
 
 private typedef DiagnosticSnapshot = {
 	final context:String;
@@ -89,7 +90,7 @@ class LspDocumentSync {
 		the request would then repeat it from the start. Once the current target finishes, the pass yields to the joined
 		foreground request.
 	 **/
-	function joinsBackgroundAnalysis(request:Dynamic):Bool {
+	function joinsBackgroundAnalysis(request:Null<JsonValue>):Bool {
 		if (request == null)
 			return false;
 		diagnosticMutex.acquire();
@@ -118,16 +119,16 @@ class LspDocumentSync {
 		(`EditorSources.loadedText`), as an editor reopening its last session does: the sources the background pass types are the
 		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
 	 **/
-	function opensUnchangedDocument(protocol:LspProtocol, request:Dynamic):Bool {
-		if (LspWire.field(request, "method") != "textDocument/didOpen")
+	function opensUnchangedDocument(protocol:LspProtocol, request:Null<JsonValue>):Bool {
+		if (LspWire.text(LspWire.field(request, "method")) != "textDocument/didOpen")
 			return false;
-		var rawUri:Dynamic = LspWire.dig(request, ["params", "textDocument", "uri"]),
-			rawText:Dynamic = LspWire.dig(request, ["params", "textDocument", "text"]);
-		if (!(rawUri is String) || !(rawText is String))
+		var uri = LspWire.text(LspWire.dig(request, ["params", "textDocument", "uri"])),
+			text = LspWire.text(LspWire.dig(request, ["params", "textDocument", "text"]));
+		if (uri == null || text == null)
 			return false;
-		var path = FileUri.toPath(cast rawUri),
+		var path = FileUri.toPath(uri),
 			loaded = protocol.sources.loadedText(path);
-		return loaded != null && loaded == (cast rawText:String);
+		return loaded != null && loaded == text;
 	}
 
 	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
@@ -185,7 +186,7 @@ class LspDocumentSync {
 		diagnosticMutex.release();
 	}
 
-	function synchronize(protocol:LspProtocol, request:Dynamic, opening:Bool):Array<String> {
+	function synchronize(protocol:LspProtocol, request:JsonValue, opening:Bool):Array<String> {
 		var document = protocol.documents.synchronize(request, opening);
 		if (document == null)
 			return [];
@@ -252,7 +253,7 @@ class LspDocumentSync {
 			? problems.concat(diagnosticNotifications(protocol, generation)) : problems;
 	}
 
-	function closeDocument(protocol:LspProtocol, request:Dynamic):Array<String> {
+	function closeDocument(protocol:LspProtocol, request:JsonValue):Array<String> {
 		var uri = LspProtocol.documentUri(request),
 			document = protocol.documents.get(uri),
 			compilerPath = protocol.project.compilerPath(document.path),
@@ -291,8 +292,8 @@ class LspDocumentSync {
 		return result;
 	}
 
-	function watchedFiles(protocol:LspProtocol, request:Dynamic):Array<String> {
-		var changes:Array<Dynamic> = cast LspWire.required(LspWire.required(request, "params"), "changes"),
+	function watchedFiles(protocol:LspProtocol, request:JsonValue):Array<String> {
+		var changes = JsonValues.items(LspWire.required(LspWire.required(request, "params"), "changes")),
 			targets:Map<String, Bool> = [],
 			configurationChanged = false,
 			mutated = false,
@@ -309,7 +310,7 @@ class LspDocumentSync {
 			var open = protocol.documents.forPath(path) != null,
 				compilerPath = protocol.project.compilerPath(path),
 				module = ModulePath.fromFile(compilerPath),
-				changeType:Dynamic = LspWire.field(change, "type"),
+				changeType = LspWire.field(change, "type")?.asNumber(),
 				hadSource = protocol.sourcePhysicalPath(module) != null;
 			if (!open) {
 				for (dependent in protocol.dependentModulesAcrossConfigurations(module))
@@ -355,7 +356,7 @@ class LspDocumentSync {
 		return result;
 	}
 
-	function changeWorkspaceFolders(protocol:LspProtocol, request:Dynamic):Array<String> {
+	function changeWorkspaceFolders(protocol:LspProtocol, request:JsonValue):Array<String> {
 		var event = LspWire.required(LspWire.required(request, "params"), "event"),
 			added = LspProtocol.workspaceFolderUris(LspWire.required(event, "added")),
 			removed = LspProtocol.workspaceFolderUris(LspWire.required(event, "removed")),
@@ -862,16 +863,17 @@ class LspDocumentSync {
 		return parts.join("\n");
 	}
 
-	function documentDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):LspJson {
+	function documentDiagnostic(protocol:LspProtocol, request:JsonValue, token:CancellationToken):LspJson {
 		var document = protocol.document(request),
-			previous:Dynamic = LspWire.field(LspWire.required(request, "params"), "previousResultId");
-		if (previous != null && !(previous is String))
+			previousResult = LspWire.field(LspWire.required(request, "params"), "previousResultId"),
+			previous = LspWire.text(previousResult);
+		if (previousResult != null && previous == null)
 			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
 		var lintFindings = protocol.lint.findings(document, token);
 		var served = servedPull(protocol, document, token);
 		if (served != null)
 			return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path),
-				served.diagnostics, cast previous, document.snapshot, LspLint.together(lintFindings, served.lint));
+				served.diagnostics, previous, document.snapshot, LspLint.together(lintFindings, served.lint));
 		protocol.ensureAnalyzed(document, token);
 		token.check();
 		var path = protocol.compilerPath(document),
@@ -881,19 +883,20 @@ class LspDocumentSync {
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
 		// What the background pass publishes for an open document, as a session's pull answers it too.
 		return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path),
-			local.moduleDiagnostics(state), cast previous, document.snapshot,
+			local.moduleDiagnostics(state), previous, document.snapshot,
 			LspLint.together(lintFindings, protocol.lint.typedFindings(document, local.compiler, state, token)));
 	}
 
-	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken,
+	function workspaceDiagnostic(protocol:LspProtocol, request:JsonValue, token:CancellationToken,
 			?progress:(Array<LspJson>) -> Void):LspJson {
 		var params = LspWire.required(request, "params"),
-			rawPrevious:Dynamic = LspWire.field(params, "previousResultIds"),
+			rawPrevious = LspWire.field(params, "previousResultIds"),
 			previous:Map<String, String> = [];
 		if (rawPrevious != null) {
-			if (!(rawPrevious is Array))
+			var items = rawPrevious.asList();
+			if (items == null)
 				throw new LspRequestError(-32602, 'Field "previousResultIds" must be an array');
-			for (item in cast(rawPrevious, Array<Dynamic>))
+			for (item in items)
 				previous.set(LspWire.requiredString(item, "uri"), LspWire.requiredString(item, "value"));
 		}
 		// Analyse only open documents and the workspace project's own sources (excluding stdlib and

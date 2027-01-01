@@ -1,3 +1,4 @@
+import compiler.core.JsonValues;
 import profiler.ProfilerArguments;
 import profiler.ProfilerService;
 import runtime.NumberText;
@@ -6,6 +7,10 @@ import std.thread.Mutex;
 import std.time.Clock;
 
 class ProfilerProtocolBenchmarkMain {
+	/** The arguments of a command whose options are the JSON object `options`. */
+	static function arguments(options:String):ProfilerArguments
+		return new ProfilerArguments([JsonValues.parse(options)]);
+
 	static function main():Void {
 		var args = Environment.arguments(),
 			port = args.length == 1 || args.length == 2 ? NumberText.parseIntPrefix(args[0]) : null,
@@ -22,13 +27,13 @@ class ProfilerProtocolBenchmarkMain {
 			sizes.push('{"method":"$method","params":$params}'.byteLength());
 			mutex.release();
 		});
-		service.execute("haxeon.profiler.connect", new ProfilerArguments([{port: port, timeoutSeconds: 3.0}]));
+		service.execute("haxeon.profiler.connect", arguments('{"port":$port,"timeoutSeconds":3.0}'));
 		for (rate in [100, 250, 1000]) {
 			mutex.acquire();
 			sizes.truncate(0);
 			mutex.release();
 			service.execute("haxeon.profiler.reset", new ProfilerArguments([]));
-			service.execute("haxeon.profiler.start", new ProfilerArguments([{sampleRate: rate, pollIntervalMs: 100}]));
+			service.execute("haxeon.profiler.start", arguments('{"sampleRate":$rate,"pollIntervalMs":100}'));
 			Clock.sleep(window);
 			service.execute("haxeon.profiler.pause", new ProfilerArguments([]));
 			mutex.acquire();

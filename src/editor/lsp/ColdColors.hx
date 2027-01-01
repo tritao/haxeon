@@ -7,7 +7,7 @@ import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspSyntax.SyntaxProjects;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 import std.thread.Mutex;
 import workspace.FileUri;
 
@@ -50,33 +50,29 @@ class ColdColors {
 	}
 
 	/** Follows notification `method`: a document opened can be answered for until it is edited or closed. */
-	function follow(method:Null<String>, message:Dynamic):Void {
+	function follow(method:Null<String>, message:Null<JsonValue>):Void {
 		if (method != "textDocument/didOpen" && method != "textDocument/didChange" && method != "textDocument/didClose")
 			return;
-		var params:Dynamic = DynamicAccess.field(message, "params"),
-			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
-			rawUri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri"),
-			rawText:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "text");
-		if (!(rawUri is String))
+		var textDocument = LspWire.dig(message, ["params", "textDocument"]),
+			uri = LspWire.text(LspWire.field(textDocument, "uri")),
+			text = LspWire.text(LspWire.field(textDocument, "text"));
+		if (uri == null)
 			return;
-		var uri:String = cast rawUri;
 		mutex.acquire();
 		texts.remove(uri);
 		if (method == "textDocument/didClose")
 			awaited.remove(uri);
-		else if (cold && method == "textDocument/didOpen" && (rawText is String) && uri.endsWith(".hx"))
-			texts.set(uri, new LspDocument(uri, FileUri.toPath(uri), 0, cast rawText));
+		else if (cold && method == "textDocument/didOpen" && text != null && uri.endsWith(".hx"))
+			texts.set(uri, new LspDocument(uri, FileUri.toPath(uri), 0, text));
 		mutex.release();
 	}
 
 	/** The answer to `request`, which asks for semantic tokens, or null when its document is to be analysed first. */
-	function answer(method:String, request:Dynamic):Null<String> {
-		var params:Dynamic = DynamicAccess.field(request, "params"),
-			textDocument:Dynamic = params == null ? null : DynamicAccess.field(params, "textDocument"),
-			rawUri:Dynamic = textDocument == null ? null : DynamicAccess.field(textDocument, "uri");
-		if (!(rawUri is String))
+	function answer(method:String, request:Null<JsonValue>):Null<String> {
+		var params = LspWire.field(request, "params"),
+			uri = LspWire.text(LspWire.dig(params, ["textDocument", "uri"]));
+		if (uri == null)
 			return null;
-		var uri:String = cast rawUri;
 		mutex.acquire();
 		var document = cold ? texts.get(uri) : null, augments = this.augments, projects = this.projects;
 		mutex.release();
@@ -100,7 +96,7 @@ class ColdColors {
 		if (given)
 			awaited.set(uri, true);
 		mutex.release();
-		return given ? LspProtocol.response(DynamicAccess.field(request, "id"), LspWire.semanticTokens(data)) : null;
+		return given ? LspProtocol.response(LspWire.field(request, "id"), LspWire.semanticTokens(data)) : null;
 	}
 
 	/** Whether the document at `uri` was given colors of its text alone, and none of its analysis yet. */

@@ -4,11 +4,12 @@ import editor.lsp.LspWire.LspPosition;
 import editor.lsp.LspWire.LspRange;
 
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import editor.lsp.LspProtocol.LspRequestError;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 import workspace.FileUri;
 
 /** One version of an open LSP document, with position conversion. Never changed: an edit makes the next version (`edited`). */
@@ -54,7 +55,7 @@ class LspDocument {
 		The document with `changes` applied in order, or null when `version` is no later than this one's. A batch edits one `DocumentEdit` (UTF-8 bytes and line starts) and makes the `SourceFile`
 		(encoding, line table and content hashes) once at the end, not once per change.
 	 **/
-	public function edited(version:Int, changes:Array<Dynamic>):Null<LspDocument> {
+	public function edited(version:Int, changes:Array<JsonValue>):Null<LspDocument> {
 		if (version <= this.version)
 			return null;
 		if (changes.length == 0)
@@ -62,7 +63,7 @@ class LspDocument {
 		var replaced:Null<String> = null, edit:Null<DocumentEdit> = null;
 		for (change in changes) {
 			var text = stringField(change, "text"),
-				range:Dynamic = DynamicAccess.field(change, "range");
+				range = LspWire.field(change, "range");
 			if (range == null) {
 				replaced = text;
 				edit = null;
@@ -80,11 +81,12 @@ class LspDocument {
 				endOffset = current.offset(end.line, end.character);
 			if (endOffset < startOffset)
 				throw new InternalError("LSP document change range is reversed");
-			var rawLength:Dynamic = DynamicAccess.field(change, "rangeLength");
+			var rawLength = LspWire.field(change, "rangeLength");
 			if (rawLength != null) {
-				if (!(rawLength is Int) || rawLength < 0)
+				var length = JsonText.intOf(rawLength);
+				if (length == null || length < 0)
 					throw new InternalError('Field "rangeLength" must be a non-negative integer');
-				if (rawLength != current.utf16Length(startOffset, endOffset))
+				if (length != current.utf16Length(startOffset, endOffset))
 					throw new InternalError("LSP document change rangeLength does not match the replaced text");
 			}
 			current.replace(start.line, startOffset, end.line, endOffset, text);
@@ -94,22 +96,22 @@ class LspDocument {
 		return new LspDocument(uri, path, version, candidate);
 	}
 
-	static function positionField(value:Dynamic, name:String):{line:Int, character:Int} {
-		var position:Dynamic = DynamicAccess.field(value, name);
+	static function positionField(value:JsonValue, name:String):{line:Int, character:Int} {
+		var position = LspWire.field(value, name);
 		if (position == null)
 			throw new InternalError('Missing field "$name"');
-		var line:Dynamic = DynamicAccess.field(position, "line"),
-			character:Dynamic = DynamicAccess.field(position, "character");
-		if (!(line is Int) || !(character is Int))
+		var line = JsonText.intOf(LspWire.field(position, "line")),
+			character = JsonText.intOf(LspWire.field(position, "character"));
+		if (line == null || character == null)
 			throw new InternalError("LSP positions require integer line and character fields");
-		return {line: cast line, character: cast character};
+		return {line: line, character: character};
 	}
 
-	static function stringField(value:Dynamic, name:String):String {
-		var field:Dynamic = DynamicAccess.field(value, name);
-		if (!(field is String))
+	static function stringField(value:JsonValue, name:String):String {
+		var field = LspWire.text(LspWire.field(value, name));
+		if (field == null)
 			throw new InternalError('Field "$name" must be a string');
-		return cast field;
+		return field;
 	}
 }
 
@@ -249,17 +251,17 @@ class DocumentStore {
 		Applies parsed notification `request`, a `didOpen` when `opening` and else a `didChange`: the document as it is now, or
 		null when the change is of a version it is past.
 	 **/
-	public function synchronize(request:Dynamic, opening:Bool):Null<LspDocument> {
+	public function synchronize(request:JsonValue, opening:Bool):Null<LspDocument> {
 		var params = LspWire.required(request, "params"),
 			textDocument = LspWire.required(params, "textDocument"),
 			uri = LspWire.requiredString(textDocument, "uri"),
 			version = LspWire.requiredInt(textDocument, "version");
 		if (opening)
 			return open(uri, version, LspWire.requiredString(textDocument, "text"));
-		var changes = LspWire.required(params, "contentChanges");
-		if (!(changes is Array))
+		var changes = LspWire.required(params, "contentChanges").asList();
+		if (changes == null)
 			throw new LspRequestError(-32602, 'Field "contentChanges" must be an array');
-		return applyChanges(uri, version, cast changes);
+		return applyChanges(uri, version, changes);
 	}
 
 	public function replace(uri:String, version:Int, source:String):Null<LspDocument> {
@@ -269,7 +271,7 @@ class DocumentStore {
 		return next(document.replaced(version, source));
 	}
 
-	public function applyChanges(uri:String, version:Int, changes:Array<Dynamic>):Null<LspDocument> {
+	public function applyChanges(uri:String, version:Int, changes:Array<JsonValue>):Null<LspDocument> {
 		var document = byUri.get(uri);
 		if (document == null)
 			throw new InternalError('Document is not open: $uri');

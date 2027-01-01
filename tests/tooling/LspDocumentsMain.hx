@@ -5,13 +5,19 @@ import LspTestSupport.hasSemanticToken;
 import LspTestSupport.semanticTokenLength;
 import LspTestSupport.utf16Of;
 import compiler.core.DynamicJson;
+import compiler.core.JsonValues;
 import editor.lsp.ByteOffset;
 import editor.lsp.DocumentStore;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol;
+import std.json.JsonValue;
 
 /** Document positions, incremental synchronization and formatting edits. */
 class LspDocumentsMain {
+	/** The `contentChanges` of a `didChange` that `json` holds. */
+	static function changes(json:String):Array<JsonValue>
+		return JsonValues.items(JsonValues.parse(json));
+
 	static function main():Void {
 		var positions = new LspDocument("file:///workspace/Lines.hx", "/workspace/Lines.hx", 1, "one\nthree");
 		var converted:Dynamic = positions.position(ByteOffset.of(6));
@@ -22,11 +28,10 @@ class LspDocumentsMain {
 			throw "LSP file URI was not decoded";
 		var incrementalStore = new DocumentStore(),
 			incrementalDocument = incrementalStore.open("file:///workspace/Incremental.hx", 1, "one\n😀two\nthree");
-		incrementalStore.applyChanges(incrementalDocument.uri, 2, [
-			{range: {start: {line: 1, character: 2}, end: {line: 1, character: 5}}, rangeLength: 3, text: "TWO"},
-			{range: {start: {line: 1, character: 5}, end: {line: 1, character: 5}}, rangeLength: 0, text: "!"},
-			{range: {start: {line: 0, character: 0}, end: {line: 0, character: 3}}, rangeLength: 3, text: "ONE"}
-		]);
+		incrementalStore.applyChanges(incrementalDocument.uri, 2,
+			changes('[{"range":{"start":{"line":1,"character":2},"end":{"line":1,"character":5}},"rangeLength":3,"text":"TWO"},'
+			+ '{"range":{"start":{"line":1,"character":5},"end":{"line":1,"character":5}},"rangeLength":0,"text":"!"},'
+			+ '{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":3}},"rangeLength":3,"text":"ONE"}]'));
 		incrementalDocument = incrementalStore.get(incrementalDocument.uri);
 		if (incrementalDocument.source != "ONE\n😀TWO!\nthree"
 			|| incrementalDocument.position(incrementalDocument.offset(1, 2)).character != 2)
@@ -34,17 +39,16 @@ class LspDocumentsMain {
 		var beforeRejectedSource = incrementalDocument.source,
 			rejectedIncrementalBatch = false;
 		try
-			incrementalStore.applyChanges(incrementalDocument.uri, 3, [
-				{range: {start: {line: 0, character: 0}, end: {line: 0, character: 0}}, text: "discarded"},
-				{range: {start: {line: 99, character: 0}, end: {line: 99, character: 0}}, text: "invalid"}
-			])
+			incrementalStore.applyChanges(incrementalDocument.uri, 3,
+				changes('[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"text":"discarded"},'
+				+ '{"range":{"start":{"line":99,"character":0},"end":{"line":99,"character":0}},"text":"invalid"}]'))
 		catch (_:Dynamic)
 			rejectedIncrementalBatch = true;
 		incrementalDocument = incrementalStore.get(incrementalDocument.uri);
 		if (!rejectedIncrementalBatch || incrementalDocument.version != 2
 			|| incrementalDocument.source != beforeRejectedSource)
 			throw "failed incremental LSP edit batch was not rolled back transactionally";
-		incrementalStore.applyChanges(incrementalDocument.uri, 3, [{text: "replacement"}]);
+		incrementalStore.applyChanges(incrementalDocument.uri, 3, changes('[{"text":"replacement"}]'));
 		incrementalDocument = incrementalStore.get(incrementalDocument.uri);
 		if (incrementalDocument.source != "replacement")
 			throw "incremental synchronization rejected a compatible full-document change";

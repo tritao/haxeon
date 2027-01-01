@@ -5,6 +5,7 @@ import std.json.JsonObject;
 import std.json.JsonReader;
 import std.json.JsonToken;
 import std.json.JsonValue;
+import std.json.JsonWriter;
 
 /**
  * The `std.json.JsonValue` a manifest, lockfile or registry index is, from JSON here or from TOML (`TomlDocument`), and what
@@ -20,6 +21,63 @@ class JsonValues {
 	 */
 	public static function parse(text:String):JsonValue
 		return new Reader(text).document();
+
+	/**
+	 * Writes `value` as the next value of `out`, which `JsonText.writer` made, as `DynamicJson` writes what it parses: where
+	 * `JsonText.write` keeps every digit of an `Integer`, one outside the `Int` range is written here as the `Float` nearest.
+	 */
+	public static function write(out:JsonWriter, value:Null<JsonValue>):Void
+		switch value {
+			case null | Null:
+				out.nil();
+			case Bool(flag):
+				out.bool(flag);
+			case Integer(whole):
+				if (whole >= -2147483648 && whole <= 2147483647)
+					out.int(whole.toInt());
+				else
+					out.float(whole.toFloat());
+			case Number(number):
+				out.float(number);
+			case Text(text):
+				out.string(text);
+			case List(items):
+				out.beginArray();
+				for (item in items)
+					write(out, item);
+				out.endArray();
+			case Object(fields):
+				out.beginObject();
+				for (field in fields) {
+					out.name(field.name);
+					write(out, field.value);
+				}
+				out.endObject();
+		}
+
+	/**
+	 * The items of `value`, which a message holds where an array belongs, for a reader without an error of its own: the
+	 * failure names what is there instead, and `null` fails as the access of one does.
+	 */
+	public static function items(value:Null<JsonValue>):Array<JsonValue>
+		return switch value {
+			case List(items): items;
+			case _: throw new Exception(mismatch(value, "array"));
+		}
+
+	/** The message of reading `value` as the `expected` it is not. */
+	public static function mismatch(value:Null<JsonValue>, expected:String):String {
+		var found = switch value {
+			case null | Null: return "Null access";
+			case Bool(_): "bool";
+			case Integer(whole): whole >= -2147483648 && whole <= 2147483647 ? "i32" : "f64";
+			case Number(_): "f64";
+			case Text(_): "String";
+			case List(_): "array";
+			case Object(_): "dynobj";
+		}
+		return 'Can\'t cast $found to $expected';
+	}
 
 	/** `value`, or null when it is JSON's `null`. */
 	public static function present(value:Null<JsonValue>):Null<JsonValue>

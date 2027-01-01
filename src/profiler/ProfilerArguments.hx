@@ -1,7 +1,10 @@
 package profiler;
 
 import compiler.core.InternalError;
-import runtime.DynamicAccess;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
 typedef ProfilerConnectOptions = {
 	var host:String;
@@ -21,14 +24,15 @@ typedef ProfilerStartOptions = {
 }
 
 /**
-	The `arguments` of a `haxeon.profiler.*` command, which a client sent: the one place the profiler reads untyped JSON. The
+	The `arguments` of a `haxeon.profiler.*` command, which a client sent: the one place the profiler reads a client's JSON. The
 	first argument holds the options. Each reader checks the types of the command's own options and ignores the others.
  **/
 class ProfilerArguments {
-	final options:Dynamic;
+	/** The first argument's fields; null when there is none, or it is no object and so holds no option. */
+	final options:Null<JsonObject>;
 
-	public function new(arguments:Array<Dynamic>)
-		options = arguments.length == 0 || arguments[0] == null ? {} : arguments[0];
+	public function new(arguments:Array<JsonValue>)
+		options = arguments.length == 0 ? null : arguments[0].asObject();
 
 	public function connect():ProfilerConnectOptions
 		return {
@@ -54,13 +58,17 @@ class ProfilerArguments {
 		return stringOption("path", "");
 
 	function has(name:String):Bool
-		return DynamicAccess.hasField(options, name);
+		return options?.has(name) == true;
+
+	/** The option `name`, null when left out or `null`. */
+	function option(name:String):Null<JsonValue>
+		return JsonValues.present(options?.field(name));
 
 	function requiredInt(name:String):Int {
-		var value = DynamicAccess.field(options, name);
-		if (!(value is Int))
+		var value = JsonText.intOf(option(name));
+		if (value == null)
 			throw new InternalError('Profiler option "$name" must be an integer');
-		return cast value;
+		return value;
 	}
 
 	function intOption(name:String, fallback:Int):Int
@@ -69,22 +77,22 @@ class ProfilerArguments {
 	function floatOption(name:String, fallback:Float):Float {
 		if (!has(name))
 			return fallback;
-		var value = DynamicAccess.field(options, name);
-		if (!(value is Float) && !(value is Int))
+		var value = option(name)?.asNumber();
+		if (value == null)
 			throw new InternalError('Profiler option "$name" must be numeric');
-		return cast value;
+		return value;
 	}
 
 	function stringOption(name:String, fallback:String):String {
 		if (!has(name))
 			return fallback;
-		var value = DynamicAccess.field(options, name);
-		if (!(value is String))
+		var value = option(name)?.asText();
+		if (value == null)
 			throw new InternalError('Profiler option "$name" must be a string');
-		return cast value;
+		return value;
 	}
 
 	/** As `stringOption`, but null when left out or `null`. */
 	function optionalString(name:String):Null<String>
-		return DynamicAccess.field(options, name) == null ? null : stringOption(name, "");
+		return option(name) == null ? null : stringOption(name, "");
 }
