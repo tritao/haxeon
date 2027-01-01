@@ -30,6 +30,7 @@ programs=(
 	exception-structured
 	dispatch-entry-null-receiver
 	interface-value-dispatch-table
+	typed-dispatch-single-field-struct
 	map-key-value-iterator
 )
 for name in "${printed[@]}" "${programs[@]}"; do
