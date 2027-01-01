@@ -8,7 +8,7 @@
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
 		},
 		"collections": {
-			"value": 16,
+			"value": 13,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary."
 		},

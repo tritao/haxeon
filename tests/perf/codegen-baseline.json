@@ -125,7 +125,7 @@
 			"why": "Deterministic runtime heap bytes allocated during trees runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_trees_wasm_gc_bytes": {
-			"value": 5446,
+			"value": 5278,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for trees; deterministic across machines."
 		},

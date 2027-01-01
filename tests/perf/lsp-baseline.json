@@ -27,7 +27,7 @@
 			"why": "Median go-to-definition latency resolving across modules to `Report.hx` on warm .hx edits."
 		},
 		"lsp_hx_peak_rss_bytes": {
-			"value": 241356800,
+			"value": 221646848,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the .hx LSP process on the VM; gated loosely as JIT and collection timing move it."
 		},
@@ -72,12 +72,12 @@
 			"why": "Median document formatting latency on the multi-file .hxon plan document."
 		},
 		"lsp_hxon_peak_rss_bytes": {
-			"value": 242216960,
+			"value": 217853952,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the zero-compiler .hxon LSP process on the VM."
 		},
 		"lsp_hxon_steady_rss_bytes": {
-			"value": 130527232,
+			"value": 124227584,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) at the end of 10 warm .hxon edits."
 		},

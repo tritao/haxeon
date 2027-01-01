@@ -12,7 +12,7 @@
 			"why": "The store holds what typing made of each module, so a restart with nothing changed types nothing."
 		},
 		"restarted_body_edit_allocated_bytes": {
-			"value": 340715600,
+			"value": 330988704,
 			"tolerance": 0.03,
 			"why": "What the server allocates for a one-file body edit that follows the restart's no-op: the stored bodies the edit reads are decoded here for the first time."
 		},
@@ -72,7 +72,7 @@
 			"why": "The build after a syntax error in a leaf module failed one, the error fixed with a small body change: it types what that body edit alone would. Deterministic."
 		},
 		"syntax_error_recovery_allocated_bytes": {
-			"value": 9704616,
+			"value": 5773704,
 			"tolerance": 0.04,
 			"why": "What the server allocates for that build, which a failed parse must not make dearer than a body edit."
 		},
@@ -82,7 +82,7 @@
 			"why": "As syntax_error_recovery_retyped_functions, after a type error, which fails the build in the middle of typing: the rolled back build must leave the other modules' results in place. Deterministic."
 		},
 		"error_recovery_allocated_bytes": {
-			"value": 28355016,
+			"value": 23719704,
 			"tolerance": 0.04,
 			"why": "What the server allocates for the build after the type error is fixed. It is about three times what the build after a syntax error allocates."
 		},
