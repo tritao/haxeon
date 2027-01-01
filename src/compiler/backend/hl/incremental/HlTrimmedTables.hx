@@ -38,7 +38,7 @@ class HlTrimmedTables {
 	var trimmedObjects:Array<IrObject> = [];
 
 	/** Notes what a trim of `program` to `uses` reads, before it runs; `made` then keeps what it gave. */
-	public function new(program:IrProgram, uses:Array<String>, usesRevision:Int) {
+	public function new(program:IrProgram, uses:Array<String>, usesRevision:Int = 0) {
 		this.uses = uses;
 		this.usesRevision = usesRevision;
 		present = [for (fn in program.functions) fn.symbol.symbolId()];

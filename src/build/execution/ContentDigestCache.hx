@@ -4,6 +4,7 @@ import compiler.core.Paths;
 import compiler.core.WideDigest;
 import platform.HostFiles;
 import std.crypto.Sha256;
+import std.fs.FileStats;
 import std.thread.Mutex;
 import std.time.Clock;
 

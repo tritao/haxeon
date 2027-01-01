@@ -5,7 +5,7 @@ import build.execution.AtomicFile;
 import build.execution.DigestStore;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
-import build.execution.FileStats;
+import std.fs.FileStats;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.core.WideDigest;
