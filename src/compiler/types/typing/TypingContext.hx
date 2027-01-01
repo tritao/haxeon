@@ -147,7 +147,7 @@ class TypingContext {
 	/** The `scoped` locals, with their names, used to reject conversions that erase their lifetime. */
 	public var scopedBindings:Null<Map<compiler.types.TypedAst.TypedLocal, String>> = null;
 	/** Numbers the temporaries the body makes; its lambdas share it with it, as they share its resolution. */
-	public var temporaries = new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.TYPER);
+	public var temporaries:compiler.syntax.Ast.TemporaryNumbers;
 
 	public var nullableInterfaceTemporary:Int = 0;
 	public var nullableAbstractTemporary:Int = 0;
@@ -315,10 +315,12 @@ class TypingContext {
 	}
 
 	public function new(name:String, ?typeSubstitutions:Map<String, CompilerType>, ?lexicalOwner:String,
-			?sourceFunctionName:String) {
+			?sourceFunctionName:String, ?temporaries:compiler.syntax.Ast.TemporaryNumbers) {
 		this.functionName = name;
 		this.sourceFunctionName = sourceFunctionName == null ? name : sourceFunctionName;
 		this.owner = lexicalOwner;
 		this.typeSubstitutions = typeSubstitutions == null ? EMPTY_SUBSTITUTIONS : typeSubstitutions;
+		this.temporaries = temporaries == null
+			? new compiler.syntax.Ast.TemporaryNumbers(compiler.syntax.Ast.TemporaryNumbers.TYPER) : temporaries;
 	}
 }

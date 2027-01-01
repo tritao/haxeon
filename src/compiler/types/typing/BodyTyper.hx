@@ -252,6 +252,10 @@ class BodyTyper implements BodyTyping {
 	static final EMPTY_WARNINGS:Array<compiler.core.Diagnostic> = [];
 	@:processWide("what a typed function without it shares: a typed function is only read once made")
 	static final EMPTY_STATEMENTS:Array<TypedStatement> = [];
+	@:processWide("shared empty list for bodies with no borrowed closure or scoped parameters; never mutated")
+	static final EMPTY_CHECKED_PARAMETERS:Array<CheckedParameter> = [];
+	@:processWide("shared empty argument list for zero-argument functions; never mutated")
+	static final EMPTY_TYPED_ARGUMENTS:Array<TypedArgument> = [];
 
 	public static function declarationTypeSubstitutions(owner:String,
 			parameters:Array<String>):Map<String, CompilerType> {
@@ -712,16 +716,20 @@ class BodyTyper implements BodyTyping {
 			scope.defineReceiver(session.representation.receiverType(owner, context.typeSubstitutions), fn.span);
 		}
 		context.receiver = scope.receiverType();
-		var arguments:Array<TypedArgument> = [];
+		var arguments:Array<TypedArgument> = (fn.arguments.length == 0 && abstractReceiver == null)
+			? EMPTY_TYPED_ARGUMENTS : [];
 		if (abstractReceiver != null) {
 			var receiverType:CompilerType = abstractReceiver;
 			arguments.push({local: TypedLocal.RECEIVER, type: receiverType});
 		}
-		// Resolved again inside the body: with no substitutions given, the body's own context supplies them.
+		// Resolved again inside the body only when no substitutions were given and the body's context supplies some.
 		rejectDuplicateParameters(fn.arguments);
-		var bodyArgumentTypes = argumentTypesOf(declaration, substitutions),
-			closureParameters:Array<CheckedParameter> = [],
-			scopedParameters:Array<CheckedParameter> = [];
+		var bodyArgumentTypes = (substitutions != null
+			|| context.typeSubstitutions == TypingContext.EMPTY_SUBSTITUTIONS)
+			? argumentTypes : argumentTypesOf(declaration, substitutions),
+			closureParameters:Null<Array<CheckedParameter>> = null,
+			scopedParameters:Null<Array<CheckedParameter>> = null,
+			constants = fn.arguments.length == 0 ? null : session.keyPaths.constantsOf(functionName);
 		for (index in 0...fn.arguments.length) {
 			var argument = fn.arguments[index], type = bodyArgumentTypes[index];
 			var parameter = scope.define(argument.name, type, argument.span, true, null, false, null, argument.local);
@@ -732,24 +740,30 @@ class BodyTyper implements BodyTyping {
 			}
 			if (compiler.syntax.AstPredicates.isScopedArgument(argument)) {
 				rejectUnscopable(argument.name, type, argument.span);
+				if (scopedParameters == null)
+					scopedParameters = [];
 				scopedParameters.push({local: parameter.local, name: argument.name, span: argument.span});
 			}
-			if (ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.ofArgument(argument)))
+			if (ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.ofArgument(argument))) {
+				if (closureParameters == null)
+					closureParameters = [];
 				closureParameters.push({local: parameter.local, name: argument.name, span: argument.span});
-			else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
+			} else if (owner != null && !isStatic && compiler.syntax.AstPredicates.escapesOnlyByDefault(argument)
 				&& ClosureEscapes.isBorrowedParameter(type, ArgumentFlags.NONE)) {
 				// Kept by its package's default, but standing for a method whose callers may pass a closure that lives only as long
 				// as the call (ADR 0015).
 				var contract = session.declarations.contractBorrowed(owner, fn.name, index);
-				if (contract != null)
+				if (contract != null) {
+					if (closureParameters == null)
+						closureParameters = [];
 					closureParameters.push({
 						local: parameter.local,
 						name: argument.name,
 						span: argument.span,
 						contract: contract
 					});
+				}
 			}
-			var constants = session.keyPaths.constantsOf(functionName);
 			if (constants != null && constants.exists(argument.name)) {
 				parameter.keyPathConstant = constants.get(argument.name);
 				continue;
@@ -764,8 +778,8 @@ class BodyTyper implements BodyTyping {
 			result: result,
 			prologue: prologue,
 			arguments: arguments,
-			closureParameters: closureParameters,
-			scopedParameters: scopedParameters,
+			closureParameters: closureParameters == null ? EMPTY_CHECKED_PARAMETERS : closureParameters,
+			scopedParameters: scopedParameters == null ? EMPTY_CHECKED_PARAMETERS : scopedParameters,
 			isConstructor: isConstructor
 		};
 	}

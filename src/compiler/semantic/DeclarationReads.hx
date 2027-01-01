@@ -174,8 +174,7 @@ class DeclarationReads {
 				return;
 			marks[id] = stamp;
 		} else {
-			while (marks.length <= id)
-				marks.push(0);
+			marks.resize(id + 1);
 			marks[id] = stamp;
 		}
 		workerMarkCount++;

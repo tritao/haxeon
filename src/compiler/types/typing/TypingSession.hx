@@ -2285,14 +2285,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				? currentContext.lexicalOwner : parentPath(name)),
 			source = sourceFunctionName != null ? sourceFunctionName : isLambda
 				? currentContext.sourceFunctionName : null,
-			body = new TypingContext(name, typeSubstitutions, owner, source),
+			body = new TypingContext(name, typeSubstitutions, owner, source,
+				isLambda ? currentContext.temporaries : null),
 			parent = bodyContexts.length == 0 ? null : currentContext;
 		if (isLambda) {
 			body.privateAccessDepth = currentContext.privateAccessDepth;
 			body.generatedDepth = currentContext.generatedDepth;
 			body.memberInitializer = currentContext.memberInitializer;
 			body.resolution = currentContext.resolution;
-			body.temporaries = currentContext.temporaries;
 			body.parameters = currentContext.parameters;
 		}
 		// A unit's outermost body: a top-level one, or a declaration's unit typed on demand inside another body.
