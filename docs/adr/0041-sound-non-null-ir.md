@@ -61,6 +61,11 @@ in typed arrays. Four remaining boundaries are sealed:
    When an unchecked module calls a strict function's non-nullable parameter or writes a strict non-nullable field, the
    caller inserts a null check at the boundary.
 
+   **Known gap.** The non-nullable reference *result* of an unchecked function is not checked when strict code takes
+   it. Strict code may test it (`!= null`) or trap where it uses it, but passing it through a strict function's
+   parameter or result, which the IR trusts, drops that use's null check: without inlining the program faults instead
+   of throwing.
+
 ### 2. Carry non-nullability into IR declarations
 
 Once the boundaries above are sealed, strict-checked modules emit non-nullability directly on IR declarations (fields,
