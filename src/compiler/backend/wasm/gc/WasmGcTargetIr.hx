@@ -82,6 +82,9 @@ class WasmGcTargetIr {
 			roots = exportRoots.copy();
 		if (WasmModuleSupport.hasFunction(program, "__init"))
 			roots.push("__init");
+		// Without CompileOptions.wasmHostStacks, hostStackCapture() always returns 0, so hostFrames() always returns [].
+		if (options.wasmHostStacks != true)
+			WasmRuntimeSupport.stubHostStackFrames(program);
 		// The originals a scalar-ABI or place-method clone stands for, and the virtual targets of scalar dispatch, stay alive.
 		var reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots), added = true;
 		while (added) {
