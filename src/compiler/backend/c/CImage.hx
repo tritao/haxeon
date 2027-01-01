@@ -266,7 +266,7 @@ class CImage {
 			// In a section of its own, which the debugger scripts read from an executable without symbols (`CInlineTable`).
 			buffer.add('#if defined(__APPLE__)\n__attribute__((section("__TEXT,__hlc_inline"), used))\n'
 				+ '#elif defined(__ELF__)\n__attribute__((section("hlc_inline"), used))\n#endif\n');
-			words(buffer, "hlc_inline_table", inlineTable);
+			words(buffer, "hlc_inline_table", CInlineTable.section(inlineTable));
 		}
 		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
 		buffer.add('const int hlc_entry = ${code.entryPoint};\n');

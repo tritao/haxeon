@@ -8,12 +8,13 @@ so a stripped release build has it too.
 """
 
 import bisect
+import itertools
 import struct
 import zlib
 
 SECTIONS = ("hlc_inline", "__hlc_inline")
 MAGIC = 0x4E495848
-HEADER = 7
+HEADER = 16
 
 
 def normalized(path):
@@ -33,24 +34,51 @@ class Table:
     """The table in the bytes `data` of the section; raises ValueError when they are not one."""
 
     def __init__(self, data):
-        if len(data) < HEADER * 4:
+        if len(data) < HEADER:
             raise ValueError("no inline table")
-        magic, version, functions, frames, rows, files, strings = struct.unpack_from("<7i", data, 0)
-        size = (HEADER + 3 * functions + files + 4 * frames + 3 * rows) * 4
-        if magic != MAGIC or version != 1 or min(functions, frames, rows, files, strings) < 0 or size + strings > len(data):
-            raise ValueError("not an inline table of version 1")
-        numbers = struct.unpack_from("<%di" % (size // 4 - HEADER), data, HEADER * 4)
-        self.strings = bytes(data[size:size + strings])
-        at = 3 * functions
-        self.files = [self.text(offset) for offset in numbers[at:at + files]]
-        at += files
-        self.frames = [numbers[at + 4 * index:at + 4 * index + 4] for index in range(frames)]
-        self.row_numbers = numbers[at + 4 * frames:]
+        magic, version, packed, size = struct.unpack_from("<4i", data, 0)
+        if magic != MAGIC or version != 2 or not 0 <= packed <= len(data) - HEADER:
+            raise ValueError("not an inline table of version 2")
+        raw = zlib.decompress(bytes(data[HEADER:HEADER + packed]))
+        if len(raw) != size:
+            raise ValueError("a damaged inline table")
+        at = 0
+
+        def numbers(count):
+            """The next `count` zigzag LEB128 numbers."""
+            nonlocal at
+            out = [0] * count
+            for index in range(count):
+                byte = raw[at]
+                at += 1
+                value = byte
+                if byte & 0x80:
+                    value, shift = byte & 0x7F, 7
+                    while byte & 0x80:
+                        byte = raw[at]
+                        at += 1
+                        value |= (byte & 0x7F) << shift
+                        shift += 7
+                out[index] = (value >> 1) ^ -(value & 1)
+            return out
+
+        function_count, file_count, frame_count, row_count = numbers(4)
+        functions = numbers(3 * function_count)
+        files = numbers(file_count)
+        names, call_files, call_lines, backs = (numbers(frame_count) for _ in range(4))
+        lines = list(itertools.accumulate(numbers(row_count)))
+        columns, row_files = numbers(row_count), numbers(row_count)
+        frames = list(itertools.accumulate(numbers(row_count)))
+        self.strings = raw[at:]
+        self.files = [self.text(offset) for offset in files]
+        parents = [index - back if back else -1 for index, back in enumerate(backs)]
+        self.frames = list(zip(names, call_files, call_lines, parents))
+        self.rows = list(zip(lines, columns, row_files, frames))
         # By C name: the function's rows, from the first to the one before the next function's.
         self.functions = {}
-        for index in range(functions):
-            end = numbers[3 * index + 5] if index + 1 < functions else rows
-            self.functions[self.text(numbers[3 * index + 1])] = (numbers[3 * index + 2], end)
+        for index in range(function_count):
+            end = functions[3 * index + 5] if index + 1 < function_count else row_count
+            self.functions[self.text(functions[3 * index + 1])] = (functions[3 * index + 2], end)
         self.lines = {}
 
     def text(self, offset):
@@ -67,8 +95,8 @@ class Table:
         if lines is None:
             lines = self.lines[function] = {}
             for row in range(*span):
-                row_line, where, frame = self.row_numbers[3 * row:3 * row + 3]
-                lines.setdefault(row_line, []).append((where & 0xFFFF, (where >> 16) & 0xFFFF, frame))
+                row_line, column, file, frame = self.rows[row]
+                lines.setdefault(row_line, []).append((column, file, frame))
         return sorted((column, frame) for column, file, frame in lines.get(line, []) if same_file(self.files[file], path))
 
     def needs_column(self, function, path, line):

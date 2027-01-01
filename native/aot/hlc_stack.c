@@ -58,6 +58,7 @@ extern const int hlc_qualified_name_starts[];
 #endif
 
 #if defined(HLC_STACK_DWARF) || defined(HLC_STACK_PDB)
+#include "hlc_inflate.h"
 #ifdef HLC_STACK_POSIX
 #include <execinfo.h>
 #include <fcntl.h>
@@ -68,7 +69,6 @@ extern const int hlc_qualified_name_starts[];
 #ifdef HLC_STACK_ELF
 #include <elf.h>
 #include <link.h>
-#include "hlc_inflate.h"
 
 extern char __start_hlc_text[], __stop_hlc_text[];
 #define hlc_text_begin __start_hlc_text
@@ -224,14 +224,13 @@ __attribute__((weak)) const unsigned long long hlc_inline_table[3] = { 0 };
 #define HLC_INLINE_MAGIC 0x4E495848 // "HXIN"
 
 typedef struct { int slot, name, first_row; } hlc_inline_function;
-typedef struct { int name, file, line, parent; } hlc_inline_frame;
-typedef struct { int line; unsigned short column, file; int frame; } hlc_inline_row; // little-endian, as every target
 
+/* The table of `compiler.backend.c.CInlineTable`: its numbers inflated and undone into one array, which these point into.
+ * `present` is whether there is one to read; it is read, by hlc_inline_load, when a frame is first named. */
 static struct {
+	bool present, loaded;
 	const hlc_inline_function *functions;
-	const hlc_inline_frame *frames;
-	const hlc_inline_row *rows;
-	const int *files;
+	const int *files, *frame_names, *frame_files, *frame_lines, *frame_parents, *row_lines, *row_columns, *row_files, *row_frames;
 	const char *strings;
 	int function_count, frame_count, row_count;
 } hlc_inline;
@@ -252,15 +251,65 @@ static hlc_virtual **hlc_row_frames;
 static void hlc_inline_open( void ) {
 	const int *volatile header = (const int*)hlc_inline_table; // volatile: the definition this one is weak for is not empty
 	const int *words = header;
-	if( words[0] != HLC_INLINE_MAGIC || words[1] != 1 || words[4] <= 0 ) return;
-	hlc_inline.function_count = words[2];
-	hlc_inline.frame_count = words[3];
-	hlc_inline.row_count = words[4];
-	hlc_inline.functions = (const hlc_inline_function*)(words + 7);
-	hlc_inline.files = (const int*)(hlc_inline.functions + words[2]);
-	hlc_inline.frames = (const hlc_inline_frame*)(hlc_inline.files + words[5]);
-	hlc_inline.rows = (const hlc_inline_row*)(hlc_inline.frames + words[3]);
-	hlc_inline.strings = (const char*)(hlc_inline.rows + words[4]);
+	hlc_inline.present = words[0] == HLC_INLINE_MAGIC && words[1] == 2; // little-endian, as every target
+}
+
+/* The next zigzag LEB128 number; `*p` is left past `end` when the bytes end first. */
+static int hlc_inline_number( const unsigned char **p, const unsigned char *end ) {
+	uint32_t value = 0;
+	for(int shift=0;shift<32 && *p < end;shift+=7) {
+		unsigned char byte = *(*p)++;
+		value |= (uint32_t)(byte & 0x7F) << shift;
+		if( !(byte & 0x80) ) return (int)(value >> 1) ^ -(int)(value & 1);
+	}
+	*p = end + 1;
+	return 0;
+}
+
+static bool hlc_inline_read( void ) {
+	const int *words = (const int*)hlc_inline_table;
+	size_t packed = (size_t)words[2], size = (size_t)words[3];
+	unsigned char *raw = (unsigned char*)malloc(size); // kept: the strings are in it
+	if( !raw || !hlc_inflate_zlib((const unsigned char*)(words + 4), packed, raw, size) ) { free(raw); return false; }
+	const unsigned char *p = raw, *end = raw + size;
+	int functions = hlc_inline_number(&p, end), files = hlc_inline_number(&p, end), frames = hlc_inline_number(&p, end),
+		rows = hlc_inline_number(&p, end);
+	size_t count = 3 * (size_t)functions + (size_t)files + 4 * (size_t)frames + 4 * (size_t)rows;
+	int *numbers = p <= end && count < size ? (int*)malloc(count * sizeof(int)) : NULL;
+	if( !numbers ) { free(raw); return false; }
+	for(size_t i=0;i<count;i++) numbers[i] = hlc_inline_number(&p, end);
+	if( p > end ) { free(numbers); free(raw); return false; }
+	hlc_inline.functions = (const hlc_inline_function*)numbers;
+	hlc_inline.files = numbers + 3 * functions;
+	hlc_inline.frame_names = hlc_inline.files + files;
+	hlc_inline.frame_files = hlc_inline.frame_names + frames;
+	hlc_inline.frame_lines = hlc_inline.frame_files + frames;
+	int *parents = numbers + (hlc_inline.frame_lines - numbers) + frames, *lines = parents + frames, *columns = lines + rows,
+		*row_files = columns + rows, *row_frames = row_files + rows;
+	for(int i=0;i<frames;i++) parents[i] = parents[i] ? i - parents[i] : -1;
+	for(int i=1;i<rows;i++) {
+		lines[i] += lines[i - 1];
+		row_frames[i] += row_frames[i - 1];
+	}
+	hlc_inline.frame_parents = parents;
+	hlc_inline.row_lines = lines;
+	hlc_inline.row_columns = columns;
+	hlc_inline.row_files = row_files;
+	hlc_inline.row_frames = row_frames;
+	hlc_inline.strings = (const char*)p;
+	hlc_inline.function_count = functions;
+	hlc_inline.frame_count = frames;
+	hlc_inline.row_count = rows;
+	return true;
+}
+
+/* Whether there are rows to look in, reading the table the first time. Called with the DWARF lock held. */
+static bool hlc_inline_load( void ) {
+	if( hlc_inline.present && !hlc_inline.loaded ) {
+		hlc_inline.loaded = true;
+		hlc_inline.present = hlc_inline_read();
+	}
+	return hlc_inline.present;
 }
 
 /* The row of the inlined code of the function in `slot` at `file`:`line` and C column `column`, or -1 for its own code: of
@@ -279,21 +328,19 @@ static int hlc_inline_row_at( int slot, const char *file, int line, int column, 
 	high = end;
 	while( low < high ) {
 		int middle = (low + high) >> 1;
-		if( hlc_inline.rows[middle].line < line ) low = middle + 1; else high = middle;
+		if( hlc_inline.row_lines[middle] < line ) low = middle + 1; else high = middle;
 	}
 	int found = -1;
-	for(;low<end && hlc_inline.rows[low].line == line;low++) {
-		const hlc_inline_row *r = hlc_inline.rows + low;
-		if( r->column <= column && strcmp(hlc_inline.strings + hlc_inline.files[r->file], file) == 0 ) found = low;
-	}
+	for(;low<end && hlc_inline.row_lines[low] == line;low++)
+		if( hlc_inline.row_columns[low] <= column && strcmp(hlc_inline.strings + hlc_inline.files[hlc_inline.row_files[low]], file) == 0 )
+			found = low;
 	return found;
 }
 
 /* The frames row `row`, of an inlined chain, stands for, innermost first, ended by the function's own; `*count` of them. */
 static hlc_virtual *hlc_inline_frames_of( int row, int function, int *count ) {
-	const hlc_inline_row *r = hlc_inline.rows + row;
 	int depth = 0;
-	for(int frame = r->frame;frame >= 0 && depth < 64;frame = hlc_inline.frames[frame].parent) depth++;
+	for(int frame = hlc_inline.row_frames[row];frame >= 0 && depth < 64;frame = hlc_inline.frame_parents[frame]) depth++;
 	*count = depth + 1;
 	if( !hlc_row_frames ) hlc_row_frames = (hlc_virtual**)calloc(hlc_inline.row_count, sizeof(hlc_virtual*));
 	if( !hlc_row_frames ) return NULL;
@@ -308,18 +355,17 @@ static hlc_virtual *hlc_inline_frames_of( int row, int function, int *count ) {
 	}
 	hlc_virtual *made = hlc_virtual_chunks[hlc_virtual_chunk_count - 1] + hlc_virtual_used;
 	hlc_virtual_used += depth + 1;
-	const char *file = hlc_inline.strings + hlc_inline.files[r->file];
-	int line = r->line, frame = r->frame;
+	const char *file = hlc_inline.strings + hlc_inline.files[hlc_inline.row_files[row]];
+	int line = hlc_inline.row_lines[row], frame = hlc_inline.row_frames[row];
 	for(int i=0;i<=depth;i++) {
-		made[i].name = i < depth ? hlc_inline.strings + hlc_inline.frames[frame].name : NULL;
+		made[i].name = i < depth ? hlc_inline.strings + hlc_inline.frame_names[frame] : NULL;
 		made[i].slot = hlc_inline.functions[function].slot;
 		made[i].file = file;
 		made[i].line = line;
 		if( i < depth ) {
-			const hlc_inline_frame *f = hlc_inline.frames + frame;
-			file = f->file < 0 ? NULL : hlc_inline.strings + f->file;
-			line = f->line;
-			frame = f->parent;
+			file = hlc_inline.frame_files[frame] < 0 ? NULL : hlc_inline.strings + hlc_inline.frame_files[frame];
+			line = hlc_inline.frame_lines[frame];
+			frame = hlc_inline.frame_parents[frame];
 		}
 	}
 	return hlc_row_frames[row] = made;
@@ -328,7 +374,7 @@ static hlc_virtual *hlc_inline_frames_of( int row, int function, int *count ) {
 /* One level of a captured frame: the function in `slot` at `file`:`line`, column `column`. Pushes the frames of the calls
  * inlined there and the function's, or `frame`, which names the level as it is, when none were. */
 static void hlc_push_level( void **out, int size, int *count, int slot, const char *file, int line, int column, void *frame ) {
-	if( hlc_inline.row_count && slot >= 0 && file ) {
+	if( slot >= 0 && file && hlc_inline_load() ) {
 		int function = 0, n = 0, row = hlc_inline_row_at(slot, file, line, column, &function);
 		hlc_virtual *made = row >= 0 ? hlc_inline_frames_of(row, function, &n) : NULL;
 		if( made ) {
@@ -1553,7 +1599,7 @@ static int hlc_expand_frames( void **frames, int count, void **out, int size ) {
 			int slot = hlc_scope_slot(chain[level]);
 			if( slot < 0 ) continue;
 			file = NULL;
-			if( hlc_inline.row_count ) {
+			if( hlc_inline.present ) {
 				if( level == 0 ) {
 					if( !hlc_line_of(frames[i], &file, &line, &column) ) file = NULL;
 				} else {
@@ -1569,7 +1615,7 @@ static int hlc_expand_frames( void **frames, int count, void **out, int size ) {
 #endif
 		if( pushed ) continue;
 		int slot = -1;
-		if( hlc_inline.row_count && hlc_line_of(frames[i], &file, &line, &column) ) slot = hlc_function_at(frames[i]);
+		if( hlc_inline.present && hlc_line_of(frames[i], &file, &line, &column) ) slot = hlc_function_at(frames[i]);
 		hlc_push_level(out, size, &expanded, slot, file, line, column, frames[i]);
 	}
 	HLC_DWARF_UNLOCK();
@@ -1739,12 +1785,12 @@ static int hlc_expand_frames( void **frames, int count, void **out, int size ) {
 		for(DWORD depth=0;inlined && depth<=inlined && depth<64;depth++) {
 			int slot = hlc_slot_in_chain(pc, inlined, context, depth);
 			if( slot < 0 ) continue;
-			file = hlc_inline.row_count ? hlc_line_in_chain(pc, inlined, context, depth, &line) : NULL;
+			file = hlc_inline.present ? hlc_line_in_chain(pc, inlined, context, depth, &line) : NULL;
 			hlc_push_level(out, size, &expanded, slot, file, line, 0, (void*)((uintptr_t)frames[i] | ((uintptr_t)depth << HLC_DEPTH_SHIFT)));
 			pushed++;
 		}
 		if( pushed ) continue;
-		file = symbols && hlc_inline.row_count ? hlc_line_in_chain(pc, 0, 0, 0, &line) : NULL;
+		file = symbols && hlc_inline.present ? hlc_line_in_chain(pc, 0, 0, 0, &line) : NULL;
 		hlc_push_level(out, size, &expanded, file ? hlc_function_at(frames[i]) : -1, file, line, 0, frames[i]);
 	}
 	ReleaseSRWLockExclusive(&hlc_dbghelp_lock);
@@ -1760,7 +1806,7 @@ void hlc_stack_init( hl_module *m, void **functions, int count ) {
 	hl_setup.capture_stack = hlc_capture_stack;
 	hlc_inline_open();
 #ifdef HLC_EXACT_FRAMES
-	if( hlc_inline.row_count ) // nothing else to restore
+	if( hlc_inline.present ) // nothing else to restore
 #endif
 		hx_set_frame_expander(hlc_expand_frames);
 }
@@ -1769,7 +1815,7 @@ void hlc_stack_init( hl_module *m, void **functions, int count ) {
  * names the thread's frames one by one. Called once, as the program ends on that exception. */
 void hlc_expand_exception_stack( void ) {
 #ifdef HLC_EXACT_FRAMES
-	if( !hlc_inline.row_count ) return;
+	if( !hlc_inline.present ) return;
 #endif
 	hl_thread_info *t = hl_get_thread();
 	void *raw[HL_EXC_MAX_STACK];

@@ -42,6 +42,8 @@ unit-cache-builds                quick,ci    pool=quick-checks -- bash tests/int
 # Every module of the standard library and of each first-party package type-checks on the host, not only what tests, examples or
 # the site reach: three ui widgets stayed broken on main while only the site's API build compiled them.
 package-modules                  quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-package-modules.sh
+# The release smoke test runs only in release.yml, where it once broke unnoticed: this checks it, without running it.
+smoke-test-release-check         quick,ci    pool=quick-checks shard=checks -- scripts/haxeon -cp scripts -main smoke-test-release
 # The compiler as the checked-in one builds it compiles the compiler's own sources (cli.CompilerExecutable): a change only the compiler's
 # own checks reject (a null check moved into a helper, E1005) passed every other check and broke `haxeon dev aot`.
 self-build                       quick,ci    pool=quick-checks shard=checks -- bash tests/integration/test-self-build.sh

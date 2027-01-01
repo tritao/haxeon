@@ -246,7 +246,7 @@ The IR's inliner leaves a small call within one source file to the C compiler in
 inlines the rest itself (ADR 0026, decision 3).
 
 **IR-inlined frames** (ADR 0026, decision 4). The code of a call the IR inlined is the caller's C, so no DWARF or PDB record
-says it was a call. `image.c` records it in `hlc_inline_table`, one read-only blob in a section of its own (`hlc_inline`,
+says it was a call. `image.c` records it in `hlc_inline_table`, one read-only, zlib-compressed blob in a section of its own (`hlc_inline`,
 `__TEXT,__hlc_inline` in Mach-O), which `CInlineTable` describes: for each function with inlined code, rows by Haxe line,
 file and C column, each naming a chain of inlined functions with the lines of their calls. The line table alone would not
 do, as two copies of one helper in one function have the same file and line; so each C line of a Haxe line reached through
@@ -257,9 +257,10 @@ to the code that runs. The stack traces read the table when a frame is named, an
 from the executable, so a stripped release build has its frames too. A PDB has no columns, so with MSVC a line inlined twice
 into one function reads as the first copy's.
 
-The table of the compiler built ahead of time (a release build) is 7.5 MB of a 77 MB executable, near its `.debug_line`
-(8 MB): 256 thousand rows of 12 bytes, 165 thousand frames of 16 and 1.6 MB of names. It is not compressed, and is paged
-in only when a frame is named. `HLC_AT` adds 6 MB to 430 MB of generated C.
+The table of the compiler built ahead of time (a release build) is 1.6 MB of a 71 MB executable: 259 thousand rows and
+168 thousand frames, stored as columns of variable-length numbers with the names after them (4.5 MB), which the compiler's
+own DEFLATE packs (`std.compression.Deflate`). It is paged in, inflated and decoded only when a frame is first named, into
+about 12 MB of heap; a program that names no stack pays nothing. `HLC_AT` adds 6 MB to 430 MB of generated C.
 
 **Names** (ADR 0026). An object struct's fields are named after the Haxe fields in every build mode (`CSourceNames`): a
 name that C, a macro of the headers or another field of the class has gets a suffix (`int_1`), and a field of the runtime's
@@ -281,7 +282,7 @@ gdb, perf and addr2line read; a PDB stays as the linker writes it, uncompressed 
 release archive compresses it), and macOS will follow dSYM conventions when that build comes. No other codec (zstd) is
 added. A release build on Linux links with `--compress-debug-sections=zlib`; the stack capture inflates the sections it reads
 with its own small inflater (`native/aot/hlc_inflate.h`; an executable carries no zlib for it): the inline records' sections
-when a stack's inline chains are first restored, the line table when a frame is first named.
+when a stack's inline chains are first restored, the line table when a frame is first named, and the inline table above.
 
 **What a release executable keeps.** The generated C is compiled with `-fvisibility=hidden`, so the dynamic symbol table
 lists libhl's functions at most, and those only when a native library may look for them (see "What an executable links"). A
