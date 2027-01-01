@@ -34,6 +34,9 @@ class HlLoweredStore extends QueryObjectTable {
 
 	final anchors = new StoreNumbers();
 
+	/** The names (`IrSymbol` ids) of inlined functions and of their variables. */
+	final names = new StoreNumbers();
+
 	/** Reused scratch buffers for per-function payload packing and LZ4 compression during `write`. */
 	static inline final COMPRESS_THRESHOLD = 128;
 
@@ -76,8 +79,18 @@ class HlLoweredStore extends QueryObjectTable {
 			return;
 		for (i in 0...count) {
 			var entry = entries[i];
-			for (location in entry.fn.debugLocations)
-				anchors.numberOf(location.anchor);
+			debugDistinct.clear();
+			debugOrder.truncate(0);
+			collectLocations(entry.fn, debugDistinct, debugOrder);
+			for (location in debugOrder) {
+				if (location.located)
+					anchors.numberOf(location.anchor);
+				if (location.isInlined())
+					names.numberOf(location.inlinedFunction());
+			}
+			var variables = entry.fn.inlineVariables;
+			for (index in 0...Math.trunc(variables.length / HlFunction.INLINE_VARIABLE_STRIDE))
+				names.numberOf(variables[index * HlFunction.INLINE_VARIABLE_STRIDE + 1]);
 			for (index in 0...entry.requests.length)
 				requests.numberOf(entry.requests.key(index));
 		}
@@ -89,13 +102,13 @@ class HlLoweredStore extends QueryObjectTable {
 			preparedOffsets.resize(count);
 		if (preparedLengths.length < count)
 			preparedLengths.resize(count);
-		var anchorNumbers = anchors, requestNumbers = requests;
+		var anchorNumbers = anchors, requestNumbers = requests, nameNumbers = names;
 		var sizesOut = preparedSizes,
 			slabsOut = preparedSlabs,
 			offsetsOut = preparedOffsets,
 			lengthsOut = preparedLengths;
 		compiler.core.Parallel.forEachWith(count, threads, () -> new HlLoweredPackWorker(), (index, worker) -> {
-			packEntry(entries[index], anchorNumbers, requestNumbers, worker);
+			packEntry(entries[index], anchorNumbers, nameNumbers, requestNumbers, worker);
 			sizesOut[index] = worker.lastUncompressedSize;
 			slabsOut[index] = worker.lastSlab;
 			offsetsOut[index] = worker.lastOffset;
@@ -116,20 +129,14 @@ class HlLoweredStore extends QueryObjectTable {
 	}
 
 	#if hl
-	static function packEntry(entry:HlLoweredFunction, anchorNumbers:StoreNumbers, requestNumbers:StoreNumbers,
-			worker:HlLoweredPackWorker):Void {
+	static function packEntry(entry:HlLoweredFunction, anchorNumbers:StoreNumbers, nameNumbers:StoreNumbers,
+			requestNumbers:StoreNumbers, worker:HlLoweredPackWorker):Void {
 		var fn = entry.fn, body = fn.body, locations = fn.debugLocations;
 		var debugDistinct = worker.debugDistinct, debugOrder = worker.debugOrder, debugRuns = worker.debugRuns;
 		debugDistinct.clear();
 		debugOrder.truncate(0);
 		debugRuns.truncate(0);
-		for (location in locations) {
-			var key:Int = cast location;
-			if (!debugDistinct.exists(key)) {
-				debugDistinct.set(key, debugOrder.length);
-				debugOrder.push(location);
-			}
-		}
+		collectLocations(fn, debugDistinct, debugOrder);
 		var at = 0;
 		while (at < locations.length) {
 			var location = locations[at], end = at + 1;
@@ -144,7 +151,8 @@ class HlLoweredStore extends QueryObjectTable {
 		var payloadSize = 8
 			+ 4 + registers.length * 4
 			+ body.storedSize()
-			+ 4 + debugOrder.length * 36
+			+ 4 + debugOrder.length * (LOCATION_INTS * 4)
+			+ 4 + fn.inlineVariables.length * 4
 			+ 4 + debugRuns.length * 4
 			+ 4 + packedAssignments.length * 4
 			+ 4 + made.length * 4
@@ -167,16 +175,35 @@ class HlLoweredStore extends QueryObjectTable {
 		pos = body.writeTo(buf, pos);
 		putInt(debugOrder.length);
 		for (location in debugOrder) {
-			putInt(anchorNumbers.knownNumberOf(location.anchor));
-			putInt(location.line);
-			putInt(location.column);
-			putInt(location.endLine);
-			putInt(location.endColumn);
-			putInt(location.start);
-			putInt(location.end);
-			putInt(location.flags);
-			putInt(location.generatedText ? 1 : 0);
+			if (location.located) {
+				putInt(anchorNumbers.knownNumberOf(location.anchor));
+				putInt(location.line);
+				putInt(location.column);
+				putInt(location.endLine);
+				putInt(location.endColumn);
+				putInt(location.start);
+				putInt(location.end);
+				putInt(location.flags);
+				putInt(location.generatedText ? 1 : 0);
+			} else
+				for (field in 0...LOCATION_INTS - 2)
+					putInt(field == 0 ? -1 : 0);
+			if (location.isInlined()) {
+				putInt(nameNumbers.knownNumberOf(location.inlinedFunction()));
+				putInt(debugDistinct.get(location.inlinedAt().toInt()) ?? 0);
+			} else {
+				putInt(-1);
+				putInt(-1);
+			}
 		}
+		var variables = fn.inlineVariables;
+		putInt(variables.length);
+		for (index in 0...variables.length)
+			putInt(switch index % HlFunction.INLINE_VARIABLE_STRIDE {
+				case 0: debugDistinct.get(variables[index]) ?? 0;
+				case 1: nameNumbers.knownNumberOf(variables[index]);
+				default: variables[index];
+			});
 		putInts(debugRuns);
 		putInt(Math.trunc(packedAssignments.length / 3));
 		for (value in packedAssignments)
@@ -205,6 +232,34 @@ class HlLoweredStore extends QueryObjectTable {
 	}
 	#end
 
+	/** The integers per debug location: the anchor's number or -1, its place, its flags, and its inline site. */
+	static inline final LOCATION_INTS = 11;
+
+	/**
+	 * Adds to `order`, each once and after the call it was inlined at, the locations of `fn`'s opcodes and inline variables:
+	 * `distinct` gives each one's place.
+	 */
+	static function collectLocations(fn:HlFunction, distinct:Map<Int, Int>, order:Array<HlDebugLocation>):Void {
+		function add(location:HlDebugLocation):Void {
+			var key = location.toInt();
+			if (distinct.exists(key))
+				return;
+			if (location.isInlined())
+				add(location.inlinedAt());
+			distinct.set(key, order.length);
+			order.push(location);
+		}
+		var previous = -1;
+		for (location in fn.debugLocations)
+			if (location.toInt() != previous) {
+				previous = location.toInt();
+				add(location);
+			}
+		var variables = fn.inlineVariables;
+		for (index in 0...Math.trunc(variables.length / HlFunction.INLINE_VARIABLE_STRIDE))
+			add(HlDebugLocation.fromInt(variables[index * HlFunction.INLINE_VARIABLE_STRIDE]));
+	}
+
 	/** Writes `entry` of `hl-lowered`, packing and LZ4-compressing its integer/bytecode payload per function. */
 	public function write(entry:HlLoweredFunction, output:QueryStoreWriter):Void {
 		output.text(entry.name);
@@ -226,13 +281,7 @@ class HlLoweredStore extends QueryObjectTable {
 		debugDistinct.clear();
 		debugOrder.truncate(0);
 		debugRuns.truncate(0);
-		for (location in locations) {
-			var key:Int = cast location;
-			if (!debugDistinct.exists(key)) {
-				debugDistinct.set(key, debugOrder.length);
-				debugOrder.push(location);
-			}
-		}
+		collectLocations(fn, debugDistinct, debugOrder);
 		var at = 0;
 		while (at < locations.length) {
 			var location = locations[at], end = at + 1;
@@ -247,7 +296,8 @@ class HlLoweredStore extends QueryObjectTable {
 		var payloadSize = 8
 			+ 4 + registers.length * 4
 			+ body.storedSize()
-			+ 4 + debugOrder.length * 36
+			+ 4 + debugOrder.length * (LOCATION_INTS * 4)
+			+ 4 + fn.inlineVariables.length * 4
 			+ 4 + debugRuns.length * 4
 			+ 4 + packedAssignments.length * 4
 			+ 4 + made.length * 4
@@ -270,16 +320,35 @@ class HlLoweredStore extends QueryObjectTable {
 		pos = body.writeTo(buf, pos);
 		putInt(debugOrder.length);
 		for (location in debugOrder) {
-			putInt(anchors.numberOf(location.anchor));
-			putInt(location.line);
-			putInt(location.column);
-			putInt(location.endLine);
-			putInt(location.endColumn);
-			putInt(location.start);
-			putInt(location.end);
-			putInt(location.flags);
-			putInt(location.generatedText ? 1 : 0);
+			if (location.located) {
+				putInt(anchors.numberOf(location.anchor));
+				putInt(location.line);
+				putInt(location.column);
+				putInt(location.endLine);
+				putInt(location.endColumn);
+				putInt(location.start);
+				putInt(location.end);
+				putInt(location.flags);
+				putInt(location.generatedText ? 1 : 0);
+			} else
+				for (field in 0...LOCATION_INTS - 2)
+					putInt(field == 0 ? -1 : 0);
+			if (location.isInlined()) {
+				putInt(names.numberOf(location.inlinedFunction()));
+				putInt(debugDistinct.get(location.inlinedAt().toInt()) ?? 0);
+			} else {
+				putInt(-1);
+				putInt(-1);
+			}
 		}
+		var variables = fn.inlineVariables;
+		putInt(variables.length);
+		for (index in 0...variables.length)
+			putInt(switch index % HlFunction.INLINE_VARIABLE_STRIDE {
+				case 0: debugDistinct.get(variables[index]) ?? 0;
+				case 1: names.numberOf(variables[index]);
+				default: variables[index];
+			});
 		putInts(debugRuns);
 		putInt(Math.trunc(packedAssignments.length / 3));
 		for (value in packedAssignments)
@@ -313,7 +382,7 @@ class HlLoweredStore extends QueryObjectTable {
 
 	/** Reads an entry `write` wrote. */
 	public function read(input:QueryStoreReader):HlLoweredFunction
-		return readWith(input, requests.loadedIds(), anchors.loadedIds());
+		return readWith(input, requests.loadedIds(), anchors.loadedIds(), names.loadedIds());
 
 	/**
 	 * Captures the loaded request, anchor, and function tables of the segment being loaded, returning a decoder that works
@@ -322,11 +391,14 @@ class HlLoweredStore extends QueryObjectTable {
 	public function segmentReader():(QueryStoreReader, Int) -> HlLoweredFunction {
 		var requestIds = requests.loadedIds(),
 			anchorIds = anchors.loadedIds(),
+			nameIds = names.loadedIds(),
 			functionSegment = functions.currentSegment();
-		return (input, _) -> functions.withSegment(functionSegment, () -> readWith(input, requestIds, anchorIds));
+		return (input, _) -> functions.withSegment(functionSegment,
+			() -> readWith(input, requestIds, anchorIds, nameIds));
 	}
 
-	function readWith(input:QueryStoreReader, requestIds:Array<Int>, anchorIds:Array<Int>):HlLoweredFunction {
+	function readWith(input:QueryStoreReader, requestIds:Array<Int>, anchorIds:Array<Int>,
+			nameIds:Array<Int>):HlLoweredFunction {
 		var name = input.text(), source = functions.loadedAt(input.int());
 		var uncompressedSize = input.int();
 		if (uncompressedSize < 0)
@@ -363,8 +435,8 @@ class HlLoweredStore extends QueryObjectTable {
 		if (orderCount < 0)
 			throw new InternalError("invalid debug location count in query store");
 		var order:Array<HlDebugLocation> = [];
-		for (_ in 0...orderCount) {
-			var anchor = StoreNumbers.idAt(anchorIds, nextInt()),
+		for (entry in 0...orderCount) {
+			var anchorNumber = nextInt(),
 				line = nextInt(),
 				column = nextInt(),
 				endLine = nextInt(),
@@ -372,10 +444,32 @@ class HlLoweredStore extends QueryObjectTable {
 				start = nextInt(),
 				end = nextInt(),
 				flags = nextInt(),
-				generatedText = nextInt() != 0;
-			order.push(HlDebugLocation.of(compiler.ir.IrPosition.make(true, anchor, start, end, line, column,
-				endLine, endColumn, generatedText, flags == 1 ? HlDebugLocation.GENERATED : null)));
+				generatedText = nextInt() != 0,
+				from = nextInt(),
+				call = nextInt();
+			var position = anchorNumber < 0
+				? compiler.ir.IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false, null)
+				: compiler.ir.IrPosition.make(true, StoreNumbers.idAt(anchorIds, anchorNumber), start, end, line,
+				column,
+				endLine, endColumn, generatedText, flags == 1 ? HlDebugLocation.GENERATED : null);
+			if (from >= 0) {
+				if (call < 0 || call >= entry)
+					throw new InternalError("invalid inline site in query store");
+				position = position.inlinedFrom(StoreNumbers.idAt(nameIds, from),
+					compiler.ir.IrPosition.ofInt(order[call].toInt()));
+			}
+			order.push(HlDebugLocation.fromInt(position.toInt()));
 		}
+		var variables = nextInts();
+		for (index in 0...variables.length)
+			switch index % HlFunction.INLINE_VARIABLE_STRIDE {
+				case 0:
+					if (variables[index] < 0 || variables[index] >= order.length)
+						throw new InternalError("invalid inline variable in query store");
+					variables[index] = order[variables[index]].toInt();
+				case 1: variables[index] = StoreNumbers.idAt(nameIds, variables[index]);
+				default:
+			}
 		var runs = nextInts(), locations:Array<HlDebugLocation> = [], at = 0;
 		while (at + 1 < runs.length) {
 			var index = runs[at], count = runs[at + 1];
@@ -396,7 +490,7 @@ class HlLoweredStore extends QueryObjectTable {
 			for (i in 0...total)
 				assignments[i] = nextInt();
 		}
-		var fn = HlFunction.ofBody(type, functionIndex, registers, body, locations, null, assignments);
+		var fn = HlFunction.ofBody(type, functionIndex, registers, body, locations, null, assignments, variables);
 		var keyCount = nextInt();
 		if (keyCount < 0)
 			throw new InternalError("invalid request key count in query store");
@@ -415,6 +509,9 @@ class HlLoweredStore extends QueryObjectTable {
 			output.text(anchor.path);
 			output.text(anchor.key);
 		}
+		pending = names.take(output);
+		for (id in pending)
+			output.text(compiler.ir.IrSymbol.at(id).name);
 		rawScratch = std.bytes.Bytes.alloc(0);
 		#if hl
 		packedScratch = std.bytes.Bytes.alloc(0);
@@ -431,16 +528,20 @@ class HlLoweredStore extends QueryObjectTable {
 			var path = input.text(), key = input.text();
 			anchors.loaded(compiler.core.SourceAnchor.of(path, key).id);
 		}
+		for (_ in 0...names.loading(input, independentLoad))
+			names.loaded(compiler.ir.IrSymbol.of(input.text()).id);
 	}
 
 	function restart():Void {
 		requests.restart();
 		anchors.restart();
+		names.restart();
 	}
 
 	function finishLoad():Void {
 		requests.finishLoad();
 		anchors.finishLoad();
+		names.finishLoad();
 	}
 
 	static function writeRequest(request:HlSymbolRequest, output:QueryStoreWriter):Void

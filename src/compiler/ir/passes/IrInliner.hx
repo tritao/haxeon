@@ -2855,7 +2855,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				var holderBeforeWrite = false, writeBeforeDef = false, tryAfterHolder = false;
 				var deadClosures:Null<Array<Int>> = null;
 				for (i in 0...body.bindingCount())
-					if (body.resolve(body.bindingValue(i)) == holder) {
+					if (!body.isInlineBinding(i) && body.resolve(body.bindingValue(i)) == holder) {
 						escaped = true;
 						break;
 					}
@@ -2927,7 +2927,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				var dc = deadClosures;
 				if (!escaped && ordered && writes == 1 && stored.exists() && dc != null) {
 					for (i in 0...body.bindingCount()) {
-						if (dc.indexOf((body.resolve(body.bindingValue(i)):Int)) >= 0) {
+						if (!body.isInlineBinding(i) && dc.indexOf((body.resolve(body.bindingValue(i)):Int)) >= 0) {
 							escaped = true;
 							break;
 						}
@@ -2994,7 +2994,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 		}
 		for (index in 0...body.bindingCount())
-			used.add(body.bindingValue(index));
+			if (!body.isInlineBinding(index))
+				used.add(body.bindingValue(index));
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

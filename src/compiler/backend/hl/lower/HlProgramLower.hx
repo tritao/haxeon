@@ -863,6 +863,15 @@ class HlProgramLower {
 				}];
 				HlWriter.encodeOpcodeSourceSpanGroups(spanGroups, sources);
 			}, Lz4Block.FAST));
+			lower.code.debugSections.push(HlDebugSection.lazy(HlWriter.INLINE_FRAMES, 1, 0, () -> {
+				var spanGroups:Array<compiler.backend.hl.HlWriter.HlOpcodeSourceSpanGroup> = [for (fn in functions) {
+					index: fn.functionIndex,
+					locations: fn.debugLocations,
+					body: fn.body,
+					inlineVariables: fn.inlineVariables
+				}];
+				HlWriter.encodeInlineFrames(spanGroups, sources);
+			}, Lz4Block.FAST));
 			allocationAfterSpanGroups = AllocationMeter.sample();
 		}
 		var debugDoneAt = Clock.unixTime() * 1000.0;

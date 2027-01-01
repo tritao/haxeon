@@ -45,7 +45,10 @@ class CompilerSessionMain {
 			&& release.artifact.hashLink().module.sourceSnapshots.length == 0,
 			"release artifacts must omit development spans and snapshots");
 		var development = CompilerDriver.compile(CompilerArguments.parse(modeArgs), _ -> {}, modeSession);
-		expect(development.artifact.hashLink().module.debugSections.length == 2
+		// besides which, a program that inlined a call has its inline frames
+		var developmentSections = [for (section in development.artifact.hashLink().module.debugSections)
+			if (section.kind != compiler.backend.hl.HlWriter.INLINE_FRAMES) section];
+		expect(developmentSections.length == 2
 			&& development.artifact.hashLink().module.sourceSnapshots.length > 0,
 			"development artifacts must retain spans and source snapshots");
 		var releaseAgain = CompilerDriver.compile(CompilerArguments.parse(modeArgs.concat(["--build-mode=release"])),

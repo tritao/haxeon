@@ -330,10 +330,11 @@ process, say) records it as `run --profile` would, without knowing which executa
 before entering the program. The VS Code extension provides F5 launch and a local attach configuration.
 See [Editor and debugging](../../guides/00-get-started.md#editor-and-debugging).
 
-A build for a debugger compiles without inlining, as `--no-inline` does: every function, `inline` ones included, stays a
-function that takes breakpoints and that stepping enters. It applies to the root project's compilation, including
-dependencies, and does not disable the other IR passes. `inline = false` in `haxeon.toml` turns inlining off for every
-build of the project.
+A build for a debugger inlines as a build without one does, and records what it inlined: an inlined call is a frame of its
+own in the debugger, which takes line and function breakpoints in every inlined copy and steps into, over and out of it.
+What inlining removed cannot be stopped in or called (a bare `return`, a function whose result is unused;
+[ADR 0026](../../adr/0026-debugging-optimized-and-aot-builds.md#what-the-hl-debugger-shows-of-inlined-code)); `--no-inline`,
+or `inline = false` in `haxeon.toml`, keeps every function a function.
 
 `build --aot` and `run --aot` compile a host console program ahead of time (`--target=hlc`, as a release build does) in
 either build mode. A development one is for a native debugger: no inlining, `-O0`, full debug information, into

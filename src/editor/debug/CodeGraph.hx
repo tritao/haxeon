@@ -245,13 +245,51 @@ class CodeGraph {
 			if (a.position < 0) continue; // arg
 			if (arr.indexOf(a.varName) >= 0) continue;
 			var name = module.strings[a.varName];
-			if (argNames.indexOf(name) >= 0) continue;
+			// the compiler's assignment of no variable, for an inlined function's one
+			if (name == "$inline" || argNames.indexOf(name) >= 0) continue;
 			if (getLocal(name, pos) == null) continue; // not written
 			arr.push(a.varName);
 		}
 		localsRawCachePos = pos;
 		localsRawCache = [for (a in arr) module.strings[a]];
 		return localsRawCache;
+	}
+
+	/**
+		The variables of an inlined function at `pos`, by name, of those recorded for its frame: each from the last assignment
+		every path to `pos` runs, else from the register its assignments agree on once something wrote it.
+	 **/
+	public function getInlineLocals(variables:Array<Module.InlineVariable>,
+			pos:Int):Array<{
+				name:String,
+				access:LocalAccess
+			}> {
+		var names:Array<String> = [];
+		for (variable in variables)
+			if (variable.position < pos && names.indexOf(variable.name) < 0) names.push(variable.name);
+		var result = [];
+		for (name in names) {
+			var dominating:Null<Module.InlineVariable> = null, latest:Null<Module.InlineVariable> = null, same = true;
+			for (variable in variables) {
+				if (variable.name != name || variable.position >= pos) continue;
+				if (latest != null && latest.register != variable.register) same = false;
+				if (latest == null || variable.position > latest.position) latest = variable;
+				if ((variable.position < 0 || dominates(variable.position, pos))
+					&& (dominating == null || variable.position > dominating.position)) dominating = variable;
+			}
+			var found = dominating;
+			if (found == null && latest != null && same && isRegisterWritten(latest.register, pos)) found = latest;
+			if (found != null)
+				result.push({
+					name: name,
+					access: {
+						rid: found.register,
+						vid: found.position < 0 ? found.register : nargs + found.position,
+						t: fun.regs[found.register]
+					}
+				});
+		}
+		return result;
 	}
 
 	public function getReturnReg(pos:Int):Null<HLType> {

@@ -90,6 +90,8 @@ class IrBody extends AtomicIntSpan {
 	static inline final VALUE_ROW = 1;
 
 	static inline final BINDING_STRIDE = 4;
+	/** The anchor of a binding of an inlined function's variable (`addInlineBinding`). */
+	public static inline final INLINE_ANCHOR = -1;
 	static inline final BINDING_ANCHOR = 0;
 	static inline final BINDING_START = 1;
 	static inline final BINDING_END = 2;
@@ -1693,6 +1695,12 @@ class IrBody extends AtomicIntSpan {
 		} else if (sharedPools & BINDING_POOLS != 0) {
 			bindingIdentities = bindingIdentities.copy();
 			bindingNames = bindingNames.copy();
+		} else {
+			// the shared empty array, which every body without bindings holds, is never written
+			if (bindingIdentities == EMPTY_STRINGS)
+				bindingIdentities = [];
+			if (bindingNames == EMPTY_STRINGS)
+				bindingNames = [];
 		}
 		sharedPools &= ~BINDING_POOLS;
 	}
@@ -2164,6 +2172,49 @@ class IrBody extends AtomicIntSpan {
 		rowOperandsFrom = operandPoolLength;
 		edited = saved.edited;
 		edits = saved.edits;
+	}
+
+	/**
+	 * Records that `value` is the variable `name` of a function inlined here: the frame `marker`'s inline chain names
+	 * (`IrPosition.isInlined`). Such a binding describes the value to a debugger and no more: no pass may keep a value or
+	 * change a row for it, and it may be left naming a value that no row makes any more.
+	 */
+	public function addInlineBinding(identity:String, name:String, marker:IrPosition, value:IrValueId):Void {
+		overwriting();
+		ownBindingNames();
+		bindingIdentities.push(identity);
+		bindingNames.push(name);
+		var length = bindingsLength;
+		if (length + BINDING_STRIDE > capacity(BINDINGS))
+			grow(BINDINGS, length + BINDING_STRIDE);
+		var at = bindingsAt + length, block = currentBlock();
+		store(block, at, INLINE_ANCHOR);
+		store(block, at + BINDING_START, marker.toInt());
+		store(block, at + BINDING_END, 0);
+		store(block, at + BINDING_VALUE, value);
+		bindingsLength = length + BINDING_STRIDE;
+	}
+
+	/** Whether binding `index` is of a variable of an inlined function (`addInlineBinding`), which has a marker and no scope. */
+	public inline function isInlineBinding(index:Int):Bool
+		return bindingAnchor(index) == INLINE_ANCHOR;
+
+	/** The position whose inline chain names the frame of inline binding `index`. */
+	public inline function inlineBindingMarker(index:Int):IrPosition
+		return IrPosition.ofInt(bindingScopeStart(index));
+
+	/** Whether any binding is not an inlined function's (`isInlineBinding`). */
+	public function hasSourceBindings():Bool {
+		for (index in 0...bindingCount())
+			if (!isInlineBinding(index))
+				return true;
+		return false;
+	}
+
+	/** Gives the row another position: one just copied from a callee takes its inline chain. */
+	public inline function setRowPosition(row:Int, position:IrPosition):Void {
+		editing();
+		setRowDataCell(row * ROW_STRIDE + ROW_POS, position.toInt());
 	}
 
 	public function removeBinding(index:Int):Void {

@@ -41,6 +41,18 @@ typedef StackRawInfo = {
 	var module:Null<Module>;
 }
 
+/** A frame shown: of the function of `currentStack[raw]`, or of one inlined into it, `inlined` being its inline frame. **/
+typedef VirtualFrame = {
+	final raw:Int;
+	final inlined:Int;
+}
+
+/** One asked for at an address: by source line, naming its file, and how deeply inlined the frame it stops in is. **/
+typedef BreakRequest = {
+	final file:String;
+	final depth:Int;
+}
+
 typedef BreakContext = {
 	final rip:Pointer;
 	final regs:Array<Pointer>;
@@ -74,6 +86,13 @@ typedef InstalledBreakpoint = {
 	final ?functionBreakpoint:Bool;
 	/** Set on one a hot reload no longer places, whose trap is taken back by writing `saved`. **/
 	var ?restore:Bool;
+	/**
+		How deeply inlined the frame the stop shows is: those inlined deeper at the address are not shown. Absent, every one
+		is.
+	 **/
+	var ?depth:Int;
+	/** The source breakpoints at this address. **/
+	var ?requests:Array<BreakRequest>;
 }
 
 /** A source breakpoint as it was asked for, which places it again in code a hot reload compiled. **/
@@ -82,6 +101,16 @@ typedef RequestedBreakpoint = {
 	final line:Int;
 	final column:Null<Int>;
 	final condition:Null<String>;
+}
+
+/** Where a function breakpoint goes: the entry of a function, or of a copy of it inlined into one. **/
+private typedef FunctionPlace = {
+	final owner:JitInfo;
+	final name:String;
+	final ifun:Int;
+	final pos:Int;
+	final depth:Int;
+	final stableId:Int;
 }
 
 typedef DebuggedThread = {
@@ -141,6 +170,9 @@ class Debugger {
 	final watches:Array<WatchPoint> = [];
 	var threads:Map<Int, DebuggedThread> = [];
 	var afterStep = false;
+	/** How many of the innermost inlined frames of the stop of thread `hiddenThread` are not shown. **/
+	var hiddenInline = 0;
+	var hiddenThread = 0;
 	/** The trap that ends the code of the evaluated call running now. **/
 	var callTrap:Null<Pointer>;
 
@@ -400,7 +432,10 @@ class Debugger {
 						|| breakPoints.any(a -> a.jit == owner && a.fid == b.ifun && a.pos == b.pos)) continue;
 					var codePos = owner.getCodePos(b.ifun, b.pos);
 					var kept = previous.find(bp -> bp.codePos == codePos);
+					var depth = owner.module.inlineDepth(b.ifun, b.frame);
 					var bp:InstalledBreakpoint = {
+						depth: depth,
+						requests: [{file: requested.file, depth: depth}],
 						fid: b.ifun,
 						pos: b.pos,
 						codePos: codePos,
@@ -436,7 +471,10 @@ class Debugger {
 			var current = identity == null ? owner : findJitModule(identity);
 			if (current == null) continue;
 			var rebound = bp.stableId == null ? bp.fid : current.findFunctionByStableId(bp.stableId);
-			if (rebound == null || !current.hasFunction(rebound)) continue;
+			// a reload's code has nothing inlined into it: an opcode past it is no place of the function's any more
+			if (rebound == null || !current.hasFunction(rebound)
+				|| bp.pos >= current.module.code.functions[rebound].ops.length)
+				continue;
 			bp.fid = rebound;
 			var next = current.getCodePos(bp.fid, bp.pos);
 			if (next == bp.codePos) continue;
@@ -496,7 +534,8 @@ class Debugger {
 			var current = identity == null ? owner : findJitModule(identity);
 			if (current == null) continue;
 			var rebound = bp.stableId == null ? bp.fid : current.findFunctionByStableId(bp.stableId);
-			if (rebound == null || current.getFunctionVars(rebound) == null) continue;
+			if (rebound == null || current.getFunctionVars(rebound) == null
+				|| bp.pos >= current.module.code.functions[rebound].ops.length) continue;
 			bp.fid = rebound;
 			var next = current.getCodePos(bp.fid, bp.pos);
 			if (next == bp.codePos) continue;
@@ -614,16 +653,82 @@ class Debugger {
 		var stack = t.exceptionStack;
 		if (stack == null)
 			return null;
-		return stack.map(e -> stackInfo(e));
+		var result = [];
+		for (e in stack) {
+			var owner = e.module ?? module;
+			var frame = e.fidx == Eval.TRAMPOLINE_FIDX ? 0 : owner.inlineFrameAt(e.fidx, e.fpos);
+			while (frame != 0) {
+				result.push(stackInfo(e, frame));
+				frame = owner.inlineParent(e.fidx, frame);
+			}
+			result.push(stackInfo(e, 0));
+		}
+		return result;
 	}
 
 	public function hasStack() {
 		return currentStack.length > 0;
 	}
 
+	/** Shows the frames of the stopped thread's innermost function up to those inlined `depth` calls deep. **/
+	function showInlineDepth(depth:Int):Void {
+		var top = frameAt(0);
+		hiddenInline = 0;
+		hiddenThread = currentThread;
+		if (top == null || top.fidx == Eval.TRAMPOLINE_FIDX) return;
+		var owner = top.module ?? module;
+		var at = owner.inlineDepth(top.fidx, owner.inlineFrameAt(top.fidx, top.fpos));
+		if (at > depth) hiddenInline = at - depth;
+	}
+
+	/** The innermost frame shown of the function of the stack's frame `raw`. **/
+	function shownInlineFrame(raw:Int):Int {
+		var f = currentStack[raw];
+		if (f.fidx == Eval.TRAMPOLINE_FIDX) return 0;
+		var owner = f.module ?? module;
+		var frame = owner.inlineFrameAt(f.fidx, f.fpos);
+		if (raw == 0 && currentThread == hiddenThread)
+			for (_ in 0...hiddenInline)
+				if (frame != 0) frame = owner.inlineParent(f.fidx, frame);
+		return frame;
+	}
+
+	function virtualFrames():Array<VirtualFrame> {
+		var frames:Array<VirtualFrame> = [];
+		for (raw in 0...currentStack.length) {
+			var frame = shownInlineFrame(raw), f = currentStack[raw];
+			while (frame != 0) {
+				frames.push({raw: raw, inlined: frame});
+				frame = (f.module ?? module).inlineParent(f.fidx, frame);
+			}
+			frames.push({raw: raw, inlined: 0});
+		}
+		return frames;
+	}
+
+	function virtualAt(index:Int):Null<VirtualFrame> {
+		var frames = virtualFrames();
+		return index < 0 || index >= frames.length ? null : frames[index];
+	}
+
+	/** What the expressions of the inline frame `inlined` of `f` read, null for the function's own frame. **/
+	function inlineScope(f:StackRawInfo, inlined:Int):Null<Eval.InlineScope> {
+		if (inlined == 0) return null;
+		var owner = f.module ?? module;
+		return {
+			functionName: owner.inlineName(f.fidx, inlined),
+			locals: owner.getGraph(f.fidx).getInlineLocals(owner.inlineVariables(f.fidx, inlined), f.fpos)
+		};
+	}
+
 	public function getCurrentVars(args:Bool):Array<String> {
-		var s = frameAt(currentStackFrame);
-		if (s == null || s.fidx == Eval.TRAMPOLINE_FIDX) return [];
+		var frame = virtualAt(currentStackFrame);
+		if (frame == null) return [];
+		var s = currentStack[frame.raw];
+		if (s.fidx == Eval.TRAMPOLINE_FIDX) return [];
+		var scope = inlineScope(s, frame.inlined);
+		if (scope != null)
+			return args ? [] : [for (local in scope.locals) local.name];
 		var owner = s.module == null ? module : s.module;
 		var g = owner.getGraph(s.fidx);
 		if (args)
@@ -665,10 +770,22 @@ class Debugger {
 	}
 
 	public function getCurrentClass():Null<String> {
-		var s = frameAt(currentStackFrame);
-		if (s == null || s.fidx == Eval.TRAMPOLINE_FIDX)
+		var frame = virtualAt(currentStackFrame);
+		if (frame == null) return null;
+		var s = currentStack[frame.raw];
+		if (s.fidx == Eval.TRAMPOLINE_FIDX)
 			return null;
 		var owner = s.module == null ? module : s.module;
+		if (frame.inlined != 0) {
+			// the class of the inlined function, when it has statics to show
+			var path = owner.inlineName(s.fidx, frame.inlined).split(".");
+			path.pop();
+			if (path.length == 0) return null;
+			var name = path.join(".");
+			var last = path.pop() ?? "";
+			path.push("$" + last);
+			return owner.resolveType(path.join(".")) == null ? null : name;
+		}
 		var ctx = owner.getMethodContext(s.fidx);
 		if (ctx == null)
 			return null;
@@ -692,6 +809,7 @@ class Debugger {
 	function wait(onSingleStep = false, onEvalCall = false, onPause = false):Api.WaitResult {
 		var cmd:{r:Api.WaitResult, tid:Int} = {r: Timeout, tid: 0};
 		var condition:Null<String> = null;
+		var hit:Null<InstalledBreakpoint> = null;
 		watchBreak = null;
 		while (true) {
 			cmd = api.wait(customTimeout == null ? 1000 : Math.ceil(customTimeout * 1000));
@@ -752,6 +870,7 @@ class Debugger {
 						var saved = b.saved;
 						if (b.codePos == codePos && saved != null) {
 							condition = b.condition;
+							hit = b;
 							// restore code
 							setAsm(codePos, saved);
 							// move backward
@@ -819,6 +938,8 @@ class Debugger {
 		readThreads();
 		prepareStack(cmd.r == Watchbreak);
 		eval.onBeforeBreak();
+		var depth = hit == null ? null : hit.depth;
+		if (depth != null) showInlineDepth(depth);
 
 		// if breakpoint has a condition, try to evaluate and do not actually break on false
 		if (!onSingleStep && !onEvalCall && !onPause && condition != null) {
@@ -928,20 +1049,50 @@ class Debugger {
 		return IGNORED_ROOTS.contains(name);
 	}
 
+	/** The frame, called in `frame` itself, that the code at `pos` is in, or 0 when it is `frame`'s own code or outside it. **/
+	function calledInlineFrame(owner:Module, fidx:Int, pos:Int, frame:Int):Int {
+		var at = owner.inlineFrameAt(fidx, pos);
+		while (at != frame && at != 0) {
+			var parent = owner.inlineParent(fidx, at);
+			if (parent == frame) return at;
+			at = parent;
+		}
+		return 0;
+	}
+
+	/** Whether stepping into passes over the inlined `frame`, as it does a call of the standard library. **/
+	function skipInlined(owner:Module, fidx:Int, frame:Int):Bool {
+		var name = owner.inlineName(fidx, frame).split(".")[0];
+		return IGNORED_ROOTS.contains(name.removePrefix("$"));
+	}
+
 	public function getStepInTargets(frame:Int = 0):Array<{pos:Int, label:String}> {
 		if (frame != 0) return [];
 		var s = frameAt(frame);
 		if (s == null || s.fidx == Eval.TRAMPOLINE_FIDX) return [];
 		var owner = s.module == null ? module : s.module;
-		var graph = owner.getGraph(s.fidx), origin = owner.resolveSymbol(s.fidx, s.fpos);
-		var todo = [s.fpos], seen = new Map<Int, Bool>(), targets = [];
+		var shown = shownInlineFrame(0);
+		var graph = owner.getGraph(s.fidx), origin = owner.resolveFrame(s.fidx, s.fpos, shown);
+		var todo = [s.fpos], seen = new Map<Int, Bool>(), targets = [], inlinedSeen = new Map<Int, Bool>();
 		while (todo.length > 0) {
 			var pos = todo.pop() ?? break;
 			if (seen.exists(pos)) continue;
 			seen.set(pos, true);
-			var symbol = owner.resolveSymbol(s.fidx, pos);
+			if (!owner.isInInlineFrame(s.fidx, pos, shown)) continue;
+			var symbol = owner.resolveFrame(s.fidx, pos, shown);
 			if (pos != s.fpos && ((symbol.flags & 1) != 0 || symbol.file != origin.file || symbol.line != origin.line))
 				continue;
+			var inlined = calledInlineFrame(owner, s.fidx, pos, shown);
+			if (inlined != 0) {
+				// an inlined call, whose own calls are not this frame's
+				if (!inlinedSeen.exists(inlined) && !skipInlined(owner, s.fidx, inlined)) {
+					var name = owner.inlineName(s.fidx, inlined).split(".").pop() ?? "";
+					targets.push({pos: pos, label: name + " at " + symbol.line + ":" + symbol.column});
+				}
+				inlinedSeen.set(inlined, true);
+				for (next in graph.getNextPos(pos)) todo.push(next);
+				continue;
+			}
 			switch (graph.control(pos)) {
 				case CCall(findex):
 					var label = "dynamic call";
@@ -981,7 +1132,20 @@ class Debugger {
 
 		// The frame's own module: one loaded at run time has functions and code of its own.
 		var owner = s.module ?? module, ownerJit = s.jit ?? jit;
-		var orig = owner.resolveSymbol(s.fidx, s.fpos);
+		// the frame stepped from: the innermost one shown, which calls inlined into it may be deeper than
+		var shown = shownInlineFrame(0), level = owner.inlineDepth(s.fidx, shown);
+		// the inlined call stepped into, when the target is one
+		var target = targetPos == null ? 0 : calledInlineFrame(owner, s.fidx, targetPos, shown);
+		var here = calledInlineFrame(owner, s.fidx, s.fpos, shown);
+		if (mode == Into && here != 0
+			&& (targetPos == null ? !skipInlined(owner, s.fidx, here) : target == here)) {
+			// into a call inlined here: its code is where the thread already is, so only its frame is shown
+			showInlineDepth(level + 1);
+			currentStackFrame = 0;
+			afterStep = true;
+			return Breakpoint;
+		}
+		var orig = owner.resolveFrame(s.fidx, s.fpos, shown);
 		var graph = owner.getGraph(s.fidx);
 		var marked = new Map<Int, Null<InstalledBreakpoint>>();
 		var currentCodePos = getCodePos(tid);
@@ -1015,14 +1179,27 @@ class Debugger {
 			var pos = todo.pop() ?? break;
 			if (marked.exists(pos))
 				continue;
-			var l = owner.resolveSymbol(s.fidx, pos);
+			var within = owner.isInInlineFrame(s.fidx, pos, shown);
+			// the depth the stop shows: that of the frame stepped from, of the one it was called in once left, or of a call
+			// inlined into it that stepping into enters
+			var stopAt = level;
+			var l = orig;
+			if (within)
+				l = owner.resolveFrame(s.fidx, pos, shown);
+			else {
+				stopAt = level - 1;
+				l = owner.resolveFrame(s.fidx, pos, owner.inlineParent(s.fidx, shown));
+			}
+			var called = within && mode == Into ? calledInlineFrame(owner, s.fidx, pos, shown) : 0;
+			var entered = called != 0 && (targetPos == null ? !skipInlined(owner, s.fidx, called) : called == target);
+			if (entered) stopAt = level + 1;
 			var c = graph.control(pos);
 			var hasSpans = orig.start >= 0 && l.start >= 0;
 			var sourceChange = mode == Into && hasSpans
 				? l.file != orig.file || l.sourceHash != orig.sourceHash || l.start != orig.start || l.end != orig.end
 				: l.file != orig.file || l.line != orig.line;
-			var lineChange = targetPos == null && mode != Out && (l.flags & 1) == 0 && sourceChange
-				&& !c.match(CCatch | CJAlways(_));
+			var lineChange = (l.flags & 1) == 0 && !c.match(CCatch | CJAlways(_))
+				&& (targetPos == null ? !within || entered || mode != Out && sourceChange : entered);
 			switch (c) {
 				case CCall(f) if (f >= 0 && mode == Into):
 					// skip calls to std library
@@ -1042,6 +1219,7 @@ class Debugger {
 					saved: old,
 					condition: null
 				};
+				if (lineChange) bp.depth = stopAt;
 				breakPoints.push(bp);
 				marked.set(pos, bp);
 				if (codePos == currentCodePos && onBreakPoint) {
@@ -1129,6 +1307,8 @@ class Debugger {
 			}
 			// in case we singleStepped !
 			prepareStack();
+			// a function entered shows its own frame, even where it begins with an inlined call
+			if (!isRet && currentStack.length > depth) showInlineDepth(0);
 			break;
 		}
 		cleanup();
@@ -1412,18 +1592,17 @@ class Debugger {
 	static function lastOf(stack:Array<StackRawInfo>):Null<StackRawInfo>
 		return stack.length == 0 ? null : stack[stack.length - 1];
 
-	inline function get_stackFrameCount() return currentStack.length;
+	function get_stackFrameCount() return virtualFrames().length;
 
 	public function getBackTrace():Array<StackInfo> {
-		return [for (e in currentStack) stackInfo(e)];
+		return [for (frame in virtualFrames()) stackInfo(currentStack[frame.raw], frame.inlined)];
 	}
 
 	public function getStackFrame(?frame:Int):StackInfo {
-		if (frame == null) frame = currentStackFrame;
-		var f = frameAt(frame);
-		if (f == null)
+		var found = virtualAt(frame ?? currentStackFrame);
+		if (found == null)
 			return unknownFrame("???", Pointer.NULL);
-		return stackInfo(f);
+		return stackInfo(currentStack[found.raw], found.inlined);
 	}
 
 	/** A frame of a place without source. **/
@@ -1451,16 +1630,17 @@ class Debugger {
 			var owner = e.module == null ? module : e.module;
 			if (!owner.isValid(e.fidx, e.fpos)) continue;
 			e.ebp = null;
-			out.push(stackInfo(e));
+			out.push(stackInfo(e, owner.inlineFrameAt(e.fidx, e.fpos)));
 		}
 		return out;
 	}
 
-	function stackInfo(f:StackRawInfo):StackInfo {
+	/** What the frame `inlined` of `f` is at: its own function's code, or the call inlined under it. **/
+	function stackInfo(f:StackRawInfo, inlined:Int):StackInfo {
 		if (f.fidx == Eval.TRAMPOLINE_FIDX)
 			return unknownFrame(NATIVE_FRAME, f.ebp);
 		var owner:Module = f.module == null ? module : f.module;
-		var s = owner.resolveSymbol(f.fidx, f.fpos);
+		var s = owner.resolveFrame(f.fidx, f.fpos, inlined);
 		return {
 			file: s.file,
 			line: s.line,
@@ -1471,14 +1651,16 @@ class Debugger {
 			start: s.start,
 			end: s.end,
 			ebp: f.ebp,
-			context: owner.getMethodContext(f.fidx),
-			functionName: owner.getFunctionDebugName(f.fidx)
+			context: inlined == 0 ? owner.getMethodContext(f.fidx) : null,
+			functionName: inlined == 0 ? owner.getFunctionDebugName(f.fidx) : owner.inlineName(f.fidx, inlined)
 		};
 	}
 
 	function setContext(global:Bool) {
-		var cur = frameAt(currentStackFrame);
-		if (cur == null || cur.fidx == Eval.TRAMPOLINE_FIDX) return false;
+		var frame = virtualAt(currentStackFrame);
+		if (frame == null) return false;
+		var cur = currentStack[frame.raw];
+		if (cur.fidx == Eval.TRAMPOLINE_FIDX) return false;
 		var ownerModule = cur.module == null ? module : cur.module;
 		var ownerJit = cur.jit == null ? jit : cur.jit;
 		var ownerEval = evalByModule.get(ownerModule);
@@ -1487,8 +1669,9 @@ class Debugger {
 		eval = ownerEval;
 		eval.currentThread = currentThread;
 		eval.globalContext = global;
-		var children = [for (i in 0...currentStackFrame) currentStack[currentStackFrame - 1 - i]];
-		eval.setContext(cur.fidx, cur.fpos, ownerJit.getNativeCodePos(cur.codePos), cur.ebp, children);
+		var children = [for (i in 0...frame.raw) currentStack[frame.raw - 1 - i]];
+		eval.setContext(cur.fidx, cur.fpos, ownerJit.getNativeCodePos(cur.codePos), cur.ebp, children,
+			inlineScope(cur, frame.inlined));
 		return true;
 	}
 
@@ -1583,6 +1766,7 @@ class Debugger {
 	}
 
 	public function resume():Void {
+		hiddenInline = 0;
 		var stoppedThread = this.stoppedThread;
 		if (stoppedThread == null)
 			throw new Exception("No thread stopped");
@@ -1823,10 +2007,18 @@ class Debugger {
 			resolvedLine = breaks.line;
 			for (b in breaks.breaks) {
 				if (!owner.hasFunction(b.ifun)) continue;
+				var depth = owner.module.inlineDepth(b.ifun, b.frame);
+				var request:BreakRequest = {file: file, depth: depth};
 				var found = false;
 				for (a in breakPoints) {
 					if (a.jit == owner && a.fid == b.ifun && a.pos == b.pos) {
 						found = true;
+						// a line of the call and one of the function inlined there stop in the latter
+						var requests = a.requests;
+						if (requests != null) {
+							requests.push(request);
+							if (depth > (a.depth ?? 0)) a.depth = depth;
+						}
 						break;
 					}
 				}
@@ -1838,6 +2030,8 @@ class Debugger {
 				var old = getAsm(codePos);
 				insertBreak(codePos);
 				breakPoints.push({
+					depth: depth,
+					requests: [request],
 					fid: b.ifun,
 					pos: b.pos,
 					saved: old,
@@ -1860,29 +2054,53 @@ class Debugger {
 	}
 
 	public function addFunctionBreakpoint(name:String, condition:Null<String>):{verified:Bool, message:Null<String>} {
-		var exact:Array<{owner:JitInfo, candidate:Module.NamedFunction}> = [];
-		var unqualified:Array<{owner:JitInfo, candidate:Module.NamedFunction}> = [];
-		for (owner in allJitModules())
+		var exact:Array<FunctionPlace> = [], unqualified:Array<FunctionPlace> = [];
+		for (owner in allJitModules()) {
 			for (candidate in owner.module.getNamedFunctions()) {
-				if (candidate.name == name) exact.push({owner: owner, candidate: candidate});
-				if (candidate.field == name) unqualified.push({owner: owner, candidate: candidate});
+				var place:FunctionPlace = {
+					owner: owner,
+					name: candidate.name,
+					ifun: candidate.ifun,
+					pos: 0,
+					depth: 0,
+					stableId: candidate.stableId
+				};
+				if (candidate.name == name) exact.push(place);
+				if (candidate.field == name) unqualified.push(place);
 			}
+			// the copies inlined into other functions, besides any function of its own
+			for (copy in owner.module.getInlinedCopies(name)) {
+				var place:FunctionPlace = {
+					owner: owner,
+					name: copy.name,
+					ifun: copy.ifun,
+					pos: copy.pos,
+					depth: owner.module.inlineDepth(copy.ifun, copy.frame),
+					stableId: owner.module.getStableFunctionId(copy.ifun)
+				};
+				if (copy.name == name) exact.push(place);
+				if (copy.field == name) unqualified.push(place);
+			}
+		}
 		var matches = exact.length > 0 ? exact : unqualified;
 		if (matches.length == 0) return {verified: false, message: 'Function "$name" was not found'};
-		if (exact.length == 0 && matches.length > 1) {
-			var names = [for (match in matches) match.candidate.name];
-			std.Comparison.sort(names);
-			return {verified: false, message: 'Function "$name" is ambiguous: ' + names.join(", ")};
+		if (exact.length == 0) {
+			var names:Array<String> = [];
+			for (match in matches)
+				if (names.indexOf(match.name) < 0) names.push(match.name);
+			if (names.length > 1) {
+				std.Comparison.sort(names);
+				return {verified: false, message: 'Function "$name" is ambiguous: ' + names.join(", ")};
+			}
 		}
 		var installed = false;
 		var sourceConflict = false;
 		for (match in matches) {
 			var owner = match.owner;
-			var candidate = match.candidate;
-			if (!owner.hasFunction(candidate.ifun) || owner.module.code.functions[candidate.ifun].debug.length == 0)
+			if (!owner.hasFunction(match.ifun) || owner.module.code.functions[match.ifun].debug.length == 0)
 				continue;
-			var codePos = owner.getCodePos(candidate.ifun, 0);
-			var existing = breakPoints.find(bp -> bp.jit == owner && bp.fid == candidate.ifun && bp.pos == 0);
+			var codePos = owner.getCodePos(match.ifun, match.pos);
+			var existing = breakPoints.find(bp -> bp.jit == owner && bp.fid == match.ifun && bp.pos == match.pos);
 			if (existing != null) {
 				if (existing.functionBreakpoint == true) installed = true;
 				else sourceConflict = true;
@@ -1891,18 +2109,20 @@ class Debugger {
 			var old = getAsm(codePos);
 			insertBreak(codePos);
 			breakPoints.push({
-				fid: candidate.ifun,
-				pos: 0,
-				saved: old,
+				depth: match.depth,
+				fid: match.ifun,
+				pos: match.pos,
 				codePos: codePos,
+				saved: old,
 				condition: condition,
 				jit: owner,
 				module: owner.module,
-				stableId: candidate.stableId,
+				stableId: match.stableId,
 				functionBreakpoint: true
 			});
-			DebugTrace.write("debugger", "function_breakpoint_installed", new JsonRecord().text("name", candidate.name)
-				.int("functionId", candidate.ifun)
+			DebugTrace.write("debugger", "function_breakpoint_installed", new JsonRecord().text("name", match.name)
+				.int("functionId", match.ifun)
+				.int("opcode", match.pos)
 				.text("address", codePos.toString())
 				.int("oldByte", old));
 			installed = true;
@@ -1946,10 +2166,30 @@ class Debugger {
 			for (b in breakPoints.copy())
 				for (f in ffuns.functions)
 					if (b.jit == owner && b.fid == f.ifun && b.functionBreakpoint != true) {
-						removeBP(b);
+						removeRequests(b, file);
 						break;
 					}
 		}
+	}
+
+	/**
+		Takes back what `file` asked of the breakpoint. Code inlined from another file has the function's breakpoints of both,
+		so one the other asked for stays.
+	 **/
+	function removeRequests(bp:InstalledBreakpoint, file:String):Void {
+		var requests = bp.requests;
+		if (requests != null) {
+			var remaining = [for (request in requests) if (request.file != file) request];
+			if (remaining.length > 0) {
+				bp.requests = remaining;
+				var depth = 0;
+				for (request in remaining)
+					if (request.depth > depth) depth = request.depth;
+				bp.depth = depth;
+				return;
+			}
+		}
+		removeBP(bp);
 	}
 
 	function removeBP(bp:InstalledBreakpoint):Void {
@@ -1973,7 +2213,7 @@ class Debugger {
 			for (b in breaks.breaks) for (a in breakPoints.copy())
 				if (a.jit == owner && a.fid == b.ifun && a.pos == b.pos) {
 				rem = true;
-				removeBP(a);
+				removeRequests(a, file);
 				break;
 			}
 		}

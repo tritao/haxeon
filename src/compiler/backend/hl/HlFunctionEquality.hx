@@ -39,9 +39,11 @@ class HlFunctionEquality {
 					&& (x.anchor != y.anchor || x.line != y.line || x.column != y.column || x.endLine != y.endLine
 					|| x.endColumn != y.endColumn
 					|| x.generatedText != y.generatedText || x.start != y.start || x.end != y.end
-					|| x.flags != y.flags))
+					|| x.flags != y.flags || !compiler.backend.hl.HlFunction.HlDebugLocation.sameFrames(x, y)))
 					return 'debug location $index differs';
 			}
+			if (!sameInlineVariables(a.inlineVariables, b.inlineVariables))
+				return 'inline variables differ';
 		}
 		var aAssign = a.packedDebugAssignments, bAssign = b.packedDebugAssignments;
 		if (aAssign.length != bAssign.length)
@@ -54,6 +56,22 @@ class HlFunctionEquality {
 			at += 3;
 		}
 		return null;
+	}
+
+	static function sameInlineVariables(a:std.collections.ReadonlyArray<Int>,
+			b:std.collections.ReadonlyArray<Int>):Bool {
+		if (a.length != b.length)
+			return false;
+		var at = 0;
+		while (at < a.length) {
+			if (a[at + 1] != b[at + 1] || a[at + 2] != b[at + 2] || a[at + 3] != b[at + 3]
+				|| !compiler.backend.hl.HlFunction.HlDebugLocation
+				.sameFrames(compiler.backend.hl.HlFunction.HlDebugLocation.fromInt(a[at]),
+				compiler.backend.hl.HlFunction.HlDebugLocation.fromInt(b[at])))
+				return false;
+			at += compiler.backend.hl.HlFunction.INLINE_VARIABLE_STRIDE;
+		}
+		return true;
 	}
 
 	static function sameAt(left:HlBody, right:HlBody, index:Int, forward:Map<Int, Int>, backward:Map<Int, Int>,

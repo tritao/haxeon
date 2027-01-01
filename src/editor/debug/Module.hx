@@ -4,6 +4,7 @@ import compiler.core.Paths;
 import platform.HostSystem;
 import std.bytes.BytesReader;
 using editor.debug.bytecode.Tools;
+import compiler.backend.hl.HlModuleReader;
 import compiler.backend.hl.HlStaticLink;
 import editor.debug.bytecode.Data;
 
@@ -31,6 +32,18 @@ private typedef OpcodeSourceSpan = {
 	var flags:Int;
 }
 
+/** A function's code of other functions the compiler copied into it. **/
+private typedef InlinedCode = {
+	/** Frame `i + 1` of the function, frame 0 being the function itself: the frame it was called in comes earlier. **/
+	final frames:Array<{parent:Int, name:String, call:Null<OpcodeSourceSpan>}>;
+	/** By opcode, its innermost frame. **/
+	final instances:Array<Int>;
+	final variables:Array<{frame:Int, name:String, register:Int, position:Int}>;
+}
+
+/** A variable of an inlined function: `position` is the opcode that sets it, or -1 when it is set on entry. **/
+typedef InlineVariable = {name:String, register:Int, position:Int};
+
 private typedef GlobalAccess = {
 	var sub:Null<Map<String, GlobalAccess>>;
 	var gid:Null<Int>;
@@ -53,6 +66,9 @@ typedef ModuleProto = {
 typedef ModuleEProto = Array<{name:String, size:Int, params:Array<{offset:Int, t:HLType}>}>;
 
 typedef NamedFunction = {stableId:Int, name:String, field:String, ifun:Int};
+
+/** A function's opcodes inlined into another, at `pos` of it, as frame `frame` of it. **/
+typedef InlinedCopy = {ifun:Int, pos:Int, frame:Int, name:String, field:String};
 
 /** A function a hot reload compiled, as the VM describes it: `codeStart` is where its compiled code is. **/
 typedef PatchedFunction = {
@@ -105,6 +121,8 @@ class Module {
 	final functionOfStableId:Map<Int, Int> = [];
 	/** By function, as its code was compiled: `spanAt` gives where hot reloads have put them since. **/
 	final opcodeSourceSpans:Map<Int, Map<Int, OpcodeSourceSpan>> = [];
+	/** By function, the code inlined into it. **/
+	final inlined:Map<Int, InlinedCode> = [];
 	/** The lines, as its `debug`, the code of a function a hot reload moved was compiled at. **/
 	final compiledLines:Map<Int, Array<Int>> = [];
 	/** The hashes of the compiled sources, and by path that of the last one a hot reload brought. **/
@@ -353,9 +371,7 @@ class Module {
 		var f = code.functions[ifun];
 		var files = new Map();
 		functionsIndexes.set(f.findex, ifun);
-		for (i in 0...f.debug.length >> 1) {
-			var ifile = f.debug[i << 1];
-			var dline = f.debug[(i << 1) + 1];
+		function add(ifile:Int, dline:Int) {
 			var inf = files.get(ifile);
 			if (inf == null) {
 				inf = {f: f, ifun: ifun, lmin: 1000000, lmax: -1};
@@ -370,6 +386,16 @@ class Module {
 			if (dline < inf.lmin) inf.lmin = dline;
 			if (dline > inf.lmax) inf.lmax = dline;
 		}
+		for (i in 0...f.debug.length >> 1)
+			add(f.debug[i << 1], f.debug[(i << 1) + 1]);
+		var code = inlined.get(ifun);
+		if (code != null)
+			for (frame in code.frames) {
+				var call = frame.call;
+				if (call == null) continue;
+				var ifile = fileIndexes.get(call.sourcePath);
+				if (ifile != null) add(ifile, call.line);
+			}
 	}
 
 	/** Natives come after the functions, so adding a function moves them. **/
@@ -505,6 +531,7 @@ class Module {
 		graphCache.remove(ifun);
 		functionRegsCache.remove(ifun);
 		opcodeSourceSpans.remove(ifun);
+		inlined.remove(ifun);
 		if (added) {
 			code.functions.push(fn);
 			indexNatives();
@@ -621,6 +648,7 @@ class Module {
 			if (section.kind == 1 && section.version == 1) readFunctionIdentities(section.payload);
 		for (section in sections) if (section.kind == 2 && section.version == 2) readOpcodeSourceSpans(section.payload);
 		for (section in sections) if (section.kind == 3 && section.version == 1) readSourceSnapshots(section.payload);
+		for (section in sections) if (section.kind == 5 && section.version == 1) readInlineFrames(section.payload);
 	}
 
 	function readSourceSnapshots(bytes:std.bytes.Bytes) {
@@ -720,6 +748,169 @@ class Module {
 			opcodeSourceSpans.set(ifun, mappings);
 		}
 		if (input.position != input.length) throw new Exception("Trailing data in HLB opcode source spans");
+	}
+
+	function readInlineFrames(bytes:std.bytes.Bytes) {
+		var section = HlModuleReader.inlineFrames(bytes);
+		function text(names:Array<String>, index:Int):String {
+			if (index >= names.length) throw new Exception("Invalid HLB inline frame name");
+			return names[index];
+		}
+		for (entry in section.functions) {
+			var ifun = functionsIndexes.get(entry.functionIndex);
+			if (ifun == null || ifun >= code.functions.length || inlined.exists(ifun))
+				throw new Exception("Invalid HLB inline frame function");
+			var ops = code.functions[ifun].ops.length;
+			var instances = [for (_ in 0...ops) 0];
+			for (range in entry.ranges) {
+				if (range.first + range.count > ops || range.frame >= entry.frames.length)
+					throw new Exception("Invalid HLB inline frame range");
+				for (opcode in range.first...range.first + range.count) instances[opcode] = range.frame + 1;
+			}
+			var frames = [];
+			for (index in 0...entry.frames.length) {
+				var frame = entry.frames[index], call = frame.call;
+				if (frame.parent > index) throw new Exception("Invalid HLB inline frame parent");
+				frames.push({
+					parent: frame.parent,
+					name: text(section.names, frame.name),
+					call: call == null ? null : {
+						sourcePath: text(section.files, call.file),
+						start: call.start,
+						end: call.end,
+						line: call.line,
+						column: call.column,
+						endLine: call.endLine,
+						endColumn: call.endColumn,
+						sourceHash: call.sourceHash,
+						flags: 0
+					}
+				});
+				if (call != null) knownHashes.set(call.sourceHash, true);
+			}
+			var variables = [for (variable in entry.variables) {
+				if (variable.frame >= frames.length
+					|| variable.register >= code.functions[ifun].regs.length || variable.position >= ops)
+					throw new Exception("Invalid HLB inline variable");
+				{
+					frame: variable.frame + 1,
+					name: text(section.names, variable.name),
+					register: variable.register,
+					position: variable.position
+				}
+			}];
+			inlined.set(ifun, {frames: frames, instances: instances, variables: variables});
+			// a call may be the only code of its line
+			indexFunction(ifun);
+		}
+	}
+
+	/** The innermost inlined frame of the opcode, or 0 for the function's own code. **/
+	public function inlineFrameAt(ifun:Int, pos:Int):Int {
+		var code = inlined.get(ifun);
+		return code == null || pos < 0 || pos >= code.instances.length ? 0 : code.instances[pos];
+	}
+
+	/** The frame that `frame`, not 0, was called in. **/
+	public function inlineParent(ifun:Int, frame:Int):Int {
+		var code = inlined.get(ifun) ?? throw new Exception("assert");
+		return code.frames[frame - 1].parent;
+	}
+
+	/** How many calls were inlined to make `frame`. **/
+	public function inlineDepth(ifun:Int, frame:Int):Int {
+		var depth = 0;
+		while (frame != 0) {
+			frame = inlineParent(ifun, frame);
+			depth++;
+		}
+		return depth;
+	}
+
+	/** Whether the opcode is in `frame`, its own code or that of a call inlined into it. **/
+	public function isInInlineFrame(ifun:Int, pos:Int, frame:Int):Bool {
+		var at = inlineFrameAt(ifun, pos);
+		while (at != frame && at != 0)
+			at = inlineParent(ifun, at);
+		return at == frame;
+	}
+
+	/** The name of the function inlined as `frame`, not 0. **/
+	public function inlineName(ifun:Int, frame:Int):String {
+		var code = inlined.get(ifun) ?? throw new Exception("assert");
+		return code.frames[frame - 1].name;
+	}
+
+	/** The variables of the inlined `frame`, not 0, in the order the code records them. **/
+	public function inlineVariables(ifun:Int, frame:Int):Array<InlineVariable> {
+		var code = inlined.get(ifun) ?? throw new Exception("assert");
+		return [for (variable in code.variables)
+			if (variable.frame == frame)
+			{name: variable.name, register: variable.register, position: variable.position}];
+	}
+
+	/** The source of `frame` at the opcode, which is in it: its own, or that of the call the opcode is inlined under. **/
+	public function resolveFrame(ifun:Int, pos:Int, frame:Int) {
+		var at = inlineFrameAt(ifun, pos);
+		if (at == frame) return resolveSymbol(ifun, pos);
+		while (at != 0 && inlineParent(ifun, at) != frame)
+			at = inlineParent(ifun, at);
+		var code = inlined.get(ifun), call = at == 0 || code == null ? null : code.frames[at - 1].call;
+		if (call == null) {
+			var own = resolveSymbol(ifun, pos);
+			return {
+				file: own.file,
+				line: 0,
+				column: 0,
+				endLine: 0,
+				endColumn: 0,
+				sourceHash: 0,
+				start: -1,
+				end: -1,
+				flags: 1
+			};
+		}
+		var moved = movedLines(ifun, call.sourcePath);
+		return {
+			file: call.sourcePath,
+			line: call.line + moved,
+			column: call.column,
+			endLine: call.endLine + moved,
+			endColumn: call.endColumn,
+			sourceHash: publishedHashes.get(call.sourcePath) ?? (moved == 0 ? call.sourceHash : 0),
+			start: call.start,
+			end: call.end,
+			flags: call.flags
+		};
+	}
+
+	/** How far a hot reload moved the function's own code of `path` without changing it. **/
+	function movedLines(ifun:Int, path:String):Int {
+		var compiled = compiledLines.get(ifun), file = fileIndexes.get(path);
+		if (compiled == null || file == null) return 0;
+		var debug = code.functions[ifun].debug;
+		for (pos in 0...(debug.length >> 1))
+			if (debug[pos << 1] == file && inlineFrameAt(ifun, pos) == 0)
+				return debug[(pos << 1) + 1] - compiled[(pos << 1) + 1];
+		return 0;
+	}
+
+	/** Where each inlined copy of the function `name` begins: `field` is the name without its class. **/
+	public function getInlinedCopies(name:String):Array<InlinedCopy> {
+		var result:Array<InlinedCopy> = [];
+		for (ifun => code in inlined) {
+			for (index in 0...code.frames.length) {
+				var full = code.frames[index].name, field = full.split(".").pop() ?? full;
+				if (full != name && field != name) continue;
+				for (pos in 0...code.instances.length)
+					if (isInInlineFrame(ifun, pos, index + 1)) {
+						result.push({ifun: ifun, pos: pos, frame: index + 1, name: full, field: field});
+						break;
+					}
+			}
+		}
+		result.sort(function(a, b) return a.ifun != b.ifun ? a.ifun - b.ifun : a.pos - b.pos);
+		return result;
 	}
 
 	static function readSizedString(input:BytesReader) {
@@ -984,7 +1175,7 @@ class Module {
 		if (ffuns == null)
 			return null;
 
-		var breaks = [];
+		var breaks:Array<{ifun:Int, pos:Int, frame:Int}> = [];
 		var funs = ffuns.functions;
 		var matched = [];
 
@@ -992,44 +1183,7 @@ class Module {
 			for (f in funs) {
 				if (f.lmin > line || f.lmax < line) continue;
 				matched.push(f);
-				var ifun = f.ifun;
-				var f = f.f;
-				var i = 0;
-				var len = f.debug.length >> 1;
-				var first = -1;
-				/**
-					Because of inlining or switch compilation we might have several instances
-					of the same code duplicated within the same method, let's match continous
-					groups
-				 **/
-				while (i < len) {
-					var dfile = f.debug[i << 1];
-					if (dfile != ffuns.fidx) {
-						i++;
-						continue;
-					}
-					var dline = f.debug[(i << 1) + 1];
-					if (dline != line) {
-						i++;
-						continue;
-					}
-					var groupStart = i;
-					var op = f.ops[i].getIndex();
-					if (first == -1 || first == op) {
-						first = op;
-						breaks.push({ifun: ifun, pos: i});
-					}
-					// skip
-					i++;
-					while (i < len) {
-						var dfile = f.debug[i << 1];
-						var dline = f.debug[(i << 1) + 1];
-						if (dfile == ffuns.fidx) {
-							if (dline != line || !sameBreakpointSpan(ifun, groupStart, i)) break;
-						}
-						i++;
-					}
-				}
+				collectBreaks(f.ifun, ffuns.fidx, line, breaks);
 			}
 			// breakpoint not found ? move to the next line
 			if (breaks.length == 0) {
@@ -1041,12 +1195,64 @@ class Module {
 		if (column != null && breaks.length > 0) {
 			var best = 0x7FFFFFFF;
 			for (point in breaks) {
-				var rank = sourceSpanRank(point.ifun, point.pos, line, column);
+				var rank = sourceSpanRank(point.ifun, point.pos, point.frame, line, column);
 				if (rank < best) best = rank;
 			}
-			breaks = [for (point in breaks) if (sourceSpanRank(point.ifun, point.pos, line, column) == best) point];
+			breaks = [for (point in breaks)
+				if (sourceSpanRank(point.ifun, point.pos, point.frame, line, column) == best) point];
 		}
 		return {breaks: breaks, line: line};
+	}
+
+	/**
+		Adds where the function runs the code of line `line` of the file `file`: once for itself and once for each copy of
+		another function inlined into it, in which the calls inlined into the copy are the line they are called from.
+
+		Because of inlining or switch compilation we might have several instances of the same code duplicated within the same
+		method, let's match continous groups.
+	 **/
+	function collectBreaks(ifun:Int, file:Int, line:Int, breaks:Array<{ifun:Int, pos:Int, frame:Int}>):Void {
+		var f = code.functions[ifun];
+		var copies = inlined.get(ifun), frames = copies == null ? 0 : copies.frames.length;
+		for (frame in 0...frames + 1) {
+			var first = -1, grouped = false, groupSpan = -1;
+			for (pos in 0...(f.debug.length >> 1)) {
+				var own = inlineFrameAt(ifun, pos) == frame;
+				if (!own && !isInInlineFrame(ifun, pos, frame)) continue;
+				var dfile = f.debug[pos << 1], dline = f.debug[(pos << 1) + 1];
+				if (!own) {
+					var call = resolveFrame(ifun, pos, frame);
+					var index = fileIndexes.get(call.file);
+					if (index == null) continue;
+					dfile = index;
+					dline = call.line;
+				}
+				if (dfile != file) continue;
+				if (dline != line) {
+					grouped = false;
+					continue;
+				}
+				// the code of an inlined call is part of the group around it, whose spans it does not compare with
+				if (grouped) {
+					if (!own) continue;
+					if (groupSpan < 0) groupSpan = pos;
+					if (sameBreakpointSpan(ifun, groupSpan, pos)) continue;
+				}
+				grouped = true;
+				groupSpan = own ? pos : -1;
+				var op = f.ops[pos].getIndex();
+				if (first != -1 && first != op) continue;
+				first = op;
+				// the same opcode for a frame and one around it stops in the innermost
+				var known = -1;
+				for (i in 0...breaks.length)
+					if (breaks[i].ifun == ifun && breaks[i].pos == pos) known = i;
+				if (known < 0)
+					breaks.push({ifun: ifun, pos: pos, frame: frame});
+				else if (inlineDepth(ifun, frame) > inlineDepth(ifun, breaks[known].frame))
+					breaks[known] = {ifun: ifun, pos: pos, frame: frame};
+			}
+		}
 	}
 
 	function sameBreakpointSpan(ifun:Int, first:Int, other:Int):Bool {
@@ -1064,26 +1270,36 @@ class Module {
 		var firstColumn = column == null ? 1 : column;
 		var lastColumn = endColumn == null ? 0x7FFFFFFF : endColumn;
 		var locations = [];
-		var seen = new Map<String, Bool>();
+		var seen = new Map<String, Bool>(), fileIndex = ffuns.fidx;
+		function addLocation(ifun:Int, path:String, atLine:Int, atColumn:Int, atEndLine:Int, atEndColumn:Int,
+				sourceHash:Int, flags:Int) {
+			if (fileIndexes.get(path) != fileIndex) return;
+			if ((flags & 1) != 0 || atLine < line || atLine > lastLine) return;
+			if (atLine == line && atColumn < firstColumn) return;
+			if (atLine == lastLine && atColumn > lastColumn) return;
+			var key = atLine + ":" + atColumn + ":" + atEndLine + ":" + atEndColumn;
+			if (seen.exists(key)) return;
+			seen.set(key, true);
+			locations.push({
+				ifun: ifun,
+				line: atLine,
+				column: atColumn,
+				endLine: atEndLine,
+				endColumn: atEndColumn,
+				sourceHash: sourceHash
+			});
+		}
 		for (entry in ffuns.functions) {
 			var f = entry.f;
 			for (pos in 0...(f.debug.length >> 1)) {
-				if (f.debug[pos << 1] != ffuns.fidx) continue;
-				var symbol = resolveSymbol(entry.ifun, pos);
-				if ((symbol.flags & 1) != 0 || symbol.line < line || symbol.line > lastLine) continue;
-				if (symbol.line == line && symbol.column < firstColumn) continue;
-				if (symbol.line == lastLine && symbol.column > lastColumn) continue;
-				var key = symbol.line + ":" + symbol.column + ":" + symbol.endLine + ":" + symbol.endColumn;
-				if (seen.exists(key)) continue;
-				seen.set(key, true);
-				locations.push({
-					ifun: entry.ifun,
-					line: symbol.line,
-					column: symbol.column,
-					endLine: symbol.endLine,
-					endColumn: symbol.endColumn,
-					sourceHash: symbol.sourceHash
-				});
+				var frame = inlineFrameAt(entry.ifun, pos);
+				while (true) {
+					var symbol = resolveFrame(entry.ifun, pos, frame);
+					addLocation(entry.ifun, symbol.file, symbol.line, symbol.column, symbol.endLine, symbol.endColumn,
+						symbol.sourceHash, symbol.flags);
+					if (frame == 0) break;
+					frame = inlineParent(entry.ifun, frame);
+				}
 			}
 		}
 		locations.sort(function(a, b) {
@@ -1095,9 +1311,9 @@ class Module {
 		return locations;
 	}
 
-	function sourceSpanRank(ifun:Int, opcode:Int, line:Int, column:Int):Int {
-		var span = spanAt(ifun, opcode);
-		if (span == null) return 0x70000000;
+	function sourceSpanRank(ifun:Int, opcode:Int, frame:Int, line:Int, column:Int):Int {
+		if (!opcodeSourceSpans.exists(ifun)) return 0x70000000;
+		var span = resolveFrame(ifun, opcode, frame);
 		var generated = (span.flags & 1) == 0 ? 0 : 0x10000000;
 		if (line < span.line || line > span.endLine) return generated + 0x08000000;
 		if (line == span.line && column < span.column) return generated + span.column - column;

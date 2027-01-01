@@ -57,6 +57,15 @@ class HlLowerScratch {
 	public final debugAssignments:Array<Int> = [];
 
 	public final assignmentBindings:Array<Int> = [];
+
+	/** By value, the first of its inline bindings, chained through `nextBinding` as `firstBinding`'s are. */
+	public final firstInlineBinding:Array<Int> = [];
+
+	/** The inline variables found so far: marker location, name symbol and register of each. */
+	public final inlineVariables:Array<Int> = [];
+
+	/** For each of `inlineVariables`, in `debugAssignments`' shape: 0, the opcode that sets it or -1, and -1. */
+	public final inlinePositions:Array<Int> = [];
 	public final scopeEnds:Array<Int> = [];
 
 	/**

@@ -98,7 +98,7 @@ class HlLink {
 		}
 		return HlFunction.ofBody(index(remap, HlRequestKeys.TYPES, fn.type, "function type"), own,
 			[for (register in fn.registers) index(remap, HlRequestKeys.TYPES, register, "register type")],
-			rewriteBody(fn.body, remap), fn.debugLocations, null, dst).sharingAnchors(fn);
+			rewriteBody(fn.body, remap), fn.debugLocations, null, dst, fn.inlineVariables).sharingAnchors(fn);
 	}
 
 	static function describe(request:HlSymbolRequest):String

@@ -151,7 +151,8 @@ NUL-terminated strings, then each length).
   section has its debug sub-sections: a count, then each as HLB 8's debug sections are (kind, version, flags, size,
   payload), never compressed on their own since the section's LZ4 covers them. Development builds write two:
   the opcode source spans of its functions (kind 2 version 4, the function numbered by its index among the section's
-  functions) and source snapshots (kind 3 version 1). A file's snapshot, like the places of its declarations, is in its module's section, else in the first
+  functions) and source snapshots (kind 3 version 1), and, where a function of the section inlined a call, its inline
+  frames (kind 5 version 2, [HLB_DEBUG_SECTIONS.md](../internals/HLB_DEBUG_SECTIONS.md)). A file's snapshot, like the places of its declarations, is in its module's section, else in the first
   section whose code shows it. Any build writes a third, the lifetime groups of the types the section defines (kind 4 version 1),
   when a type names a group. There is no function-identity sub-section: a function's identity is its key. The loader reads the
   lifetime groups, and checks the others and steps over them; tools read those through the static link (section 5). A patch's

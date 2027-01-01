@@ -34,7 +34,7 @@ import std.bytes.Bytes;
 @:allow(compiler.ir.codec)
 class IrBodyCodec {
 	public static inline final MAGIC = 0x43425249; // "IRBC", little-endian
-	public static inline final VERSION = 14;
+	public static inline final VERSION = 15;
 	public static inline final HEADER_WORDS = 4;
 
 	// What a file holds: a body with its tables, a fingerprint, a body naming a shared table, or a shared table alone.
@@ -70,15 +70,23 @@ class IrBodyCodec {
 	public static inline final BINDINGS = 23;
 	public static inline final SECTIONS = 24;
 
-	/** The integers per entry of `POSITION_TABLE`: flags, reason, anchor, start, end, line, column, end line, end column. */
-	public static inline final POSITION_STRIDE = 9;
+	/**
+	 * The integers per entry of `POSITION_TABLE`: flags, reason, anchor, start, end, line, column, end line, end column, and of
+	 * an inlined position the name of the function it was inlined from and the entry of the call (`IrPosition.inlinedInto`),
+	 * which is an earlier one.
+	 */
+	public static inline final POSITION_STRIDE = 11;
 
-	/** The integers per binding of `BINDINGS`: identity, name, value, anchor, scope start, scope end. */
+	/**
+	 * The integers per binding of `BINDINGS`: identity, name, value, anchor, scope start, scope end. A binding of an inlined
+	 * function's variable has the anchor -1 and for its scope start the entry of its marker in `POSITION_TABLE`.
+	 */
 	public static inline final BINDING_STRIDE = 6;
 
 	public static inline final LOCATED = 1;
 	public static inline final GENERATED_TEXT = 2;
 	public static inline final GENERATED = 4;
+	public static inline final INLINED = 8;
 
 	/** The bytes of `fn`'s body, everything it holds. */
 	public static function encode(fn:IrFunction):Bytes
@@ -655,8 +663,13 @@ class IrBodyCodec {
 				bytes.setInt32(at, string(body.bindingIdentity(index)));
 				bytes.setInt32(at + 4, string(body.bindingName(index)));
 				bytes.setInt32(at + 8, body.bindingValue(index));
-				bytes.setInt32(at + 12, anchor(body.bindingAnchor(index)));
-				bytes.setInt32(at + 16, body.bindingScopeStart(index));
+				if (body.isInlineBinding(index)) {
+					bytes.setInt32(at + 12, IrBody.INLINE_ANCHOR);
+					bytes.setInt32(at + 16, identities.position(body.inlineBindingMarker(index)));
+				} else {
+					bytes.setInt32(at + 12, anchor(body.bindingAnchor(index)));
+					bytes.setInt32(at + 16, body.bindingScopeStart(index));
+				}
 				bytes.setInt32(at + 20, body.bindingScopeEnd(index));
 				at += 24;
 			}
@@ -1012,6 +1025,12 @@ class IrBodyCodec {
 			var bName = body.bindingName(index);
 			if (identities.knownString(bName) < 0)
 				missing.addString(bName);
+			if (body.isInlineBinding(index)) {
+				var marker = body.inlineBindingMarker(index).toInt();
+				if (identities.knownPosition(marker) < 0)
+					missing.addPosition(marker);
+				continue;
+			}
 			var bAnchor = body.bindingAnchor(index);
 			if (identities.knownAnchor(bAnchor) < 0)
 				missing.addAnchor(bAnchor);
@@ -1183,16 +1202,23 @@ class IrBodyCodec {
 			var bNameIdx = identities.knownString(bName);
 			if (bNameIdx < 0)
 				noteMissing().addString(bName);
-			var bAnchor = body.bindingAnchor(index);
-			var bAnchorIdx = identities.knownAnchor(bAnchor);
-			if (bAnchorIdx < 0)
-				noteMissing().addAnchor(bAnchor);
+			var bAnchorIdx = IrBody.INLINE_ANCHOR, bStart = body.bindingScopeStart(index);
+			if (body.isInlineBinding(index)) {
+				bStart = identities.knownPosition(body.inlineBindingMarker(index).toInt());
+				if (bStart < 0)
+					noteMissing().addPosition(body.inlineBindingMarker(index).toInt());
+			} else {
+				var bAnchor = body.bindingAnchor(index);
+				bAnchorIdx = identities.knownAnchor(bAnchor);
+				if (bAnchorIdx < 0)
+					noteMissing().addAnchor(bAnchor);
+			}
 			if (tryMissing == null) {
 				bytes.setInt32(at, bIdIdx);
 				bytes.setInt32(at + 4, bNameIdx);
 				bytes.setInt32(at + 8, body.bindingValue(index));
 				bytes.setInt32(at + 12, bAnchorIdx);
-				bytes.setInt32(at + 16, body.bindingScopeStart(index));
+				bytes.setInt32(at + 16, bStart);
 				bytes.setInt32(at + 20, body.bindingScopeEnd(index));
 			}
 			at += 24;
@@ -1475,8 +1501,10 @@ class IrBodyCodec {
 			bytes.setInt32(at, identities.knownString(body.bindingIdentity(index)));
 			bytes.setInt32(at + 4, identities.knownString(body.bindingName(index)));
 			bytes.setInt32(at + 8, body.bindingValue(index));
-			bytes.setInt32(at + 12, identities.knownAnchor(body.bindingAnchor(index)));
-			bytes.setInt32(at + 16, body.bindingScopeStart(index));
+			var inlined = body.isInlineBinding(index);
+			bytes.setInt32(at + 12, inlined ? IrBody.INLINE_ANCHOR : identities.knownAnchor(body.bindingAnchor(index)));
+			bytes.setInt32(at + 16, inlined
+				? identities.knownPosition(body.inlineBindingMarker(index).toInt()) : body.bindingScopeStart(index));
 			bytes.setInt32(at + 20, body.bindingScopeEnd(index));
 			at += 24;
 		}
@@ -1757,8 +1785,13 @@ private class IrBodyReader {
 			bindingIdentities.push(text(field(0)));
 			bindingNames.push(text(field(1)));
 			bindingValues.push(value(field(2)));
-			bindingAnchors.push(anchor(field(3)));
-			bindingStarts.push(field(4));
+			if (field(3) == IrBody.INLINE_ANCHOR) {
+				bindingAnchors.push(IrBody.INLINE_ANCHOR);
+				bindingStarts.push(identities.position(field(4)).toInt());
+			} else {
+				bindingAnchors.push(anchor(field(3)));
+				bindingStarts.push(field(4));
+			}
 			bindingEnds.push(field(5));
 			at += IrBodyCodec.BINDING_STRIDE;
 		}

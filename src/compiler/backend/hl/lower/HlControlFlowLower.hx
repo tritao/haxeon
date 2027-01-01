@@ -22,7 +22,7 @@ class HlControlFlowLower {
 	 */
 	static function dropUnreferencedLabels(lower:HlLower, instructions:HlBodyBuilder,
 			debugLocations:Array<HlDebugLocation>,
-			assignments:Null<Array<Int>>):Void {
+			assignments:Null<Array<Int>>, inlinePositions:Array<Int>):Void {
 		var referenced = lower.scratch.referencedLabels;
 		referenced.clear();
 		var length = instructions.length;
@@ -54,6 +54,13 @@ class HlControlFlowLower {
 		if (kept == length)
 			return;
 		positions.push(kept);
+		var at = 1;
+		while (at < inlinePositions.length) {
+			var pos = inlinePositions[at];
+			if (pos >= 0)
+				inlinePositions[at] = positions[pos];
+			at += 3;
+		}
 		instructions.truncate(kept);
 		if (located)
 			debugLocations.truncate(kept);
@@ -79,7 +86,8 @@ class HlControlFlowLower {
 	static function debugLocation(lower:HlLower, position:IrPosition):HlDebugLocation {
 		if (position.toInt() == lower.lastPosition)
 			return lower.lastLocation;
-		var location = position.located() ? HlDebugLocation.of(position) : HlLower.generatedDebugLocation;
+		var location = position.located() ? HlDebugLocation.of(position) : position.isInlined()
+			? HlLower.generatedDebugLocation.inFramesOf(position) : HlLower.generatedDebugLocation;
 		lower.lastPosition = position.toInt();
 		lower.lastLocation = location;
 		return location;

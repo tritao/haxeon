@@ -21,6 +21,51 @@ abstract HlDebugLocation(Int) {
 	public inline function toInt():Int
 		return this;
 
+	/** Whether the location names a place in source: a call an inline frame was made at may name none. */
+	public var located(get, never):Bool;
+
+	inline function get_located():Bool
+		return position().located();
+
+	/** Whether the inline frames of `first` and `second`, of one build, are the same functions called at the same places. */
+	public static function sameFrames(first:HlDebugLocation, second:HlDebugLocation):Bool {
+		while (first.isInlined()) {
+			if (!second.isInlined() || first.inlinedFunction() != second.inlinedFunction())
+				return false;
+			first = first.inlinedAt();
+			second = second.inlinedAt();
+			if (first == second)
+				return true;
+			if (first.located != second.located)
+				return false;
+			if (first.located
+				&& (first.anchor != second.anchor || first.line != second.line || first.column != second.column
+				|| first.endLine != second.endLine || first.endColumn != second.endColumn || first.start != second.start
+				|| first.end != second.end || first.generatedText != second.generatedText))
+				return false;
+		}
+		return !second.isInlined();
+	}
+
+	/** Whether the opcode was inlined from another function, which `inlinedFunction` and `inlinedAt` then name. */
+	public inline function isInlined():Bool
+		return position().isInlined();
+
+	/** The `IrSymbol` id of the innermost function the opcode was inlined from (`IrPosition.inlinedFunction`). */
+	public inline function inlinedFunction():Int
+		return position().inlinedFunction();
+
+	/** Where that innermost function was called, which may itself be inlined. */
+	public inline function inlinedAt():HlDebugLocation
+		return new HlDebugLocation(position().inlinedAt().toInt());
+
+	/** This location inside the inline frames of `row`. */
+	public function inFramesOf(row:IrPosition):HlDebugLocation
+		return new HlDebugLocation(position().inlinedFrom(row.inlinedFunction(), row.inlinedAt()).toInt());
+
+	public function withoutInlining():HlDebugLocation
+		return new HlDebugLocation(position().withoutInlining().toInt());
+
 	public static inline function fromInt(id:Int):HlDebugLocation
 		return new HlDebugLocation(id);
 
@@ -174,13 +219,31 @@ class HlFunction {
 		}
 	}
 
+	/**
+	 * The variables of the functions inlined into this one, which its inline frames show: of each, the marker whose inline chain
+	 * names the frame (an `HlDebugLocation`), the `IrSymbol` id of its name, its register, and the opcode that sets it (-1 when
+	 * it is set on entry). Ids of this process, so no table of a module has to be renumbered with it.
+	 */
+	public var inlineVariables(default, null):std.collections.ReadonlyArray<Int> = EMPTY_SLOTS;
+
+	/** The integers per entry of `inlineVariables`. */
+	public static inline final INLINE_VARIABLE_STRIDE = 4;
+
+	/** The name of the debug assignments that only make the VM keep an inlined function's variable. **/
+	public static inline final INLINE_ASSIGNMENT = "$inline";
+
 	/** Constructs a function directly from a flat `HlBody` without allocating `HlInstruction` objects. */
 	public static inline function ofBody(type:Int, functionIndex:Int, registers:Array<Int>, body:HlBody,
 			?debugLocations:std.collections.ReadonlyArray<HlDebugLocation>,
 			?debugAssignments:std.collections.ReadonlyArray<HlDebugAssignment>,
-			?packedDebugAssignments:std.collections.ReadonlyArray<Int>):HlFunction
-		return new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body,
+			?packedDebugAssignments:std.collections.ReadonlyArray<Int>,
+			?inlineVariables:std.collections.ReadonlyArray<Int>):HlFunction {
+		var result = new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body,
 			packedDebugAssignments);
+		if (inlineVariables != null && inlineVariables.length > 0)
+			result.inlineVariables = inlineVariables;
+		return result;
+	}
 
 	/** Updates `type` in place during Phase 2 of parallel lowering before the function is published. */
 	@:allow(compiler.backend.hl.lower)
@@ -352,10 +415,50 @@ class HlFunction {
 				d.int(location.end);
 				d.int(location.flags);
 				d.bool(location.generatedText);
+				nextAnchor = digestFrames(d, location, anchorMap, nextAnchor);
+			}
+		}
+		if (spans) {
+			d.int(inlineVariables.length);
+			var at = 0;
+			while (at < inlineVariables.length) {
+				nextAnchor = digestFrames(d, HlDebugLocation.fromInt(inlineVariables[at]), anchorMap, nextAnchor);
+				d.string(compiler.ir.IrSymbol.at(inlineVariables[at + 1]).name);
+				d.int(inlineVariables[at + 2]);
+				d.int(inlineVariables[at + 3]);
+				at += INLINE_VARIABLE_STRIDE;
 			}
 		}
 		if (nextAnchor > 0)
 			anchorMap.clear();
+	}
+
+	/** The inline frames of `location` in `d`, with anchors numbered as `digestDebugLocations` numbers them; the next number. */
+	static function digestFrames(d:compiler.core.WideDigest, location:HlDebugLocation, anchorMap:Map<Int, Int>,
+			nextAnchor:Int):Int {
+		d.bool(location.isInlined());
+		while (location.isInlined()) {
+			d.string(compiler.ir.IrSymbol.at(location.inlinedFunction()).name);
+			location = location.inlinedAt();
+			d.bool(location.located);
+			if (location.located) {
+				var anchor = location.anchor, mapped = anchorMap.get(anchor);
+				if (mapped == null) {
+					mapped = nextAnchor++;
+					anchorMap.set(anchor, mapped);
+				}
+				d.int(mapped);
+				d.int(location.line);
+				d.int(location.column);
+				d.int(location.endLine);
+				d.int(location.endColumn);
+				d.int(location.start);
+				d.int(location.end);
+				d.bool(location.generatedText);
+			}
+			d.bool(location.isInlined());
+		}
+		return nextAnchor;
 	}
 
 	/** Whether this function still holds an unpacked body or unpacked tables to release in `pack`. */
@@ -566,16 +669,32 @@ class HlFunction {
 			distinctAnchors = EMPTY_SLOTS;
 			return EMPTY_SLOTS;
 		}
-		var result:Array<Int> = [], previous = -1;
-		for (location in locs)
+		var result:Array<Int> = [], previous = -1, previousInlined = -1;
+		for (location in locs) {
 			if (location.anchor != previous) {
 				previous = location.anchor;
 				if (result.indexOf(previous) < 0)
 					result.push(previous);
 			}
+			// A call an inline frame was made at counts from an anchor too.
+			if (location.isInlined() && location.toInt() != previousInlined) {
+				previousInlined = location.toInt();
+				addCallAnchors(location, result);
+			}
+		}
+		for (index in 0...Math.trunc(inlineVariables.length / INLINE_VARIABLE_STRIDE))
+			addCallAnchors(HlDebugLocation.fromInt(inlineVariables[index * INLINE_VARIABLE_STRIDE]), result);
 		var anchored:std.collections.ReadonlyArray<Int> = if (result.length == 0) EMPTY_SLOTS else result.copy();
 		distinctAnchors = anchored;
 		return anchored;
+	}
+
+	static function addCallAnchors(location:HlDebugLocation, into:Array<Int>):Void {
+		while (location.isInlined()) {
+			location = location.inlinedAt();
+			if (location.located && into.indexOf(location.anchor) < 0)
+				into.push(location.anchor);
+		}
 	}
 
 	/** `this`, which holds `source`'s debug locations, with the anchors `source` already worked out from them. */

@@ -184,6 +184,45 @@ class HlModuleReader {
 		return Lz4Block.decompress(payload, input.position, payload.length - input.position, size);
 	}
 
+	/** The inline frames of an INLINE_FRAMES section of version 1, as `HlWriter.encodeInlineFrames` writes them. */
+	public static function inlineFrames(payload:Bytes):HlModuleInlining {
+		var input = new BytesReader(payload);
+		function text():String
+			return input.readString(unsigned(input));
+		var names = [for (_ in 0...unsigned(input)) text()], files = [for (_ in 0...unsigned(input)) text()];
+		function call():Null<HlModuleInlineCall> {
+			if (unsigned(input) == 0)
+				return null;
+			return {
+				file: unsigned(input),
+				start: HlBytecodeInput.index(input) - 1,
+				end: HlBytecodeInput.index(input) - 1,
+				line: unsigned(input),
+				column: unsigned(input),
+				endLine: unsigned(input),
+				endColumn: unsigned(input),
+				sourceHash: input.readInt32()
+			};
+		}
+		var functions:Array<HlModuleInlinedFunction> = [for (_ in 0...unsigned(input))
+			{
+				functionIndex: unsigned(input),
+				frames: [for (_ in 0...unsigned(input)) {parent: unsigned(input), name: unsigned(input), call: call()}],
+				ranges: [for (_ in 0...unsigned(input))
+					{first: unsigned(input), count: unsigned(input), frame: unsigned(input)}],
+				variables: [for (_ in 0...unsigned(input))
+					{
+						frame: unsigned(input),
+						name: unsigned(input),
+						register: unsigned(input),
+						position: unsigned(input) - 1
+					}]
+			}];
+		if (input.position != payload.length)
+			throw new InternalError("Trailing HLB inline frames");
+		return {names: names, files: files, functions: functions};
+	}
+
 	/** The function identities of a FUNCTION_IDENTITIES section, as HlWriter.encodeFunctionIdentities writes them. */
 	public static function functionIdentities(payload:Bytes):Array<HlFunctionIdentity> {
 		var input = new BytesReader(payload);
@@ -256,6 +295,57 @@ typedef HlModule = {
 	final entryPoint:Int;
 	final sections:Array<HlModuleSection>;
 	final sizes:Array<HlModulePart>;
+}
+
+/** A module's inline frames: the names and files they name, and by function its frames, runs and variables. */
+typedef HlModuleInlining = {
+	final names:Array<String>;
+	final files:Array<String>;
+	final functions:Array<HlModuleInlinedFunction>;
+}
+
+typedef HlModuleInlinedFunction = {
+	final functionIndex:Int;
+	final frames:Array<HlModuleInlineFrame>;
+	final ranges:Array<HlModuleInlineRange>;
+	final variables:Array<HlModuleInlineVariable>;
+}
+
+typedef HlModuleInlineFrame = {
+	/** The index of the frame the call is in plus one, or 0 for the function itself. */
+	final parent:Int;
+
+	/** Index in the names. */
+	final name:Int;
+
+	/** Where it was called; null when the call names no source. */
+	final call:Null<HlModuleInlineCall>;
+}
+
+typedef HlModuleInlineCall = {
+	final file:Int;
+	final start:Int;
+	final end:Int;
+	final line:Int;
+	final column:Int;
+	final endLine:Int;
+	final endColumn:Int;
+	final sourceHash:Int;
+}
+
+typedef HlModuleInlineRange = {
+	final first:Int;
+	final count:Int;
+	final frame:Int;
+}
+
+typedef HlModuleInlineVariable = {
+	final frame:Int;
+	final name:Int;
+	final register:Int;
+
+	/** The opcode that sets it, or -1 when it is set on entry. */
+	final position:Int;
 }
 
 typedef HlModuleNative = {

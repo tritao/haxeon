@@ -70,7 +70,7 @@ class IrStructureDemotion {
 				row = body.nextRow(row);
 			if (row >= 0)
 				nextBlock = scratch.callExpansion.expand(body, index, row, template(body, row, storage), nextBlock,
-					false);
+					false, false);
 			index++;
 		}
 		return IrFunction.ofOwnedBody(body);

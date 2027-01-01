@@ -327,7 +327,8 @@ class IrStructureAccess extends IrFunctionPass {
 			}
 		}
 		for (index in 0...body.bindingCount())
-			read(body.bindingValue(index), -1);
+			if (!body.isInlineBinding(index))
+				read(body.bindingValue(index), -1);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

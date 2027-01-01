@@ -157,7 +157,7 @@ class IrIdentityWriter {
 		return index;
 	}
 
-	/** The index among the positions of `position`: its flags, reason, anchor and span (`IrBodyCodec.POSITION_STRIDE`). */
+	/** The index among the positions of `position`: its flags, reason, anchor, span and inline site (`IrBodyCodec.POSITION_STRIDE`). */
 	public function position(position:IrPosition):Int {
 		var posId = position.toInt();
 		var known = positionIndices.get(posId);
@@ -169,6 +169,13 @@ class IrIdentityWriter {
 			reasonStringIndices.set(reason, string(IrSymbol.at(reason).name));
 		if (position.located())
 			anchor(position.anchor());
+		// The call first, so an entry only names entries before it. The name of the function shares the reasons' indices.
+		if (position.isInlined()) {
+			var from = position.inlinedFunction();
+			if (reasonStringIndices.get(from) < 0)
+				reasonStringIndices.set(from, string(IrSymbol.at(from).name));
+			this.position(position.inlinedAt());
+		}
 		var index = positions.length;
 		positions.push(posId);
 		positionIndices.set(posId, index);
@@ -183,7 +190,8 @@ class IrIdentityWriter {
 				located = position.located();
 			var flags = (located ? IrBodyCodec.LOCATED : 0)
 				| (located && position.generatedText() ? IrBodyCodec.GENERATED_TEXT : 0)
-				| (reason >= 0 ? IrBodyCodec.GENERATED : 0);
+				| (reason >= 0 ? IrBodyCodec.GENERATED : 0)
+				| (position.isInlined() ? IrBodyCodec.INLINED : 0);
 			bytes.setInt32(at, flags);
 			bytes.setInt32(at + 4, reason >= 0 ? reasonStringIndices.get(reason) : -1);
 			bytes.setInt32(at + 8, located ? anchorIndices.get(position.anchor()) : -1);
@@ -193,6 +201,9 @@ class IrIdentityWriter {
 			bytes.setInt32(at + 24, located ? position.column() : 0);
 			bytes.setInt32(at + 28, located ? position.endLine() : 0);
 			bytes.setInt32(at + 32, located ? position.endColumn() : 0);
+			var inlined = position.isInlined();
+			bytes.setInt32(at + 36, inlined ? reasonStringIndices.get(position.inlinedFunction()) : -1);
+			bytes.setInt32(at + 40, inlined ? positionIndices.get(position.inlinedAt().toInt()) : -1);
 			at += IrBodyCodec.POSITION_STRIDE * 4;
 		}
 	}
@@ -455,13 +466,20 @@ class IrIdentityReader {
 	static function decodePosition(source:Bytes, tableOffset:Int, index:Int, identities:IrIdentityReader):IrPosition {
 		var base = tableOffset + index * IrBodyCodec.POSITION_STRIDE * 4;
 		var flags = source.getInt32(base);
-		if (flags < 0 || flags > 7)
+		if (flags < 0 || flags > 15)
 			throw new InternalError("Invalid IR position flags");
 		var reason = flags & IrBodyCodec.GENERATED != 0 ? identities.text(source.getInt32(base + 4)) : null;
-		return flags & IrBodyCodec.LOCATED == 0 ? IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false,
+		var position = flags & IrBodyCodec.LOCATED == 0 ? IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false,
 			reason) : IrPosition.make(true, identities.anchor(source.getInt32(base + 8)), source.getInt32(base + 12),
 			source.getInt32(base + 16), source.getInt32(base + 20), source.getInt32(base + 24),
 			source.getInt32(base + 28), source.getInt32(base + 32), flags & IrBodyCodec.GENERATED_TEXT != 0, reason);
+		if (flags & IrBodyCodec.INLINED == 0)
+			return position;
+		var call = source.getInt32(base + 40);
+		if (call < 0 || call >= index)
+			throw new InternalError("Invalid IR inline site");
+		return position.inlinedFrom(IrSymbol.of(identities.text(source.getInt32(base + 36))).id,
+			identities.position(call));
 	}
 
 	public function position(index:Int):IrPosition {

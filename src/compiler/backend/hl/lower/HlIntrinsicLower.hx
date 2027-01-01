@@ -180,7 +180,8 @@ class HlIntrinsicLower {
 			}
 		}
 		for (index in 0...body.bindingCount())
-			pointers[body.bindingValue(index)] = -1;
+			if (!body.isInlineBinding(index))
+				pointers[body.bindingValue(index)] = -1;
 		var any = false;
 		for (id in 0...limit)
 			if (pointers[id] >= 0) {

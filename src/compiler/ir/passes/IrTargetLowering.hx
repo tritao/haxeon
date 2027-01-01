@@ -780,7 +780,8 @@ private class IrTargetBodyLowering {
 				}
 			}
 			for (index in 0...body.bindingCount())
-				counts[body.bindingValue(index)]++;
+				if (!body.isInlineBinding(index))
+					counts[body.bindingValue(index)]++;
 			uses = counts;
 		}
 		return (value:Int) < counts.length ? counts[value] : 0;

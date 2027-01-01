@@ -108,13 +108,27 @@ class HlFunctionLower {
 			assignmentBindings = lower.scratch.assignmentBindings;
 		debugAssignments.truncate(0);
 		assignmentBindings.truncate(0);
+		var inlineVariables = lower.scratch.inlineVariables, inlinePositions = lower.scratch.inlinePositions;
+		inlineVariables.truncate(0);
+		inlinePositions.truncate(0);
+		// A release build shares registers, and writes no frames for a debugger to show a variable in.
+		var firstInline:Null<Array<Int>> = null;
 		if (bindingCount > 0) {
 			var index = bindingCount;
 			while (index > 0) {
 				index--;
 				var value = body.bindingValue(index);
-				nextBinding[index] = firstBinding[value];
-				firstBinding[value] = index;
+				if (!body.isInlineBinding(index)) {
+					nextBinding[index] = firstBinding[value];
+					firstBinding[value] = index;
+				} else if (lower.developmentMetadata) {
+					var heads = firstInline;
+					if (heads == null)
+						firstInline = heads = compiler.ir.IrPassScratch.filledInts(lower.scratch.firstInlineBinding,
+							valueLimit, -1);
+					nextBinding[index] = heads[value];
+					heads[value] = index;
+				}
 			}
 			for (argument in 0...body.argumentCount()) {
 				var binding = firstBinding[body.argument(argument)];
@@ -125,6 +139,9 @@ class HlFunctionLower {
 					assignmentBindings.push(binding);
 					binding = nextBinding[binding];
 				}
+				if (firstInline != null)
+					recordInline(lower, firstInline[body.argument(argument)], nextBinding,
+						registers[body.argument(argument)], -1);
 			}
 		}
 		lower.arrayBounds.startFunction(body, graph);
@@ -230,8 +247,11 @@ class HlFunctionLower {
 					HlArrayLower.defineValueArrayView(lower, output, instructions, registers, registerTypes);
 				HlControlFlowLower.appendDebugLocations(lower, debugLocations, instructions.length - instructionStart,
 					body.position(row));
-				if (output.exists() && instructions.length > instructionStart)
+				if (output.exists() && instructions.length > instructionStart) {
 					assignBindings(lower, firstBinding[output], nextBinding, instructionStart);
+					if (firstInline != null)
+						recordInline(lower, firstInline[output], nextBinding, registers[output], instructionStart);
+				}
 				row = body.nextRow(row);
 			}
 			lower.arrayBounds.endBlock(id);
@@ -270,9 +290,13 @@ class HlFunctionLower {
 					var target = body.aux(terminator);
 					if (HlControlFlowLower.hasPhiMoves(lower, id, target)) {
 						HlControlFlowLower.emitPhiMoves(lower, id, registers, registerTypes, instructions);
-						for (write in 0...lower.scratch.writtenValues.length)
-							assignBindings(lower, firstBinding[lower.scratch.writtenValues[write]], nextBinding,
-								lower.scratch.writtenPositions[write]);
+						for (write in 0...lower.scratch.writtenValues.length) {
+							var written = lower.scratch.writtenValues[write],
+								at = lower.scratch.writtenPositions[write];
+							assignBindings(lower, firstBinding[written], nextBinding, at);
+							if (firstInline != null)
+								recordInline(lower, firstInline[written], nextBinding, registers[written], at);
+						}
 					}
 					if (target != fallsThroughTo)
 						instructions.emit(HlOp.Jump, target);
@@ -412,7 +436,7 @@ class HlFunctionLower {
 			var fastLen = fast.length;
 			var first = debugLocations.length == 0
 				? HlControlFlowLower.debugLocation(lower, IrPosition.generated("typed interface method table"))
-				: debugLocations[0];
+				: debugLocations[0].withoutInlining();
 			debugLocations = [for (_ in 0...fastLen) first].concat(debugLocations);
 			instructions.prepend(fast);
 			if (scopedAssignments != null) {
@@ -425,8 +449,17 @@ class HlFunctionLower {
 					at += 3;
 				}
 			}
+			var at = 1;
+			while (at < inlinePositions.length) {
+				if (inlinePositions[at] >= 0)
+					inlinePositions[at] += fastLen;
+				at += 3;
+			}
 		}
-		HlControlFlowLower.dropUnreferencedLabels(lower, instructions, debugLocations, scopedAssignments);
+		HlControlFlowLower.dropUnreferencedLabels(lower, instructions, debugLocations, scopedAssignments,
+			inlinePositions);
+		if (inlinePositions.length > 0)
+			scopedAssignments = trackInlineVariables(lower, scopedAssignments);
 		// Release code shares registers between values that are not live at once; development code keeps one per value, which is
 		// what a debugger shows a variable from.
 		var allocated = lower.developmentMetadata ? registerTypes : lower.scratch.registerAllocation.run(instructions,
@@ -444,9 +477,86 @@ class HlFunctionLower {
 			lowered = HlFunction.ofBody(HlSymbolLower.internFunctionType(lower, argTypes, result),
 				HlCallLower.requireFunction(lower, name),
 				allocated == lower.scratch.registerTypes ? allocated.copy() : allocated, instructions.finish(),
-				debugLocations.length == 0 ? null : debugLocations.copy(), null, scopedAssignments);
+				debugLocations.length == 0 ? null : debugLocations.copy(), null, scopedAssignments,
+				packedInlineVariables(lower));
 		lower.scratch.release();
 		return lowered;
+	}
+
+	/**
+	 * Records, at `position`, that `register` holds the inlined functions' variables of the bindings from `binding` on. A value
+	 * no register holds, which a pass removed, shows nowhere.
+	 */
+	static function recordInline(lower:HlLower, binding:Int, nextBinding:Array<Int>, register:Int, position:Int):Void {
+		var body = lower.requireBody();
+		while (binding >= 0 && register >= 0) {
+			lower.scratch.inlineVariables.push(HlControlFlowLower.debugLocation(lower,
+				body.inlineBindingMarker(binding)).toInt());
+			lower.scratch.inlineVariables.push(compiler.ir.IrSymbol.of(body.bindingName(binding)).id);
+			lower.scratch.inlineVariables.push(register);
+			lower.scratch.inlinePositions.push(0);
+			lower.scratch.inlinePositions.push(position);
+			lower.scratch.inlinePositions.push(-1);
+			binding = nextBinding[binding];
+		}
+	}
+
+	/**
+	 * The VM keeps where a register's value is only for the instructions a debug assignment names: an instruction that sets an
+	 * inlined function's variable, and none of the function's own, gets an assignment of `HlFunction.INLINE_ASSIGNMENT`, which
+	 * no debugger shows. Assignments stay in position order.
+	 */
+	static function trackInlineVariables(lower:HlLower, assignments:Null<Array<Int>>):Null<Array<Int>> {
+		var positions:Array<Int> = [], variables = lower.scratch.inlinePositions.length;
+		var at = 1;
+		while (at < variables) {
+			var position = lower.scratch.inlinePositions[at];
+			if (position >= 0)
+				positions.push(position);
+			at += 3;
+		}
+		if (positions.length == 0)
+			return assignments;
+		std.Comparison.sort(positions);
+		var name = HlSymbolLower.internString(lower, HlFunction.INLINE_ASSIGNMENT),
+			result:Array<Int> = [],
+			own:Array<Int> = assignments == null ? [] : assignments,
+			next = 0,
+			last = -1;
+		for (position in positions) {
+			if (position == last)
+				continue;
+			last = position;
+			// arguments and captures come first, at negative positions
+			while (next < own.length && own[next + 1] < position) {
+				for (offset in 0...3)
+					result.push(own[next + offset]);
+				next += 3;
+			}
+			if (next < own.length && own[next + 1] == position)
+				continue;
+			result.push(name);
+			result.push(position);
+			result.push(-1);
+		}
+		while (next < own.length)
+			result.push(own[next++]);
+		return result;
+	}
+
+	/** The inline variables of the function lowered, as `HlFunction.inlineVariables` holds them. */
+	static function packedInlineVariables(lower:HlLower):Null<Array<Int>> {
+		var variables = lower.scratch.inlineVariables;
+		if (variables.length == 0)
+			return null;
+		var result:Array<Int> = [];
+		for (index in 0...Math.trunc(variables.length / 3)) {
+			result.push(variables[index * 3]);
+			result.push(variables[index * 3 + 1]);
+			result.push(variables[index * 3 + 2]);
+			result.push(lower.scratch.inlinePositions[index * 3 + 1]);
+		}
+		return result;
 	}
 
 	/**

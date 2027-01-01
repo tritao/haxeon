@@ -315,7 +315,7 @@ class CFunctionLower {
 		lastLine = -1;
 		// The prologue of a function with named locals has code of its own (`declareSourceLocals`). It is on the line before the
 		// first statement's, the signature's as a rule, so that a breakpoint on that statement stops once the locals are set.
-		if (module.debugLocals && (receiver || body.bindingCount() > 0) && directiveLine > 1) {
+		if (module.debugLocals && (receiver || body.hasSourceBindings()) && directiveLine > 1) {
 			directiveLine--;
 			writeDirective();
 		}
@@ -433,6 +433,9 @@ class CFunctionLower {
 		if (receiver && arguments.length > 0)
 			locals.push({name: "this", values: [(arguments[0]: Int)], types: [argumentTypes[0]]});
 		for (index in 0...count) {
+			// An inlined function's variables are not the caller's: its frame is for ADR 0026's inline table.
+			if (body.isInlineBinding(index))
+				continue;
 			var value = body.bindingValue(index);
 			// A value of no reachable row has no C local, and a value place kept in scalar locals none that is set.
 			if (!declared.has(value) || scalarLocals.get(value) != null)

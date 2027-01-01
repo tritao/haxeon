@@ -2506,7 +2506,12 @@ private class SectionEncoder {
 			for (position in 0...tables.functions.length) {
 				var fn = code.functions[tables.functions[position]];
 				if (fn.hasDebugLocations())
-					spans.push({index: position, locations: fn.debugLocations, body: fn.body});
+					spans.push({
+						index: position,
+						locations: fn.debugLocations,
+						body: fn.body,
+						inlineVariables: fn.inlineVariables
+					});
 			}
 		// The groups of the types the section defines, by their local indices.
 		lifetimes.truncate(0);
@@ -2525,12 +2530,23 @@ private class SectionEncoder {
 			}
 		}
 		var carried = writer.spans && snapshots.length > 0;
-		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0) + (carried ? 1 : 0));
 		var payload = debugWriter;
+		// The frames first, into a buffer of their own: only whether there is any says how many sub-sections follow.
+		var frames:Null<Bytes> = null;
 		if (spans.length > 0) {
 			payload.anchorFiles = anchorIndices;
+			if (payload.writeAnchoredInlineFrames(spans))
+				frames = payload.output.takeBytes();
+		}
+		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (frames != null ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0)
+			+ (carried ? 1 : 0));
+		if (spans.length > 0) {
 			payload.writeAnchoredSpanGroups(spans);
 			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 4);
+		}
+		if (frames != null) {
+			payload.output.add(frames);
+			writeDebugSection(w, HlWriter.INLINE_FRAMES, 2);
 		}
 		if (lifetimes.length > 0) {
 			payload.writeLifetimes(lifetimes, type -> local.types[type]);
@@ -3891,19 +3907,59 @@ private class HlSectionReads {
 			return false;
 		var forward:Map<Int, Int> = [], backward:Map<Int, Int> = [];
 		for (index in 0...x.length) {
-			var p = x[index], q = y[index], mapped = forward.get(p.anchor), origin = backward.get(q.anchor);
-			if (mapped == null && origin == null) {
-				forward.set(p.anchor, q.anchor);
-				backward.set(q.anchor, p.anchor);
-			} else if (mapped != q.anchor || origin != p.anchor)
-				return false;
-			if (p.line != q.line
+			var p = x[index], q = y[index];
+			if (!sameAnchor(p, q, forward, backward) || p.line != q.line
 				|| (spans
 				&& (p.column != q.column || p.endLine != q.endLine || p.endColumn != q.endColumn || p.start != q.start
-				|| p.end != q.end || p.flags != q.flags || p.generatedText != q.generatedText)))
+				|| p.end != q.end || p.flags != q.flags || p.generatedText != q.generatedText
+				|| !sameFrames(p, q, forward, backward))))
 				return false;
 		}
+		if (!spans)
+			return true;
+		var a1 = a.inlineVariables, b1 = b.inlineVariables;
+		if (a1.length != b1.length)
+			return false;
+		var at = 0;
+		while (at < a1.length) {
+			if (a1[at + 1] != b1[at + 1] || a1[at + 2] != b1[at + 2] || a1[at + 3] != b1[at + 3]
+				|| !sameFrames(compiler.backend.hl.HlFunction.HlDebugLocation.fromInt(a1[at]),
+				compiler.backend.hl.HlFunction.HlDebugLocation.fromInt(b1[at]), forward, backward))
+				return false;
+			at += HlFunction.INLINE_VARIABLE_STRIDE;
+		}
 		return true;
+	}
+
+	/** Whether the anchors of `p` and `q` correspond as every other pair's have. */
+	static function sameAnchor(p:compiler.backend.hl.HlFunction.HlDebugLocation,
+			q:compiler.backend.hl.HlFunction.HlDebugLocation, forward:Map<Int, Int>, backward:Map<Int, Int>):Bool {
+		var mapped = forward.get(p.anchor), origin = backward.get(q.anchor);
+		if (mapped == null && origin == null) {
+			forward.set(p.anchor, q.anchor);
+			backward.set(q.anchor, p.anchor);
+			return true;
+		}
+		return mapped == q.anchor && origin == p.anchor;
+	}
+
+	/** `HlDebugLocation.sameFrames` across builds: the calls' anchors correspond, not match. */
+	static function sameFrames(p:compiler.backend.hl.HlFunction.HlDebugLocation,
+			q:compiler.backend.hl.HlFunction.HlDebugLocation, forward:Map<Int, Int>, backward:Map<Int, Int>):Bool {
+		while (p.isInlined()) {
+			if (!q.isInlined() || p.inlinedFunction() != q.inlinedFunction())
+				return false;
+			p = p.inlinedAt();
+			q = q.inlinedAt();
+			if (p.located != q.located)
+				return false;
+			if (p.located
+				&& (!sameAnchor(p, q, forward, backward) || p.line != q.line || p.column != q.column
+				|| p.endLine != q.endLine || p.endColumn != q.endColumn || p.start != q.start || p.end != q.end
+				|| p.generatedText != q.generatedText))
+				return false;
+		}
+		return !q.isInlined();
 	}
 }
 

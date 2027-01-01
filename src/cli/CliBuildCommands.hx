@@ -162,8 +162,9 @@ class CliBuildCommands {
 			requireNativeInputs:Bool, ?program:ProgramProject):ResolvedProject {
 		var resolved = program != null ? ProjectDiscovery.resolve(manifestPath, target, false, program.manifest,
 			requireNativeInputs) : Cli.discoverProject(manifestPath, target, requireNativeInputs);
-		// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
-		if (options.noInline || options.debugPort != null || (options.aot && options.buildMode == "development"))
+		// A native build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into. The
+		// HashLink debugger reads what was inlined, so a build for it inlines as any other does.
+		if (options.noInline || (options.aot && options.buildMode == "development"))
 			resolved = ProjectDiscovery.resolve(manifestPath, target, false, resolved.manifest.withInlining(false),
 				requireNativeInputs);
 		if (options.buildDirectory != null)

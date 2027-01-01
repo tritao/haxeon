@@ -4,15 +4,17 @@ Date: 2026-12-05
 
 ## Status
 
-Accepted. Steps 0 to 4 are done (see Order); step 5, inline frames in Haxeon's own debug information, remains.
+Accepted. Steps 0 to 4 are done (see Order). Of step 5, inline frames in Haxeon's own debug information, the HL part is
+done; the AOT module image's table, the stack traces and the debugger scripts' frame decorators remain.
 
 ## Context
 
 **JIT builds** are debugged by `haxeon debug-adapter` (`src/editor/debug/`), which the VS Code extension starts: it reads
 the module's debug sections, speaks HLD3 to the VM (`docs/internals/HLD3_DEBUG_PROTOCOL.md`), and on Linux traces every
-thread of the program and stops them together. A build for a debugger (`haxeon run --debug-port`) compiles without
-inlining, as `--no-inline` does: the HL debug sections map each opcode to one source position and know nothing of inlined
-calls, so a function breakpoint on an inline function found no function to stop in, and an inlined body showed no frame.
+thread of the program and stops them together. Before step 5, a build for a debugger (`haxeon run --debug-port`) compiled
+without inlining, as `--no-inline` does: the HL debug sections mapped each opcode to one source position and knew nothing of
+inlined calls, so a function breakpoint on an inline function found no function to stop in, and an inlined body showed no
+frame.
 
 **AOT builds** (`hlc`, `docs/design/AOT_BACKEND.md`) are C that a C compiler builds into an executable:
 
@@ -84,7 +86,7 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
    own, for debugging what ships: `--build-mode optimized-debug` (`haxeon build`, the compiler), `haxeon dev aot
    --optimized-debug`, and `OPTIMIZED_DEBUG` of `haxeon_add_c_executable`. It compiles ahead of time only, for a console
    project or an app of the host, into a tree of its own (`build/OS-optimized-debug/`), and keeps the executable's symbol
-   table and uncompressed DWARF. IR-inlined calls show no frame there until step 5.
+   table and uncompressed DWARF. IR-inlined calls show no frame there until the AOT part of step 5.
 7. **The extension launches AOT builds** through a native debug adapter with the scripts of 5 loaded: lldb-dap on Linux
    and macOS, the Visual Studio debugger (natvis) on Windows. A launch configuration names the backend; breakpoints,
    stepping and variables come from the native adapter, not from the HL debugger.
@@ -104,9 +106,24 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
 4. **The inlining split** (decision 3) in AOT builds, by the rule step 0 settles. Done, with the optimized-debug mode of 6.
 5. **Inline frames in Haxeon's debug information** (decision 4): the HL debug section and the HL debugger's frames
    first, then `--debug-port` keeps inlining (the inline-function scenario then stops in an inlined copy), then the AOT
-   table, the stack traces and the frame decorators.
+   table, the stack traces and the frame decorators. The first two are done: sections `5:1` and `5:2`, virtual frames,
+   breakpoints in every inlined copy, stepping by inline depth and the inlined functions' variables.
 
 Each step lands alone, with its tests in the debug suites.
+
+## What the HL debugger shows of inlined code
+
+The frames are rebuilt from the code that runs, so what inlining removed is not there to stop in, as in any optimized build:
+
+- A statement that leaves no instruction has no stop: a bare `return x` of an inlined function, or the rest of the
+  caller's line when the call's result is used without another operation. A step goes on to the next line with code.
+- A function whose every call was inlined no longer exists: `evaluate` cannot call it. One of which no instruction
+  is left (its result unused) takes no function breakpoint.
+- The block scopes inside an inlined function are not recorded: its variables are visible in its frame from their
+  assignment on.
+
+`--no-inline`, or `inline = false` in the manifest, builds every function as a function again. The inliner does not read
+`@:noInline`.
 
 ## Step 0 measurements
 

@@ -232,7 +232,7 @@ class CliHelp {
 						].concat(buildOptions()).concat([
 							"  --quiet                      Print the build only if it fails",
 							"  --device SERIAL              The Android device to run on",
-							"  --debug-port PORT            Wait for a debugger on a local port, built without inlining (host development only)",
+							"  --debug-port PORT            Wait for a debugger on a local port (host development only)",
 							"  --gc-concurrent-mark         Enable startup SATB concurrent marking in the launched host hl VM",
 							"  --diagnostics-port PORT      Hold the program until a profiler (hlprof-live) attaches on a local port",
 							"  --launch-plan PATH           Build the host development program and write its launch details as JSON",

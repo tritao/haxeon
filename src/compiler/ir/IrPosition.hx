@@ -14,6 +14,10 @@ import std.thread.Mutex;
  * generated the row; locations relative to anchors stay the same when text above their declaration moves, so an edit interns
  * new positions only where the edited declaration changed. Ids are given in the order the process first sees positions, so
  * they may index tables but must never decide the order of anything a compile writes. The table only grows.
+ *
+ * A row the inliner copied from a callee also says which function it came from and where it was called: its position is
+ * inlined (`inlinedInto`), with the callee's name and the position of the call, itself inlined when the call was (ADR 0026,
+ * decision 4). The chain is part of the position, so every pass that keeps a row's position keeps its inline frames.
  */
 abstract IrPosition(Int) {
 	inline function new(id:Int)
@@ -159,6 +163,36 @@ abstract IrPosition(Int) {
 		return located() ? new SourceLocation(anchor(), start(), end(), line(), column(), endLine(), endColumn(),
 			generatedText()) : null;
 
+	/** Whether the row was copied from a function that was inlined. */
+	public inline function isInlined():Bool
+		return IrPositionTable.flagsOf(this) & IrPositionTable.INLINED != 0;
+
+	/** The `IrSymbol` id of the innermost function the row was inlined from; meaningful only when `isInlined`. */
+	public inline function inlinedFunction():Int
+		return IrPositionTable.siteFunctionOf(this);
+
+	/** The position of the call that innermost function was inlined at; meaningful only when `isInlined`. */
+	public inline function inlinedAt():IrPosition
+		return new IrPosition(IrPositionTable.siteCallOf(this));
+
+	/** This position without its inline chain. */
+	public function withoutInlining():IrPosition
+		return new IrPosition(isInlined() ? IrPositionTable.withSite(this, 0, 0, false) : toInt());
+
+	/**
+	 * The position of a row of the function `functionSymbol` once it is inlined at the call at `call`: inside whatever it was
+	 * already inlined from, as that function's own call chain now starts at `call`.
+	 */
+	public function inlinedInto(functionSymbol:Int, call:IrPosition):IrPosition {
+		var site = isInlined() ? inlinedAt().inlinedInto(functionSymbol, call) : call;
+		var from = isInlined() ? inlinedFunction() : functionSymbol;
+		return new IrPosition(IrPositionTable.withSite(this, site.toInt(), from, true));
+	}
+
+	/** This position as inlined from the function `functionSymbol` at `call`, replacing any chain it had: for a reader of fields. */
+	public function inlinedFrom(functionSymbol:Int, call:IrPosition):IrPosition
+		return new IrPosition(IrPositionTable.withSite(this, call.toInt(), functionSymbol, true));
+
 	/** The position as an object, for a reader of objects. */
 	public function provenance():SourceProvenance {
 		var reason = generatedReason();
@@ -193,7 +227,14 @@ private class IrPositionTable {
 	static inline final GENERATED_TEXT = 2;
 	static inline final GENERATED = 4;
 	static inline final WIDE = 8;
-	static inline final REASON_SHIFT = 4;
+	static inline final INLINED = 16;
+	static inline final REASON_SHIFT = 5;
+
+	/** The integers per entry of `siteChunks`: the call's position and the inlined function's symbol id. */
+	static inline final SITE_CALL = 0;
+
+	static inline final SITE_FUNCTION = 1;
+	static inline final SITE_FIELDS = 2;
 
 	static inline final CHUNK_BITS = 9;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
@@ -216,6 +257,13 @@ private class IrPositionTable {
 	 */
 	@:processWide("interned positions, by id: the chunks only fill")
 	static final chunks:Array<Null<IrColumn>> = {var slots: Array<Null<IrColumn>> = [];
+	slots.resize(1 << 14);
+	slots;
+	};
+
+	/** By chunk, the inline sites of its inlined positions; null for a chunk that has none. Written under the chunk's shard. */
+	@:processWide("inline sites of interned positions, by id: the chunks only fill")
+	static final siteChunks:Array<Null<IrColumn>> = {var slots: Array<Null<IrColumn>> = [];
 	slots.resize(1 << 14);
 	slots;
 	};
@@ -257,6 +305,11 @@ private class IrPositionTable {
 		for (chunk in wideChunks)
 			if (chunk != null)
 				chunk.keepCold();
+		for (index in 0...nextChunk) {
+			var sites = siteChunks[index];
+			if (sites != null)
+				sites.keepCold();
+		}
 		for (shard in shards)
 			shard.slots.keepCold();
 	}
@@ -280,6 +333,19 @@ private class IrPositionTable {
 
 	static inline function flagsOf(id:Int):Int
 		return chunkOf(id)[(id & (CHUNK_SIZE - 1)) * FIELDS + FLAGS];
+
+	static inline function siteField(id:Int, field:Int):Int {
+		var chunk = siteChunks[id >> CHUNK_BITS];
+		if (chunk == null)
+			throw new InternalError('IR position $id is not inlined');
+		return chunk[(id & (CHUNK_SIZE - 1)) * SITE_FIELDS + field];
+	}
+
+	static inline function siteCallOf(id:Int):Int
+		return siteField(id, SITE_CALL);
+
+	static inline function siteFunctionOf(id:Int):Int
+		return siteField(id, SITE_FUNCTION);
 
 	static inline function startOf(id:Int):Int {
 		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
@@ -373,29 +439,31 @@ private class IrPositionTable {
 	}
 
 	static function asGenerated(id:Int, reasonSymbolId:Int):Int {
-		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
-		var rawFlags = chunk[at + FLAGS],
-			flags = (rawFlags & (LOCATED | GENERATED_TEXT)) | GENERATED
-				| (reasonSymbolId << REASON_SHIFT);
-		if ((rawFlags & WIDE) == 0) {
-			var span = chunk[at + SPAN], lines = chunk[at + LINES];
-			var s = span & 0xFFFF, l = lines & 0x3FF;
-			return intern(chunk[at + ANCHOR], s, s + (span >>> 16), l, (lines >>> 16) & 0xFF,
-				l + ((lines >>> 10) & 0x3F), lines >>> 24, flags);
-		}
-		var wideId = chunk[at + SPAN];
-		return intern(chunk[at + ANCHOR], wideField(wideId, WIDE_START), wideField(wideId, WIDE_END),
-			wideField(wideId, WIDE_LINE), wideField(wideId, WIDE_COLUMN), wideField(wideId, WIDE_END_LINE),
-			wideField(wideId, WIDE_END_COLUMN), flags);
+		var flags = flagsOf(id), inlined = flags & INLINED != 0;
+		return intern(anchorOf(id), startOf(id), endOf(id), lineOf(id), columnOf(id), endLineOf(id), endColumnOf(id),
+			(flags & (LOCATED | GENERATED_TEXT | INLINED)) | GENERATED | (reasonSymbolId << REASON_SHIFT),
+			inlined ? siteCallOf(id) : 0, inlined ? siteFunctionOf(id) : 0);
+	}
+
+	/** Position `id` with the inline site given, or without one. */
+	static function withSite(id:Int, siteCall:Int, siteFunction:Int, inlined:Bool):Int {
+		var flags = flagsOf(id) & ~(WIDE | INLINED);
+		return intern(anchorOf(id), startOf(id), endOf(id), lineOf(id), columnOf(id), endLineOf(id), endColumnOf(id),
+			inlined ? flags | INLINED : flags, siteCall, siteFunction);
 	}
 
 	static function intern(anchor:Int, start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int,
-			flags:Int):Int {
+			flags:Int, siteCall:Int = 0, siteFunction:Int = 0):Int {
 		var compact = fitsCompact(start, end, line, column, endLine, endColumn),
 			storedFlags = compact ? flags : (flags | WIDE),
 			packedSpan = compact ? packSpan(start, end) : 0,
 			packedLines = compact ? packLines(line, column, endLine, endColumn) : 0;
+		var inlined = flags & INLINED != 0;
 		var hash = mix(anchor, start, end, line, column, endLine, endColumn, flags);
+		if (inlined) {
+			hash = (hash * 31 + siteCall) * 31 + siteFunction;
+			hash ^= hash >>> 16;
+		}
 		var shard = shards[hash & (SHARD_COUNT - 1)];
 		shard.lock.acquire();
 		var slots = shard.slots, mask = slots.length - 1, slot = (hash >>> SHARD_BITS) & mask;
@@ -406,7 +474,8 @@ private class IrPositionTable {
 			var chunk = chunks[id >> CHUNK_BITS];
 			if (chunk != null) {
 				var at = (id & (CHUNK_SIZE - 1)) * FIELDS;
-				if (chunk[at + ANCHOR] == anchor && chunk[at + FLAGS] == storedFlags) {
+				if (chunk[at + ANCHOR] == anchor && chunk[at + FLAGS] == storedFlags
+					&& (!inlined || (siteCallOf(id) == siteCall && siteFunctionOf(id) == siteFunction))) {
 					if (compact) {
 						if (chunk[at + SPAN] == packedSpan && chunk[at + LINES] == packedLines) {
 							shard.lock.release();
@@ -455,6 +524,17 @@ private class IrPositionTable {
 			chunk[at + SPAN] = allocWide(start, end, line, column, endLine, endColumn);
 			chunk[at + LINES] = 0;
 		}
+		if (inlined) {
+			var sites = siteChunks[id >> CHUNK_BITS];
+			if (sites == null) {
+				var made = new IrColumn();
+				made.resize(CHUNK_SIZE * SITE_FIELDS);
+				siteChunks[id >> CHUNK_BITS] = made;
+				sites = made;
+			}
+			sites[localIndex * SITE_FIELDS + SITE_CALL] = siteCall;
+			sites[localIndex * SITE_FIELDS + SITE_FUNCTION] = siteFunction;
+		}
 		slots[slot] = id;
 		shard.count++;
 		if (shard.count * 3 > slots.length * 2)
@@ -485,6 +565,10 @@ private class IrPositionTable {
 				var wid = chunk[at + SPAN];
 				hash = mix(anchor, wideField(wid, WIDE_START), wideField(wid, WIDE_END), wideField(wid, WIDE_LINE),
 					wideField(wid, WIDE_COLUMN), wideField(wid, WIDE_END_LINE), wideField(wid, WIDE_END_COLUMN), flags);
+			}
+			if (flags & INLINED != 0) {
+				hash = (hash * 31 + siteCallOf(id)) * 31 + siteFunctionOf(id);
+				hash ^= hash >>> 16;
 			}
 			var slot = (hash >>> SHARD_BITS) & mask;
 			while (larger[slot] >= 0)

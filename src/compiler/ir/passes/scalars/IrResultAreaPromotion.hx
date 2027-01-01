@@ -106,7 +106,8 @@ class IrResultAreaPromotion {
 			}
 		}
 		for (index in 0...body.bindingCount())
-			escape(body.bindingValue(index));
+			if (!body.isInlineBinding(index))
+				escape(body.bindingValue(index));
 
 		// Fast path: forward each block's stores to its loads, by area and offset. Areas with any load not covered by a
 		// preceding store in the same block are deferred to multi-block CFG promotion.

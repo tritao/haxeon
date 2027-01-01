@@ -479,16 +479,101 @@ async function topLevelFunctionBreakpoints(cwd) {
   return "function breakpoints resolve top-level functions";
 }
 
-/** A build for a debugger keeps an `inline` function a function, which a function breakpoint stops in. */
+/** The frames of `threadId`, innermost first, as `[function, line]`: those of the probe class. */
+async function framesOf(debug, threadId) {
+  const {stackFrames, totalFrames} = await debug.request("stackTrace", {threadId});
+  assert.equal(totalFrames, stackFrames.length);
+  assert.equal(new Set(stackFrames.map(frame => frame.id)).size, stackFrames.length, JSON.stringify(stackFrames));
+  const probe = stackFrames.filter(frame => frame.name.startsWith("DapInlineProbe."));
+  return {probe, shape: probe.map(frame => [frame.name.slice("DapInlineProbe.".length), frame.line])};
+}
+
+/** Checks the stop's frames and gives them. */
+async function stopsIn(debug, expected, what) {
+  const {body} = await debug.take(message => message.event === "stopped");
+  const {probe, shape} = await framesOf(debug, body.threadId);
+  assert.deepEqual(shape, expected, what);
+  return {threadId: body.threadId, frames: probe};
+}
+
+/**
+ * A build for a debugger inlines as any build does: `inline` calls, nested ones too, show as frames of their own, break,
+ * step and have their variables.
+ */
 async function inlineFunctions(cwd) {
+  const file = "DapInlineProbe.hx";
+  const line = text => lineOf(file, text);
+  const doubled = await line("var doubled"), result = await line("return doubled + 1");
+  const shifted = await line("var shifted"), returned = await line("return shifted");
+  const first = await line("var first"), second = await line("var second"), printed = await line("println(second)");
+
+  // stepping across the calls, from their caller and back
+  await scenario(cwd, [], async debug => {
+    const points = await debug.setBreakpoints(join(cwd, "src", file), [{line: first}]);
+    assert.ok(points[0].verified, JSON.stringify(points));
+    await debug.request("configurationDone");
+    let {threadId, frames} = await stopsIn(debug, [["main", first]], "a caller's breakpoint shows the caller");
+    const {targets} = await debug.request("stepInTargets", {frameId: frames[0].id});
+    assert.deepEqual(targets.map(target => target.label.split(" ")[0]), ["helper"]);
+    const helper = targets.find(target => target.label.startsWith("helper "));
+    await debug.request("stepIn", {threadId, targetId: helper.id});
+    ({frames} = await stopsIn(debug, [["helper", shifted], ["main", first]], "a targeted stepIn of an inlined call"));
+    assert.equal((await debug.locals(frames[0])).value("amount"), "20");
+    await debug.request("next", {threadId});
+    await stopsIn(debug, [["helper", returned], ["main", first]], "next goes over a call inlined into the inlined one");
+    await debug.request("stepOut", {threadId});
+    ({frames} = await stopsIn(debug, [["main", second]], "stepOut of the first copy"));
+    assert.equal((await debug.locals(frames[0])).value("first"), "43");
+    await debug.request("stepIn", {threadId});
+    ({frames} = await stopsIn(debug, [["helper", shifted], ["main", second]], "stepIn enters the inlined call"));
+    assert.equal((await debug.locals(frames[0])).value("amount"), "43");
+    await debug.request("stepIn", {threadId});
+    ({frames} = await stopsIn(debug, [["innermost", doubled], ["helper", shifted], ["main", second]],
+      "stepIn enters the call inlined in the inlined one"));
+    assert.equal((await debug.locals(frames[0])).value("value"), "43");
+    await debug.request("next", {threadId});
+    ({frames} = await stopsIn(debug, [["innermost", result], ["helper", shifted], ["main", second]],
+      "next stays in the inlined call"));
+    assert.equal((await debug.locals(frames[0])).value("doubled"), "86");
+    assert.equal((await debug.locals(frames[1])).value("amount"), "43");
+    assert.equal((await debug.locals(frames[2])).value("first"), "43");
+    const {result: evaluated} = await debug.request("evaluate", {expression: "doubled + 1", frameId: frames[0].id});
+    assert.equal(evaluated, "87");
+    await debug.request("stepOut", {threadId});
+    await stopsIn(debug, [["helper", shifted], ["main", second]], "stepOut leaves one inlined call");
+    await debug.request("next", {threadId});
+    ({frames} = await stopsIn(debug, [["helper", returned], ["main", second]], "next in the inlined caller"));
+    assert.equal((await debug.locals(frames[0])).value("shifted"), "90");
+    // nothing of the caller's line runs after the call, so leaving the function is on the next line
+    await debug.request("stepOut", {threadId});
+    await stopsIn(debug, [["main", printed]], "stepOut leaves the inlined function");
+    await debug.request("continue", {threadId});
+    await debug.terminated();
+    assert.match(debug.output(), /^89$/m);
+  });
+
+  // a function breakpoint and a line breakpoint stop in every copy
   await scenario(cwd, [], async debug => {
     const {breakpoints} = await debug.request("setFunctionBreakpoints", {breakpoints: [{name: "DapInlineProbe.helper"}]});
     assert.ok(breakpoints[0].verified, JSON.stringify(breakpoints));
+    const points = await debug.setBreakpoints(join(cwd, "src", file), [{line: result}]);
+    assert.ok(points[0].verified, JSON.stringify(points));
     await debug.request("configurationDone");
-    const {threadId} = await debug.stop({name: "DapInlineProbe.helper"});
-    await debug.request("continue", {threadId});
+    let threadId;
+    for (const [at, amount, value] of [[first, "20", "40"], [second, "43", "86"]]) {
+      let frames;
+      ({threadId, frames} = await stopsIn(debug, [["helper", shifted], ["main", at]],
+        "a function breakpoint shows the function it names"));
+      assert.equal((await debug.locals(frames[0])).value("amount"), amount);
+      await debug.request("continue", {threadId});
+      ({frames} = await stopsIn(debug, [["innermost", result], ["helper", shifted], ["main", at]],
+        "a line breakpoint in a function inlined into an inlined one"));
+      assert.equal((await debug.locals(frames[0])).value("doubled"), value);
+      await debug.request("continue", {threadId});
+    }
+    await debug.terminated();
   });
-  return "a build for a debugger stops at a function breakpoint on an inline function";
+  return "inline frames: breakpoints in every copy, nested stack frames, stepping and variables";
 }
 
 /** A breakpoint on a worker thread stops it: its locals, a step on it, the program's threads, and the run to the end. */
@@ -866,16 +951,19 @@ async function aot() {
 const scenarios = {
   interaction: ["DapInteractionProbe"],
   scopes: ["DapScopeProbe"],
-  stepping: ["DapSteppingProbe"],
+  // it steps between functions, which an inlining build would leave none of
+  stepping: ["DapSteppingProbe", undefined, {inline: false}],
   watchpoints: ["DapWatchpointProbe"],
   logpoints: ["DapLogpointProbe"],
   exceptions: ["DapExceptionProbe"],
-  functionBreakpoints: ["DapFunctionProbe"],
+  // a call whose result is unused leaves no code of the method to stop in once inlined
+  functionBreakpoints: ["DapFunctionProbe", undefined, {inline: false}],
   topLevelFunctionBreakpoints: ["DapTopLevelFunctionProbe"],
   inlineFunctions: ["DapInlineProbe"],
-  threads: ["DapThreadProbe"],
-  threadBreakpoints: ["DapThreadRaceProbe"],
-  calls: ["DapCallProbe", undefined, undefined, ["calls/Pick.hx", "others/Pick.hx"]],
+  // these break and step on a `return` and call functions the program calls itself, which inlining leaves no code of
+  threads: ["DapThreadProbe", undefined, {inline: false}],
+  threadBreakpoints: ["DapThreadRaceProbe", undefined, {inline: false}],
+  calls: ["DapCallProbe", undefined, {inline: false}, ["calls/Pick.hx", "others/Pick.hx"]],
   floatRegisters: ["DapFloatProbe"],
   // The probe builds the compiler, whose sources are built as the compiler's own build does: on the haxe compatibility layer,
   // without null safety.

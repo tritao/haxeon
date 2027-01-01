@@ -300,7 +300,8 @@ class WasmFunctionLower {
 			}
 		}
 		for (i in 0...ir.bindingCount())
-			used.set(ir.bindingValue(i), true);
+			if (!ir.isInlineBinding(i))
+				used.set(ir.bindingValue(i), true);
 		for (block in 0...ir.blockCount()) {
 			var terminator = ir.terminatorRow(block), row = ir.firstRow(block);
 			while (row >= 0 && row != terminator) {

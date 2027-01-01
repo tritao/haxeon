@@ -1381,8 +1381,9 @@ async function main() {
 	try {
 		const context = {
 			root,
-			churnProbe: probe(root, "Churn", CHURN_SOURCE, { nullSafety: "off" }),
-			threadsProbe: probe(root, "Threads", THREADS_SOURCE),
+			// these step through every function and break on bare returns, which inlining leaves no code of
+			churnProbe: probe(root, "Churn", CHURN_SOURCE, { nullSafety: "off", inline: false }),
+			threadsProbe: probe(root, "Threads", THREADS_SOURCE, { inline: false }),
 			// The probe builds the compiler, whose sources are built as the compiler's own build does.
 			reloadProbe: probe(root, "Reload", RELOAD_SOURCE, { sourceRoots: ["src", path.join(REPO_ROOT, "src")], nullSafety: "off" }),
 			shiftProbe: probe(root, "Shift", SHIFT_SOURCE, { sourceRoots: ["src", path.join(REPO_ROOT, "src")], nullSafety: "off" }),

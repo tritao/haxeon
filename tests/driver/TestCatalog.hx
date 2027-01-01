@@ -595,6 +595,7 @@ class TestCatalog {
 		"HlTrapRegionMain",
 		"HlOpcodeTableMain",
 		"HlModuleRoundTripMain",
+		"HlbDebugSectionsMain",
 		"FieldInitializerEditMain",
 		"CodeIdentityMain",
 		"IdentityPathMain",

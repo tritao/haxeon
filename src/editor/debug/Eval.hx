@@ -46,6 +46,12 @@ enum VarAddress {
 
 typedef VarRecord = {id:Int, start:Int, end:Int, reg:Int};
 
+/** What a frame of an inlined function reads: its name and its variables at the frame's opcode. **/
+typedef InlineScope = {
+	final functionName:String;
+	final locals:Array<{name:String, access:CodeGraph.LocalAccess}>;
+}
+
 /** Where a call takes one of its arguments. **/
 enum ArgumentPlace {
 	InRegister(register:NativeReg);
@@ -76,6 +82,7 @@ class Eval {
 	var nativeCodePos:Int = 0;
 	var ebp:Null<Pointer>;
 	var frameChildren:Array<Debugger.StackRawInfo> = [];
+	var inlined:Null<InlineScope>;
 	final savedRegs:Map<Int, Map<Int, Int>> = [];
 	final varRecords:Map<Int, Array<VarRecord>> = [];
 	final opOffsets:Map<Int, Array<Int>> = [];
@@ -113,8 +120,10 @@ class Eval {
 			}
 	}
 
+	/** Selects the frame expressions read: `inlined` is set in a frame of a function inlined into `funIndex`. **/
 	public function setContext(funIndex:Int, codePos:Int, nativeCodePos:Int, ebp:Null<Pointer>,
-			children:Array<Debugger.StackRawInfo>) {
+			children:Array<Debugger.StackRawInfo>, ?inlined:InlineScope) {
+		this.inlined = inlined;
 		this.funIndex = funIndex;
 		this.codePos = codePos;
 		this.nativeCodePos = nativeCodePos;
@@ -1030,8 +1039,11 @@ class Eval {
 			return a;
 
 		if (localsRaw == null) {
-			var g = module.getGraph(funIndex);
-			localsRaw = g.getLocalsRaw(codePos).concat(g.getArgsRaw());
+			var g = module.getGraph(funIndex), scope = inlined;
+			if (scope == null)
+				localsRaw = g.getLocalsRaw(codePos).concat(g.getArgsRaw());
+			else
+				localsRaw = [for (local in scope.locals) local.name];
 		}
 
 		// Inlined constructor variables
@@ -1061,9 +1073,20 @@ class Eval {
 		return module.getEnumProto(container)[0].params[index].offset;
 	}
 
+	/** The variable `name` of the selected frame. **/
+	function findLocal(name:String):Null<CodeGraph.LocalAccess> {
+		var scope = inlined;
+		if (scope == null)
+			return module.getGraph(funIndex).getLocal(name, codePos);
+		for (local in scope.locals)
+			if (local.name == name)
+				return local.access;
+		return null;
+	}
+
 	function getVarAddressRaw(name:String, localOnly:Bool):VarAddress {
 		// locals
-		var loc = module.getGraph(funIndex).getLocal(name, codePos);
+		var loc = findLocal(name);
 		if (loc != null && !globalContext) {
 			var v = readRegAddress(loc.rid, loc);
 			if (loc.index != null) {
@@ -1090,7 +1113,7 @@ class Eval {
 			return readRegAddress(NumberText.parseIntPrefix(name.removePrefix("$")) ?? 0);
 
 		// this variable
-		if (module.getGraph(funIndex).getLocal("this", codePos) != null && !globalContext) {
+		if (findLocal("this") != null && !globalContext) {
 			var vthis = getVar("this");
 			if (vthis != null) {
 				var f = readFieldAddress(vthis, name);
@@ -1110,8 +1133,23 @@ class Eval {
 		}
 
 		// static
-		var ctx = module.getMethodContext(funIndex);
+		var ctx = inlined == null ? module.getMethodContext(funIndex) : null;
 		var tpack:Null<Array<String>> = null;
+		var scope = inlined;
+		if (scope != null && !globalContext) {
+			// the statics of the class of the inlined function
+			var path = scope.functionName.split(".");
+			path.pop();
+			if (path.length > 0) {
+				var member = path.copy();
+				member.push(name);
+				var found = getGlobalAddress(member);
+				if (found != ANone)
+					return found;
+				path.pop();
+				tpack = path;
+			}
+		}
 		if (ctx != null && !globalContext) {
 			var t:Null<ObjPrototype> = ctx.obj, global = ctx.obj.globalValue;
 			if (global != null)

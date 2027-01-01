@@ -95,6 +95,7 @@ class HlStaticLink {
 
 	static inline final OPCODE_SOURCE_SPANS = 2;
 	static inline final SOURCE_SNAPSHOTS = 3;
+	static inline final INLINE_FRAMES = 5;
 
 	/** The HLB 11 module the loader's link of `file` holds. Throws the loader's error for a file it would not load. */
 	public static function link(file:Bytes):Bytes
@@ -172,6 +173,12 @@ class HlStaticLink {
 	final spanFileIds:Map<String, Int> = [];
 	final spanGroups:Array<{id:Int, body:Bytes}> = [];
 	final snapshots:Map<Int, Bytes> = [];
+
+	/** The inline frames of every section, with the module's names and files (`readInlineFrames`). */
+	final inlineNames:Array<String> = [];
+
+	final inlineNameIds:Map<String, Int> = [];
+	final inlineGroups:Array<{id:Int, body:Bytes}> = [];
 
 	/** By file path, the text the module was built from, as the section of the file places it (`readAnchors`). */
 	final texts:Map<String, PlacedText> = [];
@@ -1170,6 +1177,8 @@ class HlStaticLink {
 				readSpans(s, at, at + size);
 			else if (kind == SOURCE_SNAPSHOTS && version == 1)
 				readSnapshots(at, at + size);
+			else if (kind == INLINE_FRAMES && version == 2)
+				readInlineFrames(s, at, at + size);
 		}
 
 	/** A section's opcode spans join the module's, by linked function index, each placed in its file, with the hash of its text. */
@@ -1209,6 +1218,77 @@ class HlStaticLink {
 		}
 		if (pos != to)
 			malformed("trailing opcode source spans");
+		end = outer;
+	}
+
+	/** The index of `value` among `table`'s, adding it when new. */
+	static function intern(table:Array<String>, ids:Map<String, Int>, value:String):Int {
+		var id = ids.get(value);
+		if (id == null) {
+			id = table.length;
+			table.push(value);
+			ids.set(value, id);
+		}
+		return id;
+	}
+
+	/** A section's inline frames (section 5:2) join the module's (5:1), as its opcode spans do (`readSpans`). */
+	function readInlineFrames(s:Section, from:Int, to:Int):Void {
+		var outer = end;
+		pos = from;
+		end = to;
+		var names:Array<Int> = [];
+		for (_ in 0...count())
+			names.push(intern(inlineNames, inlineNameIds, text()));
+		function name():Int {
+			var local = uindex();
+			if (local >= names.length)
+				malformed("invalid inline name");
+			return names[local];
+		}
+		for (_ in 0...count()) {
+			var fn = uindex();
+			if (fn >= s.nfunctions)
+				malformed("invalid inline frames function");
+			var body = new Output();
+			body.index(s.firstFunction + fn);
+			var frames = count();
+			body.index(frames);
+			for (_ in 0...frames) {
+				body.index(uindex());
+				body.index(name());
+				var flags = uindex();
+				body.index(flags & 1);
+				if (flags & 1 == 0)
+					continue;
+				var anchor = s.anchors[local(s.nanchors, "invalid anchor")];
+				body.index(intern(spanFiles, spanFileIds, anchor.path));
+				for (_ in 0...2) {
+					var at = index();
+					body.index(at <= 0 ? at : anchor.offset + at);
+				}
+				for (_ in 0...2) {
+					body.index(anchor.line + uindex());
+					body.index(uindex());
+				}
+				body.int32(flags & 2 != 0 ? 0 : anchor.hash);
+			}
+			var ranges = count();
+			body.index(ranges);
+			for (_ in 0...ranges * 3)
+				body.index(uindex());
+			var variables = count();
+			body.index(variables);
+			for (_ in 0...variables) {
+				body.index(uindex());
+				body.index(name());
+				body.index(uindex());
+				body.index(uindex());
+			}
+			inlineGroups.push({id: s.firstFunction + fn, body: body.bytes()});
+		}
+		if (pos != to)
+			malformed("trailing inline frames");
 		end = outer;
 	}
 
@@ -1316,6 +1396,20 @@ class HlStaticLink {
 			for (group in spanGroups)
 				spans.raw(group.body, 0, group.body.length);
 			debugSections.push({kind: OPCODE_SOURCE_SPANS, version: 2, payload: spans.bytes()});
+		}
+		if (inlineGroups.length > 0) {
+			var frames = new Output();
+			frames.index(inlineNames.length);
+			for (name in inlineNames)
+				frames.text(name);
+			frames.index(spanFiles.length);
+			for (path in spanFiles)
+				frames.text(path);
+			inlineGroups.sort((a, b) -> a.id - b.id);
+			frames.index(inlineGroups.length);
+			for (group in inlineGroups)
+				frames.raw(group.body, 0, group.body.length);
+			debugSections.push({kind: INLINE_FRAMES, version: 1, payload: frames.bytes()});
 		}
 		var hashes = [for (hash in snapshots.keys()) hash];
 		if (hashes.length > 0) {
