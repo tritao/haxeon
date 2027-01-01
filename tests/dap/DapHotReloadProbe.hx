@@ -14,7 +14,7 @@ class DapHotReloadProbe {
 	static function checkpoint(stage:String):Void {}
 
 	// The test's revisions of Value.hx (its path is the second argument), as the test writes them: first indented by spaces
-	// and returning 42 (when loaded), then as written (43), then returning 44.
+	// and returning 42 (when loaded), then as written with a local added (43), then returning 44.
 	static function main() {
 		var compiler = new Compiler(Environment.arguments()[0]), source = HostFiles.readText(Environment.arguments()[1]);
 		// The probe patches the module it loaded, which takes the revisions only a live-patching build counts.
@@ -27,9 +27,10 @@ class DapHotReloadProbe {
 		checkpoint("loaded");
 		var initialValue = loaded.callInt(functionIndex);
 
-		compiler.update("Value.hx", source);
+		var revised = source.replace("var result = 43;", "var result = 43;\n\tvar added = result + 1;");
+		compiler.update("Value.hx", revised);
 		var changed = compiler.compile("Main");
-		compiler.update("Value.hx", source.replace("var result = 43;", "var result = 44;"));
+		compiler.update("Value.hx", revised.replace("var result = 43;", "var result = 44;"));
 		var changedAgain = compiler.compile("Main");
 		loaded.apply(new Patch(initial.revision, changed.revision, BackendArtifacts.hashLink(changed.artifact).patchBytes, changed.changedFunctions)).unwrap();
 		checkpoint("patched");

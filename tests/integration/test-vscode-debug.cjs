@@ -585,7 +585,10 @@ async function hotReload(cwd) {
     const locals = await debug.locals(frame);
     assert.equal(locals.value("result"), "43");
     assert.equal(locals.value("scoped"), "142");
-    await writeFile(value, text);
+    // The first patch's revision, which adds a local.
+    const revised = text.replace("var result = 43;", "var result = 43;\n\tvar added = result + 1;");
+    const revisedLine = part => revised.split("\n").findIndex(line => line.includes(part)) + 1;
+    await writeFile(value, revised);
     await debug.setBreakpoints(value, []);
     await debug.request("continue", {threadId});
     for (const [stage, version] of [["patched", 2], ["patchedAgain", 3]]) {
@@ -594,15 +597,32 @@ async function hotReload(cwd) {
       const current = (await debug.request("modules", {})).modules.filter(same);
       assert.ok(current.length === 1 && current[0].version === String(version) && current[0].revision === version
         && current[0].activeRegions >= 1 && current[0].sourceSnapshots >= 1, JSON.stringify(current));
-      if (stage === "patched") await writeFile(value, text.replace("var result = 43;", "var result = 44;"));
-      await debug.request("continue", {threadId});
+      if (stage === "patched") {
+        // The patched function's own locals, the added one included, by the names and values of the new code.
+        const lines = [revisedLine("scoped = scoped + 1;"), revisedLine("return result;")];
+        const points = await debug.setBreakpoints(value, lines.map(line => ({line})));
+        assert.ok(points.every(point => point.verified), JSON.stringify(points));
+        await debug.request("continue", {threadId});
+        for (const [line, expected] of [[lines[0], {result: "44", added: "44", scoped: "143"}],
+          [lines[1], {result: "43", added: "44"}]]) {
+          ({threadId, frame} = await debug.stop({file: "Value.hx", line}));
+          const patched = await debug.locals(frame);
+          assert.deepEqual(Object.fromEntries(patched.variables.map(variable => [variable.name, variable.value])), expected);
+          assert.equal((await debug.evaluate(frame, "added + result")).result, String(44 + Number(expected.result)));
+          if (line === lines[1]) {
+            await debug.setBreakpoints(value, []);
+            await writeFile(value, revised.replace("var result = 43;", "var result = 44;"));
+          }
+          await debug.request("continue", {threadId});
+        }
+      } else await debug.request("continue", {threadId});
     }
     ({threadId} = await debug.stop({file, line: stages.retired}));
     await moduleEvent("removed");
     assert.ok((await debug.request("modules", {})).modules.every(candidate => !same(candidate)));
     await debug.request("continue", {threadId});
   });
-  return "the debugger records a module's lifecycle through hot reload and retirement";
+  return "the debugger records a module's lifecycle through hot reload and retirement, and reads patched locals";
 }
 
 /** The extension's debug providers, compiled, over as much of the "vscode" module as an AOT launch uses. */

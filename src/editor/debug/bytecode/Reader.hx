@@ -241,7 +241,8 @@ class Reader {
 		return opcodes.cases()[op];
 	}
 
-	function readOp():Opcode {
+	/** The next opcode, as the HLB format writes it: a debugger also reads a patched function's from the VM. **/
+	public function readOp():Opcode {
 		var op = _read();
 		var args = OP_ARGS[op];
 		switch (args) {

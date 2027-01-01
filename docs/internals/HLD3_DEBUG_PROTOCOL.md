@@ -1,7 +1,9 @@
 # HLD3 patch mapping extension
 
-HLD3 extends HashLink's HLD2 debugger handshake, and is the only protocol the
-runtime speaks: the debugger keeps its connection to hear of modules loaded,
+HLD3 extends HashLink's HLD2 debugger handshake. The runtime sends its fourth
+revision, with the handshake marker `HLD4` and what a patch changed of the
+module's code (below); the debug adapter still reads `HLD3`, which is the same
+without it. It is the only protocol the runtime speaks: the debugger keeps its connection to hear of modules loaded,
 patched and retired, and the runtime waits for each acknowledgement, so a
 debugger that only spoke HLD2 would leave it waiting.
 
@@ -13,6 +15,14 @@ module's ordinary function records it appends:
   launch module is already known to the client;
 - the module revision as an `Int32`;
 - the module globals pointer and runtime type-table pointer;
+- (HLD4) the tables patches added to, as one record with its byte length before
+  it, as an `Int32`: the number of types the module was loaded with and the
+  number added since, then each added type (its kind byte, then for a function
+  its argument and result type indices; for an object or struct its name,
+  parent type or -1 and fields, each a name and a type index; for a virtual its
+  fields; for a reference, null or packed type its parameter; for an abstract its
+  name); then the number of debug files loaded and added, and each added path.
+  A text is its `Int32` byte length and UTF-8 bytes;
 - the base JIT pointer, byte size, function count, and function records. MAP3
   records add the stable function ID before the existing HLD2 function data;
 - the number of patch JIT regions as an `Int32`;
@@ -26,6 +36,14 @@ module's ordinary function records it appends:
   functions provide one record per opcode containing debug-file index, start
   line/column, end line/column, UTF-8 source-content FNV-1a hash, start/end offsets, and
   flags as `Int32` values.
+- (HLD4) after each patch region function, its code as one length-prefixed
+  record, which replaces the module's function from then on: its name, type
+  index, register type indices (with their count), opcodes in the HLB encoding
+  (as many as the function record's), each opcode's debug file and line, and its
+  assigns (their count, then each local's name, opcode position and scope end,
+  as in the HLB). A function with an index past the module's is one a patch
+  added. Without it a debugger would read patched code as the code replaced:
+  no locals, and wrong breakpoint positions.
 - after each patch region, an `Int32` source-snapshot count. Each snapshot
   contains its nonzero FNV-1a hash, byte length, and exact UTF-8 contents.
   Snapshots are owned by the patch region and remain available while retired
@@ -45,7 +63,9 @@ the byte `R` requests a fresh mapping snapshot. The runtime replies with
 `MAP3`, the module count, and for each module its address followed by the same
 revision and patch-region payload described above. Any other command closes
 the connection. Clients should refresh after observing a revision change and
-reinstall source breakpoints at the active function mappings.
+reinstall source breakpoints at the active function mappings. The debug adapter
+places them again by the lines they were asked for, as the opcode positions of
+the replaced code do not carry over.
 
 After atomically publishing a patch, the runtime sends `REV3`, the module
 identity pointer, and its new revision. The publishing thread then waits while

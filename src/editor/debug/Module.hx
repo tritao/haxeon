@@ -54,6 +54,28 @@ typedef ModuleEProto = Array<{name:String, size:Int, params:Array<{offset:Int, t
 
 typedef NamedFunction = {stableId:Int, name:String, field:String, ifun:Int};
 
+/** A function a hot reload compiled, as the VM describes it: `codeStart` is where its compiled code is. **/
+typedef PatchedFunction = {
+	final ifun:Int;
+	final name:String;
+	final codeStart:Pointer;
+	final code:HLFunction;
+	/** The names `code.assigns` index, in their order. **/
+	final assignNames:Array<String>;
+}
+
+/** A type a hot reload added, by the indices of the types it names. **/
+enum PatchedType {
+	PFunction(args:Array<Int>, result:Int, method:Bool);
+	PRef(parameter:Int);
+	PNull(parameter:Int);
+	PPacked(parameter:Int);
+	PAbstract(name:String);
+	PObject(name:String, parent:Int, fields:Array<{name:String, type:Int}>, isStruct:Bool);
+	PVirtual(fields:Array<{name:String, type:Int}>);
+	PSimple(kind:Int);
+}
+
 class Module {
 
 	public final code:editor.debug.bytecode.Data;
@@ -79,6 +101,15 @@ class Module {
 	final sourceSnapshots:Map<Int, std.bytes.Bytes> = [];
 	/** By the index the bytecode gives a function: its place in `code.functions`, natives after them. **/
 	public final functionsIndexes:Map<Int, Int> = [];
+	/** The functions, types and debug files as the module was loaded, which hot reloads change and add to. **/
+	final loadedFunctions:Array<HLFunction>;
+	final loadedTypeCount:Int;
+	final loadedDebugFileCount:Int;
+	/** Where the compiled code of each function a hot reload replaced is, so that a mapping read again changes nothing. **/
+	final patchedStarts:Map<Int, Pointer> = [];
+	final stringIndexes:Map<String, Int> = [];
+	/** How many times hot reloads have changed a function's code or its lines. **/
+	public var patchCount(default, null):Int = 0;
 	final isWindows = HostSystem.isWindows();
 	var closureContextId:Int = 0;
 
@@ -90,6 +121,9 @@ class Module {
 		code = new editor.debug.bytecode.Reader(input).read();
 		if (!code.hasDebug)
 			throw new Exception("Debug info not available in the bytecode");
+		loadedFunctions = code.functions.copy();
+		loadedTypeCount = code.types.length;
+		loadedDebugFileCount = code.debugFiles.length;
 		indexFunctions();
 		if (version >= 7) readDebugSections(data, input.position);
 	}
@@ -215,43 +249,225 @@ class Module {
 			}
 
 		// init files
-		for (i in 0...code.debugFiles.length) {
-			var f = code.debugFiles[i];
-			fileIndexes.set(f, i);
-			var low = f.split("\\").join("/").toLowerCase();
-			fileIndexes.set(low, i);
-			var fileOnly = Paths.withoutDirectory(low);
-			if (!fileIndexes.exists(fileOnly)) {
-				fileIndexes.set(fileOnly, i);
-				if (fileOnly.endsWith(".hx"))
-					fileIndexes.set(fileOnly.removeSuffix(".hx"), i);
-			}
-		}
+		for (i in 0...code.debugFiles.length)
+			indexFile(i);
 
-		for (ifun in 0...code.functions.length) {
-			var f = code.functions[ifun];
-			var files = new Map();
-			functionsIndexes.set(f.findex, ifun);
-			for (i in 0...f.debug.length >> 1) {
-				var ifile = f.debug[i << 1];
-				var dline = f.debug[(i << 1) + 1];
-				var inf = files.get(ifile);
-				if (inf == null) {
-					inf = {f: f, ifun: ifun, lmin: 1000000, lmax: -1};
-					files.set(ifile, inf);
-					var fl = functionsByFile.get(ifile);
-					if (fl == null) {
-						fl = [];
-						functionsByFile.set(ifile, fl);
-					}
-					fl.push(inf);
-				}
-				if (dline < inf.lmin) inf.lmin = dline;
-				if (dline > inf.lmax) inf.lmax = dline;
-			}
+		for (ifun in 0...code.functions.length)
+			indexFunction(ifun);
+		indexNatives();
+	}
+
+	function indexFile(i:Int):Void {
+		var f = code.debugFiles[i];
+		fileIndexes.set(f, i);
+		var low = f.split("\\").join("/").toLowerCase();
+		fileIndexes.set(low, i);
+		var fileOnly = Paths.withoutDirectory(low);
+		if (!fileIndexes.exists(fileOnly)) {
+			fileIndexes.set(fileOnly, i);
+			if (fileOnly.endsWith(".hx"))
+				fileIndexes.set(fileOnly.removeSuffix(".hx"), i);
 		}
+	}
+
+	/** Records the function and the lines it spans in each file. **/
+	function indexFunction(ifun:Int):Void {
+		var f = code.functions[ifun];
+		var files = new Map();
+		functionsIndexes.set(f.findex, ifun);
+		for (i in 0...f.debug.length >> 1) {
+			var ifile = f.debug[i << 1];
+			var dline = f.debug[(i << 1) + 1];
+			var inf = files.get(ifile);
+			if (inf == null) {
+				inf = {f: f, ifun: ifun, lmin: 1000000, lmax: -1};
+				files.set(ifile, inf);
+				var fl = functionsByFile.get(ifile);
+				if (fl == null) {
+					fl = [];
+					functionsByFile.set(ifile, fl);
+				}
+				fl.push(inf);
+			}
+			if (dline < inf.lmin) inf.lmin = dline;
+			if (dline > inf.lmax) inf.lmax = dline;
+		}
+	}
+
+	/** Natives come after the functions, so adding a function moves them. **/
+	function indexNatives():Void {
 		for (i in 0...code.natives.length)
 			functionsIndexes.set(code.natives[i].findex, code.functions.length + i);
+	}
+
+	/** The function as the module was loaded with it, which the module's compiled code still holds. **/
+	public function loadedFunction(ifun:Int):Null<HLFunction>
+		return ifun < 0 || ifun >= loadedFunctions.length ? null : loadedFunctions[ifun];
+
+	public function loadedFunctionCount():Int
+		return loadedFunctions.length;
+
+	/** Adds the debug files hot reloads brought, numbered on from the `loaded` ones. False when the numbering disagrees. **/
+	public function addPatchedFiles(loaded:Int, files:Array<String>):Bool {
+		if (files.length == 0) return true;
+		if (loaded != loadedDebugFileCount) return false;
+		for (i in 0...files.length)
+			if (loaded + i == code.debugFiles.length) {
+				code.debugFiles.push(files[i]);
+				indexFile(loaded + i);
+			}
+		return true;
+	}
+
+	/** Adds the types hot reloads brought, numbered on from the `loaded` ones. False when the numbering disagrees. **/
+	public function addPatchedTypes(loaded:Int, types:Array<PatchedType>):Bool {
+		if (types.length == 0) return true;
+		if (loaded != loadedTypeCount) return false;
+		var first = code.types.length, end = loaded + types.length;
+		if (end <= first) return true;
+		for (_ in first...end) code.types.push(HVoid);
+		var built = new Map<Int, Bool>();
+		function build(index:Int):HLType {
+			if (index < 0 || index >= end) throw new Exception("Invalid patched type " + index);
+			if (index < first || built.exists(index)) return code.types[index];
+			var type:HLType = switch (types[index - loaded]) {
+				case PFunction(args, result, method):
+					var fun = {args: [for (a in args) HAt(a)], ret: HAt(result)};
+					method ? HMethod(fun) : HFun(fun);
+				case PRef(parameter): HRef(build(parameter));
+				case PNull(parameter): HNull(build(parameter));
+				case PPacked(parameter): HPacked({v: HAt(parameter)});
+				case PAbstract(name): HAbstract(name);
+				case PObject(name, parent, fields, isStruct):
+					var proto:ObjPrototype = {
+						name: name,
+						tsuper: parent < 0 ? null : HAt(parent),
+						fields: [for (f in fields) {name: f.name, t: HAt(f.type)}],
+						proto: [],
+						globalValue: null,
+						bindings: []
+					};
+					isStruct ? HStruct(proto) : HObj(proto);
+				case PVirtual(fields): HVirtual([for (f in fields) {name: f.name, t: HAt(f.type)}]);
+				case PSimple(kind): simpleType(kind);
+			};
+			built.set(index, true);
+			code.types[index] = type;
+			return type;
+		}
+		for (index in first...end) build(index);
+		function fix(type:HLType):HLType
+			return switch (type) {
+				case HAt(i): build(i);
+				default: type;
+			}
+		for (index in first...end)
+			switch (code.types[index]) {
+				case HFun(fun), HMethod(fun):
+					for (i in 0...fun.args.length) fun.args[i] = fix(fun.args[i]);
+					fun.ret = fix(fun.ret);
+				case HObj(o), HStruct(o):
+					var parent = o.tsuper;
+					if (parent != null) o.tsuper = fix(parent);
+					for (f in o.fields) f.t = fix(f.t);
+					if (!typeCache.exists(o.name)) typeCache.set(o.name, code.types[index]);
+				case HVirtual(fields):
+					for (f in fields) f.t = fix(f.t);
+				case HPacked(packed):
+					packed.v = fix(packed.v);
+				default:
+			}
+		return true;
+	}
+
+	/** The type of a kind that names no other. **/
+	static function simpleType(kind:Int):HLType
+		return switch (kind) {
+			case 0: HVoid;
+			case 1: HUi8;
+			case 2: HUi16;
+			case 3: HI32;
+			case 4: HI64;
+			case 5: HF32;
+			case 6: HF64;
+			case 7: HBool;
+			case 8: HBytes;
+			case 9: HDyn;
+			case 12: HArray;
+			case 13: HType;
+			case 16: HDynObj;
+			case 23: HGUID;
+			default: throw new Exception("Unsupported patched type kind " + kind);
+		}
+
+	/**
+		Reads the function as a hot reload compiled it from now on: its code, lines and locals. Functions hot reloads add
+		are appended, in the order of their indices. False when the index names none.
+	 **/
+	public function patchFunction(patched:PatchedFunction):Bool {
+		var ifun = patched.ifun;
+		if (ifun < 0 || ifun > code.functions.length) return false;
+		var added = ifun == code.functions.length;
+		if (!added) {
+			var start = patchedStarts.get(ifun), current = code.functions[ifun];
+			if (start != null && start == patched.codeStart && sameLines(current.debug, patched.code.debug))
+				return true;
+		}
+		var fn = patched.code;
+		for (i in 0...fn.assigns.length)
+			fn.assigns[i].varName = internString(patched.assignNames[i]);
+		patchedStarts.set(ifun, patched.codeStart);
+		patchCount++;
+		graphCache.remove(ifun);
+		functionRegsCache.remove(ifun);
+		opcodeSourceSpans.remove(ifun);
+		if (added) {
+			code.functions.push(fn);
+			indexNatives();
+			var identity = {
+				stableId: fn.findex,
+				name: patched.name,
+				displayName: patched.name.split(".").pop() ?? patched.name,
+				ifun: ifun,
+				sourcePath: "",
+				start: -1,
+				end: -1,
+				line: 0,
+				flags: 0
+			};
+			if (patched.name != "") {
+				functionIdentities.push(identity);
+				identityOfFunction.set(ifun, identity);
+				functionOfStableId.set(fn.findex, ifun);
+			}
+		} else {
+			code.functions[ifun] = fn;
+			for (functions in functionsByFile)
+				for (entry in functions.copy())
+					if (entry.ifun == ifun) functions.remove(entry);
+		}
+		indexFunction(ifun);
+		return true;
+	}
+
+	static function sameLines(a:Array<Int>, b:Array<Int>):Bool {
+		if (a.length != b.length) return false;
+		for (i in 0...a.length)
+			if (a[i] != b[i]) return false;
+		return true;
+	}
+
+	function internString(value:String):Int {
+		if (!stringIndexes.keys().hasNext())
+			for (i in 0...code.strings.length)
+				stringIndexes.set(code.strings[i], i);
+		var index = stringIndexes.get(value);
+		if (index != null) return index;
+		index = code.strings.length;
+		code.strings.push(value);
+		stringIndexes.set(value, index);
+		reversedHashes = null;
+		return index;
 	}
 
 	function readDebugSections(data:std.bytes.Bytes, position:Int) {

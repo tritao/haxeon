@@ -111,7 +111,7 @@ class JitInfo {
 			return false;
 		var version = input.readUInt8() - "0".code;
 		protocolVersion = version;
-		if (version <= 0 || version > 3)
+		if (version <= 0 || version > 4)
 			return false;
 		flags = input.readInt32();
 		is64 = hasFlag(Is64);
@@ -150,7 +150,7 @@ class JitInfo {
 
 			if (!readModule())
 				return false;
-			if (version == 3 && !readPatchMappings())
+			if (version >= 3 && !readPatchMappings())
 				return false;
 		}
 
@@ -165,17 +165,105 @@ class JitInfo {
 		moduleRevision = input.readInt32();
 		globals = readPointer();
 		allTypes = readPointer();
-		if (!readRefreshBase(module, null)) return false;
+		if (moduleRevision < 1 || !readAddedTables(module)) return false;
+		if (!readRefreshBase(module, null) || !readPatchRegions(this, module)) return false;
+		applySourceSpans(this);
+		return true;
+	}
+
+	/** The types and debug files hot reloads added to the module, which HLD4 sends before its functions. **/
+	function readAddedTables(targetModule:Module):Bool {
+		if (protocolVersion < 4) return true;
+		skipRecordLength();
+		var loadedTypes = input.readInt32(), typeCount = input.readInt32();
+		if (typeCount < 0) return false;
+		var types = [for (_ in 0...typeCount) readPatchedType()];
+		var loadedFiles = input.readInt32(), fileCount = input.readInt32();
+		if (fileCount < 0) return false;
+		var files = [for (_ in 0...fileCount) readText()];
+		return targetModule.addPatchedTypes(loadedTypes, types) && targetModule.addPatchedFiles(loadedFiles, files);
+	}
+
+	/**
+		The byte length before a record, for clients that skip it. Nothing is checked against it: the handshake's reader
+		refills its buffer as it goes, so its positions do not measure what was read.
+	 **/
+	function skipRecordLength():Void
+		_ = input.readInt32();
+
+	function readPatchedType():Module.PatchedType {
+		var kind = input.readUInt8();
+		return switch (kind) {
+			case 10, 20:
+				var args = [for (_ in 0...input.readInt32()) input.readInt32()];
+				PFunction(args, input.readInt32(), kind == 20);
+			case 11, 21:
+				var name = readText(), parent = input.readInt32();
+				PObject(name, parent, readPatchedFields(), kind == 21);
+			case 14: PRef(input.readInt32());
+			case 15: PVirtual(readPatchedFields());
+			case 17: PAbstract(readText());
+			case 19: PNull(input.readInt32());
+			case 22: PPacked(input.readInt32());
+			default: PSimple(kind);
+		}
+	}
+
+	function readPatchedFields():Array<{name:String, type:Int}>
+		return [for (_ in 0...input.readInt32()) {name: readText(), type: input.readInt32()}];
+
+	function readText():String
+		return input.readString(input.readInt32());
+
+	/** A patched function's code, after its mapping: the module reads it as the function from here on. **/
+	function readPatchedFunction(targetModule:Module, ifun:Int, stableId:Int, codeStart:Pointer,
+			nops:Int):Null<Module.PatchedFunction> {
+		skipRecordLength();
+		var name = readText();
+		var types = targetModule.code.types;
+		function type():HLType {
+			var index = input.readInt32();
+			if (index < 0 || index >= types.length) throw new Exception("Invalid patched function type " + index);
+			return types[index];
+		}
+		var signature = type();
+		var regs = [for (_ in 0...input.readInt32()) type()];
+		var reader = new editor.debug.bytecode.Reader(input);
+		var ops = [for (_ in 0...nops) reader.readOp()];
+		var debug = [];
+		for (_ in 0...nops) {
+			var file = input.readInt32();
+			if (file < 0 || file >= targetModule.code.debugFiles.length) return null;
+			debug.push(file);
+			debug.push(input.readInt32());
+		}
+		var assignNames = [], assigns = [];
+		for (_ in 0...input.readInt32()) {
+			assignNames.push(readText());
+			assigns.push({varName: 0, position: input.readInt32(), scopeEnd: input.readInt32()});
+		}
+		return {
+			ifun: ifun,
+			name: name,
+			codeStart: codeStart,
+			code: {t: signature, findex: stableId, regs: regs, ops: ops, debug: debug, assigns: assigns},
+			assignNames: assignNames
+		};
+	}
+
+	/** The patch regions of a module, mapped into `out`; its retired ones only cover code a stack may still be in. **/
+	function readPatchRegions(out:JitInfo, targetModule:Module):Bool {
 		var regionCount = input.readInt32();
-		if (moduleRevision < 1 || regionCount < 0) return false;
+		if (regionCount < 0) return false;
+		var patched:Array<Module.PatchedFunction> = [];
 		for (_ in 0...regionCount) {
 			var regionStart = readPointer();
 			var regionSize = input.readInt32();
 			var retired = input.readUInt8() != 0;
 			var functionCount = input.readInt32();
 			if (regionSize <= 0 || functionCount <= 0) return false;
-			codeRanges.push({start: regionStart, end: regionStart.offset(regionSize)});
-			patchRegions.push({
+			out.codeRanges.push({start: regionStart, end: regionStart.offset(regionSize)});
+			out.patchRegions.push({
 				start: regionStart,
 				end: regionStart.offset(regionSize),
 				retired: retired,
@@ -183,21 +271,30 @@ class JitInfo {
 			});
 			for (_ in 0...functionCount) {
 				var functionIndex = input.readInt32();
-				if (functionIndex < 0 || functionIndex >= module.code.functions.length) return false;
+				if (functionIndex < 0) return false;
 				var stableId = input.readInt32();
-				if (stableId != module.getStableFunctionId(functionIndex)) return false;
-				var fn = module.code.functions[functionIndex];
+				var loaded = targetModule.loadedFunction(functionIndex);
+				if (loaded != null && stableId != targetModule.getStableFunctionId(functionIndex)) return false;
 				var nops = input.readInt32();
 				var start = regionStart.offset(input.readInt32());
 				var varsSize = input.readInt32();
 				var large = input.readUInt8() != 0;
-				if (nops != fn.debug.length >> 1 || varsSize < 0) return false;
+				if (nops < 0 || varsSize < 0) return false;
 				var offsets = input.readBytes((nops + 1) * (large ? 4 : 2));
 				var vars = input.readBytes(varsSize);
-				var sourceSpans = readSourceSpans(module, nops);
+				var sourceSpans = readSourceSpans(targetModule, nops);
 				if (sourceSpans == null) return false;
+				if (protocolVersion >= 4) {
+					var code = readPatchedFunction(targetModule, functionIndex, stableId, start, nops);
+					if (code == null) return false;
+					if (!retired) patched.push(code);
+				} else if (loaded == null || nops != loaded.debug.length >> 1)
+					return false;
 				if (!retired) {
-					functions[functionIndex] = {
+					// Functions patches added follow the module's.
+					while (out.functions.length <= functionIndex)
+						out.functions.push(null);
+					out.functions[functionIndex] = {
 						stableId: stableId,
 						start: start,
 						large: large,
@@ -205,17 +302,20 @@ class JitInfo {
 						vars: vars,
 						sourceSpans: sourceSpans
 					};
-					functionByCodePos.set(start.i64, functionIndex);
+					out.functionByCodePos.set(start.i64, functionIndex);
 				}
 			}
 			var snapshotCount = input.readInt32();
 			if (snapshotCount < 0) return false;
 			for (_ in 0...snapshotCount) {
 				var sourceHash = input.readInt32(), length = input.readInt32();
-				if (length < 0 || !module.addSourceSnapshot(sourceHash, input.readBytes(length))) return false;
+				if (length < 0 || !targetModule.addSourceSnapshot(sourceHash, input.readBytes(length))) return false;
 			}
 		}
-		applySourceSpans(this);
+		// Regions are listed by address, so the functions a patch added are put back in the order of their indices.
+		patched.sort(function(a, b) return a.ifun - b.ifun);
+		for (fn in patched)
+			if (!targetModule.patchFunction(fn)) return false;
 		return true;
 	}
 
@@ -246,57 +346,8 @@ class JitInfo {
 			var next = cloneForModule(targetModule, identity, revision);
 			next.globals = moduleGlobals;
 			next.allTypes = moduleTypes;
-			if (!readRefreshBase(targetModule, next)) return false;
-			var regionCount = input.readInt32();
-			if (regionCount < 0) return false;
-			for (_ in 0...regionCount) {
-				var regionStart = readPointer();
-				var regionSize = input.readInt32();
-				var retired = input.readUInt8() != 0;
-				var functionCount = input.readInt32();
-				if (regionSize <= 0 || functionCount <= 0) return false;
-				next.codeRanges.push({start: regionStart, end: regionStart.offset(regionSize)});
-				next.patchRegions.push({
-					start: regionStart,
-					end: regionStart.offset(regionSize),
-					retired: retired,
-					functionCount: functionCount
-				});
-				for (_ in 0...functionCount) {
-					var functionIndex = input.readInt32();
-					if (functionIndex < 0 || functionIndex >= targetModule.code.functions.length) return false;
-					var stableId = input.readInt32();
-					if (stableId != targetModule.getStableFunctionId(functionIndex)) return false;
-					var fn = targetModule.code.functions[functionIndex];
-					var nops = input.readInt32();
-					var start = regionStart.offset(input.readInt32());
-					var varsSize = input.readInt32();
-					var large = input.readUInt8() != 0;
-					if (nops != fn.debug.length >> 1 || varsSize < 0) return false;
-					var offsets = input.readBytes((nops + 1) * (large ? 4 : 2));
-					var vars = input.readBytes(varsSize);
-					var sourceSpans = readSourceSpans(targetModule, nops);
-					if (sourceSpans == null) return false;
-					if (!retired) {
-						next.functions[functionIndex] = {
-							stableId: stableId,
-							start: start,
-							large: large,
-							offsets: offsets,
-							vars: vars,
-							sourceSpans: sourceSpans
-						};
-						next.functionByCodePos.set(start.i64, functionIndex);
-					}
-				}
-				var snapshotCount = input.readInt32();
-				if (snapshotCount < 0) return false;
-				for (_ in 0...snapshotCount) {
-					var sourceHash = input.readInt32(), length = input.readInt32();
-					if (length < 0 || !targetModule.addSourceSnapshot(sourceHash, input.readBytes(length)))
-						return false;
-				}
-			}
+			if (!readAddedTables(targetModule) || !readRefreshBase(targetModule, next)
+				|| !readPatchRegions(next, targetModule)) return false;
 			parsed.push(next);
 			if (next.codeRanges.length > 0) {
 				next.codeStart = next.codeRanges[0].start;
@@ -312,10 +363,10 @@ class JitInfo {
 		var start = readPointer();
 		var size = input.readInt32();
 		var count = input.readInt32();
-		if (size <= 0 || count != targetModule.code.functions.length) return false;
+		if (size <= 0 || count != targetModule.loadedFunctionCount()) return false;
 		var parsed:Array<Null<JitFunctionMapping>> = [];
 		for (index in 0...count) {
-			var fn = targetModule.code.functions[index];
+			var fn = targetModule.loadedFunction(index) ?? throw new Exception("assert");
 			var stableId = input.readInt32();
 			if (stableId != targetModule.getStableFunctionId(index)) return false;
 			var nops = input.readInt32();

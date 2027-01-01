@@ -69,6 +69,13 @@ class ModuleMappings:
     regions: list[PatchRegion]
 
 
+def skip_record(reader: Reader, what: str) -> None:
+    size = reader.i32()
+    if size <= 0:
+        raise ProtocolError(f"invalid HLD4 {what}")
+    reader.read(size)
+
+
 def read_function(reader: Reader, indexed: bool, stable: bool = False) -> int:
     function_index = reader.i32() if indexed else -1
     stable_id = reader.i32() if stable else function_index
@@ -91,6 +98,8 @@ def read_function(reader: Reader, indexed: bool, stable: bool = False) -> int:
             if file_index < 0 or line < 1 or column < 1 or end_line < line or end_column < 1 \
                     or not ((start == -1 and end == -1) or (start >= 0 and end >= start)) or flags < 0:
                 raise ProtocolError("invalid HLD3 source span")
+    if indexed:
+        skip_record(reader, "patched function code")
     return function_index
 
 
@@ -105,6 +114,7 @@ def read_patch_regions(reader: Reader, pointer_size: int) -> ModuleMappings:
     revision = reader.i32()
     reader.pointer(pointer_size)  # globals
     reader.pointer(pointer_size)  # runtime type table
+    skip_record(reader, "table of added types and debug files")
     reader.pointer(pointer_size)  # initial JIT base
     if reader.i32() <= 0:
         raise ProtocolError("invalid HLD3 module JIT size")
@@ -147,7 +157,7 @@ def read_patch_regions(reader: Reader, pointer_size: int) -> ModuleMappings:
 
 
 def read_handshake(reader: Reader) -> tuple[int, list[ModuleMappings]]:
-    reader.expect(b"HLD3", "the debugger handshake")
+    reader.expect(b"HLD4", "the debugger handshake")
     flags = reader.i32()
     pointer_size = 8 if flags & 1 else 4
     _hl_version = reader.i32()

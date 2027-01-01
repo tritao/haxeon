@@ -424,6 +424,18 @@ class Adapter {
 		return (await this.ok("evaluate", { frameId: frame.id, context: "watch", expression })).result;
 	}
 
+	/** The frame's locals and arguments, by name. */
+	async locals(frame) {
+		const { scopes } = await this.ok("scopes", { frameId: frame.id });
+		const values = {};
+		for (const scope of scopes) {
+			if (scope.name !== "Locals" && scope.name !== "Arguments") continue;
+			const { variables } = await this.ok("variables", { variablesReference: scope.variablesReference });
+			for (const variable of variables) values[variable.name] = variable.value;
+		}
+		return values;
+	}
+
 	async breakpoints(source, lines) {
 		const { breakpoints } = await this.ok("setBreakpoints", { source: { path: source }, breakpoints: lines.map((line) => ({ line })) });
 		check(breakpoints.length === lines.length && breakpoints.every((point) => point.verified), `Breakpoints: ${JSON.stringify(breakpoints)}`);
@@ -593,7 +605,22 @@ const RELOAD_VALUE = `function value():Int {
 }
 `;
 
+// The patched version renames a local, adds two more and a function of its own, and moves the marked line down.
+const RELOADED_VALUE = `function value():Int {
+	var total = 42;
+	var added = twofold(total);
+	var label = "patched";
+	return added - total; // @value
+}
+
+function twofold(amount:Int):Int {
+	var twice = amount * 2;
+	return twice; // @twofold
+}
+`;
+
 const RELOAD_SOURCE = `import compiler.compilation.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import platform.HostFiles;
 import std.code.LoadedModule;
@@ -606,6 +633,8 @@ class Reload {
 	static function main():Void {
 		var compiler = new Compiler(Environment.arguments()[0]), path = Environment.arguments()[1];
 		compiler.livePatching = true;
+		// As a build for a debugger compiles: every call is a frame.
+		compiler.options = new CompileOptions({inlining: false});
 		compiler.update("Value.hx", HostFiles.readText(path));
 		compiler.update("Main.hx", "function main():Int { return Value.value(); }");
 		var initial = compiler.compile("Main");
@@ -1014,7 +1043,7 @@ async function threads({ root, threadsProbe: p }) {
 async function hotReload({ root, reloadProbe: p }) {
 	const value = path.join(p.directory, "src", "Value.hx");
 	const first = RELOAD_VALUE;
-	const second = RELOAD_VALUE.replace("var result = 41;", "var result = 42;");
+	const second = RELOADED_VALUE;
 	fs.writeFileSync(value, first);
 	const valueLine = first.split("\n").findIndex((line) => line.includes("// @value")) + 1;
 	const adapter = new Adapter(root);
@@ -1035,19 +1064,37 @@ async function hotReload({ root, reloadProbe: p }) {
 	({ threadId } = await adapter.stop({ file: p.name, line: p.lines.patched }));
 	await adapter.take((m) => m.event === "module" && m.body.reason === "changed", "module change");
 	await adapter.ok("continue", { threadId });
+	// The breakpoint was asked for on a line, which the new code has: it stops there, not at the old instruction.
 	({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: valueLine }));
-	// Known limitation: a patch carries no table of variable names (hlpatch.c), so patched code has no locals. They must
-	// then be refused, never read from the replaced code's registers.
-	const patched = await adapter.send("evaluate", { frameId: frame.id, context: "watch", expression: "result" });
-	check(patched.success ? patched.body.result === "42" : /No value/.test(patched.message), `after the reload: ${JSON.stringify(patched)}`);
-	const locals = patched.success ? "read" : "refused (patches carry no variable table)";
+	equal(await adapter.locals(frame), { total: "42" }, "the patched function's locals at its second line");
+	for (const name of ["result", "added", "label"]) await adapter.refused("evaluate", { frameId: frame.id, context: "watch", expression: name });
+
+	await adapter.ok("stepIn", { threadId });
+	({ threadId, frame } = await adapter.stop({ name: "twofold" }));
+	equal(await adapter.evaluate(frame, "amount"), "42", "the added function's argument");
+	await adapter.ok("next", { threadId });
+	({ threadId, frame } = await adapter.stop({ file: "Value.hx", name: "twofold" }));
+	equal(await adapter.locals(frame), { amount: "42", twice: "84" }, "the added function's locals");
+	await adapter.ok("stepOut", { threadId });
+	// Back on the call's line, then past it, with the call's result in its local.
+	({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: valueLine }));
+	await adapter.ok("next", { threadId });
+	({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: valueLine + 1 }));
+	equal(await adapter.locals(frame), { total: "42", added: "84" }, "after the step out and over the call's line");
+
+	const returnLine = second.split("\n").findIndex((line) => line.includes("// @value")) + 1;
+	await adapter.breakpoints(value, [returnLine]);
+	await adapter.ok("continue", { threadId });
+	({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: returnLine }));
+	equal(await adapter.locals(frame), { total: "42", added: "84", label: '"patched"' }, "locals added by the patch");
+	equal(await adapter.evaluate(frame, "added - total"), "42", "an expression over them");
 	await adapter.ok("continue", { threadId });
 	await adapter.event("terminated");
 	equal((await adapter.event("exited")).body.exitCode, 0, `exit code\n${adapter.output()}`);
 	check(adapter.output().includes("41 -> 42"), `Program output: ${adapter.output()}`);
 	adapter.sampleRss();
 	await adapter.close({ projects: [p.directory] });
-	return `edited while stopped, patched on resume, the breakpoint hit again in the new code; patched locals ${locals}`;
+	return "edited while stopped, patched on resume; renamed and added locals, and an added function's, read in the new code";
 }
 
 /** A session stopped at a breakpoint of the spinning program. */

@@ -72,6 +72,16 @@ typedef InstalledBreakpoint = {
 	var ?module:Module;
 	final ?stableId:Int;
 	final ?functionBreakpoint:Bool;
+	/** Set on one a hot reload no longer places, whose trap is taken back by writing `saved`. **/
+	var ?restore:Bool;
+}
+
+/** A source breakpoint as it was asked for, which places it again in code a hot reload compiled. **/
+typedef RequestedBreakpoint = {
+	final file:String;
+	final line:Int;
+	final column:Null<Int>;
+	final condition:Null<String>;
 }
 
 typedef DebuggedThread = {
@@ -121,6 +131,9 @@ class Debugger {
 	var pendingRebinds:Null<Array<InstalledBreakpoint>>;
 
 	final breakPoints:Array<InstalledBreakpoint> = [];
+	final sourceBreakpoints:Array<RequestedBreakpoint> = [];
+	/** By module, its `patchCount` when its source breakpoints were last placed. **/
+	final placedPatches = new runtime.ObjectMap<Module, Int>();
 	var nextStep(default, set):Pointer = Pointer.NULL;
 	/** The thread whose trap flag is set to run one instruction, or null: its trap ends the step, another thread's is its own. **/
 	var steppingThread:Null<Int> = null;
@@ -214,7 +227,7 @@ class Debugger {
 		jit = mapping;
 		sock = opened;
 		module.init(jit.align);
-		if (jit.protocolVersion == 3)
+		if (jit.protocolVersion >= 3)
 			DebugTrace.write("debugger", "hld3_connected", {modules: 1 + jit.debugModules.length});
 		// The target stays held (--debug-wait) until the first run: attaching and setting breakpoints come first.
 		opened.receive(consume);
@@ -341,7 +354,7 @@ class Debugger {
 		if (stoppedThread != null) DebugTrace.write("debugger", "run_enter", {stoppedThread: stoppedThread});
 		afterStep = false;
 		// closing the socket will unlock waiting thread
-		if (jit.protocolVersion != 3)
+		if (jit.protocolVersion < 3)
 			close();
 		else if (!debugProtocolStarted) {
 			debugProtocolStarted = true;
@@ -355,16 +368,66 @@ class Debugger {
 	}
 
 	public function requestDebugMappings() {
-		if (jit.protocolVersion != 3 || sock == null || mappingRequestPending) return;
+		if (jit.protocolVersion < 3 || sock == null || mappingRequestPending) return;
 		mappingRequestPending = true;
 		DebugTrace.write("debugger", "map3_requested");
 		send("R");
 	}
 
+	/**
+	 * Places the source breakpoints of the modules a hot reload changed again, by the lines they were asked for: their opcode
+	 * positions belong to the code replaced. Returns those to write: the traps to set, and those to take back from code that
+	 * still runs.
+	 */
+	function replaceSourceBreakpoints():Array<InstalledBreakpoint> {
+		var written:Array<InstalledBreakpoint> = [];
+		for (owner in allJitModules()) {
+			var identity = owner.moduleIdentity;
+			if (identity == null || owner.module.patchCount == (placedPatches.get(owner.module) ?? 0)) continue;
+			placedPatches.set(owner.module, owner.module.patchCount);
+			var previous =
+				breakPoints.filter(bp -> bp.fid >= 0 && bp.functionBreakpoint != true && bp.module == owner.module);
+			for (bp in previous)
+				breakPoints.remove(bp);
+			for (requested in sourceBreakpoints) {
+				var breaks = owner.module.getBreaks(requested.file, requested.line, requested.column);
+				if (breaks == null) continue;
+				for (b in breaks.breaks) {
+					if (!owner.hasFunction(b.ifun)
+						|| breakPoints.any(a -> a.jit == owner && a.fid == b.ifun && a.pos == b.pos)) continue;
+					var codePos = owner.getCodePos(b.ifun, b.pos);
+					var kept = previous.find(bp -> bp.codePos == codePos);
+					var bp:InstalledBreakpoint = {
+						fid: b.ifun,
+						pos: b.pos,
+						codePos: codePos,
+						saved: kept == null ? null : kept.saved,
+						condition: requested.condition,
+						jit: owner,
+						module: owner.module,
+						stableId: owner.module.getStableFunctionId(b.ifun)
+					};
+					breakPoints.push(bp);
+					if (kept == null) written.push(bp);
+				}
+			}
+			for (bp in previous) {
+				var ops = owner.module.code.functions[bp.fid].ops.length;
+				if (bp.saved != null && bp.pos < ops && owner.hasFunction(bp.fid)
+					&& owner.getCodePos(bp.fid, bp.pos) == bp.codePos && !breakPoints.any(a -> a.codePos == bp.codePos))
+					{
+					bp.restore = true;
+					written.push(bp);
+				}
+			}
+		}
+		return written;
+	}
+
 	function applyRevisionMappings() {
-		var pendingRebinds:Array<InstalledBreakpoint> = [];
+		var pendingRebinds = replaceSourceBreakpoints();
 		for (bp in breakPoints) {
-			if (bp.fid < 0) continue;
+			if (bp.fid < 0 || pendingRebinds.indexOf(bp) >= 0) continue;
 			var owner = bp.jit == null ? jit : bp.jit;
 			var identity = owner.moduleIdentity;
 			var current = identity == null ? owner : findJitModule(identity);
@@ -386,10 +449,8 @@ class Debugger {
 		// The runtime's rebind writes one byte, so a longer trap is written from here: the program's memory can be written
 		// while it runs, and the thread that published waits for the acknowledgement.
 		if (jit.arch.trapSize > 1) {
-			for (bp in pendingRebinds) {
-				bp.saved = getAsm(bp.codePos);
-				setAsm(bp.codePos, jit.arch.trap);
-			}
+			for (bp in pendingRebinds)
+				writeRebind(bp);
 			finishRevisionMappings();
 			return;
 		}
@@ -401,9 +462,18 @@ class Debugger {
 		for (bp in pendingRebinds) {
 			output.addInt32(bp.codePos.i64.low);
 			if (jit.is64) output.addInt32(bp.codePos.i64.high);
-			output.addByte(jit.arch.trap);
+			output.addByte(rebindByte(bp));
 		}
 		if (sock != null) sock.send(output.getBytes());
+	}
+
+	function rebindByte(bp:InstalledBreakpoint):Int
+		return bp.restore == true ? bp.saved ?? throw new Exception("assert") : jit.arch.trap;
+
+	function writeRebind(bp:InstalledBreakpoint):Void {
+		var byte = rebindByte(bp);
+		if (bp.restore != true) bp.saved = getAsm(bp.codePos);
+		setAsm(bp.codePos, byte);
 	}
 
 	function finishRevisionMappings() {
@@ -413,6 +483,8 @@ class Debugger {
 	}
 
 	function rebindBreakpoints() {
+		for (bp in replaceSourceBreakpoints())
+			writeRebind(bp);
 		for (bp in breakPoints) {
 			if (bp.fid < 0) continue;
 			var owner = bp.jit == null ? jit : bp.jit;
@@ -902,15 +974,17 @@ class Debugger {
 			return Handled;
 		}
 
-		var orig = module.resolveSymbol(s.fidx, s.fpos);
-		var graph = module.getGraph(s.fidx);
+		// The frame's own module: one loaded at run time has functions and code of its own.
+		var owner = s.module ?? module, ownerJit = s.jit ?? jit;
+		var orig = owner.resolveSymbol(s.fidx, s.fpos);
+		var graph = owner.getGraph(s.fidx);
 		var marked = new Map<Int, Null<InstalledBreakpoint>>();
 		var currentCodePos = getCodePos(tid);
 		var onBreakPoint = false;
 		var immediateProcess = false;
 
 		for (b in breakPoints)
-			if (b.fid == s.fidx) {
+			if (b.fid == s.fidx && (b.jit == null || b.jit == ownerJit)) {
 				if (b.pos == s.fpos) {
 					onBreakPoint = true;
 				} else
@@ -936,7 +1010,7 @@ class Debugger {
 			var pos = todo.pop() ?? break;
 			if (marked.exists(pos))
 				continue;
-			var l = module.resolveSymbol(s.fidx, pos);
+			var l = owner.resolveSymbol(s.fidx, pos);
 			var c = graph.control(pos);
 			var hasSpans = orig.start >= 0 && l.start >= 0;
 			var sourceChange = mode == Into && hasSpans
@@ -947,14 +1021,14 @@ class Debugger {
 			switch (c) {
 				case CCall(f) if (f >= 0 && mode == Into):
 					// skip calls to std library
-					var fid = module.functionsIndexes.get(f);
-					if (fid == null || fid >= module.code.functions.length /* native */|| skipFunction(fid, module))
+					var fid = owner.functionsIndexes.get(f);
+					if (fid == null || fid >= owner.code.functions.length /* native */|| skipFunction(fid, owner))
 						c = CNo;
 				default:
 			}
 			if (targetPos != null && c.match(CCall(_)) && pos != targetPos) c = CNo;
 			if (lineChange || c == CRet || (mode == Into && c.match(CCall(_)))) {
-				var codePos = jit.getCodePos(s.fidx, pos);
+				var codePos = ownerJit.getCodePos(s.fidx, pos);
 				var old = getAsm(codePos);
 				var bp:InstalledBreakpoint = {
 					fid: lineChange ? -1 : (c == CRet ? -2 : -3),
@@ -1060,10 +1134,11 @@ class Debugger {
 	function isCallerOf(caller:StackRawInfo, callee:Null<StackRawInfo>):Bool {
 		if (callee == null)
 			return true;
-		var f = module.code.functions[caller.fidx];
+		var owner = caller.module ?? module;
+		var f = owner.code.functions[caller.fidx];
 		if (f == null)
 			return true;
-		var graph = module.getGraph(caller.fidx);
+		var graph = owner.getGraph(caller.fidx);
 		for (pos in [caller.fpos, caller.fpos - 1]) {
 			if (pos < 0 || pos >= f.ops.length)
 				continue;
@@ -1071,7 +1146,7 @@ class Debugger {
 				case CCall(-1):
 					return true;
 				case CCall(findex):
-					if (module.functionsIndexes.get(findex) == callee.fidx)
+					if (owner.functionsIndexes.get(findex) == callee.fidx)
 						return true;
 				default:
 			}
@@ -1727,6 +1802,12 @@ class Debugger {
 	}
 
 	public function addBreakpoint(file:String, line:Int, condition:Null<String>, ?column:Int) {
+		sourceBreakpoints.push({
+			file: file,
+			line: line,
+			column: column,
+			condition: condition
+		});
 		var resolvedLine = -1;
 		var installed = false;
 		for (owner in allJitModules()) {
@@ -1854,6 +1935,8 @@ class Debugger {
 	}
 
 	public function clearBreakpoints(file:String) {
+		for (requested in sourceBreakpoints.copy())
+			if (requested.file == file) sourceBreakpoints.remove(requested);
 		for (owner in allJitModules()) {
 			var ffuns = owner.module.getFileFunctions(file);
 			if (ffuns == null) continue;
@@ -1878,6 +1961,8 @@ class Debugger {
 	}
 
 	public function removeBreakpoint(file:String, line:Int) {
+		for (requested in sourceBreakpoints.copy())
+			if (requested.file == file && requested.line == line) sourceBreakpoints.remove(requested);
 		var rem = false;
 		for (owner in allJitModules()) {
 			var breaks = owner.module.getBreaks(file, line);
