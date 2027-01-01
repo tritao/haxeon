@@ -114,6 +114,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	public function restoredAny():Bool
 		return restoredRecords > 0;
 
+	/** How many modules this session took from the loaded store. */
+	public function restoredCount():Int
+		return restoredRecords;
+
 	/** "restored of loaded", or null for a session no store started. */
 	public function restoredReport():Null<String>
 		return loadedRecords == 0 ? null : restoredRecords + " of " + loadedRecords;

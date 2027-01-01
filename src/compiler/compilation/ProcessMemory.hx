@@ -60,9 +60,11 @@ class ProcessMemory {
 	/**
 	 * What a compile server's first build allocates at least before a collection starts in it (`beforeFirstBuild`). That build
 	 * makes the whole session, all of which it keeps, so a collection within it marks what it built so far and frees little: at
-	 * the server's usual floor a program of 80,000 lines spent a fifth more instructions in it, for 120 MB less of peak.
+	 * the server's usual floor a program of 80,000 lines spent a fifth more instructions in it, for 120 MB less of peak. It is
+	 * the one-shot compile's floor: at twice that, the garbage of typing and of the IR passes lay on top of the session, some 40 MB
+	 * more of peak in such a program, for no time saved.
 	 */
-	static inline final FIRST_BUILD_MIN_TRIGGER_BYTES = 512 * MEGABYTE;
+	static inline final FIRST_BUILD_MIN_TRIGGER_BYTES = 256 * MEGABYTE;
 
 	/**
 	 * The part of a compile server's live session a request allocates before a collection starts in it. The mark runs beside the

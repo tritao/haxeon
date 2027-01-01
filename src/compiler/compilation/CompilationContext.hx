@@ -244,7 +244,7 @@ class CompilationContext {
 	 */
 	public function endPhase(name:String, holdsPeak:Bool = true):Void
 		compiler.core.PhaseCollections.end(name, options.phaseCollections || savesUnitsAfterTables != null,
-			options.keepSession, state.buildsFromNothing(), holdsPeak);
+			options.keepSession, state.buildsMostOfProgram(), holdsPeak);
 
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext

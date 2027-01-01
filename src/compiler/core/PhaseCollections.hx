@@ -16,11 +16,12 @@ package compiler.core;
 class PhaseCollections {
 	static inline final MEGABYTE = 1024 * 1024;
 
-	/** What a boundary copies at most: the copies are mapped before the pages they leave are released, at the end of a phase. */
+	/**
+	 * What a boundary copies at most: the copies are mapped before the pages they leave are released, at the end of a phase. A
+	 * server's peak is at one of these boundaries, where four times this budget added about 30 MB to it in a build of 82,000
+	 * lines.
+	 */
 	static inline final COPY_LIMIT_BYTES = 32 * MEGABYTE;
-
-	/** Copy budget for a server's large/cold phase compaction. */
-	static inline final SERVER_COPY_LIMIT_BYTES = 128 * MEGABYTE;
 
 	/** Only compact a server phase once its heap is large enough to matter. */
 	static inline final SERVER_MIN_HEAP_BYTES = 256 * MEGABYTE;
@@ -32,10 +33,11 @@ class PhaseCollections {
 
 	/**
 	 * Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`), or, in a server with a large heap
-	 * (`compactWhenLarge`), when the build is a `coldBuild`, one of the whole program from nothing. A server build that starts from
-	 * what a session or a query store holds keeps nearly all it allocates: a collection would stop it before its answer and free
-	 * little, which the one after the request does as well (`ProcessMemory.betweenRequests`). `holdsPeak` says whether an
-	 * `enabled` compile's memory peak depends on this boundary.
+	 * (`compactWhenLarge`), when the build is a `coldBuild`, one that makes most of the program
+	 * (`SessionState.buildsMostOfProgram`). A server build that takes most of it from a session or a query store keeps nearly
+	 * all it allocates: a collection would stop it before its answer and free little, which the one after the request does as
+	 * well (`ProcessMemory.betweenRequests`). `holdsPeak` says whether an `enabled` compile's memory peak depends on this
+	 * boundary.
 	 */
 	public static function end(name:String, enabled:Bool, compactWhenLarge:Bool = false, coldBuild:Bool = false,
 			holdsPeak:Bool = true):Void {
@@ -62,7 +64,7 @@ class PhaseCollections {
 	static function compactServerPhase():Bool {
 		if (HostGc.heapBytes() < SERVER_MIN_HEAP_BYTES)
 			return false;
-		HostGc.compactFreeing(SERVER_COPY_LIMIT_BYTES, SERVER_LEAST_FREED_BYTES, SERVER_LEAST_FREED_FRACTION);
+		HostGc.compactFreeing(COPY_LIMIT_BYTES, SERVER_LEAST_FREED_BYTES, SERVER_LEAST_FREED_FRACTION);
 		return true;
 	}
 }

@@ -168,6 +168,14 @@ class SessionState {
 		return !compiledOnce && !storedModules.restoredAny();
 
 	/**
+	 * Whether the build under way makes most of the program: the session's first, with at most a minority of its modules
+	 * restored. A compilation unit cache gives nearly every build the standard library, which leaves the program's own modules
+	 * to make, and the memory of making them, as a build from nothing does (`PhaseCollections`).
+	 */
+	public function buildsMostOfProgram():Bool
+		return !compiledOnce && storedModules.restoredCount() * 2 < modules.size();
+
+	/**
 	 * The session's class ids (`IrClassIds`): a class keeps its id while the session lives, so a running module's types and the
 	 * dispatch tables a patch brings agree. A resumed session restores them with the module's identity.
 	 */
