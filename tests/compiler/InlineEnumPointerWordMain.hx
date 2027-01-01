@@ -5,7 +5,6 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.passes.enums.IrInlineEnumWordAccess;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import platform.HostFiles;
 import runtime.SystemRandom;
@@ -36,9 +35,8 @@ class InlineEnumPointerWordMain {
 			words = new IrInlineEnumWordAccess(bits);
 		for (i in 0...4)
 			b.fieldSet(payload, "scalar" + i, b.constInt(0, word));
-		var raw = b.call(IrScalarWordBits.UNPACK, [
-			b.add(b.shiftLeft(b.constInt(1, I64), b.constInt(50)), b.constInt(0x12345678, I64))
-		], RawPtr);
+		var raw = b.bitCast(b.add(b.shiftLeft(b.constInt(1, I64), b.constInt(50)), b.constInt(0x12345678, I64)),
+			RawPtr);
 		var type = b.typeValue(Obj(SymbolTable.intern("Owner"))),
 			width = target == HashLink ? 64 : 32;
 		var pointerSlot:IrValueLaneSlot = {
@@ -66,14 +64,12 @@ class InlineEnumPointerWordMain {
 		words.write(b, payload, pointerSlot, raw);
 		words.write(b, payload, typeSlot, type);
 		var checks = [
-			b.equal(b.call(IrScalarWordBits.PACK, [words.read(b, payload, pointerSlot)], I64),
-				b.call(IrScalarWordBits.PACK, [raw], I64)),
-			b.equal(b.call(IrScalarWordBits.PACK, [words.read(b, payload, typeSlot)], I64),
-				b.call(IrScalarWordBits.PACK, [type], I64))
+			b.equal(b.bitCast(words.read(b, payload, pointerSlot), I64), b.bitCast(raw, I64)),
+			b.equal(b.bitCast(words.read(b, payload, typeSlot), I64), b.bitCast(type, I64))
 		];
 		if (target != HashLink) {
 			var callbackType:IrType = Abstract(SymbolTable.intern("native_callback")),
-				callback = b.call(IrScalarWordBits.UNPACK, [b.constInt(-2023406815, I64)], callbackType);
+				callback = b.bitCast(b.constInt(-2023406815, I64), callbackType);
 			var callbackSlot:IrValueLaneSlot = {
 				path: [],
 				type: callbackType,
@@ -86,8 +82,7 @@ class InlineEnumPointerWordMain {
 				signed: false
 			};
 			words.write(b, payload, callbackSlot, callback);
-			checks.push(b.equal(b.call(IrScalarWordBits.PACK, [words.read(b, payload, callbackSlot)], I64),
-				b.call(IrScalarWordBits.PACK, [callback], I64)));
+			checks.push(b.equal(b.bitCast(words.read(b, payload, callbackSlot), I64), b.bitCast(callback, I64)));
 		}
 		var bad = b.createBlock();
 		for (value in checks) {

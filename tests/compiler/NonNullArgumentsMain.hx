@@ -477,19 +477,16 @@ class NonNullArgumentsMain {
 	}
 
 	/**
-	 * Extended non-null facts: `$reference:same` against null (including negated `== false`), `__string_equal` against a
+	 * Extended non-null facts: `RefEqual` against null (including negated `== false`), `__string_equal` against a
 	 * literal, `FLAG_NON_NULL_RETURN` runtime natives, and dataflow in `try`-bearing functions (preserving `Catch` soundness).
 	 */
 	static function checkExtendedNullFacts():Void {
 		var prog = new IrProgram("main");
 		prog.objects.push(BOX);
-		// 1. Negated `$reference:same(x, null) == false` proves `x` non-null on true branch.
+		// 1. Negated `RefEqual(x, null) == false` proves `x` non-null on true branch.
 		var b = new IrBuilder();
 		var x = b.argument("x", Obj(SymbolTable.intern("Box")));
-		var sameNull = b.callSymbol(compiler.ir.IrReferenceIdentity.symbol(), [
-			x,
-			b.constNull(Obj(SymbolTable.intern("Box")))
-		], Bool);
+		var sameNull = b.refEqual(x, b.constNull(Obj(SymbolTable.intern("Box"))));
 		var notNull = b.equal(sameNull, b.constBool(false));
 		var yes = b.createBlock(), no = b.createBlock();
 		b.branch(notNull, yes, no);
@@ -533,7 +530,7 @@ class NonNullArgumentsMain {
 		prog.functions.push(b.finish("main", I32, Ordinary));
 
 		expect(nullChecks(prog, "refIdentityNegated") == 0,
-			"negated $reference:same against null proves non-null on true branch");
+			"negated RefEqual against null proves non-null on true branch");
 		expect(nullChecks(prog, "tryFlow") == 1,
 			"try-bearing function drops NullCheck on non-Catch branch while keeping Catch handler NullCheck");
 	}

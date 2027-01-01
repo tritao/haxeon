@@ -201,6 +201,41 @@ class HlRowLower {
 				if (op < 0 || op > 5)
 					throw new InternalError('Unsupported FloatUnary op $op');
 				instructions.emit(HlOp.FloatUnary, dst, arg, op);
+			case IrOpcode.RefEqual:
+				var pointers = HlCallLower.identityPointers(lower, row, instructions, registers, registerTypes);
+				if ((output:Int) == fusedCondition)
+					HlControlFlowLower.setFusedComparison(lower, 2, false, false, pointers[0], pointers[1], false);
+				else
+					HlCallLower.lowerEqualityBool(lower, pointers[0], pointers[1], output, instructions, registers,
+						registerTypes);
+			case IrOpcode.BitCast:
+				var src = body.operand(row, 0),
+					inType = body.valueType(src),
+					outType = body.valueType(output);
+				if (!compiler.ir.IrVerifier.isValidBitCast(inType, outType))
+					throw new InternalError('Invalid BitCast from $inType to $outType');
+				var floatNative = switch [inType, outType] {
+					case [F64, I64]: "__f64_to_i64_bits";
+					case [I64, F64]: "__i64_to_f64_bits";
+					case [F32, I32]: "__f32_to_i32_bits";
+					case [I32, F32]: "__i32_to_f32_bits";
+					default: null;
+				};
+				if (floatNative != null) {
+					instructions.emit(HlOp.Call1,
+						HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
+						HlCallLower.requireFunction(lower, floatNative),
+						HlSymbolLower.requireRegister(lower, src, registers));
+				} else {
+					if (compiler.ir.IrVerifier.sameType(inType,
+						IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK))
+						|| compiler.ir.IrVerifier.sameType(outType,
+						IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)))
+						throw new InternalError("HashLink callbacks belong in the reference lane");
+					instructions.emit(HlOp.UnsafeCast,
+						HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
+						HlSymbolLower.requireRegister(lower, src, registers));
+				}
 			case IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.FloatToInt:
 				instructions.emit(HlOp.ToInt, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));

@@ -26,7 +26,6 @@ import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrStructureAccess;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarArguments;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValueLaneRuntime;
@@ -2077,6 +2076,31 @@ class IrVerifier {
 					throw new InternalError('IR FloatUnary requires matching F64 or F32 input and output types');
 				if (!compiler.ir.IrOpcode.IrFloatUnaryOp.isValid(body.aux(row)))
 					throw new InternalError('IR FloatUnary has invalid op ${body.aux(row)}');
+			case IrOpcode.RefEqual:
+				if (body.operandCount(row) != 2 || !sameType(outType, Bool))
+					throw new InternalError("Invalid reference identity signature");
+				if (body.aux(row) != 0)
+					throw new InternalError('IR RefEqual auxiliary field must be 0');
+				for (index in 0...2) {
+					var operand = body.operand(row, index),
+						type = body.valueType(operand);
+					var valid = switch type {
+						case Obj(_): var object = objects.shapeById(body.valueSymbolId(operand));
+							object != null && !object.isValue;
+						// Managed references retain identity at erased boundaries; the operation never creates a box.
+						case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
+							Abstract(_): true;
+						case Nullable(inner): isIdentityReference(inner, objects);
+						default: false;
+					};
+					if (!valid)
+						throw new InternalError('Reference identity requires class or interface references, got ${IrTypeIdentity.text(type)}');
+				}
+			case IrOpcode.BitCast:
+				if (body.operandCount(row) != 1 || !isValidBitCast(body.valueType(body.operand(row, 0)), outType))
+					throw new InternalError('Invalid IR BitCast from ${IrTypeIdentity.text(body.valueType(body.operand(row, 0)))} to ${IrTypeIdentity.text(outType)}');
+				if (body.aux(row) != 0)
+					throw new InternalError('IR BitCast auxiliary field must be 0');
 			case IrOpcode.ToVirtual:
 				switch [outType, body.valueType(body.operand(row, 0))] {
 					case [Virtual(_), _]:
@@ -2273,15 +2297,10 @@ class IrVerifier {
 			return body.valueType(body.operand(row, index));
 		if (native && intrinsic != IrIntrinsic.FrameBytes)
 			throw new InternalError((switch intrinsic {
-				case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack: "Scalar word transport";
 				case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: "A lane reference cast";
-				case IrIntrinsic.ReferenceIdentity: "Reference identity";
 				default: "A result area intrinsic";
 			}) + " is not a C native");
 		switch intrinsic {
-			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack:
-				if (count != 1 || !IrScalarWordBits.valid(intrinsic, argumentType(0), out))
-					throw new InternalError("Invalid scalar word transport signature");
 			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack:
 				if (count != 1)
 					throw new InternalError('Wrong lane reference cast arity');
@@ -2290,24 +2309,6 @@ class IrVerifier {
 					: !IrValueLaneReference.isCarrier(argumentType(0))
 					|| !IrValueLaneReference.canCarry(out))
 					throw new InternalError('Invalid lane reference cast');
-			case IrIntrinsic.ReferenceIdentity:
-				if (count != 2 || !sameType(out, Bool))
-					throw new InternalError("Invalid reference identity signature");
-				for (index in 0...count) {
-					var operand = body.operand(row, index),
-						type = body.valueType(operand);
-					var valid = switch type {
-						case Obj(_): var object = objects.shapeById(body.valueSymbolId(operand));
-							object != null && !object.isValue;
-						// Managed references retain identity at erased boundaries; the operation never creates a box.
-						case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
-							Abstract(_): true;
-						case Nullable(inner): isIdentityReference(inner, objects);
-						default: false;
-					};
-					if (!valid)
-						throw new InternalError('Reference identity requires class or interface references, got ${IrTypeIdentity.text(type)}');
-				}
 			case IrIntrinsic.FrameBytes:
 				if (count != 1 || !sameType(argumentType(0), I32) || !sameType(out, RawPtr))
 					throw new InternalError("Invalid frame bytes intrinsic");
@@ -2616,6 +2617,23 @@ class IrVerifier {
 	}
 
 	/** Whether two types are the same type, by `IrTypeIdentity.same`, the one structural type equality. */
+	public static function isScalarWordCarrier(type:IrType):Bool
+		return switch type {
+			case RawPtr, TypeRef: true;
+			case Abstract(sym) if (sym == IrTypeTools.NATIVE_CALLBACK): true;
+			default: false;
+		};
+
+	/** Whether `IrOpcode.BitCast` may reinterpret bits from `input` to `output`. */
+	public static function isValidBitCast(input:IrType, output:IrType):Bool
+		return switch [input, output] {
+			case [EnumTag(_), I32] | [I32, EnumTag(_)]: true;
+			case [F64, I64] | [I64, F64]: true;
+			case [F32, I32] | [I32, F32]: true;
+			default: (isScalarWordCarrier(input) && sameType(output, I64))
+				|| (sameType(input, I64) && isScalarWordCarrier(output));
+		};
+
 	public static inline function sameType(left:IrType, right:IrType):Bool
 		return compiler.ir.IrTypeIdentity.same(left, right);
 

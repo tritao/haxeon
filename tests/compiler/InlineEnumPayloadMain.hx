@@ -84,7 +84,7 @@ class InlineEnumPayloadMain {
 		b.fieldSet(record, "tiny", b.constInt(-2));
 		b.fieldSet(record, "owner", owner);
 		var f32 = b.constFloat(-0.125, F32),
-			raw = b.call(compiler.ir.passes.scalars.IrScalarWordBits.UNPACK, [b.constInt(0x12345678, I64)], RawPtr),
+			raw = b.bitCast(b.constInt(0x12345678, I64), RawPtr),
 			type = b.typeValue(Obj(SymbolTable.intern("Source"))),
 			callback = b.constNull(Abstract(SymbolTable.intern("native_callback")));
 		var optional = b.toDyn(b.constInt(-7), Nullable(I32)),
@@ -125,12 +125,8 @@ class InlineEnumPayloadMain {
 						callback
 					])],
 					Obj(SymbolTable.intern(mixed.valueObject.name)));
-			checks.push(b.equal(b.call(compiler.ir.passes.scalars.IrScalarWordBits.PACK, [access.field(b, wide, 2, 1)],
-				I64),
-				b.call(compiler.ir.passes.scalars.IrScalarWordBits.PACK, [raw], I64)));
-			checks.push(b.equal(b.call(compiler.ir.passes.scalars.IrScalarWordBits.PACK, [access.field(b, wide, 2, 2)],
-				I64),
-				b.call(compiler.ir.passes.scalars.IrScalarWordBits.PACK, [type], I64)));
+			checks.push(b.equal(b.bitCast(access.field(b, wide, 2, 1), I64), b.bitCast(raw, I64)));
+			checks.push(b.equal(b.bitCast(access.field(b, wide, 2, 2), I64), b.bitCast(type, I64)));
 			checks.push(b.equal(access.field(b, wide, 2, 3), callback));
 			checks.push(b.equal(b.call("__f64_to_i64_bits", [access.field(b, wide, 2, 0)], I64),
 				b.call("__f64_to_i64_bits", [floating], I64)));

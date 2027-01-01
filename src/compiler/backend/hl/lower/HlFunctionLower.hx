@@ -196,14 +196,12 @@ class HlFunctionLower {
 					&& (body.output(last):Int) == (condition:Int))
 					switch body.opcode(last) {
 						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-							IrOpcode.Equal, IrOpcode.ExactTypeTest:
+							IrOpcode.Equal, IrOpcode.RefEqual, IrOpcode.ExactTypeTest:
 							fusedCondition = condition;
 						case IrOpcode.Call if (body.operandCount(last) == 2):
 							var callKind = HlLoweringDecisions.classifyCall(body.symbol(last).name,
 								body.symbol(last).intrinsic());
-							if (HlCallLower.isPointerTest(callKind))
-								fusedCondition = condition;
-							else if (callKind == StringEqual) {
+							if (callKind == StringEqual) {
 								fusedCondition = condition;
 								fusedStringEqualRow = last;
 							}

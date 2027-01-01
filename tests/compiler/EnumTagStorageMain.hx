@@ -9,7 +9,6 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import platform.HostFiles;
 import runtime.SystemRandom;
 import runtime.ValueText;
@@ -32,8 +31,8 @@ class EnumTagStorageMain {
 			b.equal(index, b.constInt(1)),
 			b.equal(first, first),
 			b.equal(b.equal(first, second), b.constBool(false)),
-			b.equal(b.call(IrScalarWordBits.PACK, [first], I32), b.constInt(1)),
-			b.equal(b.call(IrScalarWordBits.PACK, [b.constNull(EnumTag(SymbolTable.intern("Mode")))], I32),
+			b.equal(b.bitCast(first, I32), b.constInt(1)),
+			b.equal(b.bitCast(b.constNull(EnumTag(SymbolTable.intern("Mode"))), I32),
 				b.constInt(0))
 		];
 		// The adapters are called before they exist: the escape rewrite adds what is called.
@@ -74,7 +73,7 @@ class EnumTagStorageMain {
 	static function arrayProgram(target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget):IrProgram {
 		var p = program(),
 			b = new IrBuilder(),
-			array = b.call("__array_alloc_ref", [b.constInt(2)], Array(EnumTag(SymbolTable.intern("Mode")))),
+			array = b.newArray(b.constInt(2), Array(EnumTag(SymbolTable.intern("Mode")))),
 			value = b.freshValue("v", EnumTag(SymbolTable.intern("Mode")));
 		// The bridge must request its own adapters even when no earlier escape did.
 		p.functions = [p.functions[0]];

@@ -1079,6 +1079,19 @@ class CFunctionLower {
 					default: throw new InternalError('Unsupported FloatUnary op ${body.aux(row)}');
 				};
 				line('${v(output)} = $fnName(${v(body.operand(row, 0))});');
+			case IrOpcode.RefEqual:
+				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
+			case IrOpcode.BitCast:
+				var src = body.operand(row, 0),
+					inType = typeOf(src),
+					outType = typeOf(output);
+				if (switch [body.valueType(src), body.valueType(output)] {
+					case [F64, I64] | [I64, F64] | [F32, I32] | [I32, F32]: true;
+					default: false;
+				})
+					line('{ ${cTypeOf(inType)} _bc_in = ${v(src)}; ${cTypeOf(outType)} _bc_out; memcpy(&_bc_out, &_bc_in, sizeof(_bc_out)); ${v(output)} = _bc_out; }');
+				else
+					line('${v(output)} = (${cTypeOf(outType)})${v(src)};');
 			case IrOpcode.MethodCall:
 				lowerMethodCall(row);
 			case IrOpcode.CNativeCall:
@@ -1724,14 +1737,12 @@ class CFunctionLower {
 				// The hash the String keeps, else the runtime's, which computes and keeps it.
 				var value = valueOrNull(body.operand(row, 0)), slow = callOf(row, module.requireSlot(name));
 				line('{ vstring *s = (vstring*)$value; ${v(output)} = s && s->hash ? s->hash : $slow; }');
-			case ReferenceIdentity:
-				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
 			case ObjectClassId:
 				// As the runtime's `__object_class_id`: an interface value's object, then the id of an object's type, else -1.
 				var object = v(body.operand(row, 0));
 				line('{ vdynamic *o = (vdynamic*)$object; if (o && o->t->kind == HVIRTUAL) o = ((vvirtual*)o)->value;');
 				line('${v(output)} = o && o->t->kind == HOBJ ? o->t->class_id : -1; }');
-			case WordBits, LaneReference:
+			case LaneReference:
 				line('${v(output)} = (${cTypeOf(typeOf(output))})${v(body.operand(row, 0))};');
 			case ResultArea:
 				line('${v(output)} = (vbyte*)ra$output;');

@@ -10,7 +10,6 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrFunctionEffects.IrCalleeEffects;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** What an instruction may do to the memory `__bytes_held` answered for (`IrEffectQueries.heldEffect`), the least first. */
 enum abstract IrHeldEffect(Int) to Int {
@@ -200,12 +199,9 @@ class IrEffectQueries {
 	}
 
 	/**
-	 * Calls that leave every array's size as it is: the runtime's value array reads and checks, and the conversions of a
-	 * scalar to and from its storage word (`IrScalarWordBits`).
+	 * Calls that leave every array's size as it is: the runtime's value array reads and checks.
 	 */
 	public static function readsValueArray(sym:IrSymbol):Bool {
-		if (IrScalarWordBits.isTransport(sym.intrinsic()))
-			return true;
 		var name = sym.name;
 		return name.startsWith("__value_array_read_") || name == "__value_array_validate"
 			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
@@ -249,7 +245,7 @@ class IrEffectQueries {
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
-				IrOpcode.FloatUnary, IrOpcode.GlobalGet,
+				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
 				IrOpcode.ValueInit,
@@ -287,7 +283,7 @@ class IrEffectQueries {
 			?callees:IrCalleeEffects):Bool {
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
+			return sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
 				|| isPureScalarMathCall(body, row, sym.name)
 				|| readsValueArray(sym)
 				|| isLengthPreservingRuntimeCall(sym.name, allowMap)
@@ -328,7 +324,7 @@ class IrEffectQueries {
 				IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
 				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
-				IrOpcode.FloatUnary, IrOpcode.ArraySize,
+				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.ArraySize,
 				IrOpcode.EnumIndex, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow,
 				IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				IrHeldEffect.Keeps;
@@ -350,7 +346,7 @@ class IrEffectQueries {
 				IrHeldEffect.Collects;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
+				if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
 					|| isBytesHeld(body, row) || isBytesAccess(sym.name) || isPureScalarMathCall(body, row, sym.name))
 					IrHeldEffect.Keeps;
 				else if (keepsValueArrayElements(sym)
@@ -406,7 +402,8 @@ class IrEffectQueries {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.PointerOffset, IrOpcode.IntToFloat,
 				IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
-				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.Return,
+				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual,
+				IrOpcode.BitCast, IrOpcode.Return,
 				IrOpcode.Jump, IrOpcode.Branch,
 				IrOpcode.Switch:
 				true;

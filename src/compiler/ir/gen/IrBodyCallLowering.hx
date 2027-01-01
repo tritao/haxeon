@@ -8,7 +8,6 @@ import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode.IrFloatUnaryOp;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrSsaVariables.IrLocalTypes;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.arrays.IrValueArrayElementRewrite;
@@ -311,8 +310,8 @@ class IrBodyCallLowering {
 						IrInstructions.zero(builder, element));
 				handledCall = builder.constVoid();
 			} else if (name == "__reference_equal" && argsCount == 2) {
-				handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),
-					lowerOperands(gen, body, argsStart, argsCount, builder, localTypes), Bool);
+				var args = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
+				handledCall = builder.refEqual(args[0], args[1]);
 			} else if (argsCount == 1 && name.startsWith("__math_")) {
 				var floatOp:Int = switch name {
 					case "__math_sqrt": IrFloatUnaryOp.Sqrt;

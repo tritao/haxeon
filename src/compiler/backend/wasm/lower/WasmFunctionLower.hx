@@ -1735,6 +1735,30 @@ class WasmFunctionLower {
 					instr,
 					LocalSet(requiredLocal(values, output.id))
 				]);
+			case IrOpcode.RefEqual:
+				var output = ir.value(ir.output(row)),
+					left = ir.value(ir.operand(row, 0)),
+					right = ir.value(ir.operand(row, 1));
+				emit(body,
+					context.representation.model.referenceIdentity([
+						requiredLocal(values, left.id),
+						requiredLocal(values, right.id)
+					], requiredLocal(values, output.id)));
+			case IrOpcode.BitCast:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
+				if (!compiler.ir.IrVerifier.isValidBitCast(value.type, output.type))
+					throw new InternalError('Invalid BitCast from ${value.type} to ${output.type}');
+				body.push(LocalGet(requiredLocal(values, value.id)));
+				switch [value.type, output.type] {
+					case [EnumTag(_), I32] | [I32, EnumTag(_)]:
+					case [F32, I32]: body.push(I32ReinterpretF32);
+					case [I32, F32]: body.push(F32ReinterpretI32);
+					case [F64, I64]: body.push(I64ReinterpretF64);
+					case [I64, F64]: body.push(F64ReinterpretI64);
+					default:
+						body.push(output.type.match(I64) ? I64ExtendI32U : I32WrapI64);
+				}
+				body.push(LocalSet(requiredLocal(values, output.id)));
 			case IrOpcode.NewObject:
 				var output = ir.value(ir.output(row)), typeName = ir.symbol(row).name;
 				emit(body, context.representation.aggregates.newObject(typeName, requiredLocal(values, output.id)));
@@ -2130,11 +2154,6 @@ class WasmFunctionLower {
 					}
 				}
 				var intrinsic = name.intrinsic();
-				if (intrinsic == compiler.ir.IrIntrinsic.ReferenceIdentity) {
-					emit(body, model.referenceIdentity([for (argument in arguments) requiredLocal(values, argument.id)],
-						requiredLocal(values, output.id)));
-					return;
-				}
 				if (name.name == compiler.ir.IrRuntimeFailure.NAME) {
 					// A check the IR makes itself fails as the runtime's own checks do (ADR 0033), with its kind and message.
 					var raise = context.representation.values.raiseFunction();
@@ -2148,27 +2167,6 @@ class WasmFunctionLower {
 				if (name.name == compiler.ir.passes.objects.IrClassTypeTests.CLASS_ID) {
 					emit(body,
 						model.objectClassId(requiredLocal(values, arguments[0].id), requiredLocal(values, output.id)));
-					return;
-				}
-				if (intrinsic == compiler.ir.IrIntrinsic.ScalarWordPack
-					|| intrinsic == compiler.ir.IrIntrinsic.ScalarWordUnpack) {
-					if (arguments.length != 1 || !compiler.ir.passes.scalars.IrScalarWordBits.valid(intrinsic,
-						arguments[0].type, output.type))
-						throw new InternalError("Invalid scalar word transport signature");
-					body.push(LocalGet(requiredLocal(values, arguments[0].id)));
-					if (!((switch output.type {
-						case I32, EnumTag(_):
-							true;
-						default:
-							false;
-					}) && (switch arguments[0].type {
-						case I32, EnumTag(_):
-							true;
-						default:
-							false;
-					}))) body.push(intrinsic == compiler.ir.IrIntrinsic.ScalarWordPack
-						? I64ExtendI32U : I32WrapI64);
-					body.push(LocalSet(requiredLocal(values, output.id)));
 					return;
 				}
 				if (intrinsic == compiler.ir.IrIntrinsic.LaneReferencePack

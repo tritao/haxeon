@@ -218,7 +218,7 @@ private class IrBodyLoadStoreForwarding {
 						fresh = -1;
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
-						if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
+						if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
 							|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name, true)) {
 							// Pure non-escaping runtime helper: preserves fields, array elements, and fresh object.
 						} else if (IrEffectQueries.readsValueArray(sym)
@@ -448,7 +448,7 @@ private class IrBodyLoadStoreForwarding {
 			case IrOpcode.ArrayGet: !plainArray(body.valueType(body.operand(row, 0)));
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				!(sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
+				!(sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name, false)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)
@@ -474,7 +474,7 @@ private class IrBodyLoadStoreForwarding {
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
 				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.ToDyn, IrOpcode.SafeCast, IrOpcode.ToVirtual,
 				IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck,
-				IrOpcode.Select, IrOpcode.FloatUnary,
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.MakeEnum, IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet, IrOpcode.StructureGet, IrOpcode.ArraySize, IrOpcode.EnumIndex,
 				IrOpcode.EnumField: false;

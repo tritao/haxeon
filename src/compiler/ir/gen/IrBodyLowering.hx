@@ -7,7 +7,6 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBuilder;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrSsaVariables.IrLocalTypes;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
@@ -908,7 +907,7 @@ class IrBodyLowering {
 						}
 						if (!aIsNull && !bIsNull && IrTypeLowering.isIdentityReference(gen, aType)
 							&& IrTypeLowering.isIdentityReference(gen, bType))
-							builder.callSymbol(IrReferenceIdentity.symbol(), [left, right], Bool);
+							builder.refEqual(left, right);
 						else if (aIsNull || bIsNull)
 							builder.equal(left, right);
 						else {

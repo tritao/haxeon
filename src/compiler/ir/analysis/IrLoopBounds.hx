@@ -1393,8 +1393,7 @@ class IrLoopBounds {
 			return IrEffectQueries.keepsArrays(body, row, callees);
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			return sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY)
-				|| tables.pureCalls.exists(sym.id) || IrEffectQueries.keepsValueArrayElements(sym);
+			return tables.pureCalls.exists(sym.id) || IrEffectQueries.keepsValueArrayElements(sym);
 		}
 		return IrEffectQueries.keepsArraysNonCall(body, row);
 	}

@@ -245,9 +245,7 @@ class ArgEscapeInliningMain {
 		var body = fn.encodedBody(), count = 0;
 		for (row in body.rows())
 			switch body.opcode(row) {
-				case IrOpcode.NewObject, IrOpcode.MakeEnum:
-					count++;
-				case IrOpcode.Call if ((body.symbol(row).name).startsWith("__array_alloc_")):
+				case IrOpcode.NewObject, IrOpcode.NewArray, IrOpcode.MakeEnum:
 					count++;
 				default:
 			}

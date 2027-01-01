@@ -59,7 +59,7 @@ class InlineEnumLogicalArrayMain {
 		elements.useIterator();
 		var prepare = new IrBuilder(), reference = prepare.newObject("Owner"), _ = factory.layout.lanes;
 		prepare.fieldSet(reference, "code", prepare.constInt(42));
-		var array = prepare.call("__array_alloc_ref", [prepare.constInt(1)], arrayType);
+		var array = prepare.newArray(prepare.constInt(1), arrayType);
 		prepare.call(helpers.setter(helpers.slot(["tag"])), [array, prepare.constInt(0), prepare.constInt(2)], Void);
 		prepare.call(helpers.setter(helpers.slot(["reference0"])), [
 			array,
@@ -130,7 +130,7 @@ class InlineEnumLogicalArrayMain {
 				mutation.constInt(37),
 				mutationOwner
 			]),
-			mutationArray = mutation.call("__array_alloc_ref", [mutation.constInt(1)], arrayType);
+			mutationArray = mutation.newArray(mutation.constInt(1), arrayType);
 		mutation.rowsIn(mutation.currentBlock()).store(IrOpcode.ArraySet, [
 			mutationArray,
 			mutation.constInt(0),
@@ -225,7 +225,7 @@ class InlineEnumLogicalArrayMain {
 				baseArray,
 				build.constInt(0)
 			], IrValueLaneReference.type())], Obj(SymbolTable.intern("Owner")));
-		var outputArray = build.call("__array_alloc_ref", [count], arrayType),
+		var outputArray = build.newArray(count, arrayType),
 			initial = build.currentBlock(),
 			fill = build.createBlock(),
 			fillBody = build.createBlock(),

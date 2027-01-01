@@ -18,7 +18,6 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrProviders;
 import compiler.ir.IrTypeIdentity;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.StaticInitializationOrder.IrStaticReferences;
@@ -138,12 +137,7 @@ class IrTypeDescriptors {
 				matched = builder.createBlock(),
 				next = builder.createBlock(),
 				instance = builder.createBlock();
-			builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
-				type,
-				builder.typeDescriptor(descriptor.name)
-			],
-				Bool),
-				matched, next);
+			builder.branch(builder.refEqual(type, builder.typeDescriptor(descriptor.name)), matched, next);
 			builder.select(matched);
 			if (isClass) {
 				var exactly = builder.createBlock();
@@ -203,11 +197,7 @@ class IrTypeDescriptors {
 			if (creatorId.isNone() || !made.exists(creatorId))
 				continue;
 			var matched = builder.createBlock(), next = builder.createBlock();
-			builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
-				type,
-				builder.typeDescriptor(descriptor.name)
-			], Bool), matched,
-				next);
+			builder.branch(builder.refEqual(type, builder.typeDescriptor(descriptor.name)), matched, next);
 			builder.select(matched);
 			builder.returnValue(builder.call(creator, [index, given], native.result));
 			builder.select(next);
@@ -255,11 +245,7 @@ class IrTypeDescriptors {
 				if (creatorId.isNone() || !made.exists(creatorId))
 					continue;
 				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
-					type,
-					builder.typeDescriptor(descriptor.name)
-				], Bool), matched,
-					next);
+				builder.branch(builder.refEqual(type, builder.typeDescriptor(descriptor.name)), matched, next);
 				builder.select(matched);
 				builder.returnValue(builder.call(creator, given, native.result));
 				builder.select(next);

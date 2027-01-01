@@ -822,6 +822,14 @@ class IrBuilder {
 		return out;
 	}
 
+	/** Pointer/object identity equality (`RefEqual`). */
+	public function refEqual(left:IrValue, right:IrValue):IrValue
+		return binary(IrOpcode.RefEqual, Bool, left, right);
+
+	/** Same-width bit-pattern reinterpretation of `value` to `targetType` (`BitCast`). */
+	public function bitCast(value:IrValue, targetType:IrType):IrValue
+		return unary(IrOpcode.BitCast, targetType, value);
+
 	public function safeCast(value:IrValue, type:IrType):IrValue {
 		// `Void` is the unit type: a value read as one, such as an erased `T` at `Void`, is the unit value.
 		if (type.match(Void))

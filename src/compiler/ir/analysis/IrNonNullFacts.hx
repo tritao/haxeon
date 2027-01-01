@@ -340,9 +340,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						tests.set(out, nonNullWhen(body.operand(row, 0), true));
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
-						if ((sym.flags & IrSymbol.FLAG_REFERENCE_IDENTITY) != 0)
-							hasRefIdentity = true;
-						else if ((sym.flags & IrSymbol.FLAG_STRING_EQUAL) != 0)
+						if ((sym.flags & IrSymbol.FLAG_STRING_EQUAL) != 0)
 							hasStringEqual = true;
 						if (out.exists()
 							&& ((sym.flags & IrSymbol.FLAG_NON_NULL_RETURN) != 0
@@ -351,6 +349,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 							fromFields[out] = true;
 							fresh.push(out);
 						}
+					case IrOpcode.RefEqual:
+						hasRefIdentity = true;
 					case IrOpcode.Equal:
 						hasEqual = true;
 					case IrOpcode.FieldGet if (lookup != null || packedField != null):
@@ -416,7 +416,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				var row = body.firstRow(block), terminator = body.terminatorRow(block);
 				while (row >= 0 && row != terminator) {
 					var opcode = body.opcode(row);
-					if (opcode == IrOpcode.Equal && hasConstNull) {
+					if ((opcode == IrOpcode.Equal || opcode == IrOpcode.RefEqual) && hasConstNull) {
 						var left = body.operand(row, 0), right = body.operand(row, 1);
 						if (isNull(nulls, left))
 							tests.set(body.output(row), nonNullWhen(right, false));
@@ -424,13 +424,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 							tests.set(body.output(row), nonNullWhen(left, false));
 					} else if (opcode == IrOpcode.Call && body.operandCount(row) == 2) {
 						var flags = body.symbol(row).flags;
-						if (hasConstNull && (flags & IrSymbol.FLAG_REFERENCE_IDENTITY) != 0) {
-							var left = body.operand(row, 0), right = body.operand(row, 1);
-							if (isNull(nulls, left))
-								tests.set(body.output(row), nonNullWhen(right, false));
-							else if (isNull(nulls, right))
-								tests.set(body.output(row), nonNullWhen(left, false));
-						} else if (hasStringEqual && (flags & IrSymbol.FLAG_STRING_EQUAL) != 0) {
+						if (hasStringEqual && (flags & IrSymbol.FLAG_STRING_EQUAL) != 0) {
 							var left = body.operand(row, 0),
 								right = body.operand(row, 1),
 								leftDef = body.definingRow(left),
@@ -450,7 +444,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block), terminator = body.terminatorRow(block);
 				while (row >= 0 && row != terminator) {
-					if (body.opcode(row) == IrOpcode.Equal) {
+					if (body.opcode(row) == IrOpcode.Equal || body.opcode(row) == IrOpcode.RefEqual) {
 						var left = body.operand(row, 0),
 							right = body.operand(row, 1),
 							leftDef = body.definingRow(left),

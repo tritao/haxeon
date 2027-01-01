@@ -9,7 +9,6 @@ import compiler.ir.IrBodyCursor;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
 
@@ -776,8 +775,7 @@ class IrErasedSlotRefinement {
 					body.removeRow(block, row);
 				else
 					restore(0);
-			case IrOpcode.Call if (body.symbol(row).name == IrReferenceIdentity.NAME && sameClassOperands(body, row,
-				changed)):
+			case IrOpcode.RefEqual if (sameClassOperands(body, row, changed)):
 				// Two references of one class are compared as they are.
 				cursor.replace(block, row, IrOpcode.Equal, 0, [body.operand(row, 0), body.operand(row, 1)]);
 			case IrOpcode.Call:

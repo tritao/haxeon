@@ -5,7 +5,6 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrVerifier;
 import compiler.ir.inspect.IrInterpreter;
 import runtime.ValueText;
@@ -28,7 +27,7 @@ class ReferenceIdentityMain {
 	}
 	static function invalidIdentity(type:IrType):Void {
 		var b = new IrBuilder(), a = b.argument("a", type), z = b.argument("z", type);
-		b.returnValue(b.call(IrReferenceIdentity.NAME, [a, z], Bool));
+		b.returnValue(b.refEqual(a, z));
 		var p = new IrProgram("main");
 		p.functions = [b.finish("main", Bool, Ordinary)];
 		p.objects = [{name: "Value", isValue: true, base: null, interfaces: [], fields: [], methods: []}];

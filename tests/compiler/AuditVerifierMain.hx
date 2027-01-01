@@ -10,13 +10,11 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.ir.passes.nullability.IrOptionalScalarFlow;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.passes.values.IrValueLaneRuntime;
@@ -403,9 +401,6 @@ class AuditVerifierMain {
 	 */
 	static function verifyIntrinsicDeclarations():Void {
 		for (expected in [
-			{name: IrReferenceIdentity.NAME, intrinsic: IrIntrinsic.ReferenceIdentity},
-			{name: IrScalarWordBits.PACK, intrinsic: IrIntrinsic.ScalarWordPack},
-			{name: IrScalarWordBits.UNPACK, intrinsic: IrIntrinsic.ScalarWordUnpack},
 			{name: IrValueLaneReference.PACK, intrinsic: IrIntrinsic.LaneReferencePack},
 			{name: IrValueLaneReference.UNPACK, intrinsic: IrIntrinsic.LaneReferenceUnpack},
 			{name: IrHlFrameStorage.RESULT_AREA, intrinsic: IrIntrinsic.ResultArea},
@@ -437,9 +432,9 @@ class AuditVerifierMain {
 		IrVerifier.verify(program(builder -> {
 			var value = builder.argument("value", reference), pointer = builder.argument("pointer", RawPtr);
 			builder.nullCheck(value);
-			builder.call(IrReferenceIdentity.NAME, [value, value], Bool);
-			var word = builder.call(IrScalarWordBits.PACK, [pointer], I64);
-			builder.call(IrScalarWordBits.UNPACK, [word], RawPtr);
+			builder.refEqual(value, value);
+			var word = builder.bitCast(pointer, I64);
+			builder.bitCast(word, RawPtr);
 			var carrier = builder.call(IrValueLaneReference.PACK, [value], IrValueLaneReference.type());
 			builder.call(IrValueLaneReference.UNPACK, [carrier], reference);
 			var size = builder.constInt(IrHlFrameStorage.SLOT_BYTES),
@@ -450,19 +445,19 @@ class AuditVerifierMain {
 			builder.call(IrHlFrameStorage.FRAME_BYTES, [size], RawPtr);
 		}));
 		for (malformed in [{build: (builder: IrBuilder) -> {
-			builder.call(IrScalarWordBits.PACK, [builder.constInt(1)], I32);
+			builder.bitCast(builder.constInt(1), I32);
 		},
-			expected: "Invalid scalar word transport signature"},
+			expected: "Invalid IR BitCast"},
 			{build: (builder: IrBuilder) -> {
-			builder.call(IrScalarWordBits.UNPACK, [builder.argument("word", I64)], I64);
+			builder.bitCast(builder.argument("word", I64), I64);
 		},
-			expected: "Invalid scalar word transport signature"},
+			expected: "Invalid IR BitCast"},
 			{build: (builder: IrBuilder) -> {
 			builder.call(IrValueLaneReference.PACK, [builder.constInt(1)], IrValueLaneReference.type());
 		},
 			expected: "Invalid lane reference cast"},
 			{build: (builder: IrBuilder) -> {
-			builder.call(IrReferenceIdentity.NAME, [builder.constInt(1), builder.constInt(2)], Bool);
+			builder.refEqual(builder.constInt(1), builder.constInt(2));
 		},
 			expected: "Reference identity requires class or interface references"},
 			{build: (builder: IrBuilder) -> {

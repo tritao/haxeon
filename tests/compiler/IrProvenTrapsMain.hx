@@ -224,7 +224,7 @@ class IrProvenTrapsMain {
 		var type = Array(I32), none = b.constNull(type);
 		b.branch(b.less(b.constInt(0), held), makes, before);
 		b.select(makes);
-		var made = b.call("__array_alloc_i32", [b.constInt(1)], type);
+		var made = b.newArray(b.constInt(1), type);
 		b.jump(before);
 		b.select(before);
 		var pointer = b.phi(type, [{block: entry.id, value: none}, {block: makes.id, value: made}]);

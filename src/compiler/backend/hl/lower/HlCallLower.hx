@@ -41,10 +41,6 @@ class HlCallLower {
 			kind = HlLoweringDecisions.classifyCall(functionName, functionSym.intrinsic());
 		if ((output:Int) == fusedCondition) {
 			switch kind {
-				case ReferenceIdentity:
-					// A reference-identity test ending its block: compare the two pointers and jump, with no Bool.
-					var pointers = identityPointers(lower, row, instructions, registers, registerTypes);
-					HlControlFlowLower.setFusedComparison(lower, 2, false, false, pointers[0], pointers[1], false);
 				case StringEqual:
 				// Emitted directly at the `Branch` terminator (`lowerStringEqualBranch`) with no intermediate Bool.
 				default:
@@ -74,9 +70,6 @@ class HlCallLower {
 				instructions.emit(HlOp.Label, slow);
 				instructions.emit(HlOp.Call1, result, requireFunction(lower, functionName), value);
 				instructions.emit(HlOp.Label, done);
-			case ReferenceIdentity:
-				var pointers = identityPointers(lower, row, instructions, registers, registerTypes);
-				lowerEqualityBool(lower, pointers[0], pointers[1], output, instructions, registers, registerTypes);
 			case ObjectClassId:
 				// An object's class id is two loads the JIT inlines (`std.class_id`); an interface value's is its object's, which the
 				// runtime's `__object_class_id` unwraps; any other value (null reads as `void`) has none.
@@ -100,18 +93,6 @@ class HlCallLower {
 					registerTypes), done);
 				instructions.emit(HlOp.Call1, result, requireFunction(lower, functionName), value);
 				instructions.emit(HlOp.Label, done);
-			case WordBits:
-				if (body.operandCount(row) != 1
-					|| !compiler.ir.passes.scalars.IrScalarWordBits.valid(functionSym.intrinsic(),
-					body.valueType(body.operand(row, 0)), body.valueType(output)))
-					throw new InternalError("Invalid scalar word transport signature");
-				var scalar = functionSym.intrinsic() == compiler.ir.IrIntrinsic.ScalarWordPack
-					? body.valueType(body.operand(row, 0)) : body.valueType(output);
-				if (compiler.ir.IrVerifier.sameType(scalar, IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)))
-					throw new InternalError("HashLink callbacks belong in the reference lane");
-				instructions.emit(HlOp.UnsafeCast,
-					HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));
 			case LaneReference:
 				instructions.emit(HlOp.UnsafeCast,
 					HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
@@ -305,12 +286,6 @@ class HlCallLower {
 	}
 
 	/** Whether a call of kind `kind` compares two pointers, so that ending its block it can become the branch itself. */
-	static function isPointerTest(kind:HlCallKind):Bool
-		return switch kind {
-			case ReferenceIdentity: true;
-			default: false;
-		};
-
 	/** Bool `output`: whether registers `left` and `right` are equal. */
 	static function lowerEqualityBool(lower:HlLower, left:Int, right:Int, output:IrValueId, instructions:HlBodyBuilder,
 			registers:Array<Int>, registerTypes:Array<Int>):Void {

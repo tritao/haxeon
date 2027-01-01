@@ -2,7 +2,6 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import runtime.SystemRandom;
 import runtime.ValueText;
 import std.process.Environment;
@@ -26,22 +25,16 @@ class InlineEnumScalarWordBoundaryMain {
 	}
 	static function main():Void {
 		reject("managed object in scalar word", b -> {
-			b.call(IrScalarWordBits.PACK, [b.newObject("Owner")], I64);
-		}, "Invalid scalar word transport signature");
+			b.bitCast(b.newObject("Owner"), I64);
+		}, "Invalid IR BitCast");
 		reject("Dynamic in scalar word", b -> {
-			b.call(IrScalarWordBits.PACK, [b.constNull(Dyn)], I64);
-		}, "Invalid scalar word transport signature");
+			b.bitCast(b.constNull(Dyn), I64);
+		}, "Invalid IR BitCast");
 		reject("scalar bits decoded as managed object", b -> {
-			b.call(IrScalarWordBits.UNPACK, [b.constInt(0, I64)], Obj(SymbolTable.intern("Owner")));
-		}, "Invalid scalar word transport signature");
-		reject("wrong scalar word arity", b -> {
-			b.call(IrScalarWordBits.PACK, [], I64);
-		}, "Invalid scalar word transport signature");
-		reject("word transport as C native", b -> {
-			b.cNativeCall(IrScalarWordBits.UNPACK, [b.constInt(0, I64)], RawPtr);
-		}, "Scalar word transport is not a C native");
+			b.bitCast(b.constInt(0, I64), Obj(SymbolTable.intern("Owner")));
+		}, "Invalid IR BitCast");
 		var b = new IrBuilder();
-		b.call(IrScalarWordBits.PACK, [b.constNull(Abstract(SymbolTable.intern("native_callback")))], I64);
+		b.bitCast(b.constNull(Abstract(SymbolTable.intern("native_callback"))), I64);
 		b.returnValue(b.constInt(42));
 		var p = new IrProgram("main");
 		p.functions = [b.finish("main", I32, Ordinary)];

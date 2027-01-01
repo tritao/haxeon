@@ -1,7 +1,6 @@
 package compiler.ir;
 
 import compiler.ir.passes.scalars.IrHlFrameStorage;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneReference;
 
 /**
@@ -11,15 +10,6 @@ import compiler.ir.passes.values.IrValueLaneReference;
  */
 enum abstract IrIntrinsic(Int) to Int {
 	var NotIntrinsic = 0;
-
-	/** `(reference, reference) -> Bool`: whether two references are the same object (`IrReferenceIdentity`). */
-	var ReferenceIdentity = 2;
-
-	/** A nominal scalar into its storage word, unchanged (`IrScalarWordBits`): an enum tag into `I32`, a pointer into `I64`. */
-	var ScalarWordPack = 3;
-
-	/** A storage word back into its nominal scalar, unchanged (`IrScalarWordBits`). */
-	var ScalarWordUnpack = 4;
 
 	/** A reference into the opaque carrier of a traced lane slot, never boxed (`IrValueLaneReference`). */
 	var LaneReferencePack = 5;
@@ -51,9 +41,6 @@ enum abstract IrIntrinsic(Int) to Int {
 	/** The intrinsic whose linkage name is `name`, else `NotIntrinsic`: `IrSymbol` asks once per name. */
 	public static function of(name:String):IrIntrinsic
 		return switch name {
-			case IrReferenceIdentity.NAME: ReferenceIdentity;
-			case IrScalarWordBits.PACK: ScalarWordPack;
-			case IrScalarWordBits.UNPACK: ScalarWordUnpack;
 			case IrValueLaneReference.PACK: LaneReferencePack;
 			case IrValueLaneReference.UNPACK: LaneReferenceUnpack;
 			case IrHlFrameStorage.RESULT_AREA: ResultArea;

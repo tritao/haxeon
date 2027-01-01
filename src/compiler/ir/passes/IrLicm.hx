@@ -665,8 +665,7 @@ class IrBodyLicm {
 		return switch body.opcode(row) {
 			case IrOpcode.Call:
 				var symbol = body.symbol(row);
-				!symbol.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY)
-					&& !IrEffectQueries.isInlineScalarMath(symbol.name);
+				!IrEffectQueries.isInlineScalarMath(symbol.name);
 			case IrOpcode.CNativeCall | IrOpcode.MethodCall | IrOpcode.CallClosure:
 				true;
 			default:
@@ -1184,7 +1183,7 @@ class IrBodyLicm {
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactTypeTest,
-				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.PointerOffset:
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.PointerOffset:
 				true;
 			default:
 				false;
@@ -1248,7 +1247,7 @@ class IrBodyLicm {
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
-				IrOpcode.FloatUnary, IrOpcode.GlobalGet,
+				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
 				IrOpcode.ValueInit,
@@ -1293,7 +1292,7 @@ class IrBodyLicm {
 				return false;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				if (sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
+				if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name, false)

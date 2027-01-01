@@ -284,7 +284,7 @@ class WasmLinearValueArrayAccessMain {
 				carrier),
 			clearSecondOwner = main.call(IrValueLaneReference.UNPACK, [clearSecondCarrier], ownerType);
 
-		for (_ in 0...12) main.call("__array_alloc_ref", [main.constInt(8)], array);
+		for (_ in 0...12) main.newArray(main.constInt(8), array);
 		var loadedCarrier = main.call("__value_array_read_ref", [joined, main.constInt(1), main.constInt(0)], carrier),
 			loaded = main.call(IrValueLaneReference.UNPACK, [loadedCarrier], ownerType),
 			scalar = main.call("__value_array_read_i32", [

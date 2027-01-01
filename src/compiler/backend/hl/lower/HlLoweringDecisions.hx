@@ -46,14 +46,8 @@ enum HlCallKind {
 	/** `__string_hash`: the hash the string keeps, else the runtime's, which computes and keeps it. */
 	StringHash;
 
-	/** `IrReferenceIdentity`: whether two references are the same object. */
-	ReferenceIdentity;
-
 	/** `IrClassTypeTests.CLASS_ID`: the class id of a value, -1 when it is no object of a class. */
 	ObjectClassId;
-
-	/** `IrScalarWordBits`: a scalar moved into or out of a word, unchanged. */
-	WordBits;
 
 	/** `IrValueLaneReference`: a reference moved into or out of a value lane, unchanged. */
 	LaneReference;
@@ -172,8 +166,6 @@ class HlLoweringDecisions {
 	/** What a call of function `name`, which names `intrinsic` (`IrSymbol.intrinsic`), lowers to. */
 	public static function classifyCall(name:String, intrinsic:IrIntrinsic):HlCallKind
 		return switch intrinsic {
-			case IrIntrinsic.ReferenceIdentity: ReferenceIdentity;
-			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack: WordBits;
 			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: LaneReference;
 			case IrIntrinsic.ResultArea, IrIntrinsic.FrameBytes: ResultArea;
 			case IrIntrinsic.AreaStore: AreaStore;

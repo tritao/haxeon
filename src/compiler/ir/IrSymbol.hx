@@ -20,10 +20,6 @@ import std.thread.Mutex;
 final class IrSymbol {
 	/** A pseudo-field lowered as a null check on the holder, with no actual storage slot. */
 	public static inline final CHECK_FIELD = "$wasm-gc:check-holder";
-
-	/** Symbol is `IrReferenceIdentity.NAME` (`$reference:same`). */
-	public static inline final FLAG_REFERENCE_IDENTITY = 2;
-
 	/** Symbol is a compiler-generated synthetic name starting with `$`. */
 	public static inline final FLAG_SYNTHETIC = 8;
 
@@ -121,8 +117,6 @@ final class IrSymbol {
 			if (len < 10)
 				return result;
 			var intrinsic = IrIntrinsic.of(name);
-			if (intrinsic == IrIntrinsic.ReferenceIdentity)
-				return result | FLAG_REFERENCE_IDENTITY | (intrinsic << INTRINSIC_SHIFT);
 			if (intrinsic != IrIntrinsic.NotIntrinsic)
 				return result | (intrinsic << INTRINSIC_SHIFT);
 			if (name.startsWith(IrEnumDynamicDispatch.BOX_PREFIX))

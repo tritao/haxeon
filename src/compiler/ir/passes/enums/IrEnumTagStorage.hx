@@ -7,7 +7,6 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 
 /** Nominal I32 storage is available only when the entire enum has no payload. */
 class IrEnumTagStorage {
@@ -112,7 +111,7 @@ class IrEnumTagStorage {
 			storage:IrType = EnumTag(SymbolTable.intern(name)),
 			box = new IrBuilder(),
 			value = box.argument("value", storage),
-			tag = box.call(IrScalarWordBits.PACK, [value], I32),
+			tag = box.bitCast(value, I32),
 			absent = box.createBlock(),
 			present = box.createBlock();
 		box.branch(box.equal(tag, box.constInt(0)), absent, present);
@@ -149,7 +148,7 @@ class IrEnumTagStorage {
 		unbox.throwValue(unbox.toDyn(unbox.constString("Invalid cast")));
 		unbox.select(accepted);
 		var checked = unbox.safeCast(input, Enum(SymbolTable.intern(name))), index = unbox.enumIndex(checked);
-		unbox.returnValue(unbox.call(IrScalarWordBits.UNPACK, [unbox.add(index, unbox.constInt(1))], storage));
+		unbox.returnValue(unbox.bitCast(unbox.add(index, unbox.constInt(1)), storage));
 		return unbox.finish(unboxName, storage, EnumTagAdapter(storage, false));
 	}
 

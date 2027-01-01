@@ -16,7 +16,6 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
 import compiler.ir.passes.objects.IrStructureAccess;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.runtime.RuntimeType;
 import runtime.DynamicAccess;
 import runtime.EnumOf;
@@ -300,6 +299,17 @@ class IrInterpreter {
 					default: throw new compiler.core.InternalError('Unsupported FloatUnary op ${body.aux(row)}');
 				};
 				outType == F32 ? runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(res)) : res;
+			case IrOpcode.RefEqual:
+				input(0) == input(1);
+			case IrOpcode.BitCast:
+				switch [inputType(0), outType] {
+					case [EnumTag(_), I32] | [I32, EnumTag(_)]: input(0);
+					case [F32, I32]: runtime.FloatBits.toInt32(input(0));
+					case [I32, F32]: runtime.FloatBits.fromInt32(input(0));
+					case [F64, I64]: runtime.FloatBits.toInt64(input(0));
+					case [I64, F64]: runtime.FloatBits.fromInt64(input(0));
+					default: throw new Exception("IR interpreter cannot execute native scalar word transport");
+				};
 			case IrOpcode.GlobalGet: globals.get(body.symbol(row).name);
 			case IrOpcode.TypeDescriptor: globals.get(compiler.ir.passes.objects.IrTypeDescriptors
 				.global(body.symbol(row).name));
@@ -431,14 +441,6 @@ class IrInterpreter {
 			case IrIntrinsic.AreaLoad:
 				var area:Map<Int, Dynamic> = cast input(0);
 				return area.get(input(1));
-			case IrIntrinsic.ReferenceIdentity:
-				return input(0) == input(1);
-			case IrIntrinsic.ScalarWordPack, IrIntrinsic.ScalarWordUnpack
-				if (count == 1 && IrScalarWordBits.valid(intrinsic, inputType(0), outType)):
-				return switch [inputType(0), outType] {
-					case [EnumTag(_), I32] | [I32, EnumTag(_)]: input(0);
-					default: throw new Exception("IR interpreter cannot execute native scalar word transport");
-				};
 			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack:
 				return input(0);
 			default:

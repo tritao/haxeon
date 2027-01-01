@@ -3,7 +3,6 @@ package compiler.ir.passes.enums;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 
 /** Packs and unpacks scalar leaves in an inline enum's overlapping payload words. */
@@ -104,14 +103,14 @@ class IrInlineEnumWordAccess {
 
 	function encode(builder:IrBuilder, value:IrValue):IrValue return switch value.type {
 		case EnumTag(_):
-			var encoded = builder.call(IrScalarWordBits.PACK, [value], I32);
+			var encoded = builder.bitCast(value, I32);
 			bits == 32 ? encoded : builder.intToInt64(encoded);
 		case I32: bits == 32 ? value : builder.intToInt64(value);
 		case RawPtr, TypeRef:
-			var encoded = builder.call(IrScalarWordBits.PACK, [value], I64);
+			var encoded = builder.bitCast(value, I64);
 			bits == 64 ? encoded : builder.int64ToInt(encoded);
 		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
-			var encoded = builder.call(IrScalarWordBits.PACK, [value], I64);
+			var encoded = builder.bitCast(value, I64);
 			bits == 64 ? encoded : builder.int64ToInt(encoded);
 		case I64 if (bits == 64): value;
 		case F64 if (bits == 64): builder.call("__f64_to_i64_bits", [value], I64);
@@ -132,13 +131,12 @@ class IrInlineEnumWordAccess {
 	};
 
 	function decode(builder:IrBuilder, value:IrValue, type:IrType):IrValue return switch type {
-		case EnumTag(_): builder.call(IrScalarWordBits.UNPACK,
-			[bits == 32 ? value : builder.int64ToInt(value)], type);
+		case EnumTag(_): builder.bitCast(bits == 32 ? value : builder.int64ToInt(value), type);
 		case I32: bits == 32 ? value : builder.int64ToInt(value);
 		case RawPtr, TypeRef:
-			builder.call(IrScalarWordBits.UNPACK, [bits == 64 ? value : builder.intToInt64(value)], type);
+			builder.bitCast(bits == 64 ? value : builder.intToInt64(value), type);
 		case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
-			builder.call(IrScalarWordBits.UNPACK, [bits == 64 ? value : builder.intToInt64(value)], type);
+			builder.bitCast(bits == 64 ? value : builder.intToInt64(value), type);
 		case I64 if (bits == 64): value;
 		case F64 if (bits == 64): builder.call("__i64_to_f64_bits", [value], F64);
 		case F32: builder.call("__i32_to_f32_bits",

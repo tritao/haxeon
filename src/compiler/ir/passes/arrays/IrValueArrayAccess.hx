@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrVerifier;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import compiler.ir.passes.values.IrValueLaneReference;
 
@@ -44,7 +43,7 @@ class IrValueArrayAccess {
 		declare(name, types, physical);
 		var value = builder.call(name, args, physical);
 		return switch slot.type {
-			case EnumTag(_): builder.call(IrScalarWordBits.UNPACK, [value], slot.type);
+			case EnumTag(_): builder.bitCast(value, slot.type);
 			default: value;
 		};
 	}
@@ -68,7 +67,7 @@ class IrValueArrayAccess {
 			types.push(I32);
 		}
 		var stored = switch slot.type {
-			case EnumTag(_): builder.call(IrScalarWordBits.PACK, [value], I32);
+			case EnumTag(_): builder.bitCast(value, I32);
 			default: value;
 		};
 		args.push(stored);

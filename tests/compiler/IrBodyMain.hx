@@ -403,6 +403,8 @@ class IrBodyMain {
 			(rows, at) -> rows.operation(IrOpcode.Select, value("sel", I32), [b, a, a], 0, at),
 			(rows, at) -> rows.unaryAux(IrOpcode.FloatUnary, value("sq", F64), f, (IrOpcode.IrFloatUnaryOp.Sqrt:Int),
 				at),
+			(rows, at) -> rows.binary(IrOpcode.RefEqual, value("refEq", Bool), o, o, at),
+			(rows, at) -> rows.unary(IrOpcode.BitCast, value("bc", I64), f, at),
 		];
 		var terminators:Array<RowWriter> = [
 			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),

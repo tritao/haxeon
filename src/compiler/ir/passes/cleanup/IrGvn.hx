@@ -341,6 +341,8 @@ class IrBodyGvn {
 		bits[IrOpcode.ClassId] = 1 << 21;
 		bits[IrOpcode.ExactTypeTest] = 1 << 21;
 		bits[IrOpcode.FloatUnary] = 1 << 21;
+		bits[IrOpcode.RefEqual] = 1 << 21;
+		bits[IrOpcode.BitCast] = 1 << 21;
 		bits[IrOpcode.Select] = 1 << 21;
 		bits[IrOpcode.EnumIndex] = 1 << 22;
 		bits[IrOpcode.ArraySize] = BIT_ARRAY_SIZE;
@@ -853,6 +855,23 @@ class IrBodyGvn {
 						} else {
 							insert(op, outTypeId, aux, a, -1, outId);
 						}
+					} else if (op == IrOpcode.BitCast) {
+						var a = resolveCanon(body.operand(row, 0));
+						var outTypeId = body.valueTypeId(out);
+						var defRow = body.definingRow(IrValueId.of(a));
+						if (defRow >= 0 && body.opcode(defRow) == IrOpcode.BitCast
+							&& body.valueTypeId(body.operand(defRow, 0)) == outTypeId) {
+							recordElimination(blockIdx, row, outId, resolveCanon(body.operand(defRow, 0)));
+							lastPure++;
+						} else {
+							var prev = lookup(op, outTypeId, 0, a, -1);
+							if (prev >= 0) {
+								recordElimination(blockIdx, row, outId, prev);
+								lastPure++;
+							} else {
+								insert(op, outTypeId, 0, a, -1, outId);
+							}
+						}
 					} else if (outId != branchCond || !IrEffectQueries.isComparison(op)) {
 						// Pure non-trapping op: preserve branch-fused comparisons so HlLower keeps fused compare+branch.
 						var a = resolveCanon(body.operand(row, 0));
@@ -1132,7 +1151,8 @@ class IrBodyGvn {
 
 	static inline function isCommutative(op:IrOpcode):Bool
 		return switch op {
-			case IrOpcode.Add, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.Equal:
+			case IrOpcode.Add, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.Equal,
+				IrOpcode.RefEqual:
 				true;
 			default:
 				false;
@@ -1378,7 +1398,7 @@ class IrBodyGvn {
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck,
-				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.GlobalGet,
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
@@ -1397,7 +1417,7 @@ class IrBodyGvn {
 				!IrEffectQueries.isPureEqual(body, row);
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
-				!(sym.hasFlag(IrSymbol.FLAG_REFERENCE_IDENTITY | IrSymbol.FLAG_STRING_EQUAL)
+				!(sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
 					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
 					|| IrEffectQueries.readsValueArray(sym)
 					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)

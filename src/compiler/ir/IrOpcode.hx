@@ -121,16 +121,22 @@ enum abstract IrOpcode(Int) from Int to Int {
 	/** Pure IEEE-754 floating-point unary operation (`IrFloatUnaryOp` in aux): `[value : F64 | F32] -> same float type`. */
 	var FloatUnary = 76;
 
-	var Unreachable = 77;
-	var Return = 78;
-	var Throw = 79;
-	var Rethrow = 80;
-	var Jump = 81;
-	var Branch = 82;
-	var Switch = 83;
+	/** Pointer/object identity equality: `[left : ref, right : ref] -> Bool`. Pure, commutative, non-trapping. */
+	var RefEqual = 77;
+
+	/** Same-width bit-pattern reinterpretation between scalar/storage types: `[value : T1] -> T2`. Pure, non-trapping. */
+	var BitCast = 78;
+
+	var Unreachable = 79;
+	var Return = 80;
+	var Throw = 81;
+	var Rethrow = 82;
+	var Jump = 83;
+	var Branch = 84;
+	var Switch = 85;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 84;
+	public static inline final COUNT = 86;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -225,6 +231,8 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"NewArray",
 		"Select",
 		"FloatUnary",
+		"RefEqual",
+		"BitCast",
 		"Unreachable",
 		"Return",
 		"Throw",

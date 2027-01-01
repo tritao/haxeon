@@ -420,8 +420,7 @@ class ProgramTypeEnv {
 			var first = name.utf8Bytes().get(0);
 			if (first == "$".code) {
 				if (name.startsWith(FlagsGenerator.PREFIX)
-					|| name.startsWith(RawEnumGenerator.PREFIX)
-					|| name == compiler.ir.IrReferenceIdentity.NAME)
+					|| name.startsWith(RawEnumGenerator.PREFIX))
 					return true;
 			} else if (first == "_".code && CompilerIntrinsics.isPure(name)) {
 				return true;

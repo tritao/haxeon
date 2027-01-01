@@ -63,6 +63,8 @@ class IrSccp {
 			|| fn.mayContain(IrOpcode.IntToInt64) || fn.mayContain(IrOpcode.Int64ToInt)
 			|| fn.mayContain(IrOpcode.FloatToFloat)
 			|| fn.mayContain(IrOpcode.FloatUnary)
+			|| fn.mayContain(IrOpcode.RefEqual)
+			|| fn.mayContain(IrOpcode.BitCast)
 			|| fn.mayContain(IrOpcode.Select)
 			|| fn.mayContain(IrOpcode.Call));
 
@@ -84,6 +86,8 @@ class IrSccp {
 			|| body.mayContain(IrOpcode.IntToInt64) || body.mayContain(IrOpcode.Int64ToInt)
 			|| body.mayContain(IrOpcode.FloatToFloat)
 			|| body.mayContain(IrOpcode.FloatUnary)
+			|| body.mayContain(IrOpcode.RefEqual)
+			|| body.mayContain(IrOpcode.BitCast)
 			|| body.mayContain(IrOpcode.Select)
 			|| body.mayContain(IrOpcode.Call));
 
@@ -710,6 +714,21 @@ class IrSccp {
 				evalBinaryArith(body, row, op, out, outId);
 			case IrOpcode.Equal:
 				evalEqual(body, row, outId);
+			case IrOpcode.RefEqual:
+				var a:Int = body.operand(row, 0);
+				var b:Int = body.operand(row, 1);
+				if (a == b) {
+					setLattice(outId, CONST_BOOL, 1, 0.0);
+				} else {
+					var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
+					var sb = b >= 0 && b < valueLimit ? state[b] : BOTTOM;
+					if (sa == CONST_NULL && sb == CONST_NULL)
+						setLattice(outId, CONST_BOOL, 1, 0.0);
+					else if ((sa == CONST_NULL && isNonNullState(sb)) || (sb == CONST_NULL && isNonNullState(sa)))
+						setLattice(outId, CONST_BOOL, 0, 0.0);
+					else if (sa != TOP && sb != TOP)
+						setLattice(outId, BOTTOM, 0, 0.0);
+				}
 			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
 				evalOrder(body, row, op, outId);
 			case IrOpcode.IntToFloat:
@@ -1046,7 +1065,8 @@ class IrSccp {
 		return switch op {
 			case IrOpcode.Phi, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd,
 				IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
-				IrOpcode.Equal, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
+				IrOpcode.Equal, IrOpcode.RefEqual, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess,
+				IrOpcode.UnsignedLessEqual,
 				IrOpcode.IntToFloat, IrOpcode.FloatToInt, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
 				IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ToVirtual, IrOpcode.ExactCast, IrOpcode.ToDyn: true;
 			default: false;
