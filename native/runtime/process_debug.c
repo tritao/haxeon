@@ -99,10 +99,11 @@ static struct {
 	bool child;
 	bool dead;           // killed while its threads were stopped, whose exits are yet to be collected
 	bool interrupt;      // a stop the debugger asked for is yet to be reported
+	struct timespec resumed; // when the debugger last let threads go on
 	traced_thread **threads; // each allocated alone, so that a thread's record stays where it is as threads come and go
 	int count;
 	int capacity;
-} tracee = { -1, -1, false, false, false, NULL, 0, 0 };
+} tracee = { -1, -1, false, false, false, { 0, 0 }, NULL, 0, 0 };
 
 static void forget_tracee() {
 	if( tracee.mem >= 0 ) close(tracee.mem);
@@ -164,14 +165,21 @@ static int process_memory( int pid ) {
 	return tracee.pid == pid ? tracee.mem : -1;
 }
 
-static long elapsed_ms( struct timespec *since ) {
+static long long elapsed_us( struct timespec *since ) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (now.tv_sec - since->tv_sec) * 1000 + (now.tv_nsec - since->tv_nsec) / 1000000;
+	return (long long)(now.tv_sec - since->tv_sec) * 1000000 + (now.tv_nsec - since->tv_nsec) / 1000;
 }
 
-static void sleep_ms() {
-	struct timespec pause = { 0, 1000000 };
+// ptrace reports a stop only through waitpid, which takes no timeout, and SIGCHLD is the process's own (std.process starts
+// children), so a stop is looked for again after a sleep. The sleep grows with the time already waited since `since`, up to
+// `longest`: a stop that comes soon, as the next breakpoint or a step does, is seen within microseconds of it, and a program
+// that runs for long costs a few hundred looks a second.
+static void pause_since( struct timespec *since, long long longest ) {
+	long long us = elapsed_us(since) / 16;
+	if( us < 20 ) us = 20;
+	if( us > longest ) us = longest;
+	struct timespec pause = { 0, (long)us * 1000 };
 	nanosleep(&pause, NULL);
 }
 
@@ -272,6 +280,8 @@ static void stop_others( traced_thread *except ) {
 			t->stop_requested = true;
 		}
 	}
+	struct timespec since;
+	clock_gettime(CLOCK_MONOTONIC, &since);
 	bool running = true;
 	while( running ) {
 		running = false;
@@ -293,7 +303,7 @@ static void stop_others( traced_thread *except ) {
 			if( t->tid == tracee.pid && process_ended() ) return;
 			running = true;
 		}
-		if( running ) sleep_ms();
+		if( running ) pause_since(&since, 1000);
 	}
 }
 
@@ -444,6 +454,7 @@ static bool tracee_resume_alone( int pid, int tid ) {
 	for( int i = 0; i < tracee.count; i++ )
 		if( tracee.threads[i]->event >= 0 ) return true;
 	traced_thread *t = find_thread(tid);
+	clock_gettime(CLOCK_MONOTONIC, &tracee.resumed);
 	return t != NULL && t->stopped && resume_thread(t);
 }
 
@@ -455,6 +466,7 @@ static bool tracee_resume( int pid ) {
 	for( int i = 0; i < tracee.count; i++ )
 		if( tracee.threads[i]->event >= 0 ) return true;
 	bool ok = true;
+	clock_gettime(CLOCK_MONOTONIC, &tracee.resumed);
 	for( int i = 0; i < tracee.count; i++ ) {
 		traced_thread *t = tracee.threads[i];
 		if( t->stopped && !resume_thread(t) && t->tid == pid ) ok = false;
@@ -687,15 +699,14 @@ static int wait_stop( int pid, int *thread, int timeout ) {
 #	elif defined(MAC_DEBUG)
 	return mdbg_session_wait(pid, thread, timeout);
 #	elif defined(USE_PTRACE)
-	// ptrace reports only through waitpid, which takes no timeout, and SIGCHLD is the process's own (std.process starts
-	// children): the tracee is looked at every millisecond until the timeout.
 	struct timespec since;
 	clock_gettime(CLOCK_MONOTONIC, &since);
 	while( true ) {
 		int r = tracee_poll(pid, thread);
-		if( r != -1 || elapsed_ms(&since) >= timeout )
+		long long left = (long long)timeout * 1000 - elapsed_us(&since);
+		if( r != -1 || left <= 0 )
 			return r;
-		sleep_ms();
+		pause_since(&tracee.resumed, left < 4000 ? left : 4000);
 	}
 #	else
 	return 0;

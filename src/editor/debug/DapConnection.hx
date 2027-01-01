@@ -15,6 +15,9 @@ typedef DapRequest = {
 	final seq:Int;
 	final command:String;
 	final arguments:Dynamic;
+
+	/** Why the request cannot be carried out as sent, which it is then answered with; null for one that was read whole. */
+	final unreadable:Null<String>;
 }
 
 /**
@@ -34,27 +37,68 @@ class DapConnection {
 	public function listen(loop:AdapterLoop, @:escaping handle:DapRequest->Void, @:escaping ended:Void->Void):Void {
 		Thread.spawn("adapter.client", () -> {
 			while (true) {
-				var message:Null<String> = try receive() catch (_:EndOfBytes) null;
+				var message:Null<Bytes> = try receive() catch (_:EndOfBytes) null;
 				if (message == null)
 					break;
 				// A message that is no request is skipped: its length framed it, so the next one is whole.
-				var received = try parseRequest(message) catch (_:Exception) null;
+				var received = readRequest(message);
 				if (received != null) {
 					final request = received;
-					loop.post(() -> handle(request));
+					loop.post(() -> {
+						var why = request.unreadable;
+						if (why == null) handle(request) else fail(request, why);
+					});
 				}
 			}
 			loop.post(ended);
 		});
 	}
 
-	static function parseRequest(message:String):Null<DapRequest> {
+	/**
+	 * The request `message` holds, or null when it holds none. One with text no string can hold, a NUL or half a surrogate pair,
+	 * is read with those replaced, to be answered as a failure rather than left without an answer.
+	 */
+	static function readRequest(message:Bytes):Null<DapRequest> {
+		try
+			return parseRequest(message.toString(), null)
+		catch (error:Exception) {
+			var why = "The request cannot be read: " + error.message;
+			return try parseRequest(readable(message).toString(), why) catch (_:Exception) null;
+		}
+	}
+
+	/** `message` with what no string can hold replaced, in place: NUL bytes, and the escapes of NULs and surrogates. */
+	static function readable(message:Bytes):Bytes {
+		var at = 0;
+		while (at < message.length) {
+			var code = message.get(at);
+			if (code == 0)
+				message.set(at, " ".code);
+			if (code != "\\".code) {
+				at++;
+				continue;
+			}
+			if (at + 5 < message.length && message.get(at + 1) == "u".code) {
+				var digits = message.sub(at + 2, 4).toString().toLowerCase();
+				// A surrogate pair is one character, which is lost with the halves: the request fails either way.
+				if (digits == "0000" || digits >= "d800" && digits <= "dfff")
+					for (index in 0...4)
+						message.set(at + 2 + index, (index == 3 ? "d".code : "f".code));
+			}
+			at += 2;
+		}
+		return message;
+	}
+
+	static function parseRequest(message:String, unreadable:Null<String>):Null<DapRequest> {
 		var request:Dynamic = DynamicJson.parse(message);
 		if (request == null || !DynamicAccess.isObject(request) || request.type != "request")
 			return null;
-		return {seq: request.seq,
+		return {
+			seq: request.seq,
 			command: (request.command: Null<String>) ?? "",
-			arguments: request.arguments ?? {}
+			arguments: request.arguments ?? {},
+			unreadable: unreadable
 		};
 	}
 
@@ -95,8 +139,8 @@ class DapConnection {
 			gone = true;
 	}
 
-	/** The next message's text; throws `EndOfBytes` at the end of the input. */
-	function receive():String {
+	/** The next message's body; throws `EndOfBytes` at the end of the input. */
+	function receive():Bytes {
 		var length = -1;
 		while (true) {
 			var header = readHeader();
@@ -118,7 +162,7 @@ class DapConnection {
 		return line;
 	}
 
-	function readBody(length:Int):String {
+	function readBody(length:Int):Bytes {
 		var body = Bytes.alloc(length), filled = 0;
 		while (filled < length) {
 			var count = check(input.read(body, filled, length - filled));
@@ -126,7 +170,7 @@ class DapConnection {
 				throw new EndOfBytes();
 			filled += count;
 		}
-		return body.toString();
+		return body;
 	}
 
 	static function check<T>(result:Result<T, IoError>):T

@@ -333,7 +333,7 @@ class Debugger {
 	}
 
 	public function run():Api.WaitResult {
-		DebugTrace.write("debugger", "run_enter", {stoppedThread: stoppedThread});
+		if (stoppedThread != null) DebugTrace.write("debugger", "run_enter", {stoppedThread: stoppedThread});
 		afterStep = false;
 		// closing the socket will unlock waiting thread
 		if (jit.protocolVersion != 3)

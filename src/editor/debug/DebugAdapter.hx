@@ -96,8 +96,12 @@ class DebugAdapter {
 	var attached:Null<Debugger>;
 	/** `attached`, where a request needs it. **/
 	var dbg(get, never):Debugger;
+	/** Looks, while the program is stopped, whether it was killed. **/
 	var timer:Null<LoopTimer>;
 	var shouldRun = false;
+
+	/** How long one look for the program's next stop may wait, which is how long a request can then wait to be read. **/
+	static inline final WAIT_SECONDS = 0.005;
 
 	/** The launch or attach that is yet to be answered, and the directory of the launch's plan. **/
 	var starting:Null<DapRequest>;
@@ -623,7 +627,8 @@ class DebugAdapter {
 			}
 			attached = debugger;
 			shouldRun = false;
-			timer = loop.every(0.016, tick);
+			timer = loop.every(0.1, checkAlive);
+			loop.watch = watchProgram;
 			syncThreads();
 			done(null);
 		}, function() {
@@ -642,17 +647,19 @@ class DebugAdapter {
 		client.respond(request);
 	}
 
-	/** Goes on with the program when it is to run, and hears of one that was killed while it was stopped. **/
-	function tick() {
-		if (attached == null)
-			return;
-		// only a resume tells of the end of a program that is stopped
-		if (!shouldRun && dbg.stoppedThread != null && !dbg.targetAlive())
+	/** Goes on with the program when it is to run and waits for its next stop; false while it stays stopped. **/
+	function watchProgram(mayWait:Bool):Bool {
+		if (attached == null || !running())
+			return false;
+		shouldRun = false;
+		run(mayWait ? WAIT_SECONDS : 0);
+		return attached != null && running();
+	}
+
+	/** Hears of a program that was killed while it was stopped: only a resume tells of its end. **/
+	function checkAlive() {
+		if (attached != null && !shouldRun && dbg.stoppedThread != null && !dbg.targetAlive())
 			shouldRun = true;
-		if (shouldRun || dbg.stoppedThread == null) {
-			shouldRun = false;
-			run();
-		}
 	}
 
 	function stopDebug() {
@@ -660,6 +667,7 @@ class DebugAdapter {
 			timer.cancel();
 			timer = null;
 		}
+		loop.watch = null;
 		var debugger = attached;
 		if (debugger == null) return;
 		debugger.end();
@@ -680,15 +688,15 @@ class DebugAdapter {
 		return f.functionName == null ? "<local function>" : f.functionName;
 	}
 
-	function run() {
+	function run(wait:Float) {
 		if (attached == null)
 			return true;
-		dbg.customTimeout = 0;
+		dbg.customTimeout = wait;
 		var ret = false;
 		var count = 0;
 		while (true) {
 			var msg = dbg.run();
-			DebugTrace.write("adapter", "wait_result", {result: '$msg'});
+			if (msg != Timeout) DebugTrace.write("adapter", "wait_result", {result: '$msg'});
 			handleWait(msg);
 			switch (msg) {
 				case Timeout:
@@ -1575,7 +1583,7 @@ class DebugAdapter {
 
 	function continueRequest(request:DapRequest) {
 		client.respond(request, {allThreadsContinued: true});
-		// resumed by the timer, which then waits
+		// resumed by the loop's watch, right after this
 		shouldRun = true;
 	}
 

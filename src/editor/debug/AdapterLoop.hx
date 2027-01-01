@@ -22,7 +22,7 @@ class LoopTimer {
 
 /**
  * The adapter's one thread of work: it runs what other threads post (the client's messages, a program's output, the debug
- * connection's bytes) and its timers, one after another. The debugger must stay on it, as the systems tie a debugged process to
+ * connection's bytes), its timers and its watch, one after another. The debugger must stay on it, as the systems tie a debugged process to
  * the thread that attached.
  */
 class AdapterLoop {
@@ -30,6 +30,13 @@ class AdapterLoop {
 	final failed:Exception->Void;
 	var timers:Array<LoopTimer> = [];
 	var stopped = false;
+
+	/**
+	 * Looks for what no thread can post: the stops of a debugged program, which only this thread may wait for. The loop calls it
+	 * after each thing it runs, and instead of sleeping while it answers true. It may wait a few milliseconds for something to
+	 * happen only when `mayWait`, as nothing is posted then; it answers false when there is nothing to wait for.
+	 */
+	public var watch:Null<(mayWait:Bool) -> Bool>;
 
 	/** `failed` is told of an exception a posted function or a timer let out; the loop goes on. */
 	public function new(@:escaping failed:Exception->Void)
@@ -53,19 +60,21 @@ class AdapterLoop {
 
 	public function run():Void {
 		while (!stopped) {
-			timers = timers.filter(timer -> !timer.cancelled);
-			var next = -1.0, now = Clock.unixTime();
-			for (timer in timers) {
-				var left = Math.max(timer.due - now, 0);
-				if (next < 0 || left < next)
-					next = left;
-			}
-			switch posted.receive(next) {
+			switch posted.tryReceive() {
 				case Ok(work):
 					guarded(work);
+					// what is posted without end, as a program's output can be, must not keep a stop from being seen
+					_ = watched(false);
 				case Err(_):
+					if (!watched(true))
+						switch posted.receive(untilDue()) {
+							case Ok(work):
+								guarded(work);
+							case Err(_):
+						}
 			}
-			now = Clock.unixTime();
+			var now = Clock.unixTime();
+			timers = timers.filter(timer -> !timer.cancelled);
 			for (timer in timers.copy()) {
 				if (stopped || timer.cancelled || timer.due > now)
 					continue;
@@ -74,6 +83,30 @@ class AdapterLoop {
 				guarded(timer.run);
 				timer.due = Clock.unixTime() + timer.interval;
 			}
+		}
+	}
+
+	/** The seconds until the next timer is due, or -1 when there is none. */
+	function untilDue():Float {
+		var next = -1.0, now = Clock.unixTime();
+		for (timer in timers) {
+			var left = Math.max(timer.due - now, 0);
+			if (next < 0 || left < next)
+				next = left;
+		}
+		return next;
+	}
+
+	/** What `watch` answers; false when it throws, so that a failure is not repeated at once and without end. */
+	function watched(mayWait:Bool):Bool {
+		var look = watch;
+		if (stopped || look == null)
+			return false;
+		try
+			return look(mayWait)
+		catch (error:Exception) {
+			failed(error);
+			return false;
 		}
 	}
 
