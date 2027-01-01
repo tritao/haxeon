@@ -5,6 +5,7 @@ import build.BuildSession;
 import build.LiveEntryPoints;
 import build.ProjectBuild;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.ReportStyle;
 import compiler.core.Source.SourceFile;
@@ -17,6 +18,9 @@ import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import project.Sdk;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
 /**
  * The live development host (`cli.live.LiveHost`) that `haxeon run --watch` runs an app in when it can host it
@@ -54,15 +58,16 @@ class LiveHostBuild {
 		HostFiles.createDirectory(root);
 		if (HostFiles.exists(legacyManifestPath))
 			HostFiles.deleteFile(legacyManifestPath);
-		var manifest = PackageManifest.toToml({
-			version: 1,
-			"package": {name: "haxeon-live-host"},
-			entry: "cli.live.LiveHost",
-			sourceRoots: [Paths.join([source, "src"])],
-			scopeSourceRoots: false,
-			target: "host",
-			outputDir: "build"
-		});
+		var manifest = PackageManifest.toToml(JsonObject.of([
+			new JsonField("version", JsonValue.Integer(1)),
+			new JsonField("package",
+				JsonValue.Object(JsonObject.of([new JsonField("name", JsonValue.Text("haxeon-live-host"))]))),
+			new JsonField("entry", JsonValue.Text("cli.live.LiveHost")),
+			new JsonField("sourceRoots", JsonValues.strings([Paths.join([source, "src"])])),
+			new JsonField("scopeSourceRoots", JsonValue.Bool(false)),
+			new JsonField("target", JsonValue.Text("host")),
+			new JsonField("outputDir", JsonValue.Text("build"))
+		]));
 		if (!HostFiles.exists(manifestPath) || HostFiles.readText(manifestPath) != manifest)
 			HostFiles.writeText(manifestPath, manifest);
 		var project = ProjectDiscovery.resolve(manifestPath),

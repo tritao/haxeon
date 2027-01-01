@@ -122,13 +122,13 @@ class WorkspaceMembers {
 	static function read(root:String, directory:String):WorkspaceMember {
 		var absolute = Paths.normalize(Paths.join([root, directory])),
 			manifestPath = Paths.join([absolute, PackageManifest.TOML_NAME]),
-			raw = ManifestObject.of(PackageManifest.expandShorthand(PackageManifest.decode(manifestPath,
+			raw = new ManifestObject(PackageManifest.expandShorthand(PackageManifest.decode(manifestPath,
 				HostFiles.readText(manifestPath)), manifestPath), manifestPath),
 			packageData = raw.optionalObject("package"),
 			declared = packageData == null ? null : packageData.optionalNullableString("name");
 		return new WorkspaceMember(manifestPath, directory == "" ? "." : directory,
 			declared == null ? Paths.withoutDirectory(absolute) : declared, declared != null,
-			raw.rawField("entry") != null,
+			raw.get("entry") != null,
 			TestManifest.parse(raw, manifestPath));
 	}
 

@@ -107,16 +107,16 @@ class PackageLockfile {
 	public static function parse(path:String, content:String):PackageLockfile {
 		var raw = ManifestObject.parseJson(content, path);
 		raw.requireVersion(VERSION);
-		var packages:Dynamic = raw.rawField("packages");
-		if (!(packages is Array))
+		var packages = raw.get("packages")?.asList();
+		if (packages == null)
 			throw new InternalError('$path "packages" must be an array');
 		var entries:Array<PackageLockEntry> = [];
-		for (rawPackage in (cast packages:Array<Dynamic>)) {
+		for (rawPackage in packages) {
 			var entry = ManifestObject.tryOf(rawPackage, path);
 			if (entry == null)
 				throw new InternalError('$path contains an invalid package entry');
 			var name = entry.requiredString("name"),
-				source = PackageSourceCodec.parse(entry.rawField("source"), name, '$path package "$name"'),
+				source = PackageSourceCodec.parse(entry.get("source"), name, '$path package "$name"'),
 				resolvedRevision = entry.optionalNullableString("resolvedRevision"),
 				checksum = entry.optionalNullableString("checksum"),
 				dependencies = entry.stringArray("dependencies", []);

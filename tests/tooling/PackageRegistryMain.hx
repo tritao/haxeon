@@ -72,10 +72,10 @@ import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.RegistrySourceAcquirer;
 import project.sources.SourceAcquirer;
-import runtime.DynamicAccess;
 import runtime.ValueText;
 import std.bytes.Bytes;
 import std.fs.FileTree;
+import std.json.JsonObject;
 import std.process.Environment;
 import std.thread.Mutex;
 import std.thread.Semaphore;
@@ -926,22 +926,20 @@ class PackageRegistryMain {
 		var published = PackageManifest.decode(Paths.join([foo, "haxeon.toml"]),
 			RegistryPublisher.publishedManifest(Paths.join([foo, "haxeon.toml"]), "foo", "0.3.0",
 			loadedIndex.liveDirectories()));
-		expect(DynamicAccess.field(published, "package").name == "foo"
-			&& DynamicAccess.field(published, "package").version == "0.3.0"
-			&& DynamicAccess.field(published.dependencies, "bar") == "^0.3" && DynamicAccess.field(published,
-			"publish") == null,
+		var publishedPackage = published.object("package");
+		expect(publishedPackage?.string("name") == "foo" && publishedPackage?.string("version") == "0.3.0"
+			&& published.object("dependencies")?.string("bar") == "^0.3" && !published.has("publish"),
 			"publishing should rename the package and turn its path dependency into a registry range");
 		var publishedBar = PackageManifest.decode(Paths.join([bar, "haxeon.toml"]),
 			RegistryPublisher.publishedManifest(Paths.join([bar, "haxeon.toml"]), "bar",
 			"0.3.0",
 			loadedIndex.liveDirectories()));
-		expect((DynamicAccess.field(publishedBar, "package").friends:Array<String>).join(",") == "foo,foo-tests",
+		function texts(table:Null<JsonObject>, name:String):String
+			return [for (item in table?.array(name) ?? []) item.asText() ?? ""].join(",");
+		expect(texts(publishedBar.object("package"), "friends") == "foo,foo-tests",
 			"publishing should name a friend that is a registry package by its registry name, and keep any other friend's name");
-		var features:Dynamic = DynamicAccess.field(publishedBar, "nativeFeatures");
-		expect((DynamicAccess.field(features, "foo"):Array<String>).join(",") == "io"
-			&& (DynamicAccess.field(features, "other"):Array<String>).join(",") == "ui"
-			&& !DynamicAccess.hasField(features,
-			"repo-foo"),
+		var features = publishedBar.object("nativeFeatures");
+		expect(texts(features, "foo") == "io" && texts(features, "other") == "ui" && features?.has("repo-foo") == false,
 			"publishing should name the packages of nativeFeatures by their registry names");
 		var release = Paths.join([root, "release-registry"]),
 			directories = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load").liveDirectories();

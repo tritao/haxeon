@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import platform.Target;
 import project.ManifestSchema.ManifestObject;
 import runtime.NumberText;
+import std.json.JsonValue;
 
 /** Resolution-time compatibility requirements carried by a package manifest. */
 class PackageCompatibility {
@@ -42,7 +43,7 @@ class PackageCompatibility {
 			throw new InternalError('Package $packageName requires runtime ABI $runtimeAbi (current ${CURRENT_RUNTIME_ABI})');
 	}
 
-	public static function parse(raw:Dynamic, path:String):PackageCompatibility {
+	public static function parse(raw:Null<JsonValue>, path:String):PackageCompatibility {
 		if (raw == null)
 			return new PackageCompatibility();
 		var table = ManifestObject.of(raw, path, "compatibility");

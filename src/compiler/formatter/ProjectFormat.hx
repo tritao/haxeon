@@ -1,12 +1,13 @@
 package compiler.formatter;
 
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.formatter.FormatConfig.FormatConfigTools;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 
 /**
  * The formatting of a source file, from its project: the nearest `format` section above it, else the standard style (tabs, 120
@@ -142,30 +143,31 @@ class ProjectFormat {
 	 * ignored.
 	 */
 	public static function read(manifest:String):Null<FormatConfig> {
-		var isToml = Paths.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
+		var isToml = Paths.extension(manifest).toLowerCase() == "toml", raw:JsonValue;
 		try
 			raw = isToml
-				? TomlDocument.parse(DiskFiles.readText(manifest)) : DynamicJson.parse(DiskFiles.readText(manifest))
+				? TomlDocument.parse(DiskFiles.readText(manifest)) : JsonValues.parse(DiskFiles.readText(manifest))
 		catch (error:Exception)
 			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
-		var section:Dynamic = DynamicAccess.field(raw, "format");
+		var section = JsonValues.present(raw.field("format"));
 		if (section == null)
 			return null;
 		return parse(section, manifest);
 	}
 
-	public static function parse(section:Dynamic, origin:String):FormatConfig {
-		if (section == null || !DynamicAccess.isObject(section) || (section is String)
-			|| (section is Array))
+	public static function parse(section:Null<JsonValue>, origin:String):FormatConfig {
+		var table = JsonValues.table(section);
+		if (table == null)
 			throw new InternalError('$origin: "format" must be an object');
 		var spaces = false, indentWidth = 4, lineWidth = 120;
-		for (key in DynamicAccess.fields(section)) {
-			var value:Dynamic = DynamicAccess.field(section, key);
+		for (field in table) {
+			var key = field.name, value = field.value;
 			switch key {
 				case "indent":
-					if (value != "tabs" && value != "spaces")
+					var indent = value.asText();
+					if (indent != "tabs" && indent != "spaces")
 						throw new InternalError('$origin: format.indent must be "tabs" or "spaces"');
-					spaces = value == "spaces";
+					spaces = indent == "spaces";
 				case "indentWidth":
 					indentWidth = positive(value, origin, key);
 				case "lineWidth":
@@ -179,9 +181,10 @@ class ProjectFormat {
 		return config;
 	}
 
-	static function positive(value:Dynamic, origin:String, key:String):Int {
-		if (!(value is Int) || (value:Int) < 1)
+	static function positive(value:JsonValue, origin:String, key:String):Int {
+		var number = JsonText.intOf(value);
+		if (number == null || number < 1)
 			throw new InternalError('$origin: format.$key must be a whole number of at least 1');
-		return value;
+		return number;
 	}
 }

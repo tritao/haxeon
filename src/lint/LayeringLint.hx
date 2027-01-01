@@ -1,7 +1,8 @@
 package lint;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonValues;
 import platform.HostFiles;
+import std.json.JsonValue;
 import std.text.StringBuilder;
 import std.text.TextCursor;
 import build.WorkspaceManifest;
@@ -17,7 +18,6 @@ import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import project.PathGlob;
 import workspace.WorkspaceFiles;
-import runtime.DynamicAccess;
 
 /** A manifest the workspace reaches: one project of the workspace or a path dependency of one, however deep. */
 private class LayeringUnit {
@@ -298,18 +298,24 @@ class LayeringLint {
 
 	/** Gives each unit its layer and returns the `applicationOnly` units; throws on a policy that names a unit wrongly. */
 	function applyPolicy(policyPath:String):Array<LayeringUnit> {
-		var document:Dynamic = try {
+		var document:JsonValue = try {
 			var content = HostFiles.readText(policyPath);
-			WorkspaceManifest.isToml(policyPath) ? TomlDocument.parse(content) : DynamicJson.parse(content);
+			WorkspaceManifest.isToml(policyPath) ? TomlDocument.parse(content) : JsonValues.parse(content);
 		} catch (error:Exception)
 			throw new InternalError('Invalid layering policy $policyPath: $error');
-		var policy:Dynamic = DynamicAccess.field(document, "layering");
+		var policy = JsonValues.present(document.field("layering"));
 		if (policy == null)
 			throw new InternalError('$policyPath has no "layering" key');
-		var layers:Null<Array<Array<String>>> = DynamicAccess.field(policy, "layers"),
-			applicationNames:Null<Array<String>> = DynamicAccess.field(policy, "applicationOnly"),
-			hasForbid = DynamicAccess.hasField(policy, "forbid"),
-			hasForbidTransitive = DynamicAccess.hasField(policy, "forbid-transitive"),
+		var declaredLayers = JsonValues.present(policy.field("layers")),
+			declaredApplications = JsonValues.present(policy.field("applicationOnly")),
+			layers = declaredLayers == null ? null : [
+				for (layer in listOf(declaredLayers, "layers", policyPath))
+					namesOf(layer, "layers", policyPath)
+			],
+			applicationNames = declaredApplications == null
+				? null : namesOf(declaredApplications, "applicationOnly", policyPath),
+			hasForbid = policy.field("forbid") != null,
+			hasForbidTransitive = policy.field("forbid-transitive") != null,
 			policyObj = ManifestObject.tryOf(policy, policyPath),
 			forbid = WorkspaceManifest.parseLayeringForbid(policyObj, policyPath),
 			forbidTransitive = WorkspaceManifest.parseLayeringForbidTransitive(policyObj, policyPath);
@@ -357,6 +363,22 @@ class LayeringLint {
 				applicationOnly.push(unit);
 		return applicationOnly;
 	}
+
+	/** The items of the array `value`, the policy's `layering.field`. */
+	static function listOf(value:JsonValue, field:String, policyPath:String):Array<JsonValue> {
+		var items = value.asList();
+		if (items == null)
+			throw new InternalError('$policyPath "layering.$field" must be a list');
+		return items;
+	}
+
+	static function namesOf(value:JsonValue, field:String, policyPath:String):Array<String>
+		return [for (item in listOf(value, field, policyPath)) {
+			var name = item.asText();
+			if (name == null)
+				throw new InternalError('$policyPath "layering.$field" must hold only names');
+			name;
+		}];
 
 	static function place(unit:LayeringUnit, index:Int):Void {
 		if (unit.layer >= 0 && unit.layer != index)

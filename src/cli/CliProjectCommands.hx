@@ -9,6 +9,7 @@ import build.native.NativeCMakeProvider;
 import build.provider.FfiProvider;
 import cli.CliBuildOptions.BuildOptions;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
@@ -27,9 +28,11 @@ import project.sources.PackageSourceTools;
 import project.sources.RegistryIndex;
 import project.sources.RegistryPublisher;
 import project.sources.SourceCache;
-import runtime.DynamicAccess;
 import std.fs.FileTree;
 import std.fs.Files;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.time.Clock;
 
 private typedef PackageOptions = {
@@ -173,16 +176,24 @@ class CliProjectCommands {
 		var name = options.name != null ? options.name : (options.git == null ? null : inferPackageName(options.git));
 		if (name == null || name.isEmpty())
 			throw new UsageError('Git dependencies require a package name (pass it as the final argument or with --name)');
-		var source:Dynamic, added:String;
+		var source:JsonValue, added:String;
 		if (options.git != null) {
-			source = {git: options.git, rev: options.rev};
+			var rev = options.rev;
+			source = JsonValue.Object(JsonObject.of([
+				new JsonField("git", JsonValue.Text(options.git)),
+				new JsonField("rev", rev == null ? JsonValue.Null : JsonValue.Text(rev))
+			]));
 			added = 'Added Git dependency ${name}@${options.rev}';
 		} else {
 			var registry = options.registry == null ? PackageSourceCodec.DEFAULT_REGISTRY : options.registry,
 				range = options.version == null ? "^" + registryIndex(registry,
 					name).latest(name).version : options.version;
 			// A dependency on the default registry is written as its version range alone: `ui = "^0.3.0"`.
-			source = registry == PackageSourceCodec.DEFAULT_REGISTRY ? range : {registry: registry, version: range};
+			source = registry == PackageSourceCodec.DEFAULT_REGISTRY
+				? JsonValue.Text(range) : JsonValue.Object(JsonObject.of([
+					new JsonField("registry", JsonValue.Text(registry)),
+					new JsonField("version", JsonValue.Text(range))
+				]));
 			added = 'Added ${name} ${range} from the "$registry" registry';
 		}
 		addTomlDependency(manifestPath, name, source);
@@ -198,20 +209,21 @@ class CliProjectCommands {
 	 * Adds `name = { ... }` to a haxeon.toml's `[dependencies]` section (made at the end when there is none), keeping the rest of
 	 * the file, comments included, as it is. The result must read back as a manifest that declares the dependency.
 	 */
-	static function addTomlDependency(manifestPath:String, name:String, source:Dynamic):Void {
+	static function addTomlDependency(manifestPath:String, name:String, source:JsonValue):Void {
 		var content = HostFiles.readText(manifestPath),
-			dependencies:Dynamic = DynamicAccess.field(PackageManifest.decode(manifestPath, content), "dependencies");
-		if (dependencies is Array) {
-			if ((cast dependencies:Array<Dynamic>).indexOf(name) >= 0)
+			dependencies = JsonValues.get(PackageManifest.decode(manifestPath, content), "dependencies"),
+			listed = dependencies?.asList();
+		if (listed != null) {
+			if (listed.any(item -> item.asText() == name))
 				throw new InternalError('Dependency "$name" is already declared in $manifestPath');
 			throw new InternalError('$manifestPath lists its dependencies as an array, which only takes them from the workspace; '
 				+ 'write it as a [dependencies] table, with NAME = "workspace" for each, to add "$name"');
 		}
-		if (dependencies != null && DynamicAccess.hasField(dependencies, name))
+		if (JsonValues.table(dependencies)?.has(name) == true)
 			throw new InternalError('Dependency "$name" is already declared in $manifestPath');
-		var wrapper:Dynamic = {}, declared:Dynamic = {};
-		DynamicAccess.setField(declared, name, source);
-		DynamicAccess.setField(wrapper, "dependencies", declared);
+		var wrapper = JsonObject.of([
+			new JsonField("dependencies", JsonValue.Object(JsonObject.of([new JsonField(name, source)])))
+		]);
 		// The printed document is the section header, then the entry.
 		var line = PackageManifest.toToml(wrapper).split("\n")[1],
 			lines = content.split("\n"),

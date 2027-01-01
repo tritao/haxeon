@@ -1,15 +1,18 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;
 import project.PackageManifest;
-import runtime.DynamicAccess;
 import runtime.SystemRandom;
 import std.fs.Files;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.time.Clock;
 
 /** Imports Haxelib metadata into an immutable Haxeon source-cache entry. */
@@ -72,31 +75,32 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			throw new InternalError('Haxelib cache entry for "$packageId" has neither a Haxeon manifest nor haxelib.json: $root');
 		var raw = ManifestObject.parseJson(HostFiles.readText(haxelibPath), haxelibPath);
 		for (field in ["extraParams", "compilerParams", "hxml", "macro"])
-			if (hasNonEmptyValue(raw.rawField(field)))
+			if (hasNonEmptyValue(raw.get(field)))
 				throw new InternalError('Haxelib package "$packageId" uses unsupported compiler setting "$field"; translate it into Haxeon manifest metadata explicitly');
 		var declaredName = raw.requiredString("name"),
 			declaredVersion = raw.requiredString("version");
 		if (declaredName != name || declaredVersion != version)
 			throw new InternalError('Haxelib cache entry "$packageId" metadata names $declaredName@$declaredVersion');
 		var classPath = raw.optionalString("classPath", "src"),
-			dependencies:Dynamic = {},
+			dependencies:Array<JsonField> = [],
 			rawDependencies = raw.optionalObject("dependencies");
 		if (rawDependencies != null)
 			for (dependencyName in rawDependencies.keys()) {
-				var dependencyVersion:Dynamic = rawDependencies.rawField(dependencyName);
-				if (!(dependencyVersion is String) || (cast dependencyVersion:String).isEmpty())
+				var dependencyVersion = rawDependencies.get(dependencyName)?.asText();
+				if (dependencyVersion == null || dependencyVersion.isEmpty())
 					throw new InternalError('$haxelibPath dependency "$dependencyName" must have an exact version for reproducible import');
-				DynamicAccess.setField(dependencies, dependencyName, {
-					haxelib: dependencyName,
-					version: cast dependencyVersion
-				});
+				dependencies.push(new JsonField(dependencyName, JsonValue.Object(JsonObject.of([
+					new JsonField("haxelib", JsonValue.Text(dependencyName)),
+					new JsonField("version", JsonValue.Text(dependencyVersion))
+				]))));
 			}
-		var generated:Dynamic = {
-			version: 1,
-			sourceRoots: [classPath],
-			dependencies: dependencies
-		};
-		DynamicAccess.setField(generated, "package", {name: declaredName});
+		var generated = JsonObject.of([
+			new JsonField("version", JsonValue.Integer(1)),
+			new JsonField("sourceRoots", JsonValues.strings([classPath])),
+			new JsonField("dependencies", JsonValue.Object(JsonObject.of(dependencies))),
+			new JsonField("package",
+				JsonValue.Object(JsonObject.of([new JsonField("name", JsonValue.Text(declaredName))])))
+		]);
 		HostFiles.writeText(manifestPath, PackageManifest.toToml(generated));
 	}
 
@@ -111,13 +115,11 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 		return null;
 	}
 
-	static function hasNonEmptyValue(value:Dynamic):Bool {
-		if (value == null)
-			return false;
-		if (value is String)
-			return !(cast value:String).isEmpty();
-		if (value is Array)
-			return (cast value:Array<Dynamic>).length > 0;
-		return true;
-	}
+	static function hasNonEmptyValue(value:Null<JsonValue>):Bool
+		return switch value {
+			case null | Null: false;
+			case Text(text): !text.isEmpty();
+			case List(items): items.length > 0;
+			default: true;
+		}
 }

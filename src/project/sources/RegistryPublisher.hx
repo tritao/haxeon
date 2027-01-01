@@ -1,15 +1,18 @@
 package project.sources;
 
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import project.PackageManifest.PublishManifest;
 import project.sources.RegistryIndex.RegistryPackage;
-import runtime.DynamicAccess;
 import std.crypto.Sha256;
 import std.fs.Files;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
 /**
  * Publishes a package into a registry's directory (`index.json` and `NAME/VERSION/`): `haxeon publish` into the source cache, and
@@ -65,26 +68,28 @@ class RegistryPublisher {
 	 */
 	public static function publishedManifest(manifestPath:String, name:String, version:String,
 			registryPackages:Map<String, RegistryPackage>):String {
-		var raw = PackageManifest.decodeResolved(manifestPath, HostFiles.readText(manifestPath)),
+		var raw = PackageManifest.decodeResolvedTable(manifestPath, HostFiles.readText(manifestPath)),
 			root = Paths.directory(manifestPath),
-			packageData:Dynamic = DynamicAccess.field(raw, "package");
-		if (packageData == null) {
-			packageData = {};
-			DynamicAccess.setField(raw, "package", packageData);
-		}
-		PackageManifest.writeInheritedDefaults(raw, manifestPath);
-		var packageName:Null<String> = DynamicAccess.field(packageData, "name");
-		DynamicAccess.setField(packageData, "name", name);
-		DynamicAccess.setField(packageData, "version", version);
-		DynamicAccess.deleteField(raw, "publish");
-		var dependencies:Dynamic = DynamicAccess.field(raw, "dependencies");
+			declaredPackage = JsonValues.get(raw, "package"),
+			packageData = declaredPackage == null ? JsonObject.of([]) : JsonValues.table(declaredPackage);
+		if (packageData == null)
+			throw new InternalError('$manifestPath "package" must be an object');
+		if (declaredPackage == null)
+			raw = JsonValues.with(raw, "package", JsonValue.Object(packageData));
+		raw = PackageManifest.withInheritedDefaults(raw, manifestPath);
+		var packageName = packageData.string("name");
+		packageData = JsonValues.with(packageData, "name", JsonValue.Text(name));
+		packageData = JsonValues.with(packageData, "version", JsonValue.Text(version));
+		raw = JsonValues.without(raw, "publish");
+		var dependencies = JsonValues.table(raw.field("dependencies"));
 		if (dependencies != null) {
-			var published:Dynamic = {}, names = DynamicAccess.fields(dependencies);
+			var published:Array<JsonField> = [],
+				names = [for (field in dependencies) field.name];
 			std.Comparison.sort(names);
 			for (dependency in names) {
-				var value:Dynamic = DynamicAccess.field(dependencies, dependency);
+				var value = JsonValues.get(dependencies, dependency);
 				var source = PackageManifest.resolveDependencySource(value, dependency, manifestPath),
-					platforms:Dynamic = (value is String) ? null : DynamicAccess.field(value, "platforms");
+					platforms = value == null ? null : value.field("platforms");
 				switch source {
 					case PackageSource.Path(path) | PackageSource.Workspace(path):
 						var directory = Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([root, path]));
@@ -96,41 +101,49 @@ class RegistryPublisher {
 								+ '"$dependency" is the directory $directory, which is not a package of the registry');
 						var parts = target.version.split(".");
 						var range = '^${parts[0]}.${parts.length > 1 ? parts[1] : "0"}';
-						DynamicAccess.setField(published, target.name, platforms == null ? range : {
-							registry: PackageSourceCodec.DEFAULT_REGISTRY,
-							version: range,
-							platforms: platforms
-						});
+						published.push(new JsonField(target.name, platforms == null
+							? JsonValue.Text(range) : JsonValue.Object(JsonObject.of([
+								new JsonField("registry", JsonValue.Text(PackageSourceCodec.DEFAULT_REGISTRY)),
+								new JsonField("version", JsonValue.Text(range)),
+								new JsonField("platforms", platforms)
+							]))));
 					case _ if (PackageSourceCodec.isWorkspaceInherited(value, dependency)):
-						var encoded = PackageSourceCodec.encode(source);
-						if (platforms != null)
-							DynamicAccess.setField(encoded, "platforms", platforms);
-						DynamicAccess.setField(published, dependency, encoded);
+						var encoded = PackageSourceCodec.encode(source),
+							table = JsonValues.table(encoded);
+						if (platforms != null && table != null)
+							encoded = JsonValue.Object(JsonValues.with(table, "platforms", platforms));
+						published.push(new JsonField(dependency, encoded));
 					case _:
-						DynamicAccess.setField(published, dependency, value);
+						published.push(new JsonField(dependency, value ?? JsonValue.Null));
 				}
 			}
-			DynamicAccess.setField(raw, "dependencies", published);
+			// Of two entries published under one name, the later wins.
+			var table = JsonObject.of([]);
+			for (field in published)
+				table = JsonValues.with(table, field.name, field.value);
+			raw = JsonValues.with(raw, "dependencies", JsonValue.Object(table));
 		}
-		var friends:Null<Array<String>> = DynamicAccess.field(packageData, "friends");
+		var friends = packageData.array("friends");
 		if (friends != null && friends.length > 0) {
 			var renamed = registryNames(registryPackages);
-			DynamicAccess.setField(packageData, "friends", [for (friend in friends) {
-				var name = renamed.get(friend);
-				name == null ? friend : name;
-			}]);
+			packageData = JsonValues.with(packageData, "friends", JsonValue.List([for (friend in friends) {
+				var declared = friend.asText(),
+					registryName = declared == null ? null : renamed.get(declared);
+				registryName == null ? friend : JsonValue.Text(registryName);
+			}]));
 		}
+		raw = JsonValues.with(raw, "package", JsonValue.Object(packageData));
 		for (table in ["nativeFeatures", "nativeVariants"]) {
-			var settings:Dynamic = DynamicAccess.field(raw, table);
+			var settings = JsonValues.table(raw.field(table));
 			if (settings == null)
 				continue;
-			var renamed = registryNames(registryPackages), published:Dynamic = {};
-			for (named in DynamicAccess.fields(settings)) {
-				var registryName = renamed.get(named);
-				DynamicAccess.setField(published, registryName == null ? named : registryName,
-					DynamicAccess.field(settings, named));
+			var renamed = registryNames(registryPackages),
+				published = JsonObject.of([]);
+			for (field in settings) {
+				var registryName = renamed.get(field.name);
+				published = JsonValues.with(published, registryName == null ? field.name : registryName, field.value);
 			}
-			DynamicAccess.setField(raw, table, published);
+			raw = JsonValues.with(raw, table, JsonValue.Object(published));
 		}
 		return PackageManifest.toToml(raw);
 	}

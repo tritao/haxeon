@@ -8,10 +8,10 @@ import build.generator.GeneratorBuild;
 #end
 import build.WorkspaceManifest;
 import compiler.compilation.SourceManifestLoader;
-import compiler.core.DynamicJson;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.core.PeakProbe;
@@ -31,6 +31,7 @@ import std.fs.Entry;
 import std.fs.EntryKind;
 import std.fs.Files;
 import std.fs.Path;
+import std.json.JsonValue;
 import std.regex.Regex;
 
 class HaxeProjectConfiguration {
@@ -924,7 +925,7 @@ class ProjectWorkspace {
 			var resolved = ProjectDiscovery.resolve(file, null, true);
 			return configurationFromResolved(file, resolved, true);
 		}
-		var value:Dynamic = DynamicJson.parse(HostFiles.readText(file)),
+		var value = JsonValues.parse(HostFiles.readText(file)),
 			base = Paths.directory(file),
 			classPaths:Array<String> = [],
 			entries:Array<String> = [],
@@ -1299,14 +1300,19 @@ class ProjectWorkspace {
 		return false;
 	}
 
-	static function appendStrings(value:Dynamic, field:String, append:(String) -> Void):Void {
-		var found:Dynamic = DynamicAccess.field(value, field);
-		if (found is String)
-			append(cast found);
-		else if (found is Array)
-			for (item in cast(found, Array<Dynamic>))
-				if (item is String)
-					append(cast item);
+	static function appendStrings(value:JsonValue, field:String, append:(String) -> Void):Void {
+		var found = value.field(field);
+		if (found == null)
+			return;
+		var text = found.asText();
+		if (text != null)
+			append(text);
+		else
+			for (item in found.asList() ?? []) {
+				var entry = item.asText();
+				if (entry != null)
+					append(entry);
+			}
 	}
 
 	/** The directories an `initialize` request with `params` opens, as `Paths.normalize` spells them. */

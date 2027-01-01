@@ -1,6 +1,7 @@
 package build.shader;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.UsageError;
 import platform.HostFiles;
 import project.ManifestSchema.ManifestObject;
@@ -92,7 +93,7 @@ class ShaderSchema {
 
 	public static function parseJson(text:String, target:String, ?context:String):Array<Program> {
 		var label = context ?? "nkgpu-shader-reflection/1";
-		var root = ManifestObject.tryOf(DynamicJson.parse(text), label);
+		var root = ManifestObject.tryOf(JsonValues.parse(text), label);
 		if (root == null)
 			throw invalid("schema", "string");
 		if (string(root, "schema") != "nkgpu-shader-reflection/1")
@@ -225,7 +226,7 @@ class ShaderSchema {
 	}
 
 	static function object(data:ManifestObject, field:String):ManifestObject {
-		var value = ManifestObject.tryOf(data.rawField(field), data.context);
+		var value = ManifestObject.tryOf(data.get(field), data.context);
 		if (value == null)
 			throw invalid(field, "object");
 		return value;
@@ -233,10 +234,10 @@ class ShaderSchema {
 
 	/** The objects of the array at `field`; an item that is not an object makes the array invalid. */
 	static function array(data:ManifestObject, field:String):Array<ManifestObject> {
-		var value:Dynamic = data.rawField(field);
-		if (!(value is Array))
+		var items = data.get(field)?.asList();
+		if (items == null)
 			throw invalid(field, "array");
-		var items:Array<Dynamic> = cast value, result:Array<ManifestObject> = [];
+		var result:Array<ManifestObject> = [];
 		for (item in items) {
 			var entry = ManifestObject.tryOf(item, data.context);
 			if (entry == null)
@@ -247,28 +248,23 @@ class ShaderSchema {
 	}
 
 	static function integer(data:ManifestObject, field:String):Int {
-		var value:Dynamic = data.rawField(field);
-		if (!(value is Int))
-			throw invalid(field, "non-negative integer");
-		var result:Int = cast value;
-		if (result < 0)
+		var result = JsonText.intOf(data.get(field));
+		if (result == null || result < 0)
 			throw invalid(field, "non-negative integer");
 		return result;
 	}
 
 	static function string(data:ManifestObject, field:String):String {
-		var value:Dynamic = data.rawField(field);
-		if (!(value is String))
+		var result = data.get(field)?.asText();
+		if (result == null)
 			throw invalid(field, "string");
-		var result:String = cast value;
 		return result;
 	}
 
 	static function boolean(data:ManifestObject, field:String):Bool {
-		var value:Dynamic = data.rawField(field);
-		if (!(value is Bool))
+		var result = data.get(field)?.asBool();
+		if (result == null)
 			throw invalid(field, "boolean");
-		var result:Bool = cast value;
 		return result;
 	}
 

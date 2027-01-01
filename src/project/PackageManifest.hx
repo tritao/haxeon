@@ -4,6 +4,7 @@ import compiler.NullSafetyRule;
 import compiler.NullSafetyRule.NullSafetyMode;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonValues;
 import compiler.core.Paths;
 import compiler.core.TomlDocument;
 import compiler.core.UsageError;
@@ -13,9 +14,11 @@ import platform.Target;
 import project.ManifestSchema.ManifestObject;
 import project.WorkspaceMembers.WorkspaceMember;
 import project.sources.PackageSourceCodec;
-import runtime.DynamicAccess;
 import std.fs.Files;
 import std.fs.Path;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.regex.Regex;
 import std.time.Clock;
 
@@ -1044,17 +1047,18 @@ class PackageManifest {
 		return found != null ? found : Paths.join([directory, TOML_NAME]);
 	}
 
-	/** The objects and arrays a manifest holds: TOML for a `.toml` file, else JSON. Syntax errors say where. */
-	public static function decode(path:String, content:String):Dynamic {
-		var raw:Dynamic;
+	/** The table a manifest holds: TOML for a `.toml` file, else JSON. Syntax errors say where. */
+	public static function decode(path:String, content:String):JsonObject {
+		var raw:JsonValue;
 		try {
-			raw = isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
+			raw = isToml(path) ? TomlDocument.parse(content) : JsonValues.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Could not parse $path: ${error}');
 		}
-		if (!ManifestSchema.isObject(raw))
+		var table = JsonValues.table(raw);
+		if (table == null)
 			throw new InternalError('$path must contain a JSON object');
-		return raw;
+		return table;
 	}
 
 	public static function isToml(path:String):Bool
@@ -1074,9 +1078,9 @@ class PackageManifest {
 		"format", "lint", "compatibility", "publish", "instrument", "shaderVariants"
 	];
 
-	/** A manifest's objects (`decode`, or made by `haxeon create`) as a haxeon.toml's text. */
-	public static function toToml(raw:Dynamic):String
-		return TomlDocument.print(raw, FIELD_ORDER);
+	/** A manifest's table (`decode`, or made by `haxeon create`) as a haxeon.toml's text. */
+	public static function toToml(raw:JsonObject):String
+		return TomlDocument.print(JsonValue.Object(raw), FIELD_ORDER);
 
 	/**
 	 * The haxeon.toml that says what the haxeon.json at `path` says. The result is checked: it must read back to the same values
@@ -1085,7 +1089,7 @@ class PackageManifest {
 	public static function migrateToToml(path:String, content:String):String {
 		parse(path, content);
 		var raw = decode(path, content), text = toToml(raw), tomlPath = Paths.withExtension(path, "toml");
-		if (!ManifestSchema.sameValue(raw, TomlDocument.parse(text)))
+		if (!ManifestSchema.sameValue(JsonValue.Object(raw), TomlDocument.parse(text)))
 			throw new InternalError('$path cannot be written as TOML without changing it');
 		parse(tomlPath, text);
 		return text;
@@ -1093,7 +1097,7 @@ class PackageManifest {
 
 	public static function parse(path:String, content:String):PackageManifest {
 		var wsContext = findWorkspaceContext(path),
-			raw = ManifestObject.of(resolveWorkspacePaths(expandShorthand(decode(path, content), path), path,
+			raw = new ManifestObject(resolveWorkspacePaths(expandShorthand(decode(path, content), path), path,
 				wsContext),
 				path),
 			version = raw.requireVersion(1, 1),
@@ -1117,7 +1121,7 @@ class PackageManifest {
 			defines = raw.stringArray("defines", []),
 			inlineEnabled:Null<Bool> = raw.has("inline") ? raw.optionalBool("inline", true) : null,
 			outputDir = raw.optionalString("outputDir", defaultOutputDir(path)),
-			compatibility = PackageCompatibility.parse(raw.rawField("compatibility"), path),
+			compatibility = PackageCompatibility.parse(raw.get("compatibility"), path),
 			dependencies:Map<String, PackageDependency> = new Map();
 		ManifestSchema.validatePathSegment(packageName, '$path package name');
 		if (rootPackage != null && !isDottedPackagePath(rootPackage))
@@ -1137,11 +1141,11 @@ class PackageManifest {
 			var dependencyNames = rawDependencies.keys();
 			std.Comparison.sort(dependencyNames);
 			for (name in dependencyNames) {
-				var dependency:Dynamic = rawDependencies.rawField(name),
+				var dependency = rawDependencies.get(name),
 					dependencyPath = '$path dependency "$name"',
 					source = resolveDependencySource(dependency, name, path, wsContext),
 					// The source parsed, so a dependency that is not a version range is a table.
-					platforms = (dependency is String) ? [] : ManifestObject.of(dependency, dependencyPath)
+					platforms = dependency?.asText() != null ? [] : ManifestObject.of(dependency, dependencyPath)
 						.stringArray("platforms", []);
 				for (platform in platforms)
 					if (!AppManifest.PLATFORMS.contains(platform))
@@ -1298,7 +1302,7 @@ class PackageManifest {
 		for (name in table.keys()) {
 			var context = '$path native.variants.$name';
 			ManifestSchema.validatePathSegment(name, '$path native variant name');
-			var variant = ManifestObject.tryOf(table.rawField(name), context);
+			var variant = ManifestObject.tryOf(table.get(name), context);
 			if (variant == null)
 				throw new UsageError('$context must be a table');
 			for (key in variant.keys())
@@ -1420,7 +1424,7 @@ class PackageManifest {
 	 */
 	public static function parseLint(path:String, content:String):Null<LintManifest> {
 		var wsContext = findWorkspaceContext(path);
-		return parseLintTable(ManifestObject.of(decode(path, content), path), path,
+		return parseLintTable(new ManifestObject(decode(path, content), path), path,
 			wsContext == null ? null : wsContext.defaults);
 	}
 
@@ -1430,7 +1434,7 @@ class PackageManifest {
 	 */
 	static function parseLintTable(raw:ManifestObject, path:String,
 			wsDefaults:Null<WorkspaceDefaults>):Null<LintManifest> {
-		var declared:Dynamic = raw.rawField("lint"),
+		var declared = raw.get("lint"),
 			inherited = wsDefaults == null ? null : wsDefaults.lintEnable,
 			inheritedDisable = wsDefaults?.lintDisable ?? [],
 			preset = wsDefaults?.lintPreset ?? "default";
@@ -1443,12 +1447,13 @@ class PackageManifest {
 			if (key != "preset" && key != "enable" && key != "disable" && key != "allowUnusedDependencies"
 				&& key != "allowUndeclaredDependencies")
 				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable, allowUnusedDependencies, allowUndeclaredDependencies)');
-		var rawPreset:Dynamic = table.rawField("preset");
+		var rawPreset = table.get("preset");
 		if (rawPreset != null) {
-			if (!(rawPreset is String) || LintManifest.PRESETS.indexOf(cast rawPreset) < 0)
+			var named = rawPreset.asText();
+			if (named == null || LintManifest.PRESETS.indexOf(named) < 0)
 				throw new UsageError('$path "lint.preset" must be one of '
-					+ [for (p in LintManifest.PRESETS) '"$p"'].join(", ") + ', not "${rawPreset}"');
-			preset = cast rawPreset;
+					+ [for (p in LintManifest.PRESETS) '"$p"'].join(", ") + ', not "${JsonValues.display(rawPreset)}"');
+			preset = named;
 		}
 		var enable = try table.stringArray("enable", []) catch (error:InternalError) {
 			throw new UsageError(error.message);
@@ -1491,15 +1496,16 @@ class PackageManifest {
 
 	/** Parses and validates only the module boundaries of a manifest file: its `[[boundaries]]`. */
 	public static function parseBoundaries(path:String, content:String):Array<ModuleBoundary>
-		return parseBoundaryTables(ManifestObject.of(decode(path, content), path), path);
+		return parseBoundaryTables(new ManifestObject(decode(path, content), path), path);
 
 	static function parseBoundaryTables(raw:ManifestObject, path:String):Array<ModuleBoundary> {
-		var declared:Dynamic = raw.rawField("boundaries");
+		var declared = raw.get("boundaries");
 		if (declared == null)
 			return [];
-		if (!(declared is Array))
+		var entries = declared.asList();
+		if (entries == null)
 			throw new UsageError('$path "boundaries" must be an array of tables, as [[boundaries]]');
-		var boundaries:Array<ModuleBoundary> = [], names:Map<String, Bool> = [], entries:Array<Dynamic> = cast declared;
+		var boundaries:Array<ModuleBoundary> = [], names:Map<String, Bool> = [];
 		for (index in 0...entries.length) {
 			var context = '$path boundaries[$index]',
 				found = ManifestObject.tryOf(entries[index], context);
@@ -1509,10 +1515,9 @@ class PackageManifest {
 			for (key in table.keys())
 				if (key != "name" && key != "roots" && key != "deny" && key != "allow")
 					throw new UsageError('$context has unknown setting "$key" (known: name, roots, deny, allow)');
-			var name:Dynamic = table.rawField("name");
-			if (!(name is String) || (cast name:String).isEmpty())
+			var label = table.get("name")?.asText();
+			if (label == null || label.isEmpty())
 				throw new UsageError('$context requires a non-empty "name" string');
-			var label:String = cast name;
 			if (names.exists(label))
 				throw new UsageError('$path "boundaries" declares duplicate boundary name "$label"');
 			names.set(label, true);
@@ -1535,7 +1540,7 @@ class PackageManifest {
 
 	/** The `[package]` table, named by the manifest's path in errors, or null when it is left out. */
 	static function parsePackageTable(raw:ManifestObject, path:String):Null<ManifestObject> {
-		var declared:Dynamic = raw.rawField("package");
+		var declared = raw.get("package");
 		if (declared == null)
 			return null;
 		var table = ManifestObject.tryOf(declared, path);
@@ -1556,7 +1561,7 @@ class PackageManifest {
 
 	/** `warnings`: a table from a warning's name, or `all`, to its level (`[warnings] unused-local = "off"`). */
 	static function parseWarnings(raw:ManifestObject, path:String):Array<compiler.WarningRule> {
-		var declared:Dynamic = raw.rawField("warnings");
+		var declared = raw.get("warnings");
 		if (declared == null)
 			return [];
 		var value = ManifestObject.tryOf(declared, path);
@@ -1567,8 +1572,8 @@ class PackageManifest {
 		names.sort((left, right) -> left == right ? 0 : left == compiler.WarningRule.ALL ? -1 : right
 			== compiler.WarningRule.ALL ? 1 : std.Comparison.compare(left, right));
 		for (name in names) {
-			var levelText:Dynamic = value.rawField(name),
-				level = (levelText is String) ? compiler.WarningRule.WarningLevel.parse(levelText) : null;
+			var levelText = value.get(name)?.asText(),
+				level = levelText == null ? null : compiler.WarningRule.WarningLevel.parse(levelText);
 			if (compiler.WarningRule.NAMES.indexOf(name) < 0)
 				throw new UsageError('$path "warnings" names no warning "$name"; the names are '
 					+ compiler.WarningRule.NAMES.join(", "));
@@ -1582,27 +1587,28 @@ class PackageManifest {
 
 	/** `publish`: false, or a table with `exclude` and `vendor` (PublishManifest). */
 	static function parsePublish(raw:ManifestObject, path:String):PublishManifest {
-		var declared:Dynamic = raw.rawField("publish");
+		var declared = raw.get("publish");
 		if (declared == null)
 			return new PublishManifest(true);
-		if (declared is Bool) {
-			if (declared)
+		var enabled = declared.asBool();
+		if (enabled != null) {
+			if (enabled)
 				throw new UsageError('$path "publish" is false or a table; leave it out to publish the package');
 			return new PublishManifest(false);
 		}
 		var value = ManifestObject.tryOf(declared, '$path publish');
 		if (value == null)
 			throw new UsageError('$path "publish" must be false or a table');
-		var vendor:Map<String, String> = [], rawVendor:Dynamic = value.rawField("vendor");
+		var vendor:Map<String, String> = [], rawVendor = value.get("vendor");
 		if (rawVendor != null) {
 			var vendorTable = ManifestObject.tryOf(rawVendor, path);
 			if (vendorTable == null)
 				throw new UsageError('$path "publish.vendor" must be a table of directories');
 			for (name in vendorTable.keys()) {
-				var directory:Dynamic = vendorTable.rawField(name);
-				if (!(directory is String) || (cast directory:String).isEmpty())
+				var directory = vendorTable.get(name)?.asText();
+				if (directory == null || directory.isEmpty())
 					throw new InternalError('$path requires a non-empty "publish.vendor.$name" string');
-				vendor.set(name, cast directory);
+				vendor.set(name, directory);
 			}
 		}
 		return new PublishManifest(true, value.stringArray("exclude", []), vendor);
@@ -1610,23 +1616,23 @@ class PackageManifest {
 
 	/** `[patch.REGISTRY]`, each entry a `{ path = ... }` table. */
 	static function parsePatches(raw:ManifestObject, path:String):Map<String, Map<String, String>> {
-		var patches:Map<String, Map<String, String>> = [], declared:Dynamic = raw.rawField("patch");
+		var patches:Map<String, Map<String, String>> = [], declared = raw.get("patch");
 		if (declared == null)
 			return patches;
 		var value = ManifestObject.tryOf(declared, path);
 		if (value == null)
 			throw new UsageError('$path "patch" must be a table of registries, as [patch.haxeon]');
 		for (registry in value.keys()) {
-			var entries = ManifestObject.tryOf(value.rawField(registry), path);
+			var entries = ManifestObject.tryOf(value.get(registry), path);
 			if (entries == null)
 				throw new UsageError('$path "patch.$registry" must be a table of packages');
 			var patched:Map<String, String> = [];
 			for (name in entries.keys()) {
-				var entry = ManifestObject.tryOf(entries.rawField(name), path),
-					rawPath:Dynamic = entry == null ? null : entry.rawField("path");
-				if (entry == null || !(rawPath is String) || entry.keys().length != 1)
+				var entry = ManifestObject.tryOf(entries.get(name), path),
+					rawPath = entry == null ? null : entry.get("path")?.asText();
+				if (entry == null || rawPath == null || entry.keys().length != 1)
 					throw new UsageError('$path "patch.$registry.$name" must be { path = "DIRECTORY" }');
-				patched.set(name, cast(rawPath, String));
+				patched.set(name, rawPath);
 			}
 			patches.set(registry, patched);
 		}
@@ -1635,7 +1641,7 @@ class PackageManifest {
 
 	/** The `[app]` section: a name (the package's by default), a reverse-domain `id`, a `version`, an `icon` and the `platforms`. */
 	static function parseApp(raw:ManifestObject, packageName:String, path:String):Null<AppManifest> {
-		var declared:Dynamic = raw.rawField("app");
+		var declared = raw.get("app");
 		if (declared == null)
 			return null;
 		var app = ManifestObject.tryOf(declared, path);
@@ -1650,11 +1656,12 @@ class PackageManifest {
 		for (platform in platforms)
 			if (AppManifest.PLATFORMS.indexOf(platform) < 0)
 				throw new UsageError('$path "app.platforms" names "$platform"; the platforms are ${AppManifest.PLATFORMS.join(", ")}');
-		var icon:Dynamic = app.rawField("icon");
-		if (icon != null && !(icon is String))
+		var declaredIcon = app.get("icon"),
+			icon = declaredIcon?.asText();
+		if (declaredIcon != null && icon == null)
 			throw new UsageError('$path "app.icon" must be a path');
 		var webText = "canvas", webTrimHost = false;
-		var declaredWeb:Dynamic = app.rawField("web");
+		var declaredWeb = app.get("web");
 		if (declaredWeb != null) {
 			var web = ManifestObject.tryOf(declaredWeb, '$path app.web');
 			if (web == null)
@@ -1760,10 +1767,10 @@ class PackageManifest {
 			return null;
 		var nullSafety:Null<NullSafetyMode> = null;
 		if (defaults.has("nullSafety")) {
-			var raw:Dynamic = defaults.rawField("nullSafety");
+			var raw = defaults.get("nullSafety");
 			if (raw != null) {
-				var mode = (raw is String) && NULL_SAFETY_VALUES.indexOf(raw) >= 0
-					? NullSafetyMode.parse(raw) : null;
+				var text = raw.asText(),
+					mode = text != null && NULL_SAFETY_VALUES.indexOf(text) >= 0 ? NullSafetyMode.parse(text) : null;
 				if (mode == null)
 					throw new InternalError('$path defaults "nullSafety" must be one of '
 						+ [for (name in NULL_SAFETY_VALUES) '"$name"'].join(", "));
@@ -1824,10 +1831,12 @@ class PackageManifest {
 		for (key in table.keys())
 			if (key != "preset" && key != "enable" && key != "disable")
 				throw new UsageError('$path "defaults.lint" has unknown setting "$key" (known: preset, enable, disable)');
-		var preset:Dynamic = table.rawField("preset");
-		if (preset != null && (!(preset is String) || LintManifest.PRESETS.indexOf(cast preset) < 0))
+		var declaredPreset = table.get("preset"),
+			preset = declaredPreset?.asText();
+		if (declaredPreset != null && (preset == null || LintManifest.PRESETS.indexOf(preset) < 0))
 			throw new UsageError('$path "defaults.lint.preset" must be one of '
-				+ [for (name in LintManifest.PRESETS) '"$name"'].join(", ") + ', not "${preset}"');
+				+ [for (name in LintManifest.PRESETS) '"$name"'].join(", ")
+				+ ', not "${JsonValues.display(declaredPreset)}"');
 		function rules(field:String):Array<String> {
 			var names = table.stringArray(field, []);
 			for (name in names)
@@ -1849,7 +1858,7 @@ class PackageManifest {
 		var names = rawDependencies.keys();
 		std.Comparison.sort(names);
 		for (name in names) {
-			var rawEntry:Dynamic = rawDependencies.rawField(name),
+			var rawEntry = rawDependencies.get(name),
 				entryPath = '$path dependency "$name"';
 			result.set(name, PackageSourceCodec.parse(rawEntry, name, entryPath));
 		}
@@ -1861,7 +1870,7 @@ class PackageManifest {
 	 * `*.workspace.toml` `[dependencies]` table. Path sources from the workspace are rewritten to relative
 	 * `PackageSource.Workspace(...)` paths from `manifestPath`'s directory so all downstream tools resolve them uniformly.
 	 */
-	public static function resolveDependencySource(rawDependency:Dynamic, name:String, manifestPath:String,
+	public static function resolveDependencySource(rawDependency:Null<JsonValue>, name:String, manifestPath:String,
 			?wsContext:WorkspaceContext):project.sources.PackageSource {
 		var dependencyPath = '$manifestPath dependency "$name"';
 		if (!PackageSourceCodec.isWorkspaceInherited(rawDependency, dependencyPath))
@@ -1889,57 +1898,68 @@ class PackageManifest {
 
 	/**
 	 * `decode`, with the manifest's `${workspace}/` paths made relative to its directory, for tools that read a manifest's
-	 * objects instead of a `PackageManifest`.
+	 * fields instead of a `PackageManifest`.
 	 */
-	public static function decodeResolved(path:String, content:String):Dynamic
+	public static function decodeResolvedTable(path:String, content:String):JsonObject
 		return resolveWorkspacePaths(expandShorthand(decode(path, content), path), path, findWorkspaceContext(path));
 
 	/**
-	 * Writes out, in place, the short forms of the manifest objects `raw`: a top-level `name` as `package.name`, and an array of
+	 * `decodeResolvedTable` as untyped objects, for the language server's lint (`editor.lsp.LspLint`) alone: other code reads
+	 * the typed table.
+	 */
+	public static function decodeResolved(path:String, content:String):Dynamic
+		return DynamicJson.of(JsonValue.Object(decodeResolvedTable(path, content)));
+
+	/**
+	 * The manifest table `raw` with its short forms written out: a top-level `name` as `package.name`, and an array of
 	 * `dependencies` as a table that takes each from the workspace.
 	 */
-	public static function expandShorthand(raw:Dynamic, path:String):Dynamic {
-		var name:Dynamic = DynamicAccess.field(raw, "name");
+	public static function expandShorthand(raw:JsonObject, path:String):JsonObject {
+		var name = JsonValues.get(raw, "name");
 		if (name != null) {
-			if (!(name is String) || (cast name:String).isEmpty())
+			var text = name.asText();
+			if (text == null || text.isEmpty())
 				throw new UsageError('$path "name" must be a non-empty string');
-			var packageData:Dynamic = DynamicAccess.field(raw, "package");
+			var packageData = JsonValues.get(raw, "package");
 			if (packageData == null) {
-				packageData = {};
-				DynamicAccess.setField(raw, "package", packageData);
+				packageData = JsonValue.Object(JsonObject.of([]));
+				raw = JsonValues.with(raw, "package", packageData);
 			}
-			if (ManifestSchema.isObject(packageData)) {
-				if (DynamicAccess.field(packageData, "name") != null)
+			var table = JsonValues.table(packageData);
+			if (table != null) {
+				if (JsonValues.get(table, "name") != null)
 					throw new UsageError('$path sets both "name" and "package.name"; keep one');
-				DynamicAccess.setField(packageData, "name", name);
-				DynamicAccess.deleteField(raw, "name");
+				raw = JsonValues.without(JsonValues.with(raw, "package",
+					JsonValue.Object(JsonValues.with(table, "name", name))), "name");
 			}
 		}
-		var dependencies:Dynamic = DynamicAccess.field(raw, "dependencies");
-		if (dependencies is Array) {
-			var table:Dynamic = {};
-			for (dependency in (cast dependencies:Array<Dynamic>)) {
-				if (!(dependency is String) || (cast dependency:String).isEmpty())
+		var dependencies = JsonValues.get(raw, "dependencies")?.asList();
+		if (dependencies != null) {
+			var table:Array<JsonField> = [], listed:Map<String, Bool> = [];
+			for (dependency in dependencies) {
+				var dependencyName = dependency.asText();
+				if (dependencyName == null || dependencyName.isEmpty())
 					throw new UsageError('$path "dependencies" written as an array must hold only names of workspace dependencies');
-				var dependencyName:String = cast dependency;
-				if (DynamicAccess.hasField(table, dependencyName))
+				if (listed.exists(dependencyName))
 					throw new UsageError('$path "dependencies" lists "$dependencyName" twice');
-				DynamicAccess.setField(table, dependencyName, {workspace: true});
+				listed.set(dependencyName, true);
+				table.push(new JsonField(dependencyName,
+					JsonValue.Object(JsonObject.of([new JsonField("workspace", JsonValue.Bool(true))]))));
 			}
-			DynamicAccess.setField(raw, "dependencies", table);
+			raw = JsonValues.with(raw, "dependencies", JsonValue.Object(JsonObject.of(table)));
 		}
 		return raw;
 	}
 
-	/** Whether the manifest objects `raw` (`decode`) describe a package: they have a `[package]` section, or its short form `name`. */
-	public static function declaresPackage(raw:Dynamic):Bool
-		return DynamicAccess.field(raw, "package") != null || (DynamicAccess.field(raw, "name") is String);
+	/** Whether the manifest table `raw` (`decode`) describes a package: it has a `[package]` section, or its short form `name`. */
+	public static function declaresPackage(raw:JsonObject):Bool
+		return JsonValues.get(raw, "package") != null || JsonValues.get(raw, "name")?.asText() != null;
 
 	/**
 	 * The directory the entry `raw` of a manifest's dependencies names, relative to the manifest's, or null when it comes from
 	 * elsewhere or does not resolve: for tools that read a manifest which may have errors.
 	 */
-	public static function dependencyDirectory(raw:Dynamic, name:String, manifestPath:String):Null<String> {
+	public static function dependencyDirectoryOf(raw:Null<JsonValue>, name:String, manifestPath:String):Null<String> {
 		var source:Null<project.sources.PackageSource> = try resolveDependencySource(raw, name, manifestPath)
 			catch (_:Exception) null;
 		return source == null ? null : switch source {
@@ -1948,78 +1968,90 @@ class PackageManifest {
 		};
 	}
 
+	/** `dependencyDirectoryOf` of an entry of `decodeResolved`, for `editor.lsp.LspLint` alone. */
+	public static function dependencyDirectory(raw:Dynamic, name:String, manifestPath:String):Null<String>
+		return dependencyDirectoryOf(DynamicJson.valueOf(raw), name, manifestPath);
+
 	/**
-	 * Sets, in the manifest objects `raw` of the file at `path`, the settings it inherits from its workspace's `[defaults]`, for a
+	 * The manifest table `raw` of the file at `path` with the settings it inherits from its workspace's `[defaults]`, for a
 	 * copy that is read outside the workspace. The lint configuration, which only the package's own development uses, stays out.
 	 */
-	public static function writeInheritedDefaults(raw:Dynamic, path:String):Void {
+	public static function withInheritedDefaults(raw:JsonObject, path:String):JsonObject {
 		var defaults = inheritedDefaults(path);
 		if (defaults == null)
-			return;
-		function inherit(field:String, value:Dynamic):Void
-			if (value != null && !DynamicAccess.hasField(raw, field))
-				DynamicAccess.setField(raw, field, value);
-		inherit("nullSafety", defaults.nullSafety);
-		inherit("warningsAsErrors", defaults.warningsAsErrors);
-		inherit("scopeSourceRoots", defaults.scopeSourceRoots);
-		inherit("target", defaults.target);
-		inherit("closureParameters", defaults.closureParameters);
+			return raw;
+		function inherit(field:String, value:Null<JsonValue>):Void
+			if (value != null && !raw.has(field))
+				raw = JsonValues.with(raw, field, value);
+		function text(value:Null<String>):Null<JsonValue>
+			return value == null ? null : JsonValue.Text(value);
+		function flag(value:Null<Bool>):Null<JsonValue>
+			return value == null ? null : JsonValue.Bool(value);
+		inherit("nullSafety", text(defaults.nullSafety));
+		inherit("warningsAsErrors", flag(defaults.warningsAsErrors));
+		inherit("scopeSourceRoots", flag(defaults.scopeSourceRoots));
+		inherit("target", text(defaults.target));
+		inherit("closureParameters", text(defaults.closureParameters));
+		return raw;
 	}
 
 	/**
-	 * Rewrites, in place, each path setting of the manifest objects `raw` with `resolveWorkspacePath`. Values of the wrong type
-	 * are left for the setting's own validation to report.
+	 * The manifest table `raw` with each path setting rewritten by `resolveWorkspacePath`. Values of the wrong type are left for
+	 * the setting's own validation to report.
 	 */
-	static function resolveWorkspacePaths(raw:Dynamic, manifestPath:String, wsContext:Null<WorkspaceContext>):Dynamic {
-		function resolve(table:Dynamic, keys:Array<String>):Void {
-			if (!ManifestSchema.isObject(table))
-				return;
+	static function resolveWorkspacePaths(raw:JsonObject, manifestPath:String,
+			wsContext:Null<WorkspaceContext>):JsonObject {
+		function resolveText(value:JsonValue):JsonValue {
+			var text = value.asText();
+			return text == null ? value : JsonValue.Text(resolveWorkspacePath(text, manifestPath, wsContext));
+		}
+		function resolve(table:JsonObject, keys:Array<String>):JsonObject {
 			for (key in keys) {
-				var value:Dynamic = DynamicAccess.field(table, key);
-				if (value is String)
-					DynamicAccess.setField(table, key, resolveWorkspacePath(value, manifestPath, wsContext));
-				else if (value is Array) {
-					var items:Array<Dynamic> = cast value;
-					for (index in 0...items.length) {
-						var item:Dynamic = items[index];
-						if (item is String)
-							items[index] = resolveWorkspacePath(cast(item, String), manifestPath, wsContext);
-					}
-				}
+				var value = JsonValues.get(table, key);
+				if (value == null)
+					continue;
+				var items = value.asList();
+				table = JsonValues.with(table, key, items == null
+					? resolveText(value) : JsonValue.List([for (item in items) resolveText(item)]));
 			}
+			return table;
 		}
-		function resolveEach(entries:Dynamic, keys:Array<String>):Void {
-			if (entries is Array)
-				for (entry in (cast entries:Array<Dynamic>))
-					resolve(entry, keys);
+		// `table` with its table `name`, when it has one, as `edit` makes it.
+		function within(table:JsonObject, name:String, edit:(JsonObject) -> JsonObject):JsonObject {
+			var child = JsonValues.table(table.field(name));
+			return child == null ? table : JsonValues.with(table, name, JsonValue.Object(edit(child)));
 		}
-		resolve(raw, ["sourceRoots", "unscopedSourceRoots", "sources"]);
-		resolveEach(DynamicAccess.field(raw, "generate"), ["input"]);
-		var native:Dynamic = DynamicAccess.field(raw, "native");
-		if (ManifestSchema.isObject(native)) {
-			resolve(native, ["sources", "includeDirs"]);
-			resolve(DynamicAccess.field(native, "cmake"), ["source", "inputs"]);
-			resolve(DynamicAccess.field(native, "hxon"), ["file", "inputs"]);
-			resolve(DynamicAccess.field(native, "cargo"), ["manifest", "inputs"]);
-			var variants:Dynamic = DynamicAccess.field(native, "variants");
-			if (ManifestSchema.isObject(variants))
-				for (name in DynamicAccess.fields(variants)) {
-					var variant:Dynamic = DynamicAccess.field(variants, name);
-					if (ManifestSchema.isObject(variant)) {
-						resolve(DynamicAccess.field(variant, "cmake"), ["source", "inputs"]);
-						resolve(DynamicAccess.field(variant, "hxon"), ["file", "inputs"]);
-					}
-				}
+		// Likewise each table of the array `name`.
+		function each(table:JsonObject, name:String, keys:Array<String>):JsonObject {
+			var items = JsonValues.get(table, name)?.asList();
+			if (items == null)
+				return table;
+			return JsonValues.with(table, name, JsonValue.List([for (item in items) {
+				var entry = JsonValues.table(item);
+				entry == null ? item : JsonValue.Object(resolve(entry, keys));
+			}]));
 		}
-		resolve(DynamicAccess.field(raw, "test"), ["inputs"]);
-		var ffi:Dynamic = DynamicAccess.field(raw, "ffi");
-		if (ManifestSchema.isObject(ffi)) {
-			resolve(ffi, ["imports", "interfaces", "projections"]);
-			resolveEach(DynamicAccess.field(ffi, "interfaces"), ["path"]);
-			resolveEach(DynamicAccess.field(ffi, "audit"),
-				["header", "output", "includes", "excludeHeaders", "dependencyHxi"]);
+		function providers(table:JsonObject):JsonObject {
+			table = within(table, "cmake", cmake -> resolve(cmake, ["source", "inputs"]));
+			return within(table, "hxon", hxon -> resolve(hxon, ["file", "inputs"]));
 		}
-		return raw;
+		raw = resolve(raw, ["sourceRoots", "unscopedSourceRoots", "sources"]);
+		raw = each(raw, "generate", ["input"]);
+		raw = within(raw, "native", native -> {
+			native = providers(resolve(native, ["sources", "includeDirs"]));
+			native = within(native, "cargo", cargo -> resolve(cargo, ["manifest", "inputs"]));
+			return within(native, "variants", variants -> {
+				for (field in variants)
+					variants = within(variants, field.name, providers);
+				return variants;
+			});
+		});
+		raw = within(raw, "test", test -> resolve(test, ["inputs"]));
+		return within(raw, "ffi", ffi -> {
+			ffi = resolve(ffi, ["imports", "interfaces", "projections"]);
+			ffi = each(ffi, "interfaces", ["path"]);
+			return each(ffi, "audit", ["header", "output", "includes", "excludeHeaders", "dependencyHxi"]);
+		});
 	}
 
 	/**
@@ -2129,7 +2161,7 @@ class PackageManifest {
 		var root = Paths.directory(wsFile);
 		var context:WorkspaceContext = try {
 			var content = HostFiles.readText(wsFile),
-				parsed:Dynamic = isToml(wsFile) ? TomlDocument.parse(content) : DynamicJson.parse(content),
+				parsed = isToml(wsFile) ? TomlDocument.parse(content) : JsonValues.parse(content),
 				document = ManifestObject.tryOf(parsed, wsFile);
 			if (document == null) {
 				({
@@ -2234,11 +2266,11 @@ class PackageManifest {
 	}
 
 	static function parseNullSafety(raw:ManifestObject, path:String):NullSafetyMode {
-		var value:Dynamic = raw.rawField("nullSafety");
+		var value = raw.get("nullSafety");
 		if (value == null)
 			return NullSafetyMode.Strict;
-		var mode = ((value is String)
-			&& NULL_SAFETY_VALUES.indexOf(value) >= 0) ? NullSafetyMode.parse(value) : null;
+		var text = value.asText(),
+			mode = text != null && NULL_SAFETY_VALUES.indexOf(text) >= 0 ? NullSafetyMode.parse(text) : null;
 		if (mode == null)
 			throw new InternalError('$path "nullSafety" must be one of '
 				+ [for (name in NULL_SAFETY_VALUES) '"$name"'].join(", "));
@@ -2247,10 +2279,11 @@ class PackageManifest {
 
 	/** `closureParameters`: "escaping", the default, or "borrowed"; null when it is left out. */
 	static function parseClosureParameters(raw:ManifestObject, path:String):Null<ClosureParameters> {
-		var value:Dynamic = raw.rawField("closureParameters");
+		var value = raw.get("closureParameters");
 		if (value == null)
 			return null;
-		var parsed = (value is String) ? ClosureParameters.parse(value) : null;
+		var text = value.asText(),
+			parsed = text == null ? null : ClosureParameters.parse(text);
 		if (parsed == null)
 			throw new InternalError('$path "closureParameters" must be "escaping" or "borrowed"');
 		return parsed;
@@ -2267,26 +2300,27 @@ class PackageManifest {
 			imports = boundary.optionalString("imports", "blocking");
 		if (imports != "blocking" && imports != "none")
 			throw new InternalError('$path "instrument.boundary.imports" must be "blocking" or "none"');
-		var minCall:Dynamic = data.rawField("minCallMicros");
-		if (minCall != null && (!(minCall is Float) || (minCall:Float) < 0 || (minCall:Float) > 4000000))
+		var declaredMinCall = data.get("minCallMicros"),
+			minCall = declaredMinCall?.asNumber();
+		if (declaredMinCall != null && (minCall == null || minCall < 0 || minCall > 4000000))
 			throw new InternalError('$path "instrument.minCallMicros" must be a number from 0 to 4000000');
 		return new InstrumentManifest(haxe.stringArray("include", ["*"]), haxe.stringArray("exclude", []),
 			native.stringArray("include", ["**"]), native.stringArray("exclude", []), imports,
 			boundary.stringArray("extra", []), boundary.optionalBool("dxgi", true),
 			boundary.optionalBool("d3d11", true),
 			boundary.optionalBool("vulkan", true),
-			minCall == null ? InstrumentManifest.DEFAULT_MIN_CALL_MICROS : (minCall:Float));
+			minCall == null ? InstrumentManifest.DEFAULT_MIN_CALL_MICROS : minCall);
 	}
 
 	/** `instrument.NAME`, an empty table when it is left out, named `context` in errors. */
 	static function instrumentSection(data:ManifestObject, name:String, context:String):ManifestObject {
 		var value = data.optionalObject(name, 'instrument.$name');
-		return (value == null ? ManifestObject.of({}, context) : value).within(context);
+		return (value == null ? new ManifestObject(JsonObject.of([]), context) : value).within(context);
 	}
 
 	static function parseShaderVariants(raw:ManifestObject, path:String):Map<String, Map<String, Array<String>>> {
 		var result:Map<String, Map<String, Array<String>>> = [];
-		var declared:Dynamic = raw.rawField("shaderVariants");
+		var declared = raw.get("shaderVariants");
 		if (declared == null)
 			return result;
 		var data = ManifestObject.tryOf(declared, path);
@@ -2294,12 +2328,12 @@ class PackageManifest {
 			throw new UsageError('$path "shaderVariants" must be a table keyed by shader module');
 		for (module in data.keys()) {
 			var context = '$path shaderVariants.$module',
-				value = ManifestObject.tryOf(data.rawField(module), context);
+				value = ManifestObject.tryOf(data.get(module), context);
 			if (!Regex.compile("^shaders(\\.[A-Za-z_][A-Za-z0-9_]*)+$").unwrap().isMatch(module) || value == null)
 				throw new UsageError('$path invalid shaderVariants module "$module"');
 			var variants:Map<String, Array<String>> = [];
 			for (name in value.keys()) {
-				if (!Regex.compile("^[A-Za-z][A-Za-z0-9_]*$").unwrap().isMatch(name) || value.rawField(name) == null)
+				if (!Regex.compile("^[A-Za-z][A-Za-z0-9_]*$").unwrap().isMatch(name) || value.get(name) == null)
 					throw new UsageError('$context invalid variant "$name"');
 				var defines = try value.stringArray(name, []) catch (error:InternalError) {
 					throw new UsageError(error.message);
@@ -2318,15 +2352,17 @@ class PackageManifest {
 
 	/** `ffi.interfaces`: each a path, loaded on every platform, or `{ path, platforms }`. */
 	static function ffiInterfaces(ffiData:ManifestObject, path:String):Array<FfiInterfaceEntry> {
-		var value:Dynamic = ffiData.rawField("interfaces");
+		var value = ffiData.get("interfaces");
 		if (value == null)
 			return [];
-		if (!(value is Array))
+		var items = value.asList();
+		if (items == null)
 			throw new InternalError('$path "ffi.interfaces" must be an array');
 		var result:Array<FfiInterfaceEntry> = [];
-		for (item in (cast value:Array<Dynamic>)) {
-			if (item is String) {
-				result.push({path: item, platforms: []});
+		for (item in items) {
+			var file = item.asText();
+			if (file != null) {
+				result.push({path: file, platforms: []});
 				continue;
 			}
 			var entryPath = '$path "ffi.interfaces" entry',

@@ -157,17 +157,17 @@ class FfiImportManifest {
 	}
 
 	static function stringMap(raw:ManifestObject, field:String):Map<String, String> {
-		var result:Map<String, String> = [], declared:Dynamic = raw.rawField(field);
+		var result:Map<String, String> = [], declared = raw.get(field);
 		if (declared == null)
 			return result;
 		var value = ManifestObject.tryOf(declared, raw.context);
 		if (value == null)
 			throw new InternalError('${raw.context} "$field" must be an object mapping C++ declarations to release functions');
 		for (key in value.keys()) {
-			var release:Dynamic = value.rawField(key);
-			if (key.isEmpty() || !(release is String) || (cast release:String).isEmpty())
+			var release = value.get(key)?.asText();
+			if (key.isEmpty() || release == null || release.isEmpty())
 				throw new InternalError('${raw.context} "$field" must map non-empty declaration names to non-empty release function names');
-			result.set(key, cast release);
+			result.set(key, release);
 		}
 		return result;
 	}

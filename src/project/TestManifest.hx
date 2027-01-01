@@ -37,7 +37,7 @@ class TestManifest {
 
 	/** The `[test]` section of the manifest `raw` at `path`, or null when it has none. */
 	public static function parse(raw:ManifestObject, path:String):Null<TestManifest> {
-		var declared:Dynamic = raw.rawField("test");
+		var declared = raw.get("test");
 		if (declared == null)
 			return null;
 		var table = ManifestObject.tryOf(declared, '$path test');

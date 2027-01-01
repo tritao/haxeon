@@ -248,7 +248,7 @@ class TestRegistration {
 
 	static function packageProject(home:String, manifest:String, files:Array<String>):PackageTests {
 		var directory = Paths.directory(manifest),
-			fields = ManifestObject.of(PackageManifest.decode(manifest,
+			fields = new ManifestObject(PackageManifest.decode(manifest,
 				HostFiles.readText(Paths.join([home, manifest]))),
 				manifest),
 			roots = [

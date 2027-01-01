@@ -1,9 +1,10 @@
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
 import compiler.core.TomlDocument;
 import compiler.core.TomlDocument.TomlDocumentError;
-import runtime.DynamicAccess;
-import std.toml.TomlDateTime;
+import std.json.JsonValue;
 
-/** Manifests read through `TomlDocument`: every TOML value as plain data, errors with line and column, and printing back. */
+/** Manifests read through `TomlDocument`: every TOML value as a `JsonValue`, errors with line and column, and printing back. */
 class TomlDocumentMain {
 	static function main():Void {
 		var failure = check();
@@ -14,7 +15,7 @@ class TomlDocumentMain {
 }
 
 function check():Int {
-	var document:Dynamic = TomlDocument.parse([
+	var document = TomlDocument.parse([
 		"# A comment",
 		"title = \"TOML \\\"example\\\" \\u00e9\\U0001F642\" # trailing comment",
 		"literal = 'C:\\Users\\nodejs'",
@@ -84,50 +85,54 @@ function check():Int {
 		"length = 2",
 	].join("\r\n"));
 
-	if (document.title != "TOML \"example\" é🙂")
+	if (textAt(document, "title") != "TOML \"example\" é🙂")
 		return 1;
-	if (document.literal != "C:\\Users\\nodejs")
+	if (textAt(document, "literal") != "C:\\Users\\nodejs")
 		return 2;
-	if (DynamicAccess.field(document, "bare_key-1") != 1 || DynamicAccess.field(document, "quoted key") != true)
+	if (intAt(document, "bare_key-1") != 1 || at(document, "quoted key")?.asBool() != true)
 		return 3;
-	if (DynamicAccess.field(document.site, "google.com") != true)
+	if (at(document, "site.google\\.com")?.asBool() != true)
 		return 4;
-	if (document.multi != "Roses are red\r\nViolets are blue")
+	if (textAt(document, "multi") != "Roses are red\r\nViolets are blue")
 		return 5;
-	if (document.raw != "first line\r\n  'quoted' '")
+	if (textAt(document, "raw") != "first line\r\n  'quoted' '")
 		return 6;
-	if (document.quotes != "Here are two quotation marks: \"\". Simple enough.\"")
+	if (textAt(document, "quotes") != "Here are two quotation marks: \"\". Simple enough.\"")
 		return 7;
-	var numbers:Dynamic = document.numbers;
-	if (numbers.positive != 99 || numbers.negative != -17 || numbers.zero != 0 || numbers.thousands != 1000)
+	if (intAt(document, "numbers.positive") != 99 || intAt(document, "numbers.negative") != -17
+		|| intAt(document, "numbers.zero") != 0 || intAt(document, "numbers.thousands") != 1000)
 		return 8;
-	if (!(numbers.big > 9.2e18) || numbers.hex != 3735928559.0 || numbers.octal != 493 || numbers.binary != 13)
+	if (at(document, "numbers.big")?.asInteger() != Int64.parse("9223372036854775807").unwrap()
+		|| numberAt(document, "numbers.hex") != 3735928559.0 || intAt(document, "numbers.octal") != 493
+		|| intAt(document, "numbers.binary") != 13)
 		return 9;
-	if (numbers.float != -0.0325 || numbers.exponent != 5e22 || numbers.infinity != Math.NEGATIVE_INFINITY
-		|| !Math.isNaN(numbers.not_a_number))
+	var notANumber = numberAt(document, "numbers.not_a_number");
+	if (numberAt(document, "numbers.float") != -0.0325 || numberAt(document, "numbers.exponent") != 5e22
+		|| numberAt(document, "numbers.infinity") != Math.NEGATIVE_INFINITY || notANumber == null
+		|| !Math.isNaN(notANumber))
 		return 10;
-	var dates:Dynamic = document.dates;
-	if (!dateIs(dates.offset, OffsetDateTime, "1979-05-27T07:32:00Z")
-		|| !dateIs(dates.spaced, OffsetDateTime, "1979-05-27 00:32:00.999999-07:00")
-		|| !dateIs(dates.local, LocalDateTime, "1979-05-27T07:32:00") || !dateIs(dates.day, LocalDate, "2024-02-29")
-		|| !dateIs(dates.time, LocalTime, "07:32:00"))
+	if (!dateIs(at(document, "dates.offset"), "1979-05-27T07:32:00Z")
+		|| !dateIs(at(document, "dates.spaced"), "1979-05-27 00:32:00.999999-07:00")
+		|| !dateIs(at(document, "dates.local"), "1979-05-27T07:32:00")
+		|| !dateIs(at(document, "dates.day"), "2024-02-29") || !dateIs(at(document, "dates.time"), "07:32:00")
+		|| JsonValues.table(at(document, "dates.day")) != null)
 		return 11;
-	var arrays:Dynamic = document.arrays, mixed:Array<Dynamic> = arrays.mixed;
-	if ((arrays.integers:Array<Dynamic>).length != 3 || mixed.length != 4 || mixed[0] != "a"
-		|| (mixed[2]:Array<Dynamic>)[1] != 3 || mixed[3].x != 1)
+	var mixed = listAt(document, "arrays.mixed");
+	if (listAt(document, "arrays.integers").length != 3 || mixed.length != 4 || mixed[0].asText() != "a"
+		|| mixed[2].at(1)?.asInteger() != 3 || intAt(mixed[3], "x") != 1)
 		return 12;
-	if ((arrays.multiline:Array<Dynamic>).length != 2 || (arrays.empty:Array<Dynamic>).length != 0)
+	if (listAt(document, "arrays.multiline").length != 2 || listAt(document, "arrays.empty").length != 0)
 		return 13;
-	if (document.dependencies.local.path != "../local" || document.dependencies.git.rev != "v1")
+	if (textAt(document, "dependencies.local.path") != "../local" || textAt(document, "dependencies.git.rev") != "v1")
 		return 14;
-	if (document.a.b.c.d != 1 || document.a.e != 2)
+	if (intAt(document, "a.b.c.d") != 1 || intAt(document, "a.e") != 2)
 		return 15;
-	if (document.fruit.apple.color != "red" || document.fruit.apple.taste.sweet != true
-		|| document.fruit.apple.texture.smooth != true)
+	if (textAt(document, "fruit.apple.color") != "red" || at(document, "fruit.apple.taste.sweet")?.asBool() != true
+		|| at(document, "fruit.apple.texture.smooth")?.asBool() != true)
 		return 16;
-	var products:Array<Dynamic> = document.products;
-	if (products.length != 3 || products[0].name != "Hammer" || DynamicAccess.fields(products[1]).length != 0
-		|| products[2].size.length != 2)
+	var products = listAt(document, "products");
+	if (products.length != 3 || textAt(products[0], "name") != "Hammer" || products[1].asObject()?.length != 0
+		|| intAt(products[2], "size.length") != 2)
 		return 17;
 
 	// Invalid documents: the message's position, then a fragment of its reason.
@@ -214,10 +219,10 @@ function check():Int {
 	].join("\n");
 	if (printed != expected)
 		return 30;
-	var reread:Dynamic = TomlDocument.parse(printed);
-	if (reread.name != "tab\there \"quoted\" é" || reread.large != 5000000000.0
-		|| DynamicAccess.field(reread.dependencies, "needs quotes").path != "../x"
-		|| reread.native.cmake.source != "cmake")
+	var reread = TomlDocument.parse(printed);
+	if (textAt(reread, "name") != "tab\there \"quoted\" é" || numberAt(reread, "large") != 5000000000.0
+		|| textAt(reread, "dependencies.needs quotes.path") != "../x"
+		|| textAt(reread, "native.cmake.source") != "cmake")
 		return 31;
 
 	// Printing arrays of tables (`[[section]]`) and arrays of arrays (multi-line).
@@ -260,19 +265,42 @@ function check():Int {
 	].join("\n");
 	if (workspacePrinted != workspaceExpected)
 		return 32;
-	var rereadWorkspace:Dynamic = TomlDocument.parse(workspacePrinted),
-		rereadProjects:Array<Dynamic> = cast rereadWorkspace.projects,
-		rereadLayers:Array<Dynamic> = cast rereadWorkspace.layering.layers;
-	if (rereadProjects.length != 2 || rereadProjects[0].name != "a"
-		|| (rereadProjects[1].tags:Array<Dynamic>)[0] != "slow" || rereadLayers.length != 2
-		|| (rereadLayers[1]:Array<Dynamic>)[1] != "high")
+	var rereadWorkspace = TomlDocument.parse(workspacePrinted),
+		rereadProjects = listAt(rereadWorkspace, "projects"),
+		rereadLayers = listAt(rereadWorkspace, "layering.layers");
+	if (rereadProjects.length != 2 || textAt(rereadProjects[0], "name") != "a"
+		|| listAt(rereadProjects[1], "tags")[0].asText() != "slow" || rereadLayers.length != 2
+		|| rereadLayers[1].at(1)?.asText() != "high")
 		return 33;
+
+	// JSON reads into the same values: of a repeated name the last wins, in the first's place.
+	var json = JsonValues.parse('{"a":1,"b":2.0,"a":3,"n":null}');
+	if (intAt(json, "a") != 3 || at(json, "b")?.asInteger() != null || numberAt(json, "b") != 2.0
+		|| json.asObject()?.fieldAt(0)?.name != "a" || at(json, "n") != null
+		|| TomlDocument.print(json) != "a = 3\nb = 2.0\n")
+		return 34;
 	return 0;
 }
 
-function dateIs(value:Dynamic, kind:TomlDateTimeKind, text:String):Bool {
-	if (!(value is TomlDateTime))
-		return false;
-	var date:TomlDateTime = value;
-	return date.kind == kind && date.text == text;
+/** The value at `path` of `value`, its names split by dots (`\\.` is a dot in a name), or null. */
+function at(value:JsonValue, path:String):Null<JsonValue> {
+	var found:Null<JsonValue> = value;
+	for (name in path.replace("\\.", "\u0001").split("."))
+		found = found?.field(name.replace("\u0001", "."));
+	return JsonValues.present(found);
 }
+
+function textAt(value:JsonValue, path:String):Null<String>
+	return at(value, path)?.asText();
+
+function intAt(value:JsonValue, path:String):Null<Int>
+	return JsonText.intOf(at(value, path));
+
+function numberAt(value:JsonValue, path:String):Null<Float>
+	return at(value, path)?.asNumber();
+
+function listAt(value:JsonValue, path:String):Array<JsonValue>
+	return at(value, path)?.asList() ?? [];
+
+function dateIs(value:Null<JsonValue>, text:String):Bool
+	return JsonValues.dateTimeText(value) == text;

@@ -1,7 +1,8 @@
 package compiler.core;
 
-import compiler.core.DynamicJson;
-import runtime.DynamicAccess;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.text.StringBuilder;
 import std.toml.Toml;
 import std.toml.TomlDateTime;
@@ -10,14 +11,13 @@ import std.toml.TomlTable;
 import std.toml.TomlValue;
 
 /**
- * TOML documents as the values `DynamicJson.parse` gives for JSON, so code that reads a manifest in either format reads one shape: a
- * table is an anonymous object, an array an `Array<Dynamic>`, a string a `String`, a boolean a `Bool` and a float a `Float`. An
- * integer is an `Int`, or a `Float` when it does not fit in 32 bits (exact up to 2^53). A date or time is a `TomlDateTime`.
- * `std.toml` reads and writes the TOML.
+ * TOML documents as the `JsonValue`s `JsonValues.parse` gives for JSON, so code that reads a manifest in either format reads one
+ * shape. An integer is an `Integer` and a float a `Number`; a date or time, which JSON has no value for, is what
+ * `JsonValues.dateTime` makes. `std.toml` reads and writes the TOML.
  */
 class TomlDocument {
 	/** The table the TOML document `text` holds. Throws a `TomlDocumentError` when it is not valid TOML 1.0. */
-	public static function parse(text:String):Dynamic
+	public static function parse(text:String):JsonValue
 		return switch Toml.parse(text) {
 			case Ok(document): object(document);
 			case Err(error): throw new TomlDocumentError(error.message, error.line, error.column);
@@ -27,26 +27,20 @@ class TomlDocument {
 	 * The TOML document of the table `value`, its keys in `order` first (`TomlDocumentPrinter`). Throws when `value` is not a
 	 * table or holds what TOML cannot write.
 	 */
-	public static function print(value:Dynamic, ?order:Array<String>):String
+	public static function print(value:JsonValue, ?order:Array<String>):String
 		return TomlDocumentPrinter.print(value, order);
 
-	static function object(table:TomlTable):Dynamic {
-		var result:Dynamic = {};
-		for (field in table)
-			DynamicAccess.setField(result, field.name, plain(field.value));
-		return result;
-	}
+	static function object(table:TomlTable):JsonValue
+		return JsonValue.Object(JsonObject.of([for (field in table) new JsonField(field.name, plain(field.value))]));
 
-	static function plain(value:TomlValue):Dynamic
+	static function plain(value:TomlValue):JsonValue
 		return switch value {
-			case String(text): text;
-			case Integer(whole): whole >= -2147483648 && whole <= 2147483647 ? whole.toInt() : whole.toFloat();
-			case Float(number): number;
-			case Bool(flag): flag;
-			case DateTime(date): date;
-			case Array(items):
-				var result:Array<Dynamic> = [for (item in items) plain(item)];
-				result;
+			case String(text): JsonValue.Text(text);
+			case Integer(whole): JsonValue.Integer(whole);
+			case Float(number): JsonValue.Number(number);
+			case Bool(flag): JsonValue.Bool(flag);
+			case DateTime(date): JsonValues.dateTime(date.text);
+			case Array(items): JsonValue.List([for (item in items) plain(item)]);
 			case Table(fields): object(fields);
 		}
 }
@@ -69,23 +63,24 @@ class TomlDocumentError extends Exception {
 }
 
 /**
- * Writes the values `TomlDocument` reads (and `DynamicJson.parse` gives) as a TOML document. The top-level object's objects become
+ * Writes the values `TomlDocument` reads (and `JsonValues.parse` gives) as a TOML document. The top-level object's objects become
  * `[section]`s, an object in a section that holds further objects a `[section.name]`, and a non-empty array of tables
  * `[[section]]` (or `[[section.name]]`); any other object is an inline table, so `{"dependencies": {"a": {"path": "../a"}}}`
  * prints as `[dependencies]` then `a = { path = "../a" }`.
  *
  * Keys print in `order` where they are listed there (at any depth), then the rest alphabetically, so the output does not depend on
- * the runtime's field order. TOML has no null: a null field is left out, and a null in an array is an error. An integral float of
- * more than 32 bits prints as an integer, as `TomlDocument` reads such integers into floats.
+ * the order the fields have. TOML has no null: a null field is left out, and a null in an array is an error. An integral float of
+ * more than 32 bits prints as an integer, as a document may write a large whole number with an exponent.
  *
  * `std.toml` writes the keys and values; which tables become sections and in which order is decided here.
  */
 private class TomlDocumentPrinter {
-	public static function print(value:Dynamic, ?order:Array<String>):String {
-		if (!isTable(value))
+	public static function print(value:JsonValue, ?order:Array<String>):String {
+		var root = JsonValues.table(value);
+		if (root == null)
 			throw new Exception("a TOML document is a table");
 		var printer = new TomlDocumentPrinter(order == null ? [] : order);
-		printer.table(value, [], true);
+		printer.table(root, [], true);
 		return printer.output.toString();
 	}
 
@@ -96,21 +91,23 @@ private class TomlDocumentPrinter {
 		this.order = order;
 
 	/** The keys of `value` that print as `key = value` lines, then the sections under `path`. */
-	function table(value:Dynamic, path:Array<String>, root:Bool):Void {
-		var names = sortedFields(value), sections:Array<{name:String, array:Bool}> = [];
-		for (name in names) {
-			var field:Dynamic = DynamicAccess.field(value, name);
+	function table(value:JsonObject, path:Array<String>, root:Bool):Void {
+		var sections:Array<{name:String, tables:Array<JsonObject>, array:Bool}> = [];
+		for (name in sortedFields(value)) {
+			var field = JsonValues.get(value, name);
 			if (field == null)
 				continue;
-			if (isTable(field) && (root || holdsTable(field)))
-				sections.push({name: name, array: false});
-			else if (isTableArray(field))
-				sections.push({name: name, array: true});
+			var nested = JsonValues.table(field), items = tableArray(field);
+			if (nested != null && (root || holdsTable(nested)))
+				sections.push({name: name, tables: [nested], array: false});
+			else if (items != null)
+				sections.push({name: name, tables: items, array: true});
 			else {
 				output.append(key(name));
 				output.append(" = ");
-				if (isArrayOfArrays(field))
-					writeMultilineArray(cast field);
+				var rows = arrayOfArrays(field);
+				if (rows != null)
+					writeMultilineArray(rows);
 				else
 					write(field);
 				output.append("\n");
@@ -119,28 +116,18 @@ private class TomlDocumentPrinter {
 		for (section in sections) {
 			var sectionPath = path.concat([section.name]),
 				header = [for (part in sectionPath) key(part)].join(".");
-			if (section.array) {
-				var items:Array<Dynamic> = cast DynamicAccess.field(value, section.name);
-				for (item in items) {
-					if (output.byteLength() > 0)
-						output.append("\n");
-					output.append("[[" + header + "]]\n");
-					table(item, sectionPath, false);
-				}
-			} else {
+			for (item in section.tables) {
 				if (output.byteLength() > 0)
 					output.append("\n");
-				output.append("[" + header + "]\n");
-				table(DynamicAccess.field(value, section.name), sectionPath, false);
+				output.append(section.array ? "[[" + header + "]]\n" : "[" + header + "]\n");
+				table(item, sectionPath, false);
 			}
 		}
 	}
 
-	function writeMultilineArray(items:Array<Dynamic>):Void {
+	function writeMultilineArray(items:Array<JsonValue>):Void {
 		output.append("[\n");
 		for (item in items) {
-			if (item == null)
-				throw new Exception("TOML has no null: an array holds one");
 			output.append("  ");
 			write(item);
 			output.append(",\n");
@@ -148,46 +135,35 @@ private class TomlDocumentPrinter {
 		output.append("]");
 	}
 
-	function write(value:Dynamic):Void
+	function write(value:JsonValue):Void
 		output.append(typed(value).toString());
 
 	/** `value` as `std.toml` holds it. */
-	function typed(value:Dynamic):TomlValue {
-		if (value is String)
-			return String(value);
-		if (value is Bool)
-			return Bool(value);
-		if (value is TomlDateTime)
-			return DateTime(value);
-		if (value is Int)
-			return Integer((value:Int));
-		if (value is Float) {
-			var number:Float = value;
-			// An integer `TomlDocument` read into a float, as it does not fit in 32 bits.
-			return Math.ffloor(number) == number && Math.abs(number) <= 9007199254740992.0
-				&& Math.abs(number) > 2147483647.0 ? Integer(number.toInt64()) : Float(number);
+	function typed(value:JsonValue):TomlValue {
+		var date = JsonValues.dateTimeText(value);
+		if (date != null)
+			return TomlValue.DateTime(TomlDateTime.parse(date).unwrap());
+		return switch value {
+			case Null: throw new Exception("TOML has no null: an array holds one");
+			case Bool(flag): TomlValue.Bool(flag);
+			case Integer(whole): TomlValue.Integer(whole);
+			case Number(number): Math.ffloor(number) == number && Math.abs(number) <= 9007199254740992.0
+				&& Math.abs(number) > 2147483647.0 ? TomlValue.Integer(number.toInt64()) : TomlValue.Float(number);
+			case Text(text): TomlValue.String(text);
+			case List(items): TomlValue.Array([for (item in items) typed(item)]);
+			case Object(fields): TomlValue.Table(TomlTable.of([for (name in sortedFields(fields)) {
+					var field = JsonValues.get(fields, name);
+					if (field != null)
+						new TomlField(name, typed(field));
+				}]));
 		}
-		if (value is Array) {
-			var items:Array<Dynamic> = cast value;
-			return Array([
-				for (item in items)
-					item == null ? throw new Exception("TOML has no null: an array holds one") : typed(item)
-			]);
-		}
-		if (isTable(value))
-			return Table(TomlTable.of([
-				for (name in sortedFields(value))
-					if (DynamicAccess.field(value, name) != null)
-					new TomlField(name, typed(DynamicAccess.field(value, name)))
-			]));
-		throw new Exception('cannot write ${value} as TOML');
 	}
 
 	static function key(name:String):String
 		return Toml.stringifyKey(name);
 
-	function sortedFields(value:Dynamic):Array<String> {
-		var names = DynamicAccess.fields(value);
+	function sortedFields(value:JsonObject):Array<String> {
+		var names = [for (field in value) field.name];
 		names.sort((left, right) -> {
 			var leftRank = order.indexOf(left), rightRank = order.indexOf(right);
 			if (leftRank >= 0 || rightRank >= 0)
@@ -197,38 +173,36 @@ private class TomlDocumentPrinter {
 		return names;
 	}
 
-	static function holdsTable(value:Dynamic):Bool {
-		for (name in DynamicAccess.fields(value))
-			if (isTable(DynamicAccess.field(value, name)))
+	static function holdsTable(value:JsonObject):Bool {
+		for (field in value)
+			if (JsonValues.table(field.value) != null)
 				return true;
 		return false;
 	}
 
-	static function isTable(value:Dynamic):Bool
-		return value != null && DynamicAccess.isObject(value) && !(value is String) && !(value is Array)
-			&& !(value is TomlDateTime);
-
-	static function isTableArray(value:Dynamic):Bool {
-		if (!(value is Array))
-			return false;
-		var items:Array<Dynamic> = cast value;
-		if (items.length == 0)
-			return false;
-		for (item in items)
-			if (!isTable(item))
-				return false;
-		return true;
+	/** The tables of `value` when it is a non-empty array of nothing else. */
+	static function tableArray(value:JsonValue):Null<Array<JsonObject>> {
+		var items = value.asList();
+		if (items == null || items.length == 0)
+			return null;
+		var tables:Array<JsonObject> = [];
+		for (item in items) {
+			var entry = JsonValues.table(item);
+			if (entry == null)
+				return null;
+			tables.push(entry);
+		}
+		return tables;
 	}
 
-	static function isArrayOfArrays(value:Dynamic):Bool {
-		if (!(value is Array))
-			return false;
-		var items:Array<Dynamic> = cast value;
-		if (items.length == 0)
-			return false;
+	/** The items of `value` when it is a non-empty array of arrays. */
+	static function arrayOfArrays(value:JsonValue):Null<Array<JsonValue>> {
+		var items = value.asList();
+		if (items == null || items.length == 0)
+			return null;
 		for (item in items)
-			if (!(item is Array))
-				return false;
-		return true;
+			if (item.asList() == null)
+				return null;
+		return items;
 	}
 }

@@ -53,11 +53,7 @@ class Sdk {
 
 	/** A top-level string of the SDK's manifest (`version`, `source`, a release's `commit`, ...), or null when it has none. */
 	public static function field(home:String, name:String):Null<String> {
-		var value:Dynamic = manifest(home).rawField(name);
-		if (!(value is String))
-			return null;
-		var text:String = cast value;
-		return text;
+		return manifest(home).get(name)?.asText();
 	}
 
 	/** The checkout the SDK was built from (the manifest's `source`), or null for a release. */
@@ -127,11 +123,10 @@ class Sdk {
 
 	/** A root of `[roots]`, relative to the SDK unless absolute. */
 	static function root(home:String, name:String):Null<String> {
-		var roots = ManifestObject.tryOf(manifest(home).rawField("roots"), Paths.join([home, MANIFEST])),
-			value:Dynamic = roots == null ? null : roots.rawField(name);
-		if (!(value is String))
+		var roots = ManifestObject.tryOf(manifest(home).get("roots"), Paths.join([home, MANIFEST])),
+			path = roots == null ? null : roots.get(name)?.asText();
+		if (path == null)
 			return null;
-		var path:String = cast value;
 		return Paths.normalize(Paths.isAbsolute(path) ? path : Paths.join([home, path]));
 	}
 

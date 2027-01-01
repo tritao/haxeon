@@ -10,6 +10,9 @@ import project.PackageCompatibility;
 import project.PackageManifest.NativeManifest;
 import runtime.DynamicAccess;
 import runtime.NumberText;
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonValue;
 
 /** Immutable release metadata used by the registry source adapter. */
 class RegistryVersion {
@@ -113,12 +116,12 @@ class RegistryIndex {
 		var rawPackages = ManifestObject.parseJson(content, path, "registry index").requiredObject("packages");
 		var packages:Map<String, Array<RegistryVersion>> = new Map();
 		for (name in rawPackages.keys()) {
-			var packageData = ManifestObject.tryOf(rawPackages.rawField(name), path),
-				rawVersions:Dynamic = packageData == null ? null : packageData.rawField("versions");
-			if (packageData == null || !(rawVersions is Array))
+			var packageData = ManifestObject.tryOf(rawPackages.get(name), path),
+				rawVersions = packageData == null ? null : packageData.get("versions")?.asList();
+			if (rawVersions == null)
 				throw new InternalError('$path package "$name" requires a versions array');
 			var versions:Array<RegistryVersion> = [];
-			for (rawVersion in (cast rawVersions:Array<Dynamic>)) {
+			for (rawVersion in rawVersions) {
 				var release = ManifestObject.tryOf(rawVersion, path);
 				if (release == null)
 					throw new InternalError('$path package "$name" contains an invalid release');
@@ -126,13 +129,12 @@ class RegistryIndex {
 					releasePath = '$path package "$name" release "$version"',
 					livePath = release.within(releasePath).nullableString("path"),
 					checksum = livePath == null ? release.requiredString("checksum") : null,
-					yankedValue:Dynamic = release.rawField("yanked"),
+					yankedValue = release.get("yanked"),
 					yanked = yankedValue == null ? false : castBool(yankedValue),
-					compatibilityRaw:Dynamic = {
-						haxeon: release.rawField("haxeon"),
-						targets: release.rawField("targets"),
-						runtimeAbi: release.rawField("runtimeAbi")
-					};
+					compatibilityRaw = JsonValue.Object(JsonObject.of([
+						for (field in ["haxeon", "targets", "runtimeAbi"])
+							new JsonField(field, release.get(field) ?? JsonValue.Null)
+					]));
 				versions.push(new RegistryVersion(version, checksum, yanked,
 					PackageCompatibility.parse(compatibilityRaw, releasePath),
 					livePath == null ? null : Paths.normalize(Paths.isAbsolute(livePath) ? livePath : Paths.join([
@@ -160,7 +162,8 @@ class RegistryIndex {
 			raw = {version: 1, packages: {}};
 		}
 		var rawPackages:Dynamic = DynamicAccess.field(raw, "packages");
-		if (!ManifestSchema.isObject(rawPackages))
+		if (rawPackages == null || !DynamicAccess.isObject(rawPackages) || (rawPackages is Array)
+			|| (rawPackages is String))
 			throw new InternalError('$path "packages" must be an object');
 		var packageData:Dynamic = DynamicAccess.field(rawPackages, name);
 		if (packageData == null) {
@@ -256,9 +259,10 @@ class RegistryIndex {
 		return result;
 	}
 
-	static function castBool(value:Dynamic):Bool {
-		if (!(value is Bool))
+	static function castBool(value:JsonValue):Bool {
+		var flag = value.asBool();
+		if (flag == null)
 			throw new InternalError("Registry yanked metadata must be boolean");
-		return cast value;
+		return flag;
 	}
 }

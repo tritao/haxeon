@@ -1,6 +1,6 @@
 package build;
 
-import compiler.core.DynamicJson;
+import compiler.core.JsonValues;
 import platform.HostFiles;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
@@ -12,6 +12,7 @@ import project.PackageManifest;
 import project.TestManifest;
 import project.WorkspaceMembers;
 import project.WorkspaceMembers.WorkspaceMember;
+import std.json.JsonValue;
 
 /** One member project of a workspace build. */
 class WorkspaceProject {
@@ -143,7 +144,7 @@ class WorkspaceLintPolicy {
 	public function new(document:ManifestObject, path:String) {
 		section = document.optionalObject("lint");
 		// Only `allowSplitPackages` is read from `[layering]`, whose shape the layering rule checks.
-		layering = ManifestObject.tryOf(document.rawField("layering"), path);
+		layering = ManifestObject.tryOf(document.get("layering"), path);
 		deny = policyTable("deny", path);
 		allow = policyTable("allow", path);
 		for (policy in POLICIES) {
@@ -264,7 +265,7 @@ class WorkspaceLintPolicy {
 
 	/** Whether `table` sets `key`; a JSON null means what a missing key means. */
 	static function names(table:Null<ManifestObject>, key:String):Bool
-		return table != null && table.rawField(key) != null;
+		return table != null && table.get(key) != null;
 }
 
 /**
@@ -397,17 +398,17 @@ class WorkspaceManifest {
 		return null;
 	}
 
-	/** The objects and arrays a workspace file holds: TOML for a `.toml` file, else JSON. */
-	public static function decode(path:String, content:String):Dynamic {
+	/** The value a workspace file holds: TOML for a `.toml` file, else JSON. */
+	public static function decode(path:String, content:String):JsonValue {
 		try {
-			return isToml(path) ? TomlDocument.parse(content) : DynamicJson.parse(content);
+			return isToml(path) ? TomlDocument.parse(content) : JsonValues.parse(content);
 		} catch (error:Exception) {
 			throw new InternalError('Invalid workspace file $path: $error');
 		}
 	}
 
-	/** A workspace manifest's objects as `*.workspace.toml` text. */
-	public static function toToml(raw:Dynamic):String
+	/** A workspace manifest's value (`decode`) as `*.workspace.toml` text. */
+	public static function toToml(raw:JsonValue):String
 		return TomlDocument.print(raw, FIELD_ORDER);
 
 	/**
@@ -438,17 +439,17 @@ class WorkspaceManifest {
 			root = Paths.directory(absolute),
 			parsed = decode(absolute, content),
 			document = ManifestObject.tryOf(parsed, absolute),
-			version:Dynamic = document == null ? null : document.rawField("version");
+			version = document == null ? null : document.get("version");
 		if (document == null)
 			throw new InternalError('Workspace file $absolute must contain a table');
 		if (version != null && !isVersionOne(version))
-			throw new InternalError('Workspace file $absolute must declare "version": 1 or leave it out, not "$version"');
+			throw new InternalError('Workspace file $absolute must declare "version": 1 or leave it out, not "${JsonValues.display(version)}"');
 		var buildRoot = PackageManifest.workspaceBuildRoot(document, root),
 			entries = document.optionalArray("projects") ?? [],
 			memberPatterns = WorkspaceMembers.patterns(document, "members"),
 			excludePatterns = WorkspaceMembers.patterns(document, "exclude"),
 			members = validatePaths ? WorkspaceMembers.scan(root, memberPatterns, excludePatterns) : [];
-		if (entries.length == 0 && !SHARED_FIELDS.any(field -> document.rawField(field) != null))
+		if (entries.length == 0 && !SHARED_FIELDS.any(field -> document.get(field) != null))
 			throw new InternalError('Workspace file $absolute must list at least one project, or set ${SHARED_FIELDS.join(", ")}');
 		var projects:Array<WorkspaceProject> = [],
 			// The manifest of each project, by the project's name.
@@ -496,7 +497,7 @@ class WorkspaceManifest {
 		}
 		// Checked here so that a misspelled policy fails every command, not only the lint rule that would read it.
 		new WorkspaceLintPolicy(document, absolute);
-		var layeringObject = ManifestObject.tryOf(document.rawField("layering"), absolute);
+		var layeringObject = ManifestObject.tryOf(document.get("layering"), absolute);
 		parseLayeringForbid(layeringObject, absolute);
 		parseLayeringForbidTransitive(layeringObject, absolute);
 		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute),
@@ -521,9 +522,9 @@ class WorkspaceManifest {
 		return new WorkspaceManifest(absolute, root, buildRoot, projects, defaults, dependencies, members);
 	}
 
-	static function isVersionOne(version:Dynamic):Bool {
-		var numeric:Float = if (version is Int)(cast version:Int) else if (version is Float)(cast version:Float)
-			else Math.NaN;
+	static function isVersionOne(version:JsonValue):Bool {
+		var number = version.asNumber(),
+			numeric:Float = number == null ? Math.NaN : number;
 		return !Math.isNaN(numeric) && Math.ffloor(numeric) == numeric && numeric.toInt() == 1;
 	}
 

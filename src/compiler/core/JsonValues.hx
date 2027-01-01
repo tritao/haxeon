@@ -1,0 +1,147 @@
+package compiler.core;
+
+import std.json.JsonField;
+import std.json.JsonObject;
+import std.json.JsonReader;
+import std.json.JsonToken;
+import std.json.JsonValue;
+
+/**
+ * The `std.json.JsonValue` a manifest, lockfile or registry index is, from JSON here or from TOML (`TomlDocument`), and what
+ * reading and rewriting one takes. A field that is `null` means what a missing one means.
+ */
+class JsonValues {
+	/** The one field of the object that stands for a TOML date or time, which JSON has no value for. No document names it. */
+	static inline final DATE_TIME = "\u0001toml.date-time";
+
+	/**
+	 * The value the JSON `text` holds, nested without a limit; of a repeated field name the last value wins, as with
+	 * `DynamicJson.parse`, whose errors these are. `std.json.Json.parse` refuses both.
+	 */
+	public static function parse(text:String):JsonValue
+		return new Reader(text).document();
+
+	/** `value`, or null when it is JSON's `null`. */
+	public static function present(value:Null<JsonValue>):Null<JsonValue>
+		return value == null || value.match(Null) ? null : value;
+
+	/** The field `name` of the table `object`, or null when it is left out or `null`. */
+	public static function get(object:JsonObject, name:String):Null<JsonValue>
+		return present(object.field(name));
+
+	/** The fields of `value` when it is a table: an object that does not stand for a date or time. */
+	public static function table(value:Null<JsonValue>):Null<JsonObject>
+		return switch value {
+			case Object(fields) if (!fields.has(DATE_TIME)): fields;
+			case _: null;
+		}
+
+	/** The value that stands for the TOML date or time written as `text`. */
+	public static function dateTime(text:String):JsonValue
+		return JsonValue.Object(JsonObject.of([new JsonField(DATE_TIME, JsonValue.Text(text))]));
+
+	/** The text of the date or time `value` stands for, or null when it is something else. */
+	public static function dateTimeText(value:Null<JsonValue>):Null<String>
+		return switch value {
+			case Object(fields): fields.string(DATE_TIME);
+			case _: null;
+		}
+
+	/** The array of the strings `values`. */
+	public static function strings(values:Array<String>):JsonValue
+		return JsonValue.List([for (value in values) JsonValue.Text(value)]);
+
+	/** A copy of `object` whose field `name` is `value`, in the field's place or, for a new one, at the end. */
+	public static function with(object:JsonObject, name:String, value:JsonValue):JsonObject {
+		var fields = [
+			for (field in object)
+				field.name == name ? new JsonField(name, value) : field
+		];
+		if (!object.has(name))
+			fields.push(new JsonField(name, value));
+		return JsonObject.of(fields);
+	}
+
+	/** A copy of `object` without the field `name`. */
+	public static function without(object:JsonObject, name:String):JsonObject
+		return JsonObject.of([for (field in object) if (field.name != name) field]);
+
+	/** `value` as an error message quotes what a setting holds: a string without quotes, `[a,b]`, `{name : value}`. */
+	public static function display(value:Null<JsonValue>):String {
+		var date = dateTimeText(value);
+		if (date != null)
+			return date;
+		return switch value {
+			case null | Null: "null";
+			case Bool(flag): '$flag';
+			case Integer(whole): '$whole';
+			case Number(number): '$number';
+			case Text(text): text;
+			case List(items): "[" + [for (item in items) display(item)].join(",") + "]";
+			case Object(fields): "{" + [for (field in fields) '${field.name} : ${display(field.value)}'].join(", ")
+				+ "}";
+		}
+	}
+}
+
+/** Builds a `JsonValue` from the tokens of a `JsonReader`. */
+@:noWarning("throw-non-exception")
+private class Reader {
+	final reader:JsonReader;
+
+	public function new(text:String)
+		this.reader = new JsonReader(text, 0x7fffffff, true);
+
+	public function document():JsonValue {
+		var result = value(reader.next());
+		var after = reader.next();
+		if (!after.match(End))
+			throw invalid(after);
+		return result;
+	}
+
+	function value(token:JsonToken):JsonValue {
+		switch token {
+			case Null:
+				return JsonValue.Null;
+			case Bool(scalar):
+				return JsonValue.Bool(scalar);
+			case Integer(scalar):
+				return JsonValue.Integer(scalar);
+			case Number(scalar):
+				return JsonValue.Number(scalar);
+			case Text(scalar):
+				return JsonValue.Text(scalar);
+			case ListStart:
+				var items:Array<JsonValue> = [];
+				while (true) {
+					var next = reader.next();
+					if (next.match(ListEnd))
+						return JsonValue.List(items);
+					items.push(value(next));
+				}
+			case ObjectStart:
+				var fields:Array<JsonField> = [], positions:Map<String, Int> = [];
+				while (true)
+					switch reader.next() {
+						case ObjectEnd:
+							return JsonValue.Object(JsonObject.of(fields));
+						case Name(name):
+							var field = new JsonField(name, value(reader.next())), known = positions.get(name);
+							if (known == null) {
+								positions.set(name, fields.length);
+								fields.push(field);
+							} else
+								fields[known] = field;
+						case other:
+							throw invalid(other);
+					}
+			case _:
+				throw invalid(token);
+		}
+	}
+
+	/** The error for `token` where it cannot be, for the caller to throw. */
+	function invalid(token:JsonToken):Exception
+		return new Exception('invalid JSON: ${token.match(Failed(_)) ? '$token' : "unexpected " + '$token'}');
+}

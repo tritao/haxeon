@@ -1,10 +1,10 @@
 import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
-import compiler.core.DynamicJson;
 import compiler.core.Paths;
 import driver.TestPaths;
 import platform.HostFiles;
+import project.ManifestSchema.ManifestObject;
 import project.PackageManifest;
 import project.Sdk;
 import project.sources.PathSourceAcquirer;
@@ -47,7 +47,8 @@ class BuildSystemTestSupport {
 	public static function writePackage(root:String, manifest:String, files:Array<String>):Void {
 		ensureDirectory(root);
 		ensureDirectory(Paths.join([root, "src"]));
-		HostFiles.writeText(Paths.join([root, "haxeon.toml"]), PackageManifest.toToml(DynamicJson.parse(manifest)));
+		HostFiles.writeText(Paths.join([root, "haxeon.toml"]),
+			PackageManifest.toToml(ManifestObject.parseJson(manifest, root).fields));
 		for (path in files) {
 			var absolute = Paths.join([root, path]);
 			ensureDirectory(Paths.directory(absolute));
