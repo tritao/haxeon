@@ -1,4 +1,4 @@
-import compiler.core.DynamicJson;
+import compiler.core.JsonValues;
 import platform.HostSystem;
 import platform.HostFiles;
 import std.fs.Files;
@@ -8,12 +8,13 @@ import compiler.core.Paths;
 import editor.debug.AdapterLoop.LoopTimer;
 import editor.debug.Api;
 import editor.debug.DapConnection.DapRequest;
+import editor.debug.DapProtocol.DapArguments;
 import editor.debug.DapProtocol;
 import editor.debug.bytecode.Data;
 import std.process.ExitStatus;
 using editor.debug.bytecode.Tools;
-import runtime.DynamicAccess;
 import runtime.NumberText;
+import std.json.JsonObject;
 import std.regex.Regex;
 
 enum VarValue {
@@ -58,7 +59,7 @@ typedef LaunchPlan = {
 	var cwd:String;
 	var program:String;
 	var classPaths:Array<String>;
-	var environment:Dynamic;
+	var environment:JsonObject;
 }
 
 /**
@@ -144,41 +145,46 @@ class DebugAdapter {
 	}
 
 	function dispatch(request:DapRequest) {
-		var args = request.arguments;
+		var args = new DapArguments(request.arguments);
 		switch (request.command) {
 			case "launch", "attach" if (starting != null || attached != null || proc != null):
 				client.fail(request, "A program is already being debugged");
 			case "initialize": initializeRequest(request);
-			case "launch": launchRequest(request, cast args);
-			case "attach": attachRequest(request, cast args);
+			case "launch": launchRequest(request, DapProtocol.launchArguments(args));
+			case "attach": attachRequest(request, DapProtocol.attachArguments(args));
 			case "disconnect": disconnectRequest(request);
 			case command if (attached == null): withoutDebugger(request, command);
 			case "stackTrace", "scopes", "variables", "setVariable", "evaluate", "exceptionInfo", "dataBreakpointInfo",
 				"stepIn",
 				"stepInTargets", "next", "stepOut" if (running()):
 				client.fail(request, "The program is running");
-			case "breakpointLocations": breakpointLocationsRequest(request, cast args);
-			case "setBreakpoints": setBreakPointsRequest(request, cast args);
-			case "setFunctionBreakpoints": setFunctionBreakPointsRequest(request, cast args);
-			case "setExceptionBreakpoints": setExceptionBreakPointsRequest(request, cast args);
-			case "dataBreakpointInfo": dataBreakpointInfoRequest(request, cast args);
-			case "setDataBreakpoints": setDataBreakpointsRequest(request, cast args);
+			case "breakpointLocations": breakpointLocationsRequest(request,
+				DapProtocol.breakpointLocationsArguments(args));
+			case "setBreakpoints": setBreakPointsRequest(request, DapProtocol.setBreakpointsArguments(args));
+			case "setFunctionBreakpoints": setFunctionBreakPointsRequest(request,
+				DapProtocol.setFunctionBreakpointsArguments(args));
+			case "setExceptionBreakpoints": setExceptionBreakPointsRequest(request,
+				DapProtocol.setExceptionBreakpointsArguments(args));
+			case "dataBreakpointInfo": dataBreakpointInfoRequest(request,
+				DapProtocol.dataBreakpointInfoArguments(args));
+			case "setDataBreakpoints": setDataBreakpointsRequest(request,
+				DapProtocol.setDataBreakpointsArguments(args));
 			case "configurationDone": configurationDoneRequest(request);
 			case "threads": threadsRequest(request);
-			case "stackTrace": stackTraceRequest(request, cast args);
-			case "scopes": scopesRequest(request, cast args);
-			case "variables": variablesRequest(request, cast args);
-			case "setVariable": setVariableRequest(request, cast args);
-			case "evaluate": evaluateRequest(request, cast args);
-			case "source": sourceRequest(request, cast args);
+			case "stackTrace": stackTraceRequest(request, DapProtocol.threadArguments(args));
+			case "scopes": scopesRequest(request, DapProtocol.frameArguments(args));
+			case "variables": variablesRequest(request, DapProtocol.variablesArguments(args));
+			case "setVariable": setVariableRequest(request, DapProtocol.setVariableArguments(args));
+			case "evaluate": evaluateRequest(request, DapProtocol.evaluateArguments(args));
+			case "source": sourceRequest(request, DapProtocol.sourceArguments(args));
 			case "loadedSources": loadedSourcesRequest(request);
-			case "modules": modulesRequest(request, cast args);
-			case "exceptionInfo": exceptionInfoRequest(request, cast args);
+			case "modules": modulesRequest(request, DapProtocol.modulesArguments(args));
+			case "exceptionInfo": exceptionInfoRequest(request, DapProtocol.threadArguments(args));
 			case "continue": continueRequest(request);
-			case "next": stepRequest(request, cast args, function() return dbg.step(Next));
-			case "stepOut": stepRequest(request, cast args, function() return dbg.step(Out));
-			case "stepIn": stepInRequest(request, cast args);
-			case "stepInTargets": stepInTargetsRequest(request, cast args);
+			case "next": stepRequest(request, DapProtocol.threadArguments(args), function() return dbg.step(Next));
+			case "stepOut": stepRequest(request, DapProtocol.threadArguments(args), function() return dbg.step(Out));
+			case "stepIn": stepInRequest(request, DapProtocol.threadArguments(args));
+			case "stepInTargets": stepInTargetsRequest(request, DapProtocol.frameArguments(args));
 			case "pause": pauseRequest(request);
 			case "OnSessionActive":
 				isSessionActive = true;
@@ -197,12 +203,13 @@ class DebugAdapter {
 	/** A request while nothing is debugged: the program ended, or was launched without debugging. **/
 	function withoutDebugger(request:DapRequest, command:String) {
 		switch (command) {
-			case "threads": client.respond(request, {threads: []});
+			case "threads": client.respond(request, new JsonRecord().records("threads", []));
 			case "configurationDone": client.respond(request);
 			case "setBreakpoints", "setFunctionBreakpoints", "setDataBreakpoints":
-				var args:{?breakpoints:Array<Dynamic>} = cast request.arguments;
-				var requested = args.breakpoints ?? [];
-				client.respond(request, {breakpoints: [for (_ in requested) {verified: false}]});
+				var requested = new DapArguments(request.arguments).optionalList("breakpoints") ?? [];
+				client.respond(request,
+					new JsonRecord().records("breakpoints",
+					[for (_ in requested) new JsonRecord().bool("verified", false)]));
 			case "setExceptionBreakpoints": client.respond(request);
 			default: client.fail(request, NOT_DEBUGGING);
 		}
@@ -225,31 +232,30 @@ class DebugAdapter {
 	}
 
 	function initializeRequest(request:DapRequest) {
-		client.respond(request, {
-			supportsConfigurationDoneRequest: true,
-			supportsFunctionBreakpoints: true,
-			supportsConditionalBreakpoints: true,
-			supportsLogPoints: true,
-			supportsEvaluateForHovers: true,
-			supportsSetVariable: true,
-			supportsDataBreakpoints: true,
-			supportsExceptionInfoRequest: true,
-			supportsBreakpointLocationsRequest: true,
-			supportsStepInTargetsRequest: true,
-			supportsLoadedSourcesRequest: true,
-			supportsModulesRequest: true,
-			additionalModuleColumns: [
-				{attributeName: "revision", label: "Revision", type: "number"},
-				{attributeName: "activeRegions", label: "Active patches", type: "number"},
-				{attributeName: "retiredRegions", label: "Retired patches", type: "number"},
-				{attributeName: "sourceSnapshots", label: "Sources", type: "number"}
-			],
-			exceptionBreakpointFilters: [
-				{filter: "all", label: "Stop on all exceptions"},
-				{filter: "activeOnly", label: "Break only active process"}
-			]
-		});
+		var columns = [
+			moduleColumn("revision", "Revision"),
+			moduleColumn("activeRegions", "Active patches"),
+			moduleColumn("retiredRegions", "Retired patches"),
+			moduleColumn("sourceSnapshots", "Sources")
+		];
+		var filters = [
+			new JsonRecord().text("filter", "all").text("label", "Stop on all exceptions"),
+			new JsonRecord().text("filter", "activeOnly").text("label", "Break only active process")
+		];
+		var capabilities = new JsonRecord();
+		for (name in [
+			"supportsConfigurationDoneRequest", "supportsFunctionBreakpoints", "supportsConditionalBreakpoints",
+			"supportsLogPoints", "supportsEvaluateForHovers", "supportsSetVariable", "supportsDataBreakpoints",
+			"supportsExceptionInfoRequest", "supportsBreakpointLocationsRequest", "supportsStepInTargetsRequest",
+			"supportsLoadedSourcesRequest", "supportsModulesRequest"
+		])
+			capabilities.bool(name, true);
+		client.respond(request,
+			capabilities.records("additionalModuleColumns", columns).records("exceptionBreakpointFilters", filters));
 	}
+
+	static function moduleColumn(attribute:String, label:String):JsonRecord
+		return new JsonRecord().text("attributeName", attribute).text("label", label).text("type", "number");
 
 	function breakpointLocationsRequest(request:DapRequest, args:BreakpointLocationsArguments) {
 		var locations:Array<BreakpointLocation> = [];
@@ -267,7 +273,9 @@ class DebugAdapter {
 							endLine: location.endLine,
 							endColumn: location.endColumn
 						});
-		client.respond(request, {breakpoints: locations});
+		client.respond(request,
+			new JsonRecord().records("breakpoints",
+			[for (location in locations) DapProtocol.locationRecord(location)]));
 	}
 
 	function sourceContentHash(path:String):Null<Int>
@@ -305,7 +313,7 @@ class DebugAdapter {
 			closed: function(status) {
 				building = null;
 				var plan:Null<LaunchPlan> = null;
-				if (status.succeeded()) plan = cast DynamicJson.parse(HostFiles.readText(planFile));
+				if (status.succeeded()) plan = readLaunchPlan(HostFiles.readText(planFile));
 				disposeScratch();
 				if (plan == null)
 					launchFailed(request, "Project build failed (" + status.describe() + "). See the Debug Console.");
@@ -313,6 +321,20 @@ class DebugAdapter {
 					launch(request, plan, debugging, port);
 			}
 		});
+	}
+
+	static function readLaunchPlan(text:String):LaunchPlan {
+		var fields = JsonValues.table(JsonValues.parse(text))
+			?? throw new Exception("The launch plan is not an object");
+		var plan = new DapArguments(fields);
+		return {
+			command: plan.text("command"),
+			arguments: plan.strings("arguments"),
+			cwd: plan.text("cwd"),
+			program: plan.text("program"),
+			classPaths: plan.strings("classPaths"),
+			environment: JsonValues.table(JsonValues.get(fields, "environment")) ?? JsonObject.of([])
+		};
 	}
 
 	function disposeScratch() {
@@ -352,7 +374,6 @@ class DebugAdapter {
 	}
 
 	function exceptionInfoRequest(request:DapRequest, args:ThreadArguments) {
-		var body:Dynamic = null;
 		if (args.threadId != dbg.currentThread)
 			dbg.setCurrentThread(args.threadId);
 		if (!dbg.hasException()) {
@@ -364,18 +385,7 @@ class DebugAdapter {
 			var message = "The exception value could not be decoded";
 			if (dbg.exceptionDecodeError != null)
 				message += ": " + dbg.exceptionDecodeError;
-			body = {
-				exceptionId: "Unknown exception",
-				description: message,
-				breakMode: "always",
-				details: {
-					message: message,
-					typeName: "Unknown exception",
-					fullTypeName: "Unknown exception",
-					stackTrace: [for (frame in dbg.getBackTrace()) frame.file + ":" + frame.line].join("\n")
-				}
-			};
-			client.respond(request, body);
+			client.respond(request, exceptionInfo("Unknown exception", message));
 			return;
 		}
 		var typeName = dbg.eval.typeStr(exception.t);
@@ -391,19 +401,18 @@ class DebugAdapter {
 					default: dbg.eval.valueStr(exception);
 				}
 		};
+		client.respond(request, exceptionInfo(typeName, message));
+	}
+
+	function exceptionInfo(typeName:String, message:String):JsonRecord {
 		var stackTrace = [for (frame in dbg.getBackTrace()) frame.file + ":" + frame.line].join("\n");
-		body = {
-			exceptionId: typeName,
-			description: message,
-			breakMode: "always",
-			details: {
-				message: message,
-				typeName: typeName,
-				fullTypeName: typeName,
-				stackTrace: stackTrace
-			}
-		};
-		client.respond(request, body);
+		return new JsonRecord().text("exceptionId", typeName)
+			.text("description", message)
+			.text("breakMode", "always")
+			.record("details", new JsonRecord().text("message", message)
+			.text("typeName", typeName)
+			.text("fullTypeName", typeName)
+			.text("stackTrace", stackTrace));
 	}
 
 	function formatDirPath(path:String) {
@@ -519,38 +528,40 @@ class DebugAdapter {
 		if (reg == null || path == null)
 			output(str + "\n", "stdout");
 		else
-			client.event("output", {
-				category: "stdout",
-				output: str + "\n",
-				source: {name: file, path: path},
-				line: NumberText.parseIntPrefix(reg.group(2)),
-				column: 1
-			});
+			client.event("output", new JsonRecord().text("category", "stdout")
+				.text("output", str + "\n")
+				.record("source", new JsonRecord().text("name", file).text("path", path))
+				.int("line", NumberText.parseIntPrefix(reg.group(2)))
+				.int("column", 1));
 	}
 
 	function output(text:String, category:String)
-		client.event("output", {category: category, output: text});
+		client.event("output", new JsonRecord().text("category", category).text("output", text));
 
 	function launch(request:DapRequest, plan:LaunchPlan, debugging:Bool, port:Int) {
 		setProgram(plan.cwd, plan.program, plan.classPaths);
 		var environment = new Map<String, String>();
-		for (name in DynamicAccess.fields(plan.environment)) {
-			var value:Null<String> = DynamicAccess.field(plan.environment, name);
+		for (field in plan.environment) {
+			var value = field.value.asText();
 			if (value != null)
-				environment.set(name, value);
+				environment.set(field.name, value);
+			else if (!field.value.match(Null)) {
+				launchFailed(request, "The launch plan's environment variable " + field.name + " is not a string");
+				return;
+			}
 		}
 		var target:TargetProcess;
 		try {
 			target = TargetProcess.start(loop, plan.command, plan.arguments, plan.cwd, environment,
 				{output: programOutput,
 				closed: function(status) {
-					DebugTrace.write("adapter", "target_close", {status: status.describe()});
+					DebugTrace.write("adapter", "target_close", new JsonRecord().text("status", status.describe()));
 					flushOutput();
 					switch (status) {
-						case Exited(code): client.event("exited", {exitCode: code});
+						case Exited(code): client.event("exited", new JsonRecord().int("exitCode", code));
 						case Signaled(signal):
 							errorMessage("The program was ended by " + status.describe());
-							client.event("exited", {exitCode: 128 + signal});
+							client.event("exited", new JsonRecord().int("exitCode", 128 + signal));
 					}
 					stopDebug();
 					client.event("terminated");
@@ -696,7 +707,7 @@ class DebugAdapter {
 		var count = 0;
 		while (true) {
 			var msg = dbg.run();
-			if (msg != Timeout) DebugTrace.write("adapter", "wait_result", {result: '$msg'});
+			if (msg != Timeout) DebugTrace.write("adapter", "wait_result", new JsonRecord().text("result", '$msg'));
 			handleWait(msg);
 			switch (msg) {
 				case Timeout:
@@ -729,12 +740,12 @@ class DebugAdapter {
 				continue;
 			}
 			if (!prev.remove(t)) {
-				client.event("thread", {reason: "started", threadId: t});
+				client.event("thread", new JsonRecord().text("reason", "started").int("threadId", t));
 			}
 			threads.set(t, true);
 		}
 		for (t in prev.keys()) {
-			client.event("thread", {reason: "exited", threadId: t});
+			client.event("thread", new JsonRecord().text("reason", "exited").int("threadId", t));
 		}
 	}
 
@@ -803,13 +814,11 @@ class DebugAdapter {
 	}
 
 	function sendStopped(reason:String, threadId:Int, ?text:String)
-		client.event("stopped", {
-			reason: reason,
-			threadId: threadId,
-			text: text,
-			description: text,
-			allThreadsStopped: true
-		});
+		client.event("stopped", new JsonRecord().text("reason", reason)
+			.int("threadId", threadId)
+			.text("text", text)
+			.text("description", text)
+			.bool("allThreadsStopped", true));
 
 	function handleLogpoint():Bool {
 		if (!dbg.hasStack()) return false;
@@ -989,11 +998,11 @@ class DebugAdapter {
 		var sourcePath = args.source.path ?? "", requested = args.breakpoints ?? [];
 		var files = getLocalFiles(sourcePath);
 		if (files.length == 0) {
-			client.respond(request, {breakpoints: [for (a in requested) {
+			client.respond(request, breakpointsBody([for (a in requested) {
 				line: a.line,
 				verified: false,
 				message: "Could not resolve file " + sourcePath
-			}]});
+			}]));
 			return;
 		}
 		var accepted:Map<String, Array<SourceBreakpoint>> = [for (f in files) f => []];
@@ -1034,8 +1043,12 @@ class DebugAdapter {
 		}
 		if (!breakOnlyActive || isSessionActive)
 			setBreakPos(true);
-		client.respond(request, {breakpoints: bps});
+		client.respond(request, breakpointsBody(bps));
 	}
+
+	static function breakpointsBody(breakpoints:Array<Breakpoint>):JsonRecord
+		return new JsonRecord().records("breakpoints",
+			[for (breakpoint in breakpoints) DapProtocol.breakpointRecord(breakpoint)]);
 
 	function setBreakPos(active:Bool) {
 		if (attached == null)
@@ -1066,21 +1079,15 @@ class DebugAdapter {
 	}
 
 	function threadsRequest(request:DapRequest) {
-		var body:Dynamic = null;
-		var threads = [];
+		var threads:Array<JsonRecord> = [];
 		if (attached != null) {
 			for (t in dbg.getThreads()) {
 				if (!this.threads.exists(t)) continue;
-				threads.push({
-					name: t == dbg.mainThread ? "Main thread" : dbg.getThreadName(t),
-					id: t
-				});
+				threads.push(new JsonRecord().int("id", t)
+					.text("name", t == dbg.mainThread ? "Main thread" : dbg.getThreadName(t)));
 			}
 		}
-		body = {
-			threads: threads
-		};
-		client.respond(request, body);
+		client.respond(request, new JsonRecord().records("threads", threads));
 	}
 
 	function stackTraceRequest(request:DapRequest, args:ThreadArguments) {
@@ -1127,7 +1134,9 @@ class DebugAdapter {
 				column: 0
 			});
 		}
-		client.respond(request, {stackFrames: frames, totalFrames: bt.length});
+		client.respond(request, new JsonRecord()
+			.records("stackFrames", [for (frame in frames) DapProtocol.stackFrameRecord(frame)])
+			.int("totalFrames", bt.length));
 	}
 
 	function allocValue(v:VarValue):Int {
@@ -1203,7 +1212,8 @@ class DebugAdapter {
 				variablesReference: allocValue(VStack(exception)),
 				expensive: false
 			});
-		client.respond(request, {scopes: scopes});
+		client.respond(request,
+			new JsonRecord().records("scopes", [for (scope in scopes) DapProtocol.scopeRecord(scope)]));
 	}
 
 	function makeVar(name:String, value:Null<Value>, ?evalName:String):Variable {
@@ -1324,10 +1334,8 @@ class DebugAdapter {
 	}
 
 	function variablesRequest(request:DapRequest, args:VariablesArguments) {
-		var body:Dynamic = null;
 		var vref = varsValues.get(args.variablesReference) ?? throw new Exception("Unknown variables reference");
 		var vars:Array<Variable> = [];
-		body = {variables: vars};
 		switch (vref) {
 			case VScope(frame):
 				selectThread(frame.thread);
@@ -1508,7 +1516,8 @@ class DebugAdapter {
 			case VUnkownFile(_), VCompiledSource(_):
 				throw new Exception("assert");
 		}
-		client.respond(request, body);
+		client.respond(request,
+			new JsonRecord().records("variables", [for (variable in vars) DapProtocol.variableRecord(variable)]));
 	}
 
 	function pauseRequest(request:DapRequest) {
@@ -1533,7 +1542,9 @@ class DebugAdapter {
 			// already paused, stop all threads
 			for (tid in threads.keys())
 				if (tid != dbg.currentThread)
-					client.event("stopped", {reason: "paused", threadId: tid, allThreadsStopped: false});
+					client.event("stopped",
+						new JsonRecord().text("reason", "paused").int("threadId", tid).bool("allThreadsStopped",
+						false));
 			return;
 		}
 		isPause = true;
@@ -1582,7 +1593,7 @@ class DebugAdapter {
 	}
 
 	function continueRequest(request:DapRequest) {
-		client.respond(request, {allThreadsContinued: true});
+		client.respond(request, new JsonRecord().bool("allThreadsContinued", true));
 		// resumed by the loop's watch, right after this
 		shouldRun = true;
 	}
@@ -1590,9 +1601,10 @@ class DebugAdapter {
 	function sourceRequest(request:DapRequest, args:SourceArguments) {
 		switch (varsValues.get(args.sourceReference)) {
 			case VCompiledSource(content):
-				client.respond(request, {content: content.toString(), mimeType: "text/x-haxe"});
+				client.respond(request,
+					new JsonRecord().text("content", content.toString()).text("mimeType", "text/x-haxe"));
 			case VUnkownFile(file):
-				client.respond(request, {content: "Unknown file " + file});
+				client.respond(request, new JsonRecord().text("content", "Unknown file " + file));
 			default:
 				throw new Exception("assert");
 		}
@@ -1611,7 +1623,8 @@ class DebugAdapter {
 				presentationHint: stale ? "deemphasize" : null
 			});
 		}
-		client.respond(request, {sources: sources});
+		client.respond(request,
+			new JsonRecord().records("sources", [for (source in sources) DapProtocol.sourceRecord(source)]));
 	}
 
 	function dapModules():Array<DebugModule> {
@@ -1645,16 +1658,17 @@ class DebugAdapter {
 					+ item.sourceSnapshots;
 			next.set(id, state);
 			var previous = reportedModuleStates.get(id);
-			if (previous == null) client.event("module", {reason: "new", module: item});
-			else if (previous != state) client.event("module", {reason: "changed", module: item});
+			if (previous == null) moduleEvent("new", DapProtocol.moduleRecord(item));
+			else if (previous != state) moduleEvent("changed", DapProtocol.moduleRecord(item));
 		}
 		for (id in reportedModuleStates.keys())
-			if (!next.exists(id)) client.event("module", {
-				reason: "removed",
-				module: {id: id, name: "HashLink module " + id}
-			});
+			if (!next.exists(id))
+				moduleEvent("removed", new JsonRecord().text("id", id).text("name", "HashLink module " + id));
 		reportedModuleStates = next;
 	}
+
+	function moduleEvent(reason:String, module:JsonRecord):Void
+		client.event("module", new JsonRecord().text("reason", reason).record("module", module));
 
 	function modulesRequest(request:DapRequest, args:ModulesArguments) {
 		var all = dapModules(), start = args.startModule == null ? 0 : args.startModule;
@@ -1663,7 +1677,9 @@ class DebugAdapter {
 		var count = args.moduleCount == null || args.moduleCount == 0 ? all.length - start : args.moduleCount;
 		if (count < 0) count = 0;
 		var end = start + count > all.length ? all.length : start + count;
-		client.respond(request, {modules: all.slice(start, end), totalModules: all.length});
+		client.respond(request, new JsonRecord()
+			.records("modules", [for (module in all.slice(start, end)) DapProtocol.moduleRecord(module)])
+			.int("totalModules", all.length));
 	}
 
 	static var KEYWORDS = [for (k in [
@@ -1676,7 +1692,7 @@ class DebugAdapter {
 		]) k => true];
 
 	function evaluateRequest(request:DapRequest, args:EvaluateArguments) {
-		var body:Dynamic = null;
+		var body:Null<JsonRecord> = null;
 		try {
 			selectFrame(args.frameId);
 			// ?ident => hover on optional param (most likely)
@@ -1695,44 +1711,26 @@ class DebugAdapter {
 						var p = new Pointer(Value.parseInt64(command.removePrefix("d")));
 						var value = dbg.eval.convertVal(p, HDyn);
 						value.hint = HPointer;
-						var v = makeVar("", value);
-						body = {
-							result: v.value,
-							type: v.type,
-							variablesReference: v.variablesReference,
-							namedVariables: v.namedVariables,
-							indexedVariables: v.indexedVariables
-						};
+						body = evaluateBody(makeVar("", value));
 					case 'f'.code:
 						// @f + ptr: try to evaluate pointer as FunRepr
 						var p = new Pointer(Value.parseInt64(command.removePrefix("f")));
 						var index = dbg.functionFromAddr(p);
-						body = {
-							result: dbg.eval.funStr(index == null ? FUnknown(p) : FIndex(index, p), true),
-							variablesReference: 0
-						};
+						body = new JsonRecord()
+							.text("result", dbg.eval.funStr(index == null ? FUnknown(p) : FIndex(index, p), true))
+							.int("variablesReference", 0);
 					default:
 				}
 			} else if (args.expression.startsWith("#")) {
 				// Fake evalName for Copy value request
-				body = {
-					result: args.expression.removePrefix("#"),
-					variablesReference: 0
-				};
+				body = new JsonRecord().text("result", args.expression.removePrefix("#")).int("variablesReference", 0);
 			} else {
 				var value = dbg.getValue(args.expression)
 					?? throw new Exception("There is nothing to evaluate here");
 				if (value.v.match(VUndef))
 					throw new Exception("No value: a null access, or an index out of bounds");
 				var ext = Value.extractHint(args.expression);
-				var v = makeVar(ext.expr, value, ext.expr);
-				body = {
-					result: v.value,
-					type: v.type,
-					variablesReference: v.variablesReference,
-					namedVariables: v.namedVariables,
-					indexedVariables: v.indexedVariables
-				};
+				body = evaluateBody(makeVar(ext.expr, value, ext.expr));
 			}
 		} catch (e:Exception) {
 			// no `failRequest`: a watch or a hover that cannot be evaluated is no error of the adapter's to print
@@ -1744,6 +1742,13 @@ class DebugAdapter {
 		else
 			client.respond(request, body);
 	}
+
+	static function evaluateBody(variable:Variable):JsonRecord
+		return new JsonRecord().text("result", variable.value)
+			.text("type", variable.type)
+			.int("variablesReference", variable.variablesReference)
+			.int("namedVariables", variable.namedVariables)
+			.int("indexedVariables", variable.indexedVariables);
 
 	function setVariableRequest(request:DapRequest, args:SetVariableArguments) {
 		try {
@@ -1761,7 +1766,7 @@ class DebugAdapter {
 					value;
 			}
 			if (value == null) throw new Exception("Can't evaluate " + args.value);
-			client.respond(request, makeVar(args.name, value));
+			client.respond(request, DapProtocol.variableRecord(makeVar(args.name, value)));
 		} catch (e:Exception) {
 			failRequest(request, e.message);
 		}
@@ -1776,7 +1781,7 @@ class DebugAdapter {
 			var result = dbg.addFunctionBreakpoint(requested.name, requested.condition);
 			breakpoints.push({verified: result.verified, message: result.message});
 		}
-		client.respond(request, {breakpoints: breakpoints});
+		client.respond(request, breakpointsBody(breakpoints));
 		if (forcePaused) shouldRun = true;
 	}
 
@@ -1818,7 +1823,7 @@ class DebugAdapter {
 			activeDataBreakpoints.remove(active);
 			dbg.unwatch(active.watch.addr);
 		}
-		client.respond(request, {breakpoints: results});
+		client.respond(request, breakpointsBody(results));
 	}
 
 	function getVarAddress(varRef:Int, name:String):Null<Debugger.Address> {
@@ -1849,7 +1854,7 @@ class DebugAdapter {
 	}
 
 	function dataBreakpointInfoRequest(request:DapRequest, args:DataBreakpointInfoArguments) {
-		var body:Dynamic = null;
+		var body:Null<JsonRecord> = null;
 		try {
 			var ptr = getVarAddress(args.variablesReference ?? 0, args.name);
 			if (ptr != null) {
@@ -1863,17 +1868,13 @@ class DebugAdapter {
 					case VValue(v, _) if (v.v.match(VArray(_, _, _, _))): "[" + args.name + "]";
 					default: "field " + args.name;
 				}
-				body = {
-					dataId: allocDataBreakpoint(ptr, ownerThread, ownerFrame),
-					description: "Write " + desc + ":" + ptr.ptr.toString(),
-					accessTypes: ["write"]
-				};
+				body = new JsonRecord().text("dataId", allocDataBreakpoint(ptr, ownerThread, ownerFrame))
+					.text("description", "Write " + desc + ":" + ptr.ptr.toString())
+					.texts("accessTypes", ["write"]);
 			}
 		} catch (e:Exception) {
-			body = {
-				dataId: null,
-				description: e.message
-			};
+			// no "dataId": the data cannot be watched
+			body = new JsonRecord().text("description", e.message);
 		}
 		client.respond(request, body);
 	}
@@ -1887,7 +1888,8 @@ class DebugAdapter {
 			stepInTargetIds.set(id, target.pos);
 			targets.push({id: id, label: target.label});
 		}
-		client.respond(request, {targets: targets});
+		client.respond(request,
+			new JsonRecord().records("targets", [for (target in targets) DapProtocol.stepInTargetRecord(target)]));
 	}
 
 	function errorMessage(msg:String) {

@@ -168,7 +168,10 @@ class JsonValues {
 	}
 }
 
-/** Builds a `JsonValue` from the tokens of a `JsonReader`. */
+/**
+ * Builds a `JsonValue` from the tokens of a `JsonReader`, with a stack of the open arrays and objects instead of calls, so that
+ * their depth needs no call stack.
+ */
 @:noWarning("throw-non-exception")
 private class Reader {
 	final reader:JsonReader;
@@ -177,55 +180,85 @@ private class Reader {
 		this.reader = new JsonReader(text, 0x7fffffff, true);
 
 	public function document():JsonValue {
-		var result = value(reader.next());
+		var result = value();
 		var after = reader.next();
 		if (!after.match(End))
 			throw invalid(after);
 		return result;
 	}
 
-	function value(token:JsonToken):JsonValue {
-		switch token {
-			case Null:
-				return JsonValue.Null;
-			case Bool(scalar):
-				return JsonValue.Bool(scalar);
-			case Integer(scalar):
-				return JsonValue.Integer(scalar);
-			case Number(scalar):
-				return JsonValue.Number(scalar);
-			case Text(scalar):
-				return JsonValue.Text(scalar);
-			case ListStart:
-				var items:Array<JsonValue> = [];
-				while (true) {
-					var next = reader.next();
-					if (next.match(ListEnd))
-						return JsonValue.List(items);
-					items.push(value(next));
-				}
-			case ObjectStart:
-				var fields:Array<JsonField> = [], positions:Map<String, Int> = [];
-				while (true)
-					switch reader.next() {
-						case ObjectEnd:
-							return JsonValue.Object(JsonObject.of(fields));
-						case Name(name):
-							var field = new JsonField(name, value(reader.next())), known = positions.get(name);
-							if (known == null) {
-								positions.set(name, fields.length);
-								fields.push(field);
-							} else
-								fields[known] = field;
-						case other:
-							throw invalid(other);
-					}
-			case _:
-				throw invalid(token);
+	function value():JsonValue {
+		var open:Array<OpenContainer> = [];
+		while (true) {
+			var token = reader.next();
+			var result:JsonValue;
+			switch token {
+				case Null:
+					result = JsonValue.Null;
+				case Bool(scalar):
+					result = JsonValue.Bool(scalar);
+				case Integer(scalar):
+					result = JsonValue.Integer(scalar);
+				case Number(scalar):
+					result = JsonValue.Number(scalar);
+				case Text(scalar):
+					result = JsonValue.Text(scalar);
+				case ListStart:
+					open.push(new OpenContainer(false));
+					continue;
+				case ObjectStart:
+					open.push(new OpenContainer(true));
+					continue;
+				case Name(name) if (open.length > 0 && open[open.length - 1].isObject):
+					open[open.length - 1].name = name;
+					continue;
+				case ListEnd if (open.length > 0 && !open[open.length - 1].isObject):
+					result = close(open);
+				case ObjectEnd if (open.length > 0 && open[open.length - 1].isObject):
+					result = close(open);
+				case _:
+					throw invalid(token);
+			}
+			if (open.length == 0)
+				return result;
+			open[open.length - 1].add(result);
 		}
+	}
+
+	static function close(open:Array<OpenContainer>):JsonValue {
+		var closed = open[open.length - 1];
+		open.pop();
+		return closed.isObject ? JsonValue.Object(JsonObject.of(closed.fields)) : JsonValue.List(closed.items);
 	}
 
 	/** The error for `token` where it cannot be, for the caller to throw. */
 	function invalid(token:JsonToken):Exception
 		return new Exception('invalid JSON: ${token.match(Failed(_)) ? '$token' : "unexpected " + '$token'}');
+}
+
+/** An array or object being read: its items, or its fields and the name of the one whose value comes next. */
+private class OpenContainer {
+	public final isObject:Bool;
+	public final items:Array<JsonValue> = [];
+	public final fields:Array<JsonField> = [];
+	public var name = "";
+
+	/** Where each name is in `fields`: a repeated one takes the first one's place, with the last value. */
+	final positions:Map<String, Int> = [];
+
+	public function new(isObject:Bool)
+		this.isObject = isObject;
+
+	public function add(value:JsonValue):Void {
+		if (!isObject) {
+			items.push(value);
+			return;
+		}
+		var field = new JsonField(name, value), known = positions.get(name);
+		if (known == null) {
+			positions.set(name, fields.length);
+			fields.push(field);
+		} else
+			fields[known] = field;
+	}
 }

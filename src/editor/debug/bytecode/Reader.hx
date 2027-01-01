@@ -10,19 +10,13 @@ class Reader {
 	var types:Array<HLType> = [];
 	var debugFiles:Array<String> = [];
 	var hasDebug:Bool = false;
-	var args1:Array<Dynamic>;
-	var args2:Array<Dynamic>;
-	var args3:Array<Dynamic>;
-	var args4:Array<Dynamic>;
+	/** The operands of the opcode being read, before it is built from them. **/
+	var operands:Array<Int> = [0, 0, 0, 0, 0, 0];
 	var readCode:Bool;
 
 	public function new(input:BytesReader, readCode = true) {
 		i = input;
 		this.readCode = readCode;
-		args1 = [0];
-		args2 = [0, 0];
-		args3 = [0, 0, 0];
-		args4 = [0, 0, 0, 0];
 	}
 
 	inline function _read() {
@@ -231,10 +225,119 @@ class Reader {
 		return [];
 	}
 
-	/** The opcode `op` of `args`, which `readOp` read: the list of a call's registers or a switch's cases is never null. */
-	@:noWarning("dynamic-non-null")
-	static function opcode(op:Int, args:Array<Dynamic>):Opcode
-		return runtime.EnumOf.createEnumIndex(Opcode, op, args);
+	/** The opcode `op` of the operands `readOp` read: `list` is a call's registers or a switch's cases. */
+	static function opcode(op:Int, args:Array<Int>, list:Array<Int>):Opcode
+		return switch (op) {
+			case 0: OMov(args[0], args[1]);
+			case 1: OInt(args[0], args[1]);
+			case 2: OFloat(args[0], args[1]);
+			case 3: OBool(args[0], args[1] != 0);
+			case 4: OBytes(args[0], args[1]);
+			case 5: OString(args[0], args[1]);
+			case 6: ONull(args[0]);
+			case 7: OAdd(args[0], args[1], args[2]);
+			case 8: OSub(args[0], args[1], args[2]);
+			case 9: OMul(args[0], args[1], args[2]);
+			case 10: OSDiv(args[0], args[1], args[2]);
+			case 11: OUDiv(args[0], args[1], args[2]);
+			case 12: OSMod(args[0], args[1], args[2]);
+			case 13: OUMod(args[0], args[1], args[2]);
+			case 14: OShl(args[0], args[1], args[2]);
+			case 15: OSShr(args[0], args[1], args[2]);
+			case 16: OUShr(args[0], args[1], args[2]);
+			case 17: OAnd(args[0], args[1], args[2]);
+			case 18: OOr(args[0], args[1], args[2]);
+			case 19: OXor(args[0], args[1], args[2]);
+			case 20: ONeg(args[0], args[1]);
+			case 21: ONot(args[0], args[1]);
+			case 22: OIncr(args[0]);
+			case 23: ODecr(args[0]);
+			case 24: OCall0(args[0], args[1]);
+			case 25: OCall1(args[0], args[1], args[2]);
+			case 26: OCall2(args[0], args[1], args[2], args[3]);
+			case 27: OCall3(args[0], args[1], args[2], args[3], args[4]);
+			case 28: OCall4(args[0], args[1], args[2], args[3], args[4], args[5]);
+			case 29: OCallN(args[0], args[1], list);
+			case 30: OCallMethod(args[0], args[1], list);
+			case 31: OCallThis(args[0], args[1], list);
+			case 32: OCallClosure(args[0], args[1], list);
+			case 33: OStaticClosure(args[0], args[1]);
+			case 34: OInstanceClosure(args[0], args[1], args[2]);
+			case 35: OVirtualClosure(args[0], args[1], args[2]);
+			case 36: OGetGlobal(args[0], args[1]);
+			case 37: OSetGlobal(args[0], args[1]);
+			case 38: OField(args[0], args[1], args[2]);
+			case 39: OSetField(args[0], args[1], args[2]);
+			case 40: OGetThis(args[0], args[1]);
+			case 41: OSetThis(args[0], args[1]);
+			case 42: ODynGet(args[0], args[1], args[2]);
+			case 43: ODynSet(args[0], args[1], args[2]);
+			case 44: OJTrue(args[0], args[1]);
+			case 45: OJFalse(args[0], args[1]);
+			case 46: OJNull(args[0], args[1]);
+			case 47: OJNotNull(args[0], args[1]);
+			case 48: OJSLt(args[0], args[1], args[2]);
+			case 49: OJSGte(args[0], args[1], args[2]);
+			case 50: OJSGt(args[0], args[1], args[2]);
+			case 51: OJSLte(args[0], args[1], args[2]);
+			case 52: OJULt(args[0], args[1], args[2]);
+			case 53: OJUGte(args[0], args[1], args[2]);
+			case 54: OJNotLt(args[0], args[1], args[2]);
+			case 55: OJNotGte(args[0], args[1], args[2]);
+			case 56: OJEq(args[0], args[1], args[2]);
+			case 57: OJNotEq(args[0], args[1], args[2]);
+			case 58: OJAlways(args[0]);
+			case 59: OToDyn(args[0], args[1]);
+			case 60: OToSFloat(args[0], args[1]);
+			case 61: OToUFloat(args[0], args[1]);
+			case 62: OToInt(args[0], args[1]);
+			case 63: OSafeCast(args[0], args[1]);
+			case 64: OUnsafeCast(args[0], args[1]);
+			case 65: OToVirtual(args[0], args[1]);
+			case 66: OLabel;
+			case 67: ORet(args[0]);
+			case 68: OThrow(args[0]);
+			case 69: ORethrow(args[0]);
+			case 70: OSwitch(args[0], list, args[2]);
+			case 71: ONullCheck(args[0]);
+			case 72: OTrap(args[0], args[1]);
+			case 73: OEndTrap(args[0] != 0);
+			case 74: OGetUI8(args[0], args[1], args[2]);
+			case 75: OGetUI16(args[0], args[1], args[2]);
+			case 76: OGetMem(args[0], args[1], args[2]);
+			case 77: OGetArray(args[0], args[1], args[2]);
+			case 78: OSetUI8(args[0], args[1], args[2]);
+			case 79: OSetUI16(args[0], args[1], args[2]);
+			case 80: OSetMem(args[0], args[1], args[2]);
+			case 81: OSetArray(args[0], args[1], args[2]);
+			case 82: ONew(args[0]);
+			case 83: OArraySize(args[0], args[1]);
+			case 84: OType(args[0], args[1]);
+			case 85: OGetType(args[0], args[1]);
+			case 86: OGetTID(args[0], args[1]);
+			case 87: ORef(args[0], args[1]);
+			case 88: OUnref(args[0], args[1]);
+			case 89: OSetref(args[0], args[1]);
+			case 90: OMakeEnum(args[0], args[1], list);
+			case 91: OEnumAlloc(args[0], args[1]);
+			case 92: OEnumIndex(args[0], args[1]);
+			case 93: OEnumField(args[0], args[1], args[2], args[3]);
+			case 94: OSetEnumField(args[0], args[1], args[2]);
+			case 95: OAssert;
+			case 96: ORefData(args[0], args[1]);
+			case 97: ORefOffset(args[0], args[1], args[2]);
+			case 98: ONop;
+			case 99: OPrefetch(args[0], args[1], args[2]);
+			// the format writes the register as `RegOpt` holds it
+			case 100: OAsm(args[0], args[1], new RegOpt(args[2] == 0 ? null : args[2] - 1));
+			case 101: OCatch(args[0]);
+			case 102: OCleanupTrap(args[0], args[1]);
+			case 103: OEndCleanupTrap(args[0] != 0);
+			case 104: OStackArea(args[0], args[1]);
+			case 105: OStructGet(args[0], args[1], args[2], args[3], args[4], args[5]);
+			case 106: OStructSet(args[0], args[1], args[2], args[3], args[4], args[5]);
+			default: throw new Exception("Unknown opcode " + op);
+		}
 
 	static function opcodeName(op:Int):String {
 		var opcodes:Enum<Opcode> = Opcode;
@@ -244,45 +347,27 @@ class Reader {
 	/** The next opcode, as the HLB format writes it: a debugger also reads a patched function's from the VM. **/
 	public function readOp():Opcode {
 		var op = _read();
-		var args = OP_ARGS[op];
-		switch (args) {
-			case -1:
-				switch (op) {
-					case 29, 30, 31, 32, 90:
-						args3[0] = index();
-						args3[1] = index();
-						args3[2] = [for (_ in 0...uindex()) index()];
-						return opcode(op, args3);
-					case 70:
-						// OSwitch
-						args3[0] = uindex();
-						args3[1] = [for (_ in 0...uindex()) uindex()];
-						args3[2] = uindex();
-						return opcode(op, args3);
-					default:
-						throw new Exception("Don't know how to handle opcode " + op + "("
-							+ opcodeName(op) + ")");
-				}
-			case 1:
-				args1[0] = index();
-				return opcode(op, args1);
-			case 2:
-				args2[0] = index();
-				args2[1] = index();
-				return opcode(op, args2);
-			case 3:
-				args3[0] = index();
-				args3[1] = index();
-				args3[2] = index();
-				return opcode(op, args3);
-			case 4:
-				args4[0] = index();
-				args4[1] = index();
-				args4[2] = index();
-				args4[3] = index();
-				return opcode(op, args4);
+		var count = OP_ARGS[op];
+		var args = operands;
+		if (count >= 0) {
+			for (k in 0...count)
+				args[k] = index();
+			return opcode(op, args, []);
+		}
+		switch (op) {
+			case 29, 30, 31, 32, 90:
+				// a call of any number of registers, or OMakeEnum
+				args[0] = index();
+				args[1] = index();
+				return opcode(op, args, [for (_ in 0...uindex()) index()]);
+			case 70:
+				// OSwitch
+				args[0] = uindex();
+				var cases = [for (_ in 0...uindex()) uindex()];
+				args[2] = uindex();
+				return opcode(op, args, cases);
 			default:
-				return opcode(op, [for (_ in 0...args) index()]);
+				throw new Exception("Don't know how to handle opcode " + op + "(" + opcodeName(op) + ")");
 		}
 	}
 

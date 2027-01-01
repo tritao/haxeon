@@ -228,7 +228,8 @@ class Debugger {
 		sock = opened;
 		module.init(jit.align);
 		if (jit.protocolVersion >= 3)
-			DebugTrace.write("debugger", "hld3_connected", {modules: 1 + jit.debugModules.length});
+			DebugTrace.write("debugger", "hld3_connected",
+				new JsonRecord().int("modules", 1 + jit.debugModules.length));
 		// The target stays held (--debug-wait) until the first run: attaching and setting breakpoints come first.
 		opened.receive(consume);
 		return true;
@@ -243,18 +244,16 @@ class Debugger {
 				var identityHigh = jit.is64 ? input.readInt32() : 0;
 				var revision = input.readInt32();
 				if (revision <= 0) throw new Exception("Invalid REV3 revision");
-				DebugTrace.write("debugger", "rev3_received", {
-					moduleLow: identityLow,
-					moduleHigh: identityHigh,
-					revision: revision
-				});
+				DebugTrace.write("debugger", "rev3_received", new JsonRecord().int("moduleLow", identityLow)
+					.int("moduleHigh", identityHigh)
+					.int("revision", revision));
 				revisionNotificationPending = true;
 				requestDebugMappings();
 			case "REM3":
 				var identityLow = input.readInt32();
 				var identity = Pointer.make(identityLow, jit.is64 ? input.readInt32() : 0);
 				if (!removeDebugModule(identity)) throw new Exception("Unknown REM3 module");
-				DebugTrace.write("debugger", "rem3_applied", {module: identity.toString()});
+				DebugTrace.write("debugger", "rem3_applied", new JsonRecord().text("module", identity.toString()));
 				if (onDebugMappingsChanged != null) onDebugMappingsChanged();
 				send("A");
 			case "MAP3":
@@ -262,10 +261,9 @@ class Debugger {
 					close();
 					return;
 				}
-				DebugTrace.write("debugger", "map3_applied", {
-					modules: 1 + jit.debugModules.length,
-					breakpoints: breakPoints.length
-				});
+				DebugTrace.write("debugger", "map3_applied",
+					new JsonRecord().int("modules", 1 + jit.debugModules.length)
+					.int("breakpoints", breakPoints.length));
 				mappingRequestPending = false;
 				for (reader in evalByModule)
 					reader.forgetMappings();
@@ -283,7 +281,7 @@ class Debugger {
 				var bytes = std.bytes.Bytes.alloc(count);
 				input.readInto(bytes, 0, count);
 				for (index in 0...count) pendingRebinds[index].saved = bytes.get(index);
-				DebugTrace.write("debugger", "brk3_received", {count: count});
+				DebugTrace.write("debugger", "brk3_received", new JsonRecord().int("count", count));
 				this.pendingRebinds = null;
 				finishRevisionMappings();
 			default:
@@ -351,7 +349,8 @@ class Debugger {
 	}
 
 	public function run():Api.WaitResult {
-		if (stoppedThread != null) DebugTrace.write("debugger", "run_enter", {stoppedThread: stoppedThread});
+		if (stoppedThread != null)
+			DebugTrace.write("debugger", "run_enter", new JsonRecord().int("stoppedThread", stoppedThread));
 		afterStep = false;
 		// closing the socket will unlock waiting thread
 		if (jit.protocolVersion < 3)
@@ -455,7 +454,8 @@ class Debugger {
 			return;
 		}
 		this.pendingRebinds = pendingRebinds;
-		DebugTrace.write("debugger", "breakpoints_rebind_requested", {count: pendingRebinds.length});
+		DebugTrace.write("debugger", "breakpoints_rebind_requested",
+			new JsonRecord().int("count", pendingRebinds.length));
 		var output = new std.bytes.BytesBuffer();
 		output.addByte("B".code);
 		output.addInt32(pendingRebinds.length);
@@ -691,10 +691,9 @@ class Debugger {
 		watchBreak = null;
 		while (true) {
 			cmd = api.wait(customTimeout == null ? 1000 : Math.ceil(customTimeout * 1000));
-			if (cmd.r != Timeout && cmd.r != Handled) DebugTrace.write("debugger", "native_wait", {
-				result: '${cmd.r}',
-				thread: cmd.tid
-			});
+			if (cmd.r != Timeout && cmd.r != Handled)
+				DebugTrace.write("debugger", "native_wait", new JsonRecord().text("result", '${cmd.r}')
+					.int("thread", cmd.tid));
 
 			if (cmd.r == Breakpoint && !onEvalCall && cmd.tid == steppingThread
 				&& (jit.isCodePtr(nextStep) || onSingleStep)) {
@@ -738,11 +737,9 @@ class Debugger {
 						resume();
 						continue;
 					}
-					DebugTrace.write("debugger", "trap_received", {
-						thread: tid,
-						address: codePos.toString(),
-						known: breakPoints.any(function(b) return b.codePos == codePos)
-					});
+					DebugTrace.write("debugger", "trap_received", new JsonRecord().int("thread", tid)
+						.text("address", codePos.toString())
+						.bool("known", breakPoints.any(function(b) return b.codePos == codePos)));
 					for (b in breakPoints) {
 						var saved = b.saved;
 						if (b.codePos == codePos && saved != null) {
@@ -1694,7 +1691,9 @@ class Debugger {
 		var expected = size == 1 ? code & 0xFF : code;
 		if (actual != expected)
 			throw new Exception('Failed to verify code write @${ptr.toString()}: expected $expected, got $actual');
-		DebugTrace.write("debugger", "code_write", {address: ptr.toString(), value: expected, verified: actual});
+		DebugTrace.write("debugger", "code_write", new JsonRecord().text("address", ptr.toString())
+			.int("value", expected)
+			.int("verified", actual));
 	}
 
 	function getReg(tid:Int, reg:Api.Register):Pointer {
@@ -1840,14 +1839,12 @@ class Debugger {
 					module: owner.module,
 					stableId: owner.module.getStableFunctionId(b.ifun)
 				});
-				DebugTrace.write("debugger", "breakpoint_installed", {
-					file: file,
-					line: breaks.line,
-					functionId: b.ifun,
-					opcode: b.pos,
-					address: codePos.toString(),
-					oldByte: old
-				});
+				DebugTrace.write("debugger", "breakpoint_installed", new JsonRecord().text("file", file)
+					.int("line", breaks.line)
+					.int("functionId", b.ifun)
+					.int("opcode", b.pos)
+					.text("address", codePos.toString())
+					.int("oldByte", old));
 				installed = true;
 			}
 		}
@@ -1896,12 +1893,10 @@ class Debugger {
 				stableId: candidate.stableId,
 				functionBreakpoint: true
 			});
-			DebugTrace.write("debugger", "function_breakpoint_installed", {
-				name: candidate.name,
-				functionId: candidate.ifun,
-				address: codePos.toString(),
-				oldByte: old
-			});
+			DebugTrace.write("debugger", "function_breakpoint_installed", new JsonRecord().text("name", candidate.name)
+				.int("functionId", candidate.ifun)
+				.text("address", codePos.toString())
+				.int("oldByte", old));
 			installed = true;
 		}
 		if (!installed && sourceConflict)

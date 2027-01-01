@@ -1,20 +1,24 @@
 package editor.debug;
 
-import compiler.core.DynamicJson;
-import runtime.DynamicAccess;
+import compiler.core.JsonText;
+import compiler.core.JsonValues;
+import editor.debug.DapProtocol.DapArguments;
 import runtime.NumberText;
 import std.bytes.Bytes;
 import std.bytes.EndOfBytes;
 import std.io.BufferedReader;
 import std.io.IoError;
 import std.io.Stdio;
+import std.json.JsonObject;
+import std.json.JsonValue;
 import std.thread.Thread;
 
 /** A request of the client, answered once with `DapConnection.respond` or `DapConnection.fail`. */
 typedef DapRequest = {
 	final seq:Int;
 	final command:String;
-	final arguments:Dynamic;
+	/** The request's `arguments`; none when it has none, or one that is no object. */
+	final arguments:JsonObject;
 
 	/** Why the request cannot be carried out as sent, which it is then answered with; null for one that was read whole. */
 	final unreadable:Null<String>;
@@ -91,43 +95,42 @@ class DapConnection {
 	}
 
 	static function parseRequest(message:String, unreadable:Null<String>):Null<DapRequest> {
-		var request:Dynamic = DynamicJson.parse(message);
-		if (request == null || !DynamicAccess.isObject(request) || request.type != "request")
+		var request = JsonValues.table(JsonValues.parse(message));
+		if (request == null || request.string("type") != "request")
 			return null;
+		var command = JsonValues.get(request, "command");
+		var arguments = JsonValues.table(JsonValues.get(request, "arguments"));
 		return {
-			seq: request.seq,
-			command: (request.command: Null<String>) ?? "",
-			arguments: request.arguments ?? {},
+			seq: new DapArguments(request).int("seq"),
+			command: command == null ? "" : command.asText() ?? throw new Exception("The command is not a string"),
+			arguments: arguments ?? JsonObject.of([]),
 			unreadable: unreadable
 		};
 	}
 
-	public function respond(request:DapRequest, ?body:Dynamic):Void
-		send({
-			type: "response",
-			request_seq: request.seq,
-			command: (request.command: Null<String>) ?? "",
-			success: true,
-			body: body
-		});
+	public function respond(request:DapRequest, ?body:JsonRecord):Void
+		send(new JsonRecord().text("type", "response")
+			.int("request_seq", request.seq)
+			.text("command", request.command)
+			.bool("success", true)
+			.record("body", body));
 
 	public function fail(request:DapRequest, message:String):Void
-		send({
-			type: "response",
-			request_seq: request.seq,
-			command: (request.command: Null<String>) ?? "",
-			success: false,
-			message: message,
-			body: {error: {id: 3000, format: message, showUser: true}}
-		});
+		send(new JsonRecord().text("type", "response")
+			.int("request_seq", request.seq)
+			.text("command", request.command)
+			.bool("success", false)
+			.text("message", message)
+			.record("body", new JsonRecord().record("error",
+			new JsonRecord().int("id", 3000).text("format", message).bool("showUser", true))));
 
-	public function event(name:String, ?body:Dynamic):Void
-		send({type: "event", event: name, body: body});
+	public function event(name:String, ?body:JsonRecord):Void
+		send(new JsonRecord().text("type", "event").text("event", name).record("body", body));
 
-	function send(message:Dynamic):Void {
-		var record:Dynamic = withoutNulls(message);
-		record.seq = ++sequence;
-		var bytes = Bytes.ofString(DynamicJson.stringify(record));
+	function send(message:JsonRecord):Void {
+		var writer = JsonText.writer();
+		JsonText.write(writer, message.int("seq", ++sequence).value());
+		var bytes = Bytes.ofString(writer.toString());
 		// A client that is gone takes nothing more: its end of the input, which ends the session, follows.
 		if (gone)
 			return;
@@ -178,19 +181,4 @@ class DapConnection {
 			case Ok(value): value;
 			case Err(error): throw new Exception(error.describe());
 		}
-
-	/** `value` without its null fields: the protocol leaves an absent field out. */
-	static function withoutNulls(value:Dynamic):Dynamic {
-		if (value is Array)
-			return [for (item in (value:Array<Dynamic>)) withoutNulls(item)];
-		if (value == null || (value is String) || !DynamicAccess.isObject(value))
-			return value;
-		var result:Dynamic = {};
-		for (name in DynamicAccess.fields(value)) {
-			var field:Dynamic = DynamicAccess.field(value, name);
-			if (field != null)
-				DynamicAccess.setField(result, name, withoutNulls(field));
-		}
-		return result;
-	}
 }
