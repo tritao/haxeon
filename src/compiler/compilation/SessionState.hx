@@ -280,13 +280,11 @@ class SessionState {
 		return canonical == null ? CanonicalModule.EMPTY.classes : canonical.classes;
 	}
 
-	/**
-	 * The last settled prune of each module (`FrontendPrunePhase`), by module id (`BuildInputs.moduleId`), in the session's database.
-	 */
-	public var modulePrunes(default, null):ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>;
+	/** The settled prunes of the last build that pruned (`FrontendPrunePhase`). */
+	public var pruneLedger:PruneLedger;
 
-	/** Which kept functions of each module's prune a build need not check one by one (`PruneCertificates`). */
-	public var pruneCertificates(default, null):PruneCertificates;
+	/** Which modules' settled prunes keep a function by a name (`PruneIndex`), shared by the states of a session. */
+	public var pruneIndex(default, null):PruneLedger.PruneIndex;
 
 	/**
 	 * The backend of this session (`BackendSession`): what turns the final IR into the artifact, with the state it keeps between
@@ -354,9 +352,10 @@ class SessionState {
 	 */
 	public function releaseGeneratedIr():Void {
 		assemblyOrder.releaseFunctions();
+		programObjectOrder.release();
 		for (state in modules)
 			state.units.releaseIr();
-		modulePrunes.clear();
+		pruneLedger = PruneLedger.EMPTY;
 		irGeneration.clear();
 		irObjects.clear();
 		initializerInputs.clear();
@@ -587,8 +586,6 @@ class SessionState {
 						throw new InternalError('canonical module "${moduleInputs.moduleName(id)}" requested without an active assembly');
 					return compute(db, id);
 				}, moduleInputs.moduleName, true), Recomputable);
-			modulePrunes = queries.register(new ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>("module-prunes",
-				(left, right) -> left == right, null, moduleInputs.moduleName, true), Decides);
 			var ownerSpecializations =
 				queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
 				(left, right) -> left == right, null, symbolName, true), Recomputable);
@@ -630,9 +627,9 @@ class SessionState {
 			canonicalModules = sharing.canonicalModules;
 			aliasUniverse = sharing.aliasUniverse;
 			canonicalProvider = sharing.canonicalProvider;
-			modulePrunes = sharing.modulePrunes;
 		}
-		pruneCertificates = sharing == null ? new PruneCertificates() : sharing.pruneCertificates;
+		pruneIndex = sharing == null ? new PruneLedger.PruneIndex() : sharing.pruneIndex;
+		pruneLedger = sharing == null ? PruneLedger.EMPTY : sharing.pruneLedger;
 		assemblyOrder = sharing == null ? new FrontendCompilation.AssemblyOrder() : sharing.assemblyOrder;
 		programObjectOrder = sharing == null
 			? new FrontendCompilation.ProgramObjectOrder() : sharing.programObjectOrder;

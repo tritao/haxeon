@@ -76,15 +76,9 @@ class FrontendLoweringPhase {
 		}
 	}
 
-	static function demandRootsAndProbes(build:FrontendBuild, forSession:Bool):{
-		roots:Array<String>,
-		probes:Array<IrFunction>,
-		probeVersions:Map<String, Int>
-	} {
-		var context = build.context,
-			typedNew = build.typed(),
-			generator = build.generator,
-			entryPoint = build.semanticAssembly.entryPoint;
+	/** What the demand walk starts from besides the probes (`demandProbes`). */
+	static function demandRoots(build:FrontendBuild):Array<String> {
+		var context = build.context, entryPoint = build.semanticAssembly.entryPoint;
 		var roots:Array<String> = entryPoint == null ? ["main", "Main.main"] : [entryPoint];
 		for (name in context.exportedFunctions())
 			roots.push(name);
@@ -93,12 +87,23 @@ class FrontendLoweringPhase {
 			roots.push(compiler.core.StdlibNames.WASM_STRINGS_INT_TO_STRING);
 		else
 			roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_INSTALL);
+		for (classDecl in build.typed().classes)
+			roots.push(classDecl.name + ".__init__");
+		return roots;
+	}
+
+	/** The static initializer probes and live initializers, with each probe's version by its global. */
+	static function demandProbes(build:FrontendBuild, forSession:Bool):{
+		probes:Array<IrFunction>,
+		probeVersions:Map<String, Int>
+	} {
+		var typedNew = build.typed(),
+			generator = build.generator;
 		var probes:Array<IrFunction> = [],
 			probeMap = new compiler.core.Symbol.SymbolMap<IrFunction>(),
 			probeVersions:Map<String, Int> = [],
 			settledLazy = forSession && compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly);
-		for (classDecl in typedNew.classes) {
-			roots.push(classDecl.name + ".__init__");
+		for (classDecl in typedNew.classes)
 			for (field in classDecl.fields)
 				if (field.isStatic && (field.isDynamicMethod == true || !field.isInline)
 					&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)) {
@@ -118,12 +123,11 @@ class FrontendLoweringPhase {
 						probeMap.set(compiler.core.Symbol.SymbolTable.intern(global), probe);
 					probeVersions.set(global, probe.version);
 				}
-		}
 		if (!forSession)
 			build.staticInitProbes = probeMap;
 		for (liveInit in build.liveInitializers)
 			probes.push(liveInit);
-		return {roots: roots, probes: probes, probeVersions: probeVersions};
+		return {probes: probes, probeVersions: probeVersions};
 	}
 
 	/**
@@ -163,14 +167,15 @@ class FrontendLoweringPhase {
 			for (fn in functions)
 				deferredTyped.set(compiler.core.Symbol.SymbolTable.intern(fn.name), fn);
 			var staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
-				rp = demandRootsAndProbes(build, false),
+				rp = demandProbes(build, false),
 				declaredMethods = context.livePatching && !context.isWasmTarget(),
 				scratch = compiler.ir.analysis.IrEdges.scratch(),
 				prepared = new PreparedEdges(),
 				freeWorkers:Array<IrGenerator> = [],
 				workersLock = new std.thread.Mutex();
 			var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
-				build.irCNatives, staticFields, readyIr, deferredTyped, null, rp.roots, rp.probes, declaredMethods,
+				build.irCNatives, staticFields, readyIr, deferredTyped, null, demandRoots(build), rp.probes,
+				declaredMethods,
 				null, wave -> {
 					var waveCount = wave.length, out:Array<IrFunction> = [];
 					if (threads > 1 && waveCount >= 64) {
@@ -939,7 +944,7 @@ class FrontendLoweringPhase {
 		var typedNew = build.typed(),
 			declaredMethods = context.livePatching && !context.isWasmTarget(),
 			staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
-			rp = demandRootsAndProbes(build, true),
+			rp = demandProbes(build, true),
 			liveRuntimeSymbols:Null<Map<String, String>> = declaredMethods ? [
 				for (native in build.irNatives)
 					if (native.symbol != native.name) native.name => native.symbol
@@ -1122,7 +1127,7 @@ class FrontendLoweringPhase {
 			freeWorkers:Array<IrGenerator> = [],
 			workersLock = new std.thread.Mutex();
 		var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
-			build.irCNatives, staticFields, readyIr, deferredTyped, deferredHeaderOnly, rp.roots, rp.probes,
+			build.irCNatives, staticFields, readyIr, deferredTyped, deferredHeaderOnly, demandRoots(build), rp.probes,
 			declaredMethods, stageMemos, wave -> {
 				var waveCount = wave.length,
 					preGenerated:Null<Array<Null<IrFunction>>> = null,

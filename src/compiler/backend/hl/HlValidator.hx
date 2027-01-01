@@ -213,18 +213,7 @@ class HlValidator {
 				throw new InternalError('Duplicate HLB debug section $key');
 			debugSections.set(key, true);
 		}
-		var validated:Map<Int, std.bytes.Bytes> = [];
-		for (snapshot in code.sourceSnapshots) {
-			if (snapshot.sourceHash == 0
-				|| validated.exists(snapshot.sourceHash)
-				|| ((knownSnapshots == null || !knownSnapshots.exists(snapshot.sourceHash))
-				&& (cache == null || checkReuse || !cache.isSnapshotValidated(snapshot.content, snapshot.sourceHash))
-				&& hashBytes(snapshot.content) != snapshot.sourceHash))
-				throw new InternalError("Invalid source snapshot");
-			validated.set(snapshot.sourceHash, snapshot.content);
-		}
-		if (cache != null)
-			cache.retainSnapshots(validated);
+		validateSnapshots(code.sourceSnapshots, cache, checkReuse, knownSnapshots);
 		if (code.sourceSnapshots.length > 0) {
 			// Both sides come from the same model in the same process, so comparing the encodings repeats the encoding of every source
 			// snapshot twice per build for nothing; it is a consistency check, kept for a compile that checks its reuse.
@@ -240,6 +229,49 @@ class HlValidator {
 			if (!found)
 				throw new InternalError("Missing HLB source snapshot section");
 		}
+	}
+
+	/**
+	 * Each snapshot's content hashes to its hash, which is its alone. With the list last checked and this one in order of hash,
+	 * as a compiled module's are, one pass over both finds the contents already checked.
+	 */
+	static function validateSnapshots(snapshots:Array<HlCode.HlSourceSnapshot>, cache:Null<HlValidationMarks>,
+			checkReuse:Bool, knownSnapshots:Null<Map<Int, Bool>>):Void {
+		var ordered = true;
+		for (index in 1...snapshots.length)
+			if (snapshots[index].sourceHash <= snapshots[index - 1].sourceHash) {
+				ordered = false;
+				break;
+			}
+		if (!ordered) {
+			var seen:Map<Int, Bool> = [];
+			for (snapshot in snapshots) {
+				if (seen.exists(snapshot.sourceHash))
+					throw new InternalError("Invalid source snapshot");
+				seen.set(snapshot.sourceHash, true);
+			}
+		}
+		var checked = cache == null || checkReuse || !ordered ? null : cache.snapshots, at = 0;
+		for (snapshot in snapshots) {
+			var hash = snapshot.sourceHash;
+			if (hash == 0)
+				throw new InternalError("Invalid source snapshot");
+			if (knownSnapshots != null && knownSnapshots.exists(hash))
+				continue;
+			if (checked != null) {
+				while (at < checked.length && checked[at].sourceHash < hash)
+					at++;
+				if (at < checked.length) {
+					var before = checked[at];
+					if (before == snapshot || (before.sourceHash == hash && before.content == snapshot.content))
+						continue;
+				}
+			}
+			if (hashBytes(snapshot.content) != hash)
+				throw new InternalError("Invalid source snapshot");
+		}
+		if (cache != null)
+			cache.snapshots = snapshots;
 	}
 
 	static function hashBytes(bytes:std.bytes.Bytes):Int {
