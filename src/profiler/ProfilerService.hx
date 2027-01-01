@@ -1,23 +1,29 @@
 package profiler;
 
 import compiler.core.InternalError;
-import profiler.ProfilerSession.ProfileAggregate;
-import profiler.ProfilerSession.ProfileLeaf;
+import compiler.core.JsonText;
+import profiler.ProfilerSession.ProfileAllocationSample;
+import profiler.ProfilerSession.ProfileGcStats;
 import profiler.ProfilerSession.ProfileStack;
+import profiler.ProfilerSession.ProfileTimelineSample;
 import profiler.ProfilerSession.ProfilerSessionState;
-import runtime.DynamicAccess;
+import profiler.ProfilerWire.ProfilerHealth;
 import std.Int64;
+import std.json.JsonWriter;
 import std.thread.Mutex;
 import std.thread.Semaphore;
 import std.thread.Thread;
 
-/** Thread-safe editor-facing owner for one remote HLDI profiling session. */
+/**
+	Thread-safe editor-facing owner for one remote HLDI profiling session. Answers and notifications are JSON text
+	(`ProfilerWire`), written while the lock is held: what they are written from changes with the session.
+ **/
 class ProfilerService {
 	final mutex = new Mutex();
 	final wake = new Semaphore(0);
 	final stopped = new Semaphore(0);
 	var session:Null<ProfilerSession>;
-	var emitter:Null<(Dynamic) -> Void>;
+	var emitter:Null<(String, String) -> Void>;
 	var workerStarted = false;
 	var stopping = false;
 	var pollIntervalSeconds = 0.1;
@@ -35,21 +41,22 @@ class ProfilerService {
 
 	public function new() {}
 
-	public function setEmitter(@:escaping emitter:(Dynamic) -> Void):Void
+	/** Has each notification go to `emitter`, as its method and the JSON of its parameters. */
+	public function setEmitter(@:escaping emitter:(String, String) -> Void):Void
 		this.emitter = emitter;
 
-	public function execute(command:String, arguments:Array<Dynamic>):Dynamic {
-		var options:Dynamic = arguments.length == 0 || arguments[0] == null ? {} : arguments[0];
+	/** The JSON answer of a `haxeon.profiler.*` command. */
+	public function execute(command:String, arguments:ProfilerArguments):String {
 		mutex.acquire();
 		try {
 			var result = switch command {
-				case "haxeon.profiler.connect": connect(options);
-				case "haxeon.profiler.start": start(options);
+				case "haxeon.profiler.connect": connect(arguments);
+				case "haxeon.profiler.start": start(arguments);
 				case "haxeon.profiler.pause": pause();
 				case "haxeon.profiler.poll": poll();
 				case "haxeon.profiler.reset": reset();
 				case "haxeon.profiler.snapshot": currentSnapshot();
-				case "haxeon.profiler.captureStart": captureStart(options);
+				case "haxeon.profiler.captureStart": captureStart(arguments);
 				case "haxeon.profiler.captureStop": captureStop();
 				case "haxeon.profiler.disconnect": disconnect();
 				default: throw new InternalError('Unknown Haxeon profiler command "$command"');
@@ -80,35 +87,35 @@ class ProfilerService {
 			stopped.acquire();
 	}
 
-	function connect(options:Dynamic):Dynamic {
+	function connect(arguments:ProfilerArguments):String {
 		if (session != null)
 			session.close();
 		session = null;
-		var host = stringOption(options, "host", "127.0.0.1"),
-			port = requiredInt(options, "port"),
-			timeout = floatOption(options, "timeoutSeconds", 5.0),
-			requestedMaxEntries = intOption(options, "maxEntries", 100),
-			token = optionalString(options, "token");
-		if (requestedMaxEntries < 1)
+		var options = arguments.connect();
+		if (options.maxEntries < 1)
 			throw new InternalError("Profiler maxEntries must be positive");
-		var created = new ProfilerSession(new DiagnosticsClient(host, port, timeout, token));
+		var created = new ProfilerSession(new DiagnosticsClient(options.host, options.port, options.timeoutSeconds,
+			options.token));
 		session = created;
 		resetStreams();
-		if (DynamicAccess.hasField(options, "leafCapacity"))
-			created.leafCapacity = requiredInt(options, "leafCapacity");
-		if (DynamicAccess.hasField(options, "eventCapacity"))
-			created.eventCapacity = requiredInt(options, "eventCapacity");
-		maxEntries = requestedMaxEntries;
+		var leafCapacity = options.leafCapacity,
+			eventCapacity = options.eventCapacity;
+		if (leafCapacity != null)
+			created.leafCapacity = leafCapacity;
+		if (eventCapacity != null)
+			created.eventCapacity = eventCapacity;
+		maxEntries = options.maxEntries;
 		ensureWorker();
 		return currentSnapshot();
 	}
 
-	function start(options:Dynamic):Dynamic {
+	function start(arguments:ProfilerArguments):String {
 		var current = requireSession(),
-			rate = intOption(options, "sampleRate", 1000),
-			interval = intOption(options, "pollIntervalMs", 100),
-			allocationInterval = intOption(options, "allocationInterval", 0),
-			sources = intOption(options, "sources", 0);
+			options = arguments.start(),
+			rate = options.sampleRate,
+			interval = options.pollIntervalMs,
+			allocationInterval = options.allocationInterval,
+			sources = options.sources;
 		if (interval < 10)
 			throw new InternalError("Profiler polling interval must be at least 10ms");
 		pollIntervalSeconds = interval / 1000.0;
@@ -122,7 +129,7 @@ class ProfilerService {
 		return snapshot(current);
 	}
 
-	function pause():Dynamic {
+	function pause():String {
 		var current = requireSession();
 		current.pause();
 		// The worker pushes what the pause drained.
@@ -130,45 +137,46 @@ class ProfilerService {
 		return snapshot(current);
 	}
 
-	function poll():Dynamic {
+	function poll():String {
 		var current = requireSession();
 		current.poll();
 		return snapshot(current);
 	}
 
-	function reset():Dynamic {
+	function reset():String {
 		var current = requireSession();
 		current.reset();
 		resetStreams();
 		return snapshot(current);
 	}
 
-	function disconnect():Dynamic {
+	function disconnect():String {
 		if (session != null)
 			session.close();
 		session = null;
-		return {state: "disconnected"};
+		return disconnected();
 	}
 
-	function captureStart(options:Dynamic):Dynamic {
+	function captureStart(arguments:ProfilerArguments):String {
 		var current = requireSession(),
-			path = stringOption(options, "path", "");
+			path = arguments.capturePath();
 		if (path.isEmpty())
 			throw new InternalError("Profiler capture path must not be empty");
 		current.startCapture(path);
 		return snapshot(current);
 	}
 
-	function captureStop():Dynamic {
+	function captureStop():String {
 		var current = requireSession();
 		current.stopCapture();
 		return snapshot(current);
 	}
 
-	function currentSnapshot():Dynamic
-		return session == null ? {
-			state: "disconnected"
-		} : snapshot(session);
+	function currentSnapshot():String
+		return session == null ? disconnected() : snapshot(session);
+
+	static function disconnected():String
+		return JsonText.writer().beginObject().name("state").string("disconnected").endObject().toString();
 
 	function run():Void {
 		try {
@@ -177,8 +185,8 @@ class ProfilerService {
 				var interval = pollIntervalSeconds;
 				mutex.release();
 				_ = wake.tryAcquire(interval);
-				var message:Dynamic = null,
-					changes:Array<Dynamic> = [];
+				var message:Null<String> = null,
+					changes:Array<String> = [];
 				mutex.acquire();
 				if (stopping) {
 					mutex.release();
@@ -194,23 +202,18 @@ class ProfilerService {
 							current.poll();
 						message = snapshot(current, true);
 						while (emittedMetadataChanges < current.metadataChanges.length) {
-							var change = current.metadataChanges[emittedMetadataChanges++];
-							changes.push({
-								timestamp: change.timestamp,
-								moduleId: change.moduleId,
-								oldRevision: change.oldRevision,
-								newRevision: change.newRevision
-							});
+							var out = JsonText.writer();
+							ProfilerWire.writeMetadataChange(out, current.metadataChanges[emittedMetadataChanges++]);
+							changes.push(out.toString());
 						}
 					} catch (error:Exception) {
-						message = snapshot(current, true);
-						DynamicAccess.setField(message, "error", '$error');
+						message = snapshot(current, true, '$error');
 					}
 				mutex.release();
 				if (message != null && output != null) {
-					output({method: "haxeon/profilerSnapshot", params: message});
+					output("haxeon/profilerSnapshot", message);
 					for (change in changes)
-						output({method: "haxeon/profilerMetadataChanged", params: change});
+						output("haxeon/profilerMetadataChanged", change);
 				}
 			}
 		} catch (_:Exception) {}
@@ -236,89 +239,78 @@ class ProfilerService {
 		aggregates and view. The full snapshots that answer requests leave every cursor alone, so the next push still
 		carries everything since the last one; their timeline is empty and their view delta only shows what is pending.
 	 **/
-	function snapshot(current:ProfilerSession, incremental:Bool = false):Dynamic {
+	function snapshot(current:ProfilerSession, incremental:Bool = false, ?error:String):String {
 		var lastGc = current.gcStats.last(),
 			metadata = current.metadata;
-		var result:Dynamic = {
-			sequence: ++notificationSequence,
-			state: '${current.state}',
-			samples: current.samples,
-			instrumentedCalls: current.instrumentedCalls,
-			unresolvedFrames: current.unresolvedFrames,
+		var health:ProfilerHealth = {
 			bufferCapacity: Int64.toStr(current.bufferCapacity),
 			bufferUsed: Int64.toStr(current.bufferUsed),
 			bufferUtilization: current.bufferUtilization,
 			requestedSampleRate: current.requestedSampleRate,
 			metadataRefreshMs: current.metadataRefreshMs,
-			sampleRecords: Int64.toStr(current.sampleRecords),
-			generatedBytes: Int64.toStr(current.generatedBytes),
-			sentBytes: Int64.toStr(current.sentBytes),
 			stalls: Int64.toStr(current.stalls),
+			sentBytes: Int64.toStr(current.sentBytes),
 			malformedSegments: current.malformedSegments,
+			generatedBytes: Int64.toStr(current.generatedBytes),
 			gcSamples: current.gcSamples,
 			threads: [for (threadId => name in current.threads)
 				{
 					id: threadId,
 					name: name
 				}],
-			nativeSymbolCount: current.nativeSymbolCount(),
-			gcStats: lastGc == null ? [] : [gcStatsValue(lastGc)],
-			timeline: incremental ? timelineDelta(current) : timelineHeader(),
-			metadataSchema: metadata == null ? 0 : metadata.schema,
-			metadataRevisions: metadata == null ? [] : [
-				for (moduleId => revision in metadata.revisions)
-					{
-						moduleId: moduleId, revision: revision
-					}
-			],
-			lastError: current.lastError
+			gcStats: lastGc == null ? [] : [lastGc],
+			nativeSymbolCount: current.nativeSymbolCount()
 		};
-		var markers:Array<Dynamic> = [
-			for (change in current.metadataChanges)
-				{
-					timestamp: change.timestamp,
-					moduleId: change.moduleId,
-					oldRevision: change.oldRevision,
-					newRevision: change.newRevision
-				}
-		];
+		var out = JsonText.writer();
+		out.beginObject().name("sequence").int(++notificationSequence).name("state").string('${current.state}')
+			.name("samples").int(current.samples).name("instrumentedCalls").int(current.instrumentedCalls)
+			.name("unresolvedFrames").int(current.unresolvedFrames).name("bufferCapacity").string(health.bufferCapacity)
+			.name("bufferUsed").string(health.bufferUsed).name("bufferUtilization").float(health.bufferUtilization)
+			.name("requestedSampleRate").int(health.requestedSampleRate).name("metadataRefreshMs")
+			.float(health.metadataRefreshMs).name("sampleRecords").string(Int64.toStr(current.sampleRecords))
+			.name("generatedBytes").string(health.generatedBytes).name("sentBytes").string(health.sentBytes)
+			.name("stalls").string(health.stalls).name("malformedSegments").int(health.malformedSegments)
+			.name("gcSamples").int(health.gcSamples);
+		ProfilerWire.writeList(out.name("threads"), health.threads, ProfilerWire.writeThread);
+		out.name("nativeSymbolCount").int(health.nativeSymbolCount);
+		ProfilerWire.writeList(out.name("gcStats"), health.gcStats, ProfilerWire.writeGcStats);
+		if (incremental)
+			writeTimelineDelta(out.name("timeline"), current);
+		else
+			writeTimeline(out.name("timeline"), emittedTimelineSequence == 0, false, emittedTimelineSequence, [], [],
+				[],
+				[]);
+		out.name("metadataSchema").int(metadata == null ? 0 : metadata.schema).name("metadataRevisions").beginArray();
+		if (metadata != null)
+			for (moduleId => revision in metadata.revisions)
+				out.beginObject().name("moduleId").string(moduleId).name("revision").int(revision).endObject();
+		out.endArray().name("lastError").string(current.lastError);
+		var markers = current.metadataChanges.copy();
 		if (!incremental) {
-			DynamicAccess.setField(result, "metadataChanges", markers);
-			DynamicAccess.setField(result, "functions", [
-				for (aggregate in current.functionAggregates().slice(0, maxEntries))
-					aggregateValue(aggregate)
-			]);
-			DynamicAccess.setField(result, "lines", [
-				for (aggregate in current.lineAggregates().slice(0, maxEntries))
-					aggregateValue(aggregate)
-			]);
-			DynamicAccess.setField(result, "stacks", [
-				for (stack in current.stackAggregates().slice(0, maxEntries))
-					stackValue(stack)
-			]);
-			DynamicAccess.setField(result, "leaves", [for (leaf in current.leaves) leafValue(leaf)]);
-			DynamicAccess.setField(result, "events", [
-				for (event in current.events)
-					{
-						timestamp: event.timestamp,
-						threadId: event.threadId,
-						eventId: event.eventId,
-						payloadHex: event.payload.toHex()
-					}
-			]);
+			ProfilerWire.writeList(out.name("metadataChanges"), markers, ProfilerWire.writeMetadataChange);
+			ProfilerWire.writeList(out.name("functions"), current.functionAggregates().slice(0, maxEntries),
+				ProfilerWire.writeAggregate);
+			ProfilerWire.writeList(out.name("lines"), current.lineAggregates().slice(0, maxEntries),
+				ProfilerWire.writeAggregate);
+			ProfilerWire.writeList(out.name("stacks"), current.stackAggregates().slice(0, maxEntries),
+				ProfilerWire.writeStack);
+			ProfilerWire.writeList(out.name("leaves"), current.leaves, ProfilerWire.writeLeaf);
+			ProfilerWire.writeList(out.name("events"), current.events, ProfilerWire.writeEvent);
 		}
-		DynamicAccess.setField(result, "captureActive", current.captureActive());
+		out.name("captureActive").bool(current.captureActive());
 		// Every stack reaches the view model, however many the serialized list keeps.
 		viewModel.mergeStacks(current.samples, current.stacksSince(viewSequence));
 		viewSequence = current.timelineSequence;
 		if (!incremental)
-			DynamicAccess.setField(result, "view", viewModel.state(result, markers));
-		DynamicAccess.setField(result, "viewDelta", viewModel.delta(result, markers, incremental));
-		return result;
+			ProfilerWire.writeViewState(out.name("view"), viewModel.state(health, markers));
+		ProfilerWire.writeViewDelta(out.name("viewDelta"), viewModel.delta(health, markers, incremental));
+		if (error != null)
+			out.name("error").string(error);
+		return out.endObject().toString();
 	}
 
-	/** The stream since the last push; advances the cursors. */
-	function timelineDelta(current:ProfilerSession):Dynamic {
+	/** Writes the stream since the last push; advances the cursors. */
+	function writeTimelineDelta(out:JsonWriter, current:ProfilerSession):Void {
 		var timeline = current.timelineSamples,
 			oldest = timeline.first();
 		var timelineReset = emittedTimelineSequence == 0,
@@ -354,48 +346,22 @@ class ProfilerService {
 			- oldestAllocation.sequence);
 		if (current.allocationSequence > emittedAllocationSequence)
 			emittedAllocationSequence = current.allocationSequence;
-		return {
-			epoch: timelineEpoch,
-			reset: restart,
-			gap: timelineGap,
-			fromSequence: newSamples.length == 0 ? emittedTimelineSequence : newSamples[0].sequence,
-			toSequence: emittedTimelineSequence,
-			samples: [for (sample in newSamples)
-				{
-					sequence: sample.sequence,
-					timestamp: sample.timestamp,
-					threadId: sample.threadId,
-					stackKey: sample.stackKey
-				}],
-			stacks: [for (stack in newStacks) stackValue(stack)],
-			counters: downsampleGc(newGcStats, 128),
-			allocations: [for (sample in newAllocations)
-				{
-					sequence: sample.sequence,
-					timestamp: sample.timestamp,
-					threadId: sample.threadId,
-					requested: sample.requested,
-					allocated: sample.allocated,
-					interval: sample.interval,
-					typeKind: sample.typeKind,
-					frameDetails: [for (frame in sample.frameDetails) frameValue(frame)]
-				}]
-		};
+		writeTimeline(out, restart, timelineGap,
+			newSamples.length == 0 ? emittedTimelineSequence : newSamples[0].sequence, newSamples, newStacks,
+			downsampleGc(newGcStats, 128), newAllocations);
 	}
 
-	/** The stream's position without its data, for snapshots that must not move it. */
-	function timelineHeader():Dynamic
-		return {
-			epoch: timelineEpoch,
-			reset: emittedTimelineSequence == 0,
-			gap: false,
-			fromSequence: emittedTimelineSequence,
-			toSequence: emittedTimelineSequence,
-			samples: [],
-			stacks: [],
-			counters: [],
-			allocations: []
-		};
+	function writeTimeline(out:JsonWriter, reset:Bool, gap:Bool, fromSequence:Int, samples:Array<ProfileTimelineSample>,
+			stacks:Array<ProfileStack>, counters:Array<ProfileGcStats>,
+			allocations:Array<ProfileAllocationSample>):Void {
+		out.beginObject().name("epoch").int(timelineEpoch).name("reset").bool(reset).name("gap").bool(gap)
+			.name("fromSequence").int(fromSequence).name("toSequence").int(emittedTimelineSequence);
+		ProfilerWire.writeList(out.name("samples"), samples, ProfilerWire.writeTimelineSample);
+		ProfilerWire.writeList(out.name("stacks"), stacks, ProfilerWire.writeStack);
+		ProfilerWire.writeList(out.name("counters"), counters, ProfilerWire.writeGcStats);
+		ProfilerWire.writeList(out.name("allocations"), allocations, ProfilerWire.writeAllocation);
+		out.endObject();
+	}
 
 	/** Whether the session holds anything the last push did not carry. */
 	function pendingPush(current:ProfilerSession):Bool {
@@ -416,110 +382,10 @@ class ProfilerService {
 		emittedTimelineStacks.clear();
 	}
 
-	static function downsampleGc(values:Array<profiler.ProfilerSession.ProfileGcStats>, limit:Int):Array<Dynamic> {
+	static function downsampleGc(values:Array<ProfileGcStats>, limit:Int):Array<ProfileGcStats> {
 		if (values.length <= limit)
-			return [for (stats in values) gcStatsValue(stats)];
-		var result:Array<Dynamic> = [],
-			step = (values.length - 1) / (limit - 1);
-		for (index in 0...limit)
-			result.push(gcStatsValue(values[Math.round(index * step)]));
-		return result;
-	}
-
-	static function gcStatsValue(stats:profiler.ProfilerSession.ProfileGcStats):Dynamic
-		return {
-			timestamp: stats.timestamp,
-			allocated: stats.allocated,
-			allocations: stats.allocations,
-			heap: stats.heap,
-			collections: stats.collections,
-			markMicros: stats.markMicros
-		};
-
-	static function aggregateValue(value:ProfileAggregate):Dynamic
-		return {
-			key: value.key,
-			stableKey: value.stableKey,
-			name: value.name,
-			file: value.file,
-			line: value.line,
-			selfSamples: value.selfSamples,
-			totalSamples: value.totalSamples,
-			calls: value.calls
-		};
-
-	static function stackValue(value:ProfileStack):Dynamic
-		return {
-			key: value.key,
-			frames: value.frames,
-			frameDetails: [for (frame in value.frameDetails) frameValue(frame)],
-			threadSamples: [for (threadId => samples in value.threadSamples)
-				{
-					threadId: threadId,
-					samples: samples
-				}],
-			samples: value.samples
-		};
-
-	static function frameValue(frame:profiler.ProfilerSession.ProfileStackFrame):Dynamic
-		return {
-			key: frame.key,
-			stableKey: frame.stableKey,
-			name: frame.name,
-			revision: frame.revision,
-			file: frame.file,
-			line: frame.line,
-			nativeModule: frame.nativeModule,
-			nativeOffset: frame.nativeOffset
-		};
-
-	static function leafValue(value:ProfileLeaf):Dynamic
-		return {
-			timestamp: value.timestamp,
-			threadId: value.threadId,
-			pc: Int64.toStr(value.address),
-			offset: value.offset,
-			functionName: value.functionName,
-			opcodeIndex: value.opcodeIndex,
-			opcode: value.opcode,
-			file: value.file,
-			line: value.line
-		};
-
-	static function requiredInt(options:Dynamic, name:String):Int {
-		var value:Dynamic = DynamicAccess.field(options, name);
-		if (!(value is Int))
-			throw new InternalError('Profiler option "$name" must be an integer');
-		return cast value;
-	}
-
-	static function intOption(options:Dynamic, name:String, fallback:Int):Int
-		return DynamicAccess.hasField(options, name) ? requiredInt(options, name) : fallback;
-
-	static function floatOption(options:Dynamic, name:String, fallback:Float):Float {
-		if (!DynamicAccess.hasField(options, name))
-			return fallback;
-		var value:Dynamic = DynamicAccess.field(options, name);
-		if (!(value is Float) && !(value is Int))
-			throw new InternalError('Profiler option "$name" must be numeric');
-		return cast value;
-	}
-
-	static function stringOption(options:Dynamic, name:String, fallback:String):String {
-		if (!DynamicAccess.hasField(options, name))
-			return fallback;
-		var value:Dynamic = DynamicAccess.field(options, name);
-		if (!(value is String))
-			throw new InternalError('Profiler option "$name" must be a string');
-		return cast value;
-	}
-
-	static function optionalString(options:Dynamic, name:String):Null<String> {
-		if (!DynamicAccess.hasField(options, name) || DynamicAccess.field(options, name) == null)
-			return null;
-		var value:Dynamic = DynamicAccess.field(options, name);
-		if (!(value is String))
-			throw new InternalError('Profiler option "$name" must be a string');
-		return cast value;
+			return values;
+		var step = (values.length - 1) / (limit - 1);
+		return [for (index in 0...limit) values[Math.round(index * step)]];
 	}
 }

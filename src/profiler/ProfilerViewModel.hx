@@ -1,9 +1,13 @@
 package profiler;
 
 import compiler.core.InternalError;
+import profiler.ProfilerSession.ProfileMetadataChange;
 import profiler.ProfilerSession.ProfileStack;
-import profiler.ProfilerSession.ProfileStackFrame;
-import runtime.DynamicAccess;
+import profiler.ProfilerWire.ProfilerHealth;
+import profiler.ProfilerWire.ProfilerNodeValue;
+import profiler.ProfilerWire.ProfilerTreeValue;
+import profiler.ProfilerWire.ProfilerViewDelta;
+import profiler.ProfilerWire.ProfilerViewState;
 
 private class ProfilerViewNode {
 	public final id:String;
@@ -50,17 +54,14 @@ class ProfilerViewModel {
 		lastSamples = 0;
 	}
 
-	/** Merges a serialized snapshot (`samples`, `stacks`, health fields, `metadataChanges`) and takes its delta. */
-	public function update(snapshot:Dynamic):{state:Dynamic, delta:Dynamic} {
-		var stacks:Array<ProfileStack> = [];
-		for (value in dynamicArray(snapshot, "stacks")) {
-			var stack = stackFromValue(value);
-			if (stack != null)
-				stacks.push(stack);
-		}
-		mergeStacks(fieldInt(snapshot, "samples"), stacks);
-		var markers = dynamicArray(snapshot, "metadataChanges");
-		return {state: state(snapshot, markers), delta: delta(snapshot, markers, true)};
+	/** Merges the cumulative totals of `stacks` and takes the delta. */
+	public function update(samples:Int, stacks:Array<ProfileStack>, health:ProfilerHealth,
+			revisionMarkers:Array<ProfileMetadataChange>):{
+				state:ProfilerViewState,
+				delta:ProfilerViewDelta
+			} {
+		mergeStacks(samples, stacks);
+		return {state: state(health, revisionMarkers), delta: delta(health, revisionMarkers, true)};
 	}
 
 	/**
@@ -75,9 +76,9 @@ class ProfilerViewModel {
 			merge(stack);
 	}
 
-	/** The whole call tree and flame graph. `snapshot` supplies the health fields. */
-	public function state(snapshot:Dynamic, revisionMarkers:Array<Dynamic>):Dynamic {
-		var callTree:Array<Dynamic> = [];
+	/** The whole call tree and flame graph. */
+	public function state(health:ProfilerHealth, revisionMarkers:Array<ProfileMetadataChange>):ProfilerViewState {
+		var callTree:Array<ProfilerTreeValue> = [];
 		for (id in roots) {
 			var n = nodes.get(id);
 			if (n != null)
@@ -86,14 +87,15 @@ class ProfilerViewModel {
 		return {
 			callTree: callTree,
 			flameGraph: sortedNodes(),
-			health: health(snapshot),
+			health: health,
 			revisionMarkers: revisionMarkers
 		};
 	}
 
 	/** The nodes changed since the last delta was taken; `take` clears them, so the next delta starts empty. */
-	public function delta(snapshot:Dynamic, revisionMarkers:Array<Dynamic>, take:Bool):Dynamic {
-		var changedValues:Array<Dynamic> = [];
+	public function delta(health:ProfilerHealth, revisionMarkers:Array<ProfileMetadataChange>,
+			take:Bool):ProfilerViewDelta {
+		var changedValues:Array<ProfilerNodeValue> = [];
 		for (id in pending.keys()) {
 			var n = nodes.get(id);
 			if (n != null)
@@ -105,7 +107,7 @@ class ProfilerViewModel {
 		return {
 			samples: lastSamples,
 			nodes: changedValues,
-			health: health(snapshot),
+			health: health,
 			revisionMarkers: revisionMarkers
 		};
 	}
@@ -170,38 +172,14 @@ class ProfilerViewModel {
 			leaf.selfSamples += increment;
 	}
 
-	/** Reads a serialized stack; null for one without a key, which cannot be told from the others across snapshots. */
-	static function stackFromValue(value:Dynamic):Null<ProfileStack> {
-		var key = stringField(value, "key");
-		if (key == null)
-			return null;
-		var frames:Array<ProfileStackFrame> = [];
-		for (frame in dynamicArray(value, "frameDetails")) {
-			var stableKey = stringField(frame, "stableKey");
-			// The path is built from the keys; a frame without one ends it, its callers keeping the samples.
-			if (stableKey == null)
-				break;
-			var lineValue:Dynamic = DynamicAccess.field(frame, "line"),
-				line:Null<Int> = (lineValue is Int) ? cast lineValue : null;
-			frames.push(new ProfileStackFrame(stringField(frame, "key") ?? stableKey, stableKey,
-				stringField(frame, "name") ?? stableKey, fieldInt(frame, "revision"), stringField(frame, "file"),
-				line));
-		}
-		var stack = new ProfileStack(key, frames);
-		stack.samples = fieldInt(value, "samples");
-		for (thread in dynamicArray(value, "threadSamples"))
-			stack.threadSamples.set(fieldInt(thread, "threadId"), fieldInt(thread, "samples"));
-		return stack;
-	}
-
-	function sortedNodes():Array<Dynamic> {
+	function sortedNodes():Array<ProfilerNodeValue> {
 		var result = [for (node in nodes) nodeValue(node)];
 		result.sort(compareNodes);
 		return result;
 	}
 
-	function treeValue(node:ProfilerViewNode):Dynamic {
-		var children:Array<Dynamic> = [];
+	function treeValue(node:ProfilerViewNode):ProfilerTreeValue {
+		var children:Array<ProfilerTreeValue> = [];
 		for (id in node.children) {
 			var child = nodes.get(id);
 			if (child != null)
@@ -210,7 +188,7 @@ class ProfilerViewModel {
 		return {node: nodeValue(node), children: children};
 	}
 
-	static function nodeValue(node:ProfilerViewNode):Dynamic {
+	static function nodeValue(node:ProfilerViewNode):ProfilerNodeValue {
 		var revisions = [for (revision in node.revisions.keys()) revision];
 		revisions.sort((a, b) -> a - b);
 		return {
@@ -232,43 +210,8 @@ class ProfilerViewModel {
 		};
 	}
 
-	static function compareNodes(left:Dynamic, right:Dynamic):Int {
-		var depth = fieldInt(left, "depth") - fieldInt(right, "depth");
-		if (depth != 0)
-			return depth;
-		var leftId = stringField(left, "id") ?? "", rightId = stringField(right, "id") ?? "";
-		return std.Comparison.compare(leftId, rightId);
-	}
-
-	static function health(snapshot:Dynamic):Dynamic
-		return {
-			bufferCapacity: DynamicAccess.field(snapshot, "bufferCapacity"),
-			bufferUsed: DynamicAccess.field(snapshot, "bufferUsed"),
-			bufferUtilization: DynamicAccess.field(snapshot, "bufferUtilization"),
-			requestedSampleRate: DynamicAccess.field(snapshot, "requestedSampleRate"),
-			metadataRefreshMs: DynamicAccess.field(snapshot, "metadataRefreshMs"),
-			stalls: DynamicAccess.field(snapshot, "stalls"),
-			sentBytes: DynamicAccess.field(snapshot, "sentBytes"),
-			malformedSegments: DynamicAccess.field(snapshot, "malformedSegments"),
-			generatedBytes: DynamicAccess.field(snapshot, "generatedBytes"),
-			gcSamples: DynamicAccess.field(snapshot, "gcSamples"),
-			threads: DynamicAccess.field(snapshot, "threads"),
-			gcStats: DynamicAccess.field(snapshot, "gcStats"),
-			nativeSymbolCount: DynamicAccess.field(snapshot, "nativeSymbolCount")
-		};
-
-	static function dynamicArray(value:Dynamic, field:String):Array<Dynamic> {
-		var result:Dynamic = DynamicAccess.field(value, field);
-		return result == null ? [] : cast result;
-	}
-
-	static function stringField(value:Dynamic, field:String):Null<String> {
-		var result:Dynamic = DynamicAccess.field(value, field);
-		return (result is String) ? result : null;
-	}
-
-	static function fieldInt(value:Dynamic, field:String):Int {
-		var result:Dynamic = DynamicAccess.field(value, field);
-		return result == null ? 0 : cast result;
+	static function compareNodes(left:ProfilerNodeValue, right:ProfilerNodeValue):Int {
+		var depth = left.depth - right.depth;
+		return depth != 0 ? depth : std.Comparison.compare(left.id, right.id);
 	}
 }

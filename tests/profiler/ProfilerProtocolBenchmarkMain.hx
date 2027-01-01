@@ -1,4 +1,4 @@
-import compiler.core.DynamicJson;
+import profiler.ProfilerArguments;
 import profiler.ProfilerService;
 import runtime.NumberText;
 import std.process.Environment;
@@ -14,20 +14,21 @@ class ProfilerProtocolBenchmarkMain {
 		var service = new ProfilerService(),
 			mutex = new Mutex(),
 			sizes:Array<Int> = [];
-		service.setEmitter(message -> {
+		service.setEmitter((method, params) -> {
 			mutex.acquire();
-			sizes.push(DynamicJson.stringify(message).byteLength());
+			// The size of the message without its `jsonrpc` envelope.
+			sizes.push('{"method":"$method","params":$params}'.byteLength());
 			mutex.release();
 		});
-		service.execute("haxeon.profiler.connect", [{port: port, timeoutSeconds: 3.0}]);
+		service.execute("haxeon.profiler.connect", new ProfilerArguments([{port: port, timeoutSeconds: 3.0}]));
 		for (rate in [100, 250, 1000]) {
 			mutex.acquire();
 			sizes.truncate(0);
 			mutex.release();
-			service.execute("haxeon.profiler.reset", []);
-			service.execute("haxeon.profiler.start", [{sampleRate: rate, pollIntervalMs: 100}]);
+			service.execute("haxeon.profiler.reset", new ProfilerArguments([]));
+			service.execute("haxeon.profiler.start", new ProfilerArguments([{sampleRate: rate, pollIntervalMs: 100}]));
 			Clock.sleep(1.5);
-			service.execute("haxeon.profiler.pause", []);
+			service.execute("haxeon.profiler.pause", new ProfilerArguments([]));
 			mutex.acquire();
 			var total = 0, peak = 0;
 			for (size in sizes) {

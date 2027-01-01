@@ -214,7 +214,7 @@ class LspWire {
 	public static function json(@:escaping body:(JsonWriter) -> Void):LspJson
 		return new LspBody(body);
 
-	/** `value`, JSON nothing here has a type for: a client's own, or the profiler's. */
+	/** `value`, JSON nothing here has a type for: a client's own. */
 	public static function untyped(value:Dynamic):LspJson
 		return json(out -> writeUntyped(out, value));
 

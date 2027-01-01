@@ -3,8 +3,8 @@ package editor.lsp;
 import editor.lsp.LspHostExtensions.LspDocumentLane;
 import editor.lsp.LspProtocol.LspRequestError;
 import editor.lsp.LspWire.LspJson;
+import profiler.ProfilerArguments;
 import profiler.ProfilerService;
-import runtime.DynamicAccess;
 import std.thread.Thread;
 
 /** The desktop server's extensions: `.hxon` documents (`LspHxon`) and the `haxeon.profiler.*` commands (`ProfilerService`). */
@@ -52,16 +52,11 @@ class DesktopLspHostExtensions implements LspHostExtensions {
 	public function executeCommand(command:String, arguments:Array<Dynamic>):LspJson {
 		if (!command.startsWith("haxeon.profiler."))
 			throw new LspRequestError(-32602, 'Unsupported command "$command"');
-		return LspWire.untyped(profiler.execute(command, arguments));
+		return LspWire.written(profiler.execute(command, new ProfilerArguments(arguments)));
 	}
 
 	public function enableNotifications(@:escaping emit:(String) -> Void):Void
-		profiler.setEmitter(message -> {
-			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
-			var method:Null<String> = DynamicAccess.field(message, "method");
-			if (method != null)
-				emit(LspProtocol.notification(method, LspWire.untyped(DynamicAccess.field(message, "params"))));
-		});
+		profiler.setEmitter((method, params) -> emit(LspProtocol.notification(method, LspWire.written(params))));
 
 	public function recoverStackOverflow():Void
 		Thread.recoverStackOverflow();
