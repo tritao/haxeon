@@ -1748,10 +1748,14 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * later compile whose purity answer for `name` changed types this body again, even though its own source did not change.
 	 * A specialization, as a typed call names its callee, answers as the generic function it is made from.
 	 */
-	public function isPureCall(name:String):Bool
-		return !isProvisionalName(name) && env.isPureCall(compiler.semantic.GeneratedNames.specializationOrigin(name),
-			signatures, classDecls,
-			reads());
+	public function isPureCall(name:String):Bool {
+		if (name.byteLength() > 0 && name.utf8Bytes().get(0) == "$".code) {
+			if (isProvisionalName(name))
+				return false;
+			name = compiler.semantic.GeneratedNames.specializationOrigin(name);
+		}
+		return env.isPureCall(name, signatures, classDecls, reads());
+	}
 
 	/**
 	 * Whether `name` stands for a helper's name until its type is known (`representedName`, `MonomorphFrames.knownName`). No fact is

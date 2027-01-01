@@ -415,10 +415,20 @@ class ProgramTypeEnv {
 
 	/** Annotated functions and read-only compiler intrinsics; the inference seeds from these. */
 	public function isAnnotatedPure(name:String, sessionSignatures:DeclarationTable<AstFunction>,
-			sessionClassDecls:DeclarationTable<AstClass>):Bool
-		return name.startsWith(FlagsGenerator.PREFIX)
-			|| name.startsWith(RawEnumGenerator.PREFIX) || CompilerIntrinsics.isPure(name)
-			|| DiffIntrinsics.isConstant(name) || hasPureAnnotation(name, sessionSignatures, sessionClassDecls);
+			sessionClassDecls:DeclarationTable<AstClass>):Bool {
+		if (name.byteLength() > 0) {
+			var first = name.utf8Bytes().get(0);
+			if (first == "$".code) {
+				if (name.startsWith(FlagsGenerator.PREFIX)
+					|| name.startsWith(RawEnumGenerator.PREFIX)
+					|| name == compiler.ir.IrReferenceIdentity.NAME)
+					return true;
+			} else if (first == "_".code && CompilerIntrinsics.isPure(name)) {
+				return true;
+			}
+		}
+		return DiffIntrinsics.isConstant(name) || hasPureAnnotation(name, sessionSignatures, sessionClassDecls);
+	}
 
 	public function hasPureAnnotation(name:String, sessionSignatures:DeclarationTable<AstFunction>,
 			sessionClassDecls:DeclarationTable<AstClass>):Bool {
@@ -427,8 +437,10 @@ class ProgramTypeEnv {
 			return false;
 		if (PurityAnnotations.hasPureMetadata(fn.metadata))
 			return true;
+		if (!fn.isStatic)
+			return false;
 		var path = compiler.core.QualifiedName.parent(name);
-		if (path == null || !fn.isStatic)
+		if (path == null)
 			return false;
 		var owner = sessionClassDecls.entry(path);
 		return owner != null && PurityAnnotations.hasPureMetadata(owner.metadata);

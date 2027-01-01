@@ -44,7 +44,8 @@ class DiffIntrinsics {
 
 	/** `bit` and `all` are constants of the type's declaration: a call reads and changes nothing. */
 	public static function isConstant(name:String):Bool
-		return StdlibNames.names(name, StdlibNames.DIFF_BIT) || StdlibNames.names(name, StdlibNames.DIFF_ALL);
+		return name == StdlibNames.DIFF_BIT || name == StdlibNames.DIFF_ALL
+			|| name == "Diff.bit" || name == "Diff.all";
 
 	public static function expand(session:TypingSession, name:String, typeArgument:Null<CompilerType>,
 			arguments:Array<AstExpression>, span:SourceSpan,
