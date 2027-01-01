@@ -245,6 +245,10 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 		(`Class.method`), starting at the function that asked for them, as HashLink's natives start: empty unless the
 		module was compiled with `--wasm-host-stacks` (`CompileOptions.wasmHostStacks`).
 	 **/
+	#if !wasm_host_stacks
+	static inline function hostFrames():Array<String>
+		return [];
+	#else
 	static function hostFrames():Array<String> {
 		var length = hostStackCapture();
 		if (length == 0)
@@ -281,6 +285,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 	/** Byte `index` of the stack `hostStackCapture` took last. */
 	@:pure @:hlNative("haxeon_host", "stack_byte")
 	static extern function hostStackByte(index:Int):Int;
+	#end
 	#else
 	/** HashLink's stacks end with a frame of the program's entry, which a stack leaves out. */
 	@:noCompletion public static inline final ENTRY_FRAMES = 1;

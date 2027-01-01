@@ -410,6 +410,8 @@ class CompilerSession {
 				created.enablePublicationTracking();
 			}
 			var defines = request.defines.concat(BackendTargets.defines(request.target));
+			if (request.options.wasmHostStacks && defines.indexOf("wasm_host_stacks") < 0)
+				defines.push("wasm_host_stacks");
 			created.configure("cli:" + request.target + ":" + defines.join("|"), "cli:" + request.target, defines);
 			created.options = request.options;
 			if (resumed == null) {

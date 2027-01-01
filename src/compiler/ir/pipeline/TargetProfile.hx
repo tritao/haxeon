@@ -1,5 +1,7 @@
 package compiler.ir.pipeline;
 
+import compiler.core.StdlibNames;
+import compiler.ir.Ir.IrType;
 import runtime.ValueText;
 
 /** The targets the IR passes tell apart. C joins when one of its values first differs from HashLink's. */
@@ -49,9 +51,19 @@ class TargetProfile {
 	 */
 	public final nativeReflectionDispatch:Bool;
 
+	/** The function/native name that converts an `I32` to a String without boxing, or null if disabled. */
+	public final intToStringName:Null<String>;
+
+	/** The function/native name that converts an `I64` to a String without boxing, or null if disabled. */
+	public final int64ToStringName:Null<String>;
+
+	/** The function/native name that converts an `F64` to a String without boxing, or null if disabled. */
+	public final floatToStringName:Null<String>;
+
 	function new(kind:TargetKind, packedValueFields:Bool, headerlessValueClasses:Bool, dynamicObjectLiterals:Bool,
 			nativeArrayChecks:Bool, uniformReferenceStorage:Bool, nativeStringFastPaths:Bool,
-			nativeReflectionDispatch:Bool) {
+			nativeReflectionDispatch:Bool, intToStringName:Null<String>, int64ToStringName:Null<String>,
+			floatToStringName:Null<String>) {
 		this.kind = kind;
 		this.packedValueFields = packedValueFields;
 		this.headerlessValueClasses = headerlessValueClasses;
@@ -60,24 +72,38 @@ class TargetProfile {
 		this.uniformReferenceStorage = uniformReferenceStorage;
 		this.nativeStringFastPaths = nativeStringFastPaths;
 		this.nativeReflectionDispatch = nativeReflectionDispatch;
+		this.intToStringName = intToStringName;
+		this.int64ToStringName = int64ToStringName;
+		this.floatToStringName = floatToStringName;
 	}
 
 	public static final hashLink:TargetProfile = new TargetProfile(TargetKind.HashLink, true, true, true, true, true,
-		true,
-		false);
+		true, false, "__string_from_int", "__int64_to_string", "__string_from_f64");
 	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, false,
-		true);
+		true, StdlibNames.WASM_STRINGS_INT_TO_STRING, StdlibNames.WASM_STRINGS_INT64_TO_STRING,
+		StdlibNames.FLOAT_TEXT_FORMAT);
 
 	/** The portable IR `Frontend.compile` builds for tests that run no backend: HashLink's layout, with the runtime-specific fast paths off. */
 	public static final portable:TargetProfile = hashLink.withNativeArrayChecks(false).withNativeStringFastPaths(false);
 
 	public function withNativeArrayChecks(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals, enabled,
-			uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch);
+			uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch, intToStringName,
+			int64ToStringName, floatToStringName);
 
 	public function withNativeStringFastPaths(enabled:Bool):TargetProfile
 		return new TargetProfile(kind, packedValueFields, headerlessValueClasses, dynamicObjectLiterals,
-			nativeArrayChecks, uniformReferenceStorage, enabled, nativeReflectionDispatch);
+			nativeArrayChecks, uniformReferenceStorage, enabled, nativeReflectionDispatch,
+			enabled ? intToStringName : null, enabled ? int64ToStringName : null,
+			enabled ? floatToStringName : null);
+
+	/** The function/native name that converts a scalar (`I32`, `I64`, `F64`) to a String without boxing, or null if disabled. */
+	public function scalarToStringName(type:IrType):Null<String>
+		return switch type {
+			case I32: intToStringName;
+			case I64: int64ToStringName;
+			default: floatToStringName;
+		};
 
 	/** Every value of the profile as comparable text (part of what a cached result depends on). */
 	public function key():String
@@ -89,5 +115,6 @@ class TargetProfile {
 			uniformReferenceStorage,
 			nativeStringFastPaths,
 			nativeReflectionDispatch
-		].map(flag -> flag ? "1" : "0").join("");
+		].map(flag -> flag ? "1" : "0").join("") + ":" + (intToStringName ?? "") + ":" + (int64ToStringName ?? "")
+			+ ":" + (floatToStringName ?? "");
 }

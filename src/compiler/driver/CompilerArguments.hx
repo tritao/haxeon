@@ -266,8 +266,22 @@ class CompilerArguments {
 			throw new UsageError("--wasm-gc-allocation-count requires --target=wasm-gc");
 		if (wasmRuntimeNeutral && backend != Wasm32)
 			throw new UsageError("--wasm-runtime-neutral requires --target=wasm32");
-		if (optionFlags.indexOf(compiler.CompileOptions.WASM_HOST_STACKS) >= 0 && !wasm)
-			throw new UsageError("--wasm-host-stacks requires a Wasm target");
+		var hasHostStacksDefine = false;
+		for (define in defines) {
+			var pair = define.splitOnce("=");
+			if ((pair == null ? define : pair.before) == "wasm_host_stacks") {
+				hasHostStacksDefine = true;
+				break;
+			}
+		}
+		if (hasHostStacksDefine && optionFlags.indexOf(compiler.CompileOptions.WASM_HOST_STACKS) < 0)
+			optionFlags.push(compiler.CompileOptions.WASM_HOST_STACKS);
+		if (optionFlags.indexOf(compiler.CompileOptions.WASM_HOST_STACKS) >= 0) {
+			if (!wasm)
+				throw new UsageError("--wasm-host-stacks requires a Wasm target");
+			if (!hasHostStacksDefine)
+				defines.push("wasm_host_stacks");
+		}
 		// A live module's host calls its exports by name, as a Wasm host does.
 		if (exports.length != 0 && !wasm && !live)
 			throw new UsageError("Function exports require a Wasm32 or Wasm GC target, or --live");

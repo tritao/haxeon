@@ -110,7 +110,8 @@ class IrTargetLowering extends IrFunctionPass {
 	public static function profileFlagsOf(profile:TargetProfile):Int
 		return (profile.nativeArrayChecks ? 1 : 0) | (profile.nativeStringFastPaths ? 2 : 0)
 			| (profile.dynamicObjectLiterals ? 4 : 0) | (profile.headerlessValueClasses ? 8 : 0)
-			| (profile.kind == TargetKind.HashLink ? 16 : 0) | (profile.uniformReferenceStorage ? 32 : 0);
+			| (profile.kind == TargetKind.HashLink ? 16 : 0) | (profile.uniformReferenceStorage ? 32 : 0)
+			| (profile.scalarToStringName(I32) != null ? 64 : 0);
 
 	function profileFlags():Int
 		return profileFlagsOf(profile);
@@ -215,10 +216,11 @@ class IrTargetLowering extends IrFunctionPass {
 				if (name == STRING_CONCAT) {
 					var count = body.operandCount(row);
 					count <= 2 ? Unchanged : singleConcat(count) ? InPlace : Appending;
-				} else if (name == "__std_string" || name == StdlibNames.VALUE_TEXT_OF)
-					(profile.nativeStringFastPaths || profile.kind == TargetKind.Wasm)
-						&& textOperand(body, row) != null ? InPlace : Unchanged;
-				else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
+				} else if (name == "__std_string" || name == StdlibNames.VALUE_TEXT_OF) {
+					var operand = textOperand(body, row);
+					operand != null && profile.scalarToStringName(body.valueType(operand)) != null
+						? InPlace : Unchanged;
+				} else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
 					profile.dynamicObjectLiterals ? InPlace : Unchanged;
 				else if (isDirectDynamicSetField(name))
 					(profile.dynamicObjectLiterals && body.operandCount(row) == 3
@@ -501,20 +503,11 @@ private class IrTargetBodyLowering {
 			var value = IrTargetLowering.textOperand(body, row);
 			if (value == null || useCount(body.operand(row, 0)) != 1)
 				return;
+			var targetName = profile.scalarToStringName(body.valueType(value));
+			if (targetName == null)
+				return;
 			var box = body.definingRow(body.operand(row, 0));
 			body.setOperand(row, 0, value);
-			var targetName = if (profile.kind == TargetKind.Wasm)
-				switch body.valueType(value) {
-					case I32: StdlibNames.WASM_STRINGS_INT_TO_STRING;
-					case I64: StdlibNames.WASM_STRINGS_INT64_TO_STRING;
-					default: StdlibNames.FLOAT_TEXT_FORMAT;
-				}
-				else
-				switch body.valueType(value) {
-					case I32: "__string_from_int";
-					case I64: "__int64_to_string";
-					default: "__string_from_f64";
-				};
 			body.setOperation(row, IrOpcode.Call, symbol(targetName));
 			body.removeRow(block, box);
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE) {
