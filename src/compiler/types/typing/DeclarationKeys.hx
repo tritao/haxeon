@@ -331,6 +331,8 @@ class DeclarationKeys {
 				note(of(method).interfaces, position);
 		for (position in 0...program.functions.length)
 			note(of(program.functions[position]).functions, position);
+		for (declarations in files)
+			declarations.seal();
 		return files;
 	}
 

@@ -30,11 +30,8 @@ class TypedClassHeaders {
 	/** How many declared classes there are. */
 	final declared:Int;
 
-	/** By kept index, the class's position in the program, and by position its kept index. */
+	/** By kept index, the class's position in the program: ascending, so a position's kept index is found in it. */
 	final positions:Array<Int>;
-
-	final indices:Map<Int, Int>;
-	final byName:Map<String, Int>;
 
 	/** A generic class with a field whose type depends on its initializer is typed again in every build. */
 	final alwaysRefreshed:Array<Int>;
@@ -48,13 +45,11 @@ class TypedClassHeaders {
 	/** The classes with native layouts. */
 	final layouts:Array<Int>;
 
-	function new(typed:Array<TypedClass>, positions:Array<Int>, indices:Map<Int, Int>, byName:Map<String, Int>,
-			alwaysRefreshed:Array<Int>, unannotated:Array<Int>, specializedBases:Array<Int>, layouts:Array<Int>) {
+	function new(typed:Array<TypedClass>, positions:Array<Int>, alwaysRefreshed:Array<Int>, unannotated:Array<Int>,
+			specializedBases:Array<Int>, layouts:Array<Int>) {
 		this.typed = typed;
 		this.declared = positions.length;
 		this.positions = positions;
-		this.indices = indices;
-		this.byName = byName;
 		this.alwaysRefreshed = alwaysRefreshed;
 		this.unannotated = unannotated;
 		this.specializedBases = specializedBases;
@@ -63,9 +58,7 @@ class TypedClassHeaders {
 
 	/** These headers for `classes`, which were made from the described ones with the same declared classes first. */
 	public function forTyped(classes:Array<TypedClass>):TypedClassHeaders
-		return new TypedClassHeaders(classes, positions, indices, byName, alwaysRefreshed, unannotated,
-			specializedBases,
-			layouts);
+		return new TypedClassHeaders(classes, positions, alwaysRefreshed, unannotated, specializedBases, layouts);
 
 	/**
 	 * The headers of `cached`, whose declarations are `declarations` (`ProgramTyperReuse.cachedDeclarations`); null when the
@@ -73,7 +66,7 @@ class TypedClassHeaders {
 	 */
 	public static function of(parsed:Array<AstClass>, cached:Array<TypedClass>,
 			declarations:Array<Null<AstClass>>):Null<TypedClassHeaders> {
-		var positions:Array<Int> = [], byName:Map<String, Int> = [], next = 0, index = 0;
+		var positions:Array<Int> = [], next = 0, index = 0;
 		while (index < cached.length && declarations[index] != null) {
 			var declaration = declarations[index];
 			while (next < parsed.length && parsed[next] != declaration)
@@ -81,15 +74,12 @@ class TypedClassHeaders {
 			if (next == parsed.length)
 				return null;
 			positions.push(next++);
-			byName.set(cached[index].name, index);
 			index++;
 		}
 		while (index < cached.length)
 			if (declarations[index++] != null)
 				return null;
-		var headers = new TypedClassHeaders(cached, positions,
-			[for (kept in 0...positions.length) positions[kept] => kept],
-			byName, [], [], [], []);
+		var headers = new TypedClassHeaders(cached, positions, [], [], [], []);
 		for (kept in 0...positions.length) {
 			var declaration = parsed[positions[kept]], cachedClass = cached[kept];
 			if (ProgramTyperReuse.refreshesAlways(declaration))
@@ -124,17 +114,11 @@ class TypedClassHeaders {
 			stale:Array<Int>):Null<ClassRefreshPlan> {
 		var candidates:Array<Int> = [], replaced:Array<Int> = [];
 		for (position in stale) {
-			var index = indices.get(position);
-			if (index != null)
+			var index = keptIndex(position);
+			if (index >= 0)
 				replaced.push(index);
 		}
-		var owned:Array<Int> = [];
-		for (name in owners.keys()) {
-			var index = byName.get(name);
-			if (index != null)
-				owned.push(index);
-		}
-		WarmLineage.union(candidates, replaced, owned);
+		WarmLineage.union(candidates, replaced, declaredAmong(owners));
 		var all:Array<Int> = [];
 		WarmLineage.union(all, candidates, alwaysRefreshed);
 		var refreshing:Map<String, Bool> = [], refreshed:Array<Int> = [];
@@ -183,6 +167,24 @@ class TypedClassHeaders {
 		return result;
 	}
 
+	/** The kept index of the declared class at `position` in the program, or -1 when the class there is not kept. */
+	function keptIndex(position:Int):Int {
+		var low = 0, high = declared;
+		while (low < high) {
+			var middle = (low + high) >> 1;
+			if (positions[middle] < position)
+				low = middle + 1;
+			else
+				high = middle;
+		}
+		return low < declared && positions[low] == position ? low : -1;
+	}
+
+	/** The kept indices of the declared classes `names` holds, ascending. */
+	function declaredAmong(names:Map<String, Bool>):Array<Int>
+		return compiler.core.Maps.isEmpty(names)
+			? [] : [for (index in 0...declared) if (names.exists(typed[index].name)) index];
+
 	/** `classes`, made from these kept ones, without the specializations among those after the declared classes. */
 	public function withoutSpecializations(classes:Array<TypedClass>):Array<TypedClass> {
 		var result = classes.slice(0, declared);
@@ -194,13 +196,7 @@ class TypedClassHeaders {
 
 	/** The kept indices of the classes `selected` functions are members of, with those after the declared ones, ascending. */
 	public function ownedIndices(owners:Map<String, Bool>, classes:Array<TypedClass>):Array<Int> {
-		var result:Array<Int> = [];
-		for (name in owners.keys()) {
-			var index = byName.get(name);
-			if (index != null)
-				result.push(index);
-		}
-		result.sort((a, b) -> a - b);
+		var result = declaredAmong(owners);
 		for (index in declared...classes.length)
 			result.push(index);
 		return result;

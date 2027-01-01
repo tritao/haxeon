@@ -60,7 +60,7 @@ class HashMap<K:Hashable, V> {
 	 * The buckets, then the entries' hashes. A bucket is one `Int`: 0 while empty; its entry's position plus one in the
 	 * bits `mask` covers, with the bits of the entry's bucket hash above them, so a probe rejects almost every other key
 	 * in the one read, without reading the entries. Removing an entry empties its bucket and moves back the buckets whose
-	 * probe passed it (`emptyBucket`). After the buckets, at `mask + 1`, each entry's bucket hash, or 0 once it is
+	 * probe passed it (`remove`). After the buckets, at `mask + 1`, each entry's bucket hash, or 0 once it is
 	 * removed: a walk reads which entries are live there, and a rebuild reads the hashes. A table has room for half as many
 	 * entries as it has buckets, tombstones included, so a probe always reaches an empty bucket, and an entry's position
 	 * plus one fits `mask`'s bits. Null until the map outgrows `SMALL_ENTRIES` or reserves a table.
@@ -318,31 +318,25 @@ class HashMap<K:Hashable, V> {
 			if (at < 0) return false;
 			var mask = this.mask;
 			entry = (buckets[at] & mask) - 1;
-			emptyBucket(buckets, mask, at);
+			// The bucket is emptied by moving back each following bucket whose probe passes it, so no probe needs a marker
+			// for a removed entry. Written here, as each specialization of a method of its own costs every program that.
+			var hole = at, next = (at + 1) & mask, bucket = buckets[next];
+			while (bucket != 0) {
+				var home = buckets[mask + (bucket & mask)] & mask;
+				if (((next - home) & mask) >= ((next - hole) & mask)) {
+					buckets[hole] = bucket;
+					hole = next;
+				}
+				next = (next + 1) & mask;
+				bucket = buckets[next];
+			}
+			buckets[hole] = 0;
 			buckets[mask + 1 + entry] = 0;
 		}
 		__array_clear_slot(keys, entry);
 		__array_clear_slot(values, entry);
 		count--;
 		return true;
-	}
-
-	/**
-	 * Empties bucket `hole`, moving back each following bucket whose probe passes it, so no probe needs a marker for a
-	 * removed entry.
-	 */
-	inline function emptyBucket(buckets:Array<Int>, mask:Int, hole:Int):Void {
-		var at = (hole + 1) & mask, bucket = buckets[at];
-		while (bucket != 0) {
-			var home = buckets[mask + (bucket & mask)] & mask;
-			if (((at - home) & mask) >= ((at - hole) & mask)) {
-				buckets[hole] = bucket;
-				hole = at;
-			}
-			at = (at + 1) & mask;
-			bucket = buckets[at];
-		}
-		buckets[hole] = 0;
 	}
 
 	/** Removes every key. */

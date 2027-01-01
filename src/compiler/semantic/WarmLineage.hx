@@ -23,13 +23,31 @@ typedef CanonicalDelta = {
 
 /** By source file, the positions of the program's declarations with a function there (`DeclarationKeys.walkFile`). */
 class FileDeclarations {
-	public final classes:Array<Int> = [];
-	public final abstracts:Array<Int> = [];
-	public final enums:Array<Int> = [];
-	public final interfaces:Array<Int> = [];
-	public final functions:Array<Int> = [];
+	/** What the empty lists of a finished index share (`seal`). */
+	@:processWide("an empty list, only ever read")
+	static final NONE:Array<Int> = [];
+
+	public var classes(default, null):Array<Int> = [];
+	public var abstracts(default, null):Array<Int> = [];
+	public var enums(default, null):Array<Int> = [];
+	public var interfaces(default, null):Array<Int> = [];
+	public var functions(default, null):Array<Int> = [];
 
 	public function new() {}
+
+	/**
+	 * Trims the lists once nothing more is added: an index has them for every file, most of which declare one kind of thing.
+	 */
+	public function seal():Void {
+		classes = sealed(classes);
+		abstracts = sealed(abstracts);
+		enums = sealed(enums);
+		interfaces = sealed(interfaces);
+		functions = sealed(functions);
+	}
+
+	static inline function sealed(positions:Array<Int>):Array<Int>
+		return positions.length == 0 ? NONE : positions;
 }
 
 /**
