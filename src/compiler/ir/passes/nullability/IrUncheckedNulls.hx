@@ -334,6 +334,8 @@ private class UncheckedNullTaint {
 					if (values[body.operand(row, input)])
 						found = true;
 				return found;
+			case IrOpcode.Select:
+				return values[body.operand(row, 1)] || values[body.operand(row, 2)];
 			case IrOpcode.Call:
 				var symbol = body.symbol(row);
 				if (byName.exists(symbol.name))
