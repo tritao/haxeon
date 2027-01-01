@@ -313,6 +313,9 @@ class ProfilerSession {
 	public var allocationSequence(default, null) = 0;
 
 	static inline final CHUNK_BYTES = 256 * 1024;
+
+	/** The most records held for a patch's metadata; past it they are resolved with the metadata there is. */
+	static inline final HELD_RECORD_LIMIT = 100000;
 	static inline final UNKNOWN_NATIVE = "[native/unknown]";
 
 	final nativeSymbols = new Map<String, NativeSymbol>();
@@ -340,6 +343,10 @@ class ProfilerSession {
 	var metadataReceived = false;
 	var endSeen = false;
 	var latestTime = 0.0;
+	// The runtime pushes a patch's metadata after draining the buffers, so a drain that a slow reader holds up sends samples of
+	// the new code first. From the patch's revision event to that metadata, records wait here.
+	var awaitingMetadata = false;
+	final heldRecords:Array<DiagnosticsRecord> = [];
 	// The frames that describe a session, kept so a capture begun mid-session can start with them.
 	var sessionFrame:Null<DiagnosticsFrame>;
 	var clockFrame:Null<DiagnosticsFrame>;
@@ -399,6 +406,8 @@ class ProfilerSession {
 		clock.offsetSeconds = latestTime;
 		metadataReceived = false;
 		endSeen = false;
+		awaitingMetadata = false;
+		heldRecords.truncate(0);
 		var started = false;
 		try {
 			if (capturePath != null && capture == null)
@@ -499,6 +508,8 @@ class ProfilerSession {
 		allocationSequence = 0;
 		nativeSymbols.clear();
 		gcSamples = 0;
+		awaitingMetadata = false;
+		heldRecords.truncate(0);
 	}
 
 	public function close():Void {
@@ -564,6 +575,8 @@ class ProfilerSession {
 			handle(frame);
 			frame = client.nextFrame(0.0);
 		}
+		// A paused session shows everything it was sent.
+		consumeHeldRecords();
 	}
 
 	function updateStatus(status:profiler.DiagnosticsTypes.DiagnosticsStatus):Void
@@ -606,6 +619,7 @@ class ProfilerSession {
 				stalls = stats.stalls;
 				sentBytes = stats.sentBytes;
 			case DiagnosticsFrames.PUSH_END:
+				consumeHeldRecords();
 				endSeen = true;
 			case DiagnosticsFrames.PUSH_DATA:
 				return handleData(frame);
@@ -625,8 +639,27 @@ class ProfilerSession {
 			return 0;
 		}
 		for (record in records)
-			consume(record);
+			consumeInOrder(record);
 		return records.length;
+	}
+
+	function consumeInOrder(record:DiagnosticsRecord):Void {
+		if (!awaitingMetadata) {
+			consume(record);
+			return;
+		}
+		heldRecords.push(record);
+		if (heldRecords.length >= HELD_RECORD_LIMIT)
+			consumeHeldRecords();
+	}
+
+	/** Resolves the records that waited for metadata, in order; a later patch's revision event among them holds the rest. */
+	function consumeHeldRecords():Void {
+		awaitingMetadata = false;
+		var records = heldRecords.copy();
+		heldRecords.truncate(0);
+		for (record in records)
+			consumeInOrder(record);
 	}
 
 	function applyMetadata(payload:Bytes):Void {
@@ -644,6 +677,8 @@ class ProfilerSession {
 		functionsBySymbol.clear();
 		linesBySource.clear();
 		metadataReceived = true;
+		// Metadata is built when it is sent, so any that follows a revision event describes that patch.
+		consumeHeldRecords();
 	}
 
 	public function functionAggregates():Array<ProfileAggregate>
@@ -750,7 +785,16 @@ class ProfilerSession {
 
 	function consumeEvent(record:DiagnosticsRecord):Void {
 		events.push(new ProfileEvent(record.timestamp, record.threadId, record.value, record.payload));
-		// The runtime pushes the metadata for a new module revision, so EVENT_MODULE_REVISION needs no refresh.
+		// The runtime pushes the metadata for a new module revision, so EVENT_MODULE_REVISION asks for none, but what follows it
+		// may run code that only that metadata resolves.
+		if (record.value == EVENT_MODULE_REVISION && record.payload.length == 12) {
+			var input = new DiagnosticsReader(record.payload),
+				moduleId = Int64.toStr(input.u64()),
+				revision = input.u32(),
+				known = metadata == null ? null : metadata.revisions.get(moduleId);
+			if (known == null || known < revision)
+				awaitingMetadata = true;
+		}
 		if (record.value == EVENT_THREAD_NAME)
 			threads.set(record.threadId, record.payload.toString());
 		if (record.value == EVENT_GC_STATS && record.payload.length == 40) {

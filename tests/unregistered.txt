@@ -12,24 +12,3 @@ tests/runtime/NativeKitCxxMain.hx                    generator that test-nativek
 
 # Not run: needs a NativeKit checkout or build (NATIVEKIT_ROOT, NATIVEKIT_BUILD, or a prepared UI Web CMake build directory).
 tests/integration/test-nativekit-cxx-profile.sh      not run: needs NATIVEKIT_ROOT (skips without it)
-
-# Not run: a client of a live profiled HashLink target, given its PORT (and token); no script starts the target.
-tests/hxml/hldi-auth-test.hxml                       not run: HLDI client, needs a target's PORT and TOKEN
-tests/hxml/hldi-client-test.hxml                     not run: HLDI client, needs a target's PORT
-tests/hxml/profiler-allocation-test.hxml             not run: profiler client, needs a target's PORT
-tests/hxml/profiler-allocation-target.hxml           not run: the target profiler-allocation-test connects to
-tests/hxml/profiler-allocation-benchmark.hxml        not run: benchmark client, needs a target's PORT
-tests/hxml/profiler-backpressure-test.hxml           not run: profiler client, needs a target's PORT
-tests/hxml/profiler-calibration-test.hxml            not run: profiler client, needs a target's PORT
-tests/hxml/profiler-hot-reload-lsp-test.hxml         not run: LSP client, needs a language server's PORT
-tests/hxml/profiler-lsp-test.hxml                    not run: LSP client, needs a language server's PORT
-tests/hxml/profiler-protocol-benchmark.hxml          not run: benchmark client, needs a target's PORT
-tests/profiler/HldiAuthMain.hx                       not run: main of hldi-auth-test.hxml
-tests/profiler/HldiClientMain.hx                     not run: main of hldi-client-test.hxml
-tests/profiler/ProfilerAllocationMain.hx             not run: main of profiler-allocation-test.hxml
-tests/profiler/ProfilerAllocationBenchmarkMain.hx    not run: main of profiler-allocation-benchmark.hxml
-tests/profiler/ProfilerBackpressureMain.hx           not run: main of profiler-backpressure-test.hxml
-tests/profiler/ProfilerCalibrationMain.hx            not run: main of profiler-calibration-test.hxml
-tests/profiler/ProfilerHotReloadLspMain.hx           not run: main of profiler-hot-reload-lsp-test.hxml
-tests/profiler/ProfilerLspMain.hx                    not run: main of profiler-lsp-test.hxml
-tests/profiler/ProfilerProtocolBenchmarkMain.hx      not run: main of profiler-protocol-benchmark.hxml

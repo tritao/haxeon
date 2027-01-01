@@ -34,7 +34,8 @@ class ProfilerBackpressureMain {
 				if (revision == 2)
 					sawRevision2 = true;
 			require(sawRevision2, "metadata did not follow hot reload under pressure");
-			require(snapshot.unresolvedFrames == 0, "slow transport produced unresolved frames");
+			require(snapshot.unresolvedFrames == 0,
+				'slow transport produced ${snapshot.unresolvedFrames} unresolved frames in ${snapshot.samples} samples');
 			println('PASS: bounded profiler pressure=${snapshot.bufferUtilization} stalls=${snapshot.stalls} sampled=${snapshot.sampleRecords}');
 		} catch (error:Dynamic) {
 			session.close();

@@ -47,25 +47,14 @@ class ProfilerHotReloadLspMain {
 			if (changed.params.oldRevision != 1 || changed.params.newRevision != 2)
 				throw "Profiler reported the wrong module revision transition";
 			var moduleId:String = changed.params.moduleId;
-			var snapshot = waitFor(messages, mutex, available, value -> {
-				if (value.method != "haxeon/profilerSnapshot" || value.params.unresolvedFrames != 0)
-					return false;
-				var oldFound = false, newFound = false;
-				for (aggregate in cast(value.params.functions, Array<Dynamic>)) {
-					if (aggregate.key.startsWith(moduleId + ":1:"))
-						oldFound = true;
-					if (aggregate.key.startsWith(moduleId + ":2:"))
-						newFound = true;
-				}
-				return oldFound && newFound;
-			});
-			if (snapshot.params.metadataChanges.length == 0)
+			var snapshot = bothRevisions(dispatcher, messages, mutex, available, moduleId);
+			if (snapshot.metadataChanges.length == 0)
 				throw "Snapshot omitted revision history";
 			var mergedRevisionNode = false;
-			for (node in cast(snapshot.params.view.flameGraph, Array<Dynamic>))
+			for (node in cast(snapshot.view.flameGraph, Array<Dynamic>))
 				if (node.revisions.length > 1)
 					mergedRevisionNode = true;
-			if (!mergedRevisionNode || snapshot.params.view.revisionMarkers.length == 0)
+			if (!mergedRevisionNode || snapshot.view.revisionMarkers.length == 0)
 				throw "Editor profiling view did not merge hot-reload revisions";
 			dispatcher.dispatch(command(3, "haxeon.profiler.pause", {}));
 			var paused = waitFor(messages, mutex, available, value -> value.id == 3);
@@ -79,6 +68,34 @@ class ProfilerHotReloadLspMain {
 		}
 		dispatcher.finish();
 		println("PASS: realtime profiling retained attribution across hot reload");
+	}
+
+	/**
+	 * A full snapshot, which the pushed notifications are deltas of, holding functions of the module's revisions 1 and 2 with every
+	 * frame resolved.
+	 */
+	static function bothRevisions(dispatcher:LspDispatcher, messages:Array<String>, mutex:Mutex, available:Semaphore,
+			moduleId:String):Dynamic {
+		var deadline = Clock.unixTime() + 16.0, id = 100;
+		while (Clock.unixTime() < deadline) {
+			dispatcher.dispatch(command(id, "haxeon.profiler.snapshot", {}));
+			var answer = waitFor(messages, mutex, available, value -> value.id == id);
+			if (DynamicAccess.hasField(answer, "error"))
+				throw DynamicJson.stringify(answer);
+			var result = answer.result, oldFound = false, newFound = false;
+			for (aggregate in cast(result.functions, Array<Dynamic>)) {
+				var key:String = aggregate.key;
+				if (key.startsWith(moduleId + ":1:"))
+					oldFound = true;
+				if (key.startsWith(moduleId + ":2:"))
+					newFound = true;
+			}
+			if (oldFound && newFound && result.unresolvedFrames == 0)
+				return result;
+			id++;
+			Clock.sleep(0.1);
+		}
+		throw "Timed out waiting for samples of both module revisions";
 	}
 
 	static function waitFor(messages:Array<String>, mutex:Mutex, available:Semaphore, predicate:Dynamic->Bool):Dynamic {

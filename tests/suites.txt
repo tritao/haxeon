@@ -268,6 +268,8 @@ profiler-boundary-thunk-integration ci          pool=profiler -- tests/integrati
 profiler-fork-integration        ci          pool=profiler -- tests/integration/test-profiler-fork.sh
 profiler-report-integration      ci          pool=profiler -- python3 tests/integration/test-profiler-report.py
 profiler-span-ids-integration    ci          pool=profiler -- python3 tests/integration/test-profiler-span-ids.py
+# The HLDI and profiler clients of tests/profiler, and the language server's profiler commands, each against a live target.
+profiler-clients-integration     ci          pool=profiler -- bash tests/integration/test-profiler-clients.sh
 
 profiler-min-call-integration    ci          -- tests/integration/test-profiler-min-call.sh
 profiler-wait-integration        ci          -- tests/integration/test-profiler-wait.sh

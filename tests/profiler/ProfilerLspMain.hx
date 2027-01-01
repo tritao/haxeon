@@ -50,27 +50,19 @@ class ProfilerLspMain {
 			var started = waitFor(messages, mutex, available, value -> value.id == 3);
 			if (started.result.state != "running" || started.result.metadataSchema != 4)
 				throw "Profiler did not start with schema 4 metadata";
-			var capturePath = "out/profiler-lsp-test.hlpc";
+			var capturePath = SuiteOutput.path("profiler-lsp-test.hlpc");
+			// A capture left by an earlier run would pass the check that this one was written.
+			if (HostFiles.exists(capturePath))
+				HostFiles.deleteFile(capturePath);
 			dispatcher.dispatch(command(6, "haxeon.profiler.captureStart", {path: capturePath}));
 			if (!waitFor(messages, mutex, available, value -> value.id == 6).result.captureActive)
 				throw "Profiler capture did not start";
-			var notification = waitFor(messages, mutex, available,
-				value -> value.method == "haxeon/profilerSnapshot"
-				&& value.params.samples > 0
-				&& value.params.timeline.samples.length > 0);
-			if (notification.params.view != null || notification.params.stacks != null
-				|| notification.params.leaves != null)
-				throw "Incremental profiler notification repeated full snapshot data";
-			dispatcher.dispatch(command(8, "haxeon.profiler.snapshot", {}));
-			var full = waitFor(messages, mutex, available, value -> value.id == 8).result;
-			var leaf = full.leaves[0];
-			if (leaf.pc == null || leaf.offset == null || leaf.opcodeIndex == null || leaf.file == null)
-				throw "Profiler notification omitted raw leaf metadata";
+			waitForStream(messages, mutex, available);
+			var full = locatedSnapshot(dispatcher, messages, mutex, available);
 			if (full.view.callTree.length == 0
 				|| full.view.flameGraph.length == 0
-				|| notification.params.viewDelta.nodes.length == 0
 				|| full.view.health.bufferCapacity == "0")
-				throw "Profiler notification omitted incremental editor view data";
+				throw "Profiler snapshot omitted the editor view";
 			var locatedFrame = false;
 			for (stack in cast(full.stacks, Array<Dynamic>))
 				for (frame in cast(stack.frameDetails, Array<Dynamic>))
@@ -78,14 +70,6 @@ class ProfilerLspMain {
 						locatedFrame = true;
 			if (!locatedFrame)
 				throw "Profiler stack frames omitted source navigation metadata";
-			if (notification.params.sampleRecords == "0"
-				|| notification.params.generatedBytes == "0"
-				|| notification.params.threads.length == 0
-				|| notification.params.gcStats.length == 0
-				|| notification.params.timeline.samples.length == 0
-				|| notification.params.timeline.stacks.length == 0
-				|| notification.params.timeline.allocations.length == 0)
-				throw "Profiler snapshot omitted calibration or thread telemetry";
 			dispatcher.dispatch(command(7, "haxeon.profiler.captureStop", {}));
 			if (waitFor(messages, mutex, available, value -> value.id == 7).result.captureActive
 				|| !HostFiles.exists(capturePath))
@@ -105,6 +89,59 @@ class ProfilerLspMain {
 		}
 		dispatcher.finish();
 		println("PASS: LSP profiler commands stream structured snapshots");
+	}
+
+	/**
+	 * Waits until the pushed notifications, each a delta of the last, have together carried samples with their stacks, allocations,
+	 * GC counters, threads and view nodes. None of them may repeat the full snapshot's aggregates or view.
+	 */
+	static function waitForStream(messages:Array<String>, mutex:Mutex, available:Semaphore):Void {
+		var counted = false,
+			timeline = false,
+			stacks = false,
+			allocations = false,
+			gcStats = false,
+			threads = false,
+			nodes = false;
+		waitFor(messages, mutex, available, value -> {
+			if (value.method != "haxeon/profilerSnapshot")
+				return false;
+			var params = value.params;
+			if (params.view != null || params.stacks != null || params.leaves != null)
+				throw "Incremental profiler notification repeated full snapshot data";
+			counted = counted || params.samples > 0 && params.sampleRecords != "0" && params.generatedBytes != "0";
+			timeline = timeline || params.timeline.samples.length > 0;
+			stacks = stacks || params.timeline.stacks.length > 0;
+			allocations = allocations || params.timeline.allocations.length > 0;
+			gcStats = gcStats || params.gcStats.length > 0;
+			threads = threads || params.threads.length > 0;
+			nodes = nodes || params.viewDelta.nodes.length > 0;
+			return counted && timeline && stacks && allocations && gcStats && threads && nodes;
+		});
+	}
+
+	/**
+	 * A full snapshot whose recent leaves include a sample of the program's own code, with the code offset, opcode and source file.
+	 * A leaf in the runtime (a sleep, a collection) has only its address, so one snapshot may hold none.
+	 */
+	static function locatedSnapshot(dispatcher:LspDispatcher, messages:Array<String>, mutex:Mutex,
+			available:Semaphore):Dynamic {
+		var deadline = Clock.unixTime() + 5.0, id = 100;
+		while (Clock.unixTime() < deadline) {
+			dispatcher.dispatch(command(id, "haxeon.profiler.snapshot", {}));
+			var full = waitFor(messages, mutex, available, value -> value.id == id).result, located = false;
+			for (leaf in cast(full.leaves, Array<Dynamic>)) {
+				if (leaf.pc == null)
+					throw "Profiler leaf omitted its address";
+				if (leaf.offset != null && leaf.opcodeIndex != null && leaf.file != null && leaf.file != "")
+					located = true;
+			}
+			if (located)
+				return full;
+			id++;
+			Clock.sleep(0.05);
+		}
+		throw "Profiler snapshots omitted raw leaf metadata";
 	}
 
 	static function waitFor(messages:Array<String>, mutex:Mutex, available:Semaphore, predicate:Dynamic->Bool):Dynamic {

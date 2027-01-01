@@ -27,10 +27,13 @@ class HldiClientMain {
 			session.start(500);
 			require(session.bufferCapacity > 0, "expected profiler buffer capacity telemetry");
 			require(session.requestedSampleRate == 500, "expected profiler rate telemetry");
-			require(session.metadata != null && session.metadata.schema == 4, "expected schema 4 metadata");
-			require(session.metadata.symbols.length > 0, "expected JIT symbols");
+			var metadata = session.metadata;
+			if (metadata == null)
+				throw "expected metadata";
+			require(metadata.schema == 4, "expected schema 4 metadata");
+			require(metadata.symbols.length > 0, "expected JIT symbols");
 			var sourceMappings = 0;
-			for (symbol in session.metadata.symbols)
+			for (symbol in metadata.symbols)
 				for (location in symbol.lines) {
 					require(location.endOffset > location.offset, "expected a non-empty opcode range");
 					sourceMappings++;
@@ -46,7 +49,7 @@ class HldiClientMain {
 			require(snapshot.samples > 0, "expected profiler samples");
 			require(snapshot.functions.length > 0, "expected function aggregates");
 			require(snapshot.stacks.length > 0, "expected stack aggregates");
-			println('HLDI client OK: pid=${client.hello.processId} symbols=${session.metadata.symbols.length} lines=$sourceMappings samples=${snapshot.samples} unresolved=${snapshot.unresolvedFrames}');
+			println('HLDI client OK: pid=${client.hello.processId} symbols=${metadata.symbols.length} lines=$sourceMappings samples=${snapshot.samples} unresolved=${snapshot.unresolvedFrames}');
 		} catch (error:Dynamic) {
 			session.close();
 			throw error;

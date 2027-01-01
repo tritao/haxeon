@@ -8,9 +8,11 @@ import std.time.Clock;
 class ProfilerProtocolBenchmarkMain {
 	static function main():Void {
 		var args = Environment.arguments(),
-			port = args.length == 1 ? NumberText.parseIntPrefix(args[0]) : null;
-		if (port == null)
-			throw "Usage: profiler-protocol-benchmark.hl PORT";
+			port = args.length == 1 || args.length == 2 ? NumberText.parseIntPrefix(args[0]) : null,
+			// Seconds of streaming per rate; test-profiler-clients.sh passes fewer, to check the benchmark still runs.
+			window = args.length == 2 ? NumberText.parseFloat(args[1]) : 1.5;
+		if (port == null || !(window > 0))
+			throw "Usage: profiler-protocol-benchmark.hl PORT [SECONDS]";
 		var service = new ProfilerService(),
 			mutex = new Mutex(),
 			sizes:Array<Int> = [];
@@ -27,7 +29,7 @@ class ProfilerProtocolBenchmarkMain {
 			mutex.release();
 			service.execute("haxeon.profiler.reset", new ProfilerArguments([]));
 			service.execute("haxeon.profiler.start", new ProfilerArguments([{sampleRate: rate, pollIntervalMs: 100}]));
-			Clock.sleep(1.5);
+			Clock.sleep(window);
 			service.execute("haxeon.profiler.pause", new ProfilerArguments([]));
 			mutex.acquire();
 			var total = 0, peak = 0;
@@ -40,7 +42,7 @@ class ProfilerProtocolBenchmarkMain {
 			mutex.release();
 			if (count < 5)
 				throw 'too few profiler messages at $rate Hz';
-			println('rate=$rate messages=$count averageBytes=${Math.round(total / count)} peakBytes=$peak bytesPerSecond=${Math.round(total / 1.5)}');
+			println('rate=$rate messages=$count averageBytes=${Math.round(total / count)} peakBytes=$peak bytesPerSecond=${Math.round(total / window)}');
 		}
 		service.close();
 	}
