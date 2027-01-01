@@ -63,7 +63,7 @@ class CompilationContext {
 	/** Restored modules needed only for declaration lookup after the demand walk. */
 	public var restoredHeaders:Null<Map<String, Bool>>;
 
-	/** Modules a prior retry (`BodyRequired` or `DemandBodiesNeeded`) proved require full syntax bodies. */
+	/** Modules a prior `DemandBodiesNeeded` retry proved require full syntax bodies. */
 	public var fullBodyModules:Null<Map<String, Bool>> = null;
 
 	/** `AnalysisRequest.tolerateUnresolved`: tolerate missing modules and unknown types or variables as `Dynamic`. */
@@ -159,6 +159,9 @@ class CompilationContext {
 
 	/** How many modules were parsed so far: a restarted build that changed nothing parses none, once outlines are stored. */
 	public var modulesParsed = 0;
+
+	/** How many times the compile started again before this attempt because a body the parse skipped was needed. */
+	public var bodyRestarts = 0;
 
 	/** The functions this build exports in place of the compiler's own (`Compiler.setExportedFunctions`), or null. */
 	public var exportsInstead:Null<Array<String>> = null;

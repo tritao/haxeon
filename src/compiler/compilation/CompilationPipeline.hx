@@ -234,6 +234,7 @@ class CompilationPipeline {
 				scannedBodies: frontend.scannedBodies,
 				factsMoved: context.state.declarationFacts.movedInBuild,
 				modulesParsed: context.modulesParsed - parsedBefore,
+				bodyRestarts: context.bodyRestarts,
 				invalidationReasons: invalidationReasonCount,
 				regeneratedFunctions: regenerated.length,
 				changedFunctions: backend.changedFunctions.length,

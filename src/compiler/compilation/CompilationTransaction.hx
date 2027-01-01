@@ -28,11 +28,11 @@ class CompilationTransaction {
 
 	public function run():BaseCompileResult {
 		var attempts = 0,
-			headerRetries = 0,
 			allowHeaders = true,
 			fullBodyModules:Null<Map<String, Bool>> = null,
 			forceDemandUnits:Null<Map<String, Bool>> = null,
-			typesStaticInitializers = false;
+			typesStaticInitializers = false,
+			bodyRestarts = 0;
 		while (true) {
 			var transactionStartedAt = Clock.unixTime() * 1000.0;
 			compiler.publication.beforeCompile();
@@ -48,6 +48,7 @@ class CompilationTransaction {
 				context.typesStaticInitializers = typesStaticInitializers;
 				context.allowRestoredHeaders = allowHeaders && !inPlace && !indexSemantics;
 				context.fullBodyModules = fullBodyModules;
+				context.bodyRestarts = bodyRestarts;
 				var frontendStartedAt = Clock.unixTime() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,
@@ -63,21 +64,10 @@ class CompilationTransaction {
 				if (!allowHeaders || inPlace)
 					throw needed;
 				compiler.state.undoUntaken();
-				var addedFull = false,
-					sourcePath = needed.sourcePath;
-				if (sourcePath != null && headerRetries < 8) {
-					if (fullBodyModules == null)
-						fullBodyModules = [];
-					for (name => state in compiler.state.modules)
-						if (state.source.path == sourcePath && !fullBodyModules.exists(name)) {
-							fullBodyModules.set(name, true);
-							addedFull = true;
-						}
-				}
-				if (addedFull)
-					headerRetries++;
-				else
-					allowHeaders = false;
+				// A body the restart's parse skipped is needed, so the build starts again once with every module it parses whole.
+				// Upgrading only that body's module would find the next one by failing again, once for each.
+				allowHeaders = false;
+				bodyRestarts++;
 				continue;
 			} catch (needed:DemandBodiesNeeded) {
 				if (!inPlace)

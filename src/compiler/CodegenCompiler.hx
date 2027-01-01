@@ -144,6 +144,9 @@ typedef BaseCompileMetrics = {
 	/** How many modules the build parsed (`CompilationContext.modulesParsed`). */
 	final modulesParsed:Int;
 
+	/** How many times the build started again because it needed a body a restart's parse had skipped (`BodyRequired`). */
+	final bodyRestarts:Int;
+
 	/** For a build of a session a query store loaded: how many of the bodies it held were decoded since, of how many. */
 	@:optional final storedBodiesDecoded:Null<String>;
 
@@ -290,6 +293,7 @@ class CodegenCompiler extends CompilerBase {
 					scannedBodies: 0,
 					factsMoved: 0,
 					modulesParsed: 0,
+					bodyRestarts: 0,
 					invalidationReasons: 0,
 					regeneratedFunctions: 0,
 					changedFunctions: 0,

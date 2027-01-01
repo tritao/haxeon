@@ -118,6 +118,7 @@ class QueryStoreSessionMain {
 			"--build-cache=off keeps no store");
 
 		restartKeepsSetUpHelperOpenings(root);
+		restartParsesSkippedBodiesOnce(root);
 	}
 
 	/**
@@ -164,6 +165,57 @@ class QueryStoreSessionMain {
 		build(1);
 		var retyped = build(2).metrics.retypedFunctions;
 		expect(retyped == 1, 'a restarted body edit typed $retyped functions, where it types the edited one');
+	}
+
+	/**
+	 * A restarted edit that opens a shape (ADR 0040) types its readers again, in modules the restart parsed without their
+	 * bodies. The first such body abandons the skipped parses: the build starts again once and parses whole every module it
+	 * parses, rather than once for each reader's module. A record that already opens another shape keeps the edit from being
+	 * the program's first opening, which would also reach the library's dynamic access.
+	 */
+	static function restartParsesSkippedBodiesOnce(root:String):Void {
+		var directory = root + "/skipped", stores = directory + "/stores";
+		HostFiles.createDirectory(directory);
+		var readers = [for (index in 0...12) "Reader" + index], main = directory + "/Main.hx", sources = [main];
+		function module(name:String, shape:String, type:String, field:String):Void {
+			var path = directory + "/" + name + ".hx";
+			HostFiles.writeText(path, "class " + name + " {\n"
+				+ "  public static function read(value:" + shape + "):" + type + " {\n"
+				+ "    return value." + field + ";\n"
+				+ "  }\n"
+				+ "}\n");
+			sources.push(path);
+		}
+		module("Seed", "{tag:Int}", "Int", "tag");
+		for (reader in readers)
+			module(reader, "{name:String}", "String", "name");
+		function build(opens:Bool, stored:Bool):compiler.Compiler.CompileResult {
+			HostFiles.writeText(main, "import Seed;\n"
+				+ [for (reader in readers) "import " + reader + ";\n"].join("")
+				+ "function main():Void {\n"
+				+ "  var seed = {tag: 1, other: 2};\n"
+				+ "  println(Seed.read(seed));\n"
+				+ [for (reader in readers) "  println(" + reader + ".read({name: \"a\"}));\n"].join("")
+				+ (opens ? "  var wide = {name: \"b\", other: 1};\n  println(Reader0.read(wide));\n" : "")
+				+ "}\n");
+			var arguments = ["--target=hl", "--entry=Main", "--root=" + directory,
+				"--output=" + directory + "/main.hl"];
+			if (stored)
+				arguments.push("--build-cache=" + stores);
+			var session = new CompilerSession(),
+				request = CompilerArguments.parse(arguments.concat(sources)),
+				result = CompilerDriver.compile(request, _ -> {}, session);
+			if (stored)
+				session.saveQueryStore(request);
+			return result;
+		}
+		build(false, true);
+		var restarted = build(true, true).metrics, written = HostFiles.readBytes(directory + "/main.hl");
+		expect(restarted.bodyRestarts == 1,
+			'a restarted edit that opens a shape started again ${restarted.bodyRestarts} times for skipped bodies, where it starts again once');
+		build(true, false);
+		expect(HostFiles.readBytes(directory + "/main.hl").compare(written) == 0,
+			"a restarted edit that opens a shape writes another module than a fresh build of the same sources");
 	}
 
 	/** The size of the store's segment at `index`, oldest first. */
