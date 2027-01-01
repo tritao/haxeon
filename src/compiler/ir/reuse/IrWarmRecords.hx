@@ -88,6 +88,7 @@ typedef IrInterfaceDispatchCache = {
 }
 
 typedef IrGenericOwnerErasureCache = {
+	var received:Int;
 	final facts:compiler.ir.pipeline.ProgramFacts;
 	final objects:Array<compiler.ir.Ir.IrObject>;
 	var functionsIn:Array<IrFunction>;

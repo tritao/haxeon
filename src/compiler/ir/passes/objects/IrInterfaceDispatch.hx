@@ -320,6 +320,54 @@ class IrInterfaceDispatch {
 					memos.overlaid("interface-dispatch", changes, places, made, start);
 			}
 		var cache = memos != null ? memos.interfaceDispatchCache.active(memos.checks) : null;
+		if (cache != null && memos != null && changes != null && changes.tablesUnchanged
+			&& !compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.intersects(changes.impact,
+			compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.TABLES
+			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.SIGNATURES
+			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.INTERFACE_DISPATCH)
+			&& cache.ofProgram == idsProveClasses
+			&& cache.classIds == classIds
+			&& cache.foreignObjects == foreignObjects
+			&& cache.spliced == spliced
+			&& told != null && toldPrevious == cache.received && toldPrefix == functions.length
+			&& cache.functionsIn.length == functions.length) {
+			var prevIn = cache.functionsIn;
+			var safe = true;
+			for (i in told) {
+				if (isEntry(functions[i].name) || isEntry(prevIn[i].name)) {
+					safe = false;
+					break;
+				}
+			}
+			if (safe) {
+				memos.interfaceDispatchCache.changeInPlace();
+				for (i in told)
+					prevIn[i] = functions[i];
+				cache.received = received;
+				if (cache.asked.length == 0) {
+					overlaid(NO_PLACES, NO_FUNCTIONS);
+					return;
+				}
+				var plansKind = PLANS.of(memos);
+				var derivedKind = memos.sharedStage("ir-derived", true).functions;
+				var db = memos.database;
+				for (slot in cache.planSlots)
+					plansKind.hold(db, slot);
+				for (slot in cache.derivedSlots)
+					derivedKind.hold(db, slot);
+				memos.stageFacts.markStageLive(db, "interface-dispatch:helpers");
+				var madeEntries = cache.madeEntries, entryPositions = cache.positions;
+				for (i in 0...madeEntries.length) {
+					var pos = entryPositions[i];
+					if (pos < 0)
+						functions.push(madeEntries[i]);
+					else
+						functions[pos] = madeEntries[i];
+				}
+				overlaid(entryPositions, madeEntries);
+				return;
+			}
+		}
 		if (cache != null && memos != null
 			&& cache.ofProgram == idsProveClasses
 			&& cache.classIds == classIds

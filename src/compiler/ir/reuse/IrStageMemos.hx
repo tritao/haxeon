@@ -133,6 +133,14 @@ class IrStageMemos {
 
 	public var finalChangesProgram:Null<compiler.ir.Ir.IrProgram> = null;
 
+	/** Last build's assembly input declaration table snapshots for O(N_tables) `ProgramChange.tablesUnchanged` detection. */
+	public var prevAssemblyObjects:Null<Array<compiler.ir.Ir.IrObject>> = null;
+	public var prevAssemblyEnums:Null<Array<compiler.ir.Ir.IrEnum>> = null;
+	public var prevAssemblyInterfaces:Null<Array<compiler.ir.Ir.IrInterface>> = null;
+	public var prevAssemblyStatics:Null<Array<compiler.ir.Ir.IrStaticField>> = null;
+	public var prevAssemblyNatives:Null<Array<compiler.ir.Ir.IrNative>> = null;
+	public var prevAssemblyCNatives:Null<Array<compiler.ir.Ir.IrCNative>> = null;
+
 	/** Last build's final declaration table snapshots for O(N_tables) `ProgramChange.tablesUnchanged` detection. */
 	public var prevFinalObjects:Null<Array<compiler.ir.Ir.IrObject>> = null;
 	public var prevFinalEnums:Null<Array<compiler.ir.Ir.IrEnum>> = null;
@@ -286,6 +294,12 @@ class IrStageMemos {
 	/** Estimated bytes retained by non-database auxiliary table caches (`SessionMemoryReport`). */
 	public function auxiliaryTablesBytes():Int {
 		var bytes = startInputs.retainedBytes()
+			+ (prevAssemblyObjects == null ? 0 : prevAssemblyObjects.length * 8)
+			+ (prevAssemblyEnums == null ? 0 : prevAssemblyEnums.length * 8)
+			+ (prevAssemblyInterfaces == null ? 0 : prevAssemblyInterfaces.length * 8)
+			+ (prevAssemblyStatics == null ? 0 : prevAssemblyStatics.length * 8)
+			+ (prevAssemblyNatives == null ? 0 : prevAssemblyNatives.length * 8)
+			+ (prevAssemblyCNatives == null ? 0 : prevAssemblyCNatives.length * 8)
 			+ (prevFinalObjects == null ? 0 : prevFinalObjects.length * 8)
 			+ (prevFinalEnums == null ? 0 : prevFinalEnums.length * 8)
 			+ (prevFinalInterfaces == null ? 0 : prevFinalInterfaces.length * 8)

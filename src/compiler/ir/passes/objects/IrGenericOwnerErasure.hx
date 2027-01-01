@@ -144,7 +144,7 @@ class IrGenericOwnerErasure {
 		return found;
 	}
 
-	static inline final TYPE_TEST_PREFIX = "$generic-type-test:";
+	public static inline final TYPE_TEST_PREFIX = "$generic-type-test:";
 	/** Whether `name` is an operation through an erased generic owner (`$generic-erased:Owner:get|set|call:member`). */
 	public static inline function isOperation(name:String):Bool
 		return GeneratedNames.isErasedOperation(name);

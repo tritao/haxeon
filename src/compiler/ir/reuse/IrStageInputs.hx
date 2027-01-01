@@ -38,18 +38,25 @@ class IrStageInputs {
 				dirty.push(index);
 			}
 			if (canPatch) {
+				var impact = compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.NONE;
 				if (dirty != null)
 					for (index in dirty) {
+						var oldFn = prev[index];
 						var fn = functions[index], kept = inputs.put(memos.database, fn.symbol.id, fn);
 						if (kept != fn)
 							functions[index] = kept;
 						else
 							memos.packFunction(kept);
 						prev[index] = kept;
+						if (impact != compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.ALL_BODY)
+							impact |= compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.ofFunctionPair(oldFn,
+								kept);
 					}
 				var start = memos.nextRun();
-				if (changes != null)
+				if (changes != null) {
 					changes.produced(start, sent, dirty ?? [], count);
+					changes.impact = impact;
+				}
 				sent = start;
 				return;
 			}

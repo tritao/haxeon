@@ -618,6 +618,9 @@ class IrValueArrayProgramRewrite {
 				? changes.current : null,
 			toldPrevious = changes == null ? 0 : changes.previous,
 			toldPrefix = changes == null ? 0 : changes.prefix,
+			toldTablesUnchanged = changes != null && changes.tablesUnchanged,
+			toldImpact = changes == null
+				? compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.ALL : changes.impact,
 			summaryRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
 			changes.clear();
@@ -625,6 +628,69 @@ class IrValueArrayProgramRewrite {
 		var builder = activeScratch.bodyBuilder;
 		var canCache = stageMemos != null && !stageMemos.checks;
 		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache.get() : null;
+		if (cache != null && stageMemos != null && toldTablesUnchanged
+			&& !compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.intersects(toldImpact,
+			compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.TABLES
+			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.SIGNATURES
+			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.VALUE_ARRAYS)
+			&& cache.pointerBits == pointerBits
+			&& cache.target == target
+			&& told != null && toldPrevious == cache.received && toldPrefix == program.functions.length
+			&& cache.functionsIn.length == program.functions.length) {
+			var functions = program.functions,
+				prevIn = cache.functionsIn,
+				kept:compiler.ir.reuse.IrWarmRecords.IrValueArrayRewriteCache = cache;
+			var safe = true;
+			for (i in told) {
+				var id = functions[i].symbol.symbolId();
+				if (kept.originNames.exists(id) || kept.adapterNames.exists(id)
+					|| kept.sensitiveNames.exists(id)) {
+					safe = false;
+					break;
+				}
+			}
+			if (safe) {
+				stageMemos.valueArrayRewriteCache.changeInPlace();
+				var out = changes != null ? cache.functionsOut : cache.functionsOut.copy();
+				if (changes != null)
+					stageMemos.borrowedBaseline = out;
+				for (idx in told) {
+					var fn = functions[idx];
+					prevIn[idx] = fn;
+					cache.functionsOut[idx] = fn;
+					if (out != cache.functionsOut)
+						out[idx] = fn;
+				}
+				var runNumber = stageMemos.nextRun();
+				if (changes != null) {
+					changes.produced(runNumber, cache.sent, cache.sent != 0 ? told : null, out.length);
+					changes.impact = toldImpact;
+				}
+				cache.received = received;
+				cache.sent = runNumber;
+				if (told.length > 0)
+					cache.beforeFactorySent = 0;
+				var db = stageMemos.database;
+				if (cache.derivedSlots.length > 0) {
+					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
+					for (slot in cache.derivedSlots)
+						derivedKind.hold(db, slot);
+				}
+				if (cache.addedSlots.length > 0) {
+					var addedKind = stageMemos.sharedStage("ir-added", true).functions;
+					for (slot in cache.addedSlots)
+						addedKind.hold(db, slot);
+				}
+				for (slot in cache.namedHelperSlots)
+					stageMemos.namedHelpers.holdSlot(slot);
+				for (spaceName in cache.stageSpaceNames)
+					stageMemos.stageFacts.markStageLive(db, spaceName);
+				program.functions = out;
+				program.natives = cache.nativesOut.copy();
+				program.staticFields = cache.staticsOut;
+				return;
+			}
+		}
 		if (cache != null && stageMemos != null
 			&& cache.pointerBits == pointerBits
 			&& cache.target == target

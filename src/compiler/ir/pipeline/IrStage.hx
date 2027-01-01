@@ -564,6 +564,31 @@ class IrAssemblyStageList {
 		if (memos != null) {
 			var meter = context.meter, before = meter == null ? null : meter.start();
 			memos.startBuild(assembly.functions, context.options.checkReuse, changes);
+			var prevObj = memos.prevAssemblyObjects,
+				prevEnum = memos.prevAssemblyEnums,
+				prevIface = memos.prevAssemblyInterfaces,
+				prevStat = memos.prevAssemblyStatics,
+				prevNat = memos.prevAssemblyNatives,
+				prevCNat = memos.prevAssemblyCNatives;
+			changes.tablesUnchanged = !memos.checks
+				&& prevObj != null && prevEnum != null && prevIface != null
+				&& prevStat != null && prevNat != null && prevCNat != null
+				&& compiler.ir.IrDeclarationEquality.sameObjects(prevObj, assembly.objects)
+				&& compiler.ir.IrDeclarationEquality.sameEnums(prevEnum, assembly.enums)
+				&& compiler.ir.IrDeclarationEquality.sameInterfaces(prevIface, assembly.interfaces)
+				&& compiler.ir.IrDeclarationEquality.sameStaticFields(prevStat, assembly.staticFields)
+				&& compiler.ir.IrDeclarationEquality.sameNatives(prevNat, assembly.natives)
+				&& compiler.ir.IrDeclarationEquality.sameCNatives(prevCNat, assembly.cNatives);
+			if (!changes.tablesUnchanged)
+				changes.impact = compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.ALL;
+			if (!memos.checks) {
+				memos.prevAssemblyObjects = assembly.objects.copy();
+				memos.prevAssemblyEnums = assembly.enums.copy();
+				memos.prevAssemblyInterfaces = assembly.interfaces.copy();
+				memos.prevAssemblyStatics = assembly.staticFields.copy();
+				memos.prevAssemblyNatives = assembly.natives.copy();
+				memos.prevAssemblyCNatives = assembly.cNatives.copy();
+			}
 			if (meter != null && before != null)
 				meter.stop(INPUT, before);
 			IrStageHooks.mark(INPUT);

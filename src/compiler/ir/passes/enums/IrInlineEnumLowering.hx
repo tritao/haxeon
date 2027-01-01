@@ -87,6 +87,15 @@ class IrInlineEnumLowering {
 			: new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
 		var cachedGiven = kept != null && !checks ? kept.eligibilityGivenFor(program, reflectableObjects) : null;
+		var skipEligibility = kept != null && !checks && changes != null && changes.tablesUnchanged
+			&& !IrFunctionStages.IrChangeImpact.intersects(changes.impact,
+			IrFunctionStages.IrChangeImpact.TABLES
+			| IrFunctionStages.IrChangeImpact.SIGNATURES
+			| IrFunctionStages.IrChangeImpact.INLINE_ENUMS)
+			&& changes.previous != 0 && changes.current != null && changes.previousPositions == null
+			&& kept.selectedShapes.isEmpty();
+		if (skipEligibility)
+			return program;
 		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos,
 			changes == null ? null : changes.outputRun(program.functions.length), cachedGiven);
 		if (stageMemos != null && kept == null)

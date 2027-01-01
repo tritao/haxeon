@@ -85,7 +85,9 @@ class IrPipeline {
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
-		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).keepsPlaces(),
+		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure)
+			.withChanges(genericOwnerErasureWithChanges)
+			.keepsPlaces(),
 		new IrAssemblyStage("dispatch-walk", dispatchWalk).withChanges(dispatchWalkWithChanges)
 			.when(walking)
 			.keepsPlaces(),
@@ -717,13 +719,47 @@ class IrPipeline {
 			context.stageMemos, assembly.reachedNatives);
 	}
 
-	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return genericOwnerErasureWithChanges(assembly, context, null);
+
+	static function genericOwnerErasureWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		// Method values first: a bound method of an erased generic owner calls an erased operation, which erasure then makes.
 		var memos = context.stageMemos,
 			functions = assembly.functions,
 			facts = assembly.generator.facts,
 			objects = assembly.objects,
 			cache = memos != null ? memos.genericOwnerErasureCache.active(memos.checks) : null;
+		var received = changes == null ? 0 : changes.producer,
+			told = changes != null && changes.previous != 0 && changes.previousPositions == null
+				? changes.current : null,
+			toldPrevious = changes == null ? 0 : changes.previous,
+			toldPrefix = changes == null ? 0 : changes.prefix;
+		if (cache != null && memos != null && changes != null && changes.tablesUnchanged
+			&& !compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.intersects(changes.impact,
+			compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.TABLES
+			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.SIGNATURES
+			| compiler.ir.pipeline.IrFunctionStages.IrChangeImpact.GENERIC_OWNERS)
+			&& told != null && toldPrevious == cache.received && toldPrefix == functions.length
+			&& cache.functionsIn.length == functions.length
+			&& ProgramFacts.sameGenericOwnerOrigins(cache.facts, facts)) {
+			memos.genericOwnerErasureCache.changeInPlace();
+			var prevFns = cache.functionsIn;
+			for (i in told)
+				prevFns[i] = functions[i];
+			cache.received = received;
+			var db = memos.database;
+			if (cache.derivedSlots.length > 0) {
+				var derivedKind = memos.sharedStage("ir-derived", true).functions;
+				for (slot in cache.derivedSlots)
+					derivedKind.hold(db, slot);
+			}
+			memos.stageFacts.markStageLive(db, IrMethodReferences.STAGE + ":helpers");
+			memos.stageFacts.markStageLive(db, IrGenericOwnerErasure.STAGE + ":helpers");
+			for (fn in cache.generated)
+				functions.push(fn);
+			return assembly;
+		}
 		if (cache != null && memos != null
 			&& ProgramFacts.sameGenericOwnerOrigins(cache.facts, facts)
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objects, objects)) {
@@ -827,6 +863,7 @@ class IrPipeline {
 				}
 			}
 			if (ok) {
+				cache.received = received;
 				var db = memos.database;
 				if (cache.derivedSlots.length > 0) {
 					var derivedKind = memos.sharedStage("ir-derived", true).functions;
@@ -868,6 +905,7 @@ class IrPipeline {
 				}
 			}
 			memos.genericOwnerErasureCache.set({
+				received: received,
 				facts: facts,
 				objects: objects.copy(),
 				functionsIn: cacheInput,

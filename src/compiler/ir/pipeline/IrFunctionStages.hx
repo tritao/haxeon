@@ -15,6 +15,135 @@ import compiler.ir.reuse.IrWalkTables;
 import compiler.query.NarrowColumn;
 
 /**
+ * Impact bitmask carried on `IrStageChanges` (`ProgramChange`) summarizing which whole-program
+ * pass families a change can affect. Defaults to `ALL` on cold, structural, unknown, or
+ * table-changing runs so pass skipping is strictly opt-in and sound.
+ */
+enum abstract IrChangeImpact(Int) from Int to Int {
+	var NONE = 0;
+
+	/** Program declaration tables (objects, enums, interfaces, statics, natives, cNatives) changed. */
+	var TABLES = 1 << 0;
+
+	/** A dirty function's signature or declaration metadata changed. */
+	var SIGNATURES = 1 << 1;
+
+	/** A dirty function uses enum ops/types or may affect inline enum lowering/eligibility/escapes. */
+	var INLINE_ENUMS = 1 << 2;
+
+	/** A dirty function uses closure opcodes or function-typed values. */
+	var CLOSURES = 1 << 3;
+
+	/** A dirty function uses array opcodes/factory or value-array types. */
+	var VALUE_ARRAYS = 1 << 4;
+
+	/** A dirty function performs interface/virtual/method dispatch or dynamic casts. */
+	var INTERFACE_DISPATCH = 1 << 5;
+
+	/** A dirty function writes fields or mentions nullable scalar storage. */
+	var NULLABLE_FIELDS = 1 << 6;
+
+	/** A dirty function references generic-owner erased ops, type tests, or method references. */
+	var GENERIC_OWNERS = 1 << 7;
+
+	/** Conservative mask covering every impact domain. */
+	var ALL = TABLES | SIGNATURES | INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH
+		| NULLABLE_FIELDS | GENERIC_OWNERS;
+
+	/** Conservative mask covering every non-table impact domain (all body/signature passes). */
+	public static inline final ALL_BODY = SIGNATURES | INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH
+		| NULLABLE_FIELDS | GENERIC_OWNERS;
+
+	public static inline function has(mask:Int, bits:Int):Bool
+		return (mask & bits) != 0;
+
+	public static inline function intersects(mask:Int, bits:Int):Bool
+		return (mask & bits) != 0;
+
+	/**
+	 * Computes the conservative impact bitmask for a single changed function pair `(oldFn, newFn)`.
+	 * Returns `ALL_BODY` if the declaration/signature changed, otherwise inspects only the
+	 * opcodes, symbol names, and value types of `oldFn` and `newFn` (O(body) for one dirty function,
+	 * never O(program)).
+	 */
+	public static function ofFunctionPair(oldFn:IrFunction, newFn:IrFunction):Int {
+		if (!compiler.ir.reuse.IrWalkTables.sameDeclaration(oldFn, newFn))
+			return ALL_BODY;
+		return scanFunction(oldFn) | scanFunction(newFn);
+	}
+
+	static function scanFunction(fn:IrFunction):Int {
+		var mask = NONE;
+		var bodyBits = ALL_BODY & ~SIGNATURES;
+		for (arg in fn.arguments)
+			mask |= typeImpact(arg.type);
+		mask |= typeImpact(fn.result);
+		if ((mask & bodyBits) == bodyBits)
+			return mask;
+		var body = fn.encodedBody();
+		var valueLimit = body.valueLimit();
+		for (v in 0...valueLimit) {
+			var id:compiler.ir.IrValueId = cast v;
+			if (body.hasValue(id)) {
+				mask |= typeImpact(body.valueType(id));
+				if ((mask & bodyBits) == bodyBits)
+					return mask;
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case MakeEnum, EnumIndex, EnumField:
+						mask |= INLINE_ENUMS;
+					case StaticClosure, InstanceClosure:
+						mask |= CLOSURES | GENERIC_OWNERS;
+					case CallClosure:
+						mask |= CLOSURES;
+					case ArrayGet, ArraySet, ArraySize, IteratorNew, IteratorHasNext, IteratorNext:
+						mask |= VALUE_ARRAYS;
+					case MethodCall, ToVirtual, Upcast, ExactCast, ClassId, ExactTypeTest:
+						mask |= INTERFACE_DISPATCH;
+					case FieldSet:
+						mask |= NULLABLE_FIELDS;
+					case StructureGet:
+						mask |= INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH;
+					case StructureSet:
+						mask |= INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH | NULLABLE_FIELDS;
+					case ToDyn, SafeCast, TypeValue, TypeDescriptor:
+						mask |= INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH;
+					case Call:
+						var sym = body.symbol(row).name;
+						if (sym == compiler.ir.passes.arrays.IrArrayFactory.NAME)
+							mask |= VALUE_ARRAYS;
+						if (compiler.semantic.GeneratedNames.isErasedOperation(sym)
+							|| sym.startsWith(compiler.ir.passes.objects.IrGenericOwnerErasure.TYPE_TEST_PREFIX))
+							mask |= GENERIC_OWNERS;
+						if (compiler.ir.passes.objects.IrInterfaceDispatch.isEntry(sym))
+							mask |= INTERFACE_DISPATCH;
+					default:
+				}
+				if ((mask & bodyBits) == bodyBits)
+					return mask;
+				row = body.nextRow(row);
+			}
+		}
+		return mask;
+	}
+
+	static function typeImpact(type:compiler.ir.Ir.IrType):Int
+		return switch type {
+			case Enum(_), EnumTag(_): INLINE_ENUMS;
+			case Function(_, _): CLOSURES;
+			case Array(_): VALUE_ARRAYS;
+			case Virtual(_): INTERFACE_DISPATCH;
+			case Dyn: INLINE_ENUMS | CLOSURES | VALUE_ARRAYS | INTERFACE_DISPATCH;
+			case Nullable(inner): typeImpact(inner);
+			default: NONE;
+		};
+}
+
+/**
  * End-to-end change summary flowing continuously from the frontend through `IrPipeline.assembly`,
  * `IrPipeline.target`, and into the backend (`docs/design/COMPILER_FOUNDATIONS.md`, Gap 1).
  * Grows directly out of `IrStageChanges` so every stage speaks one change format.
@@ -50,6 +179,9 @@ class IrStageChanges {
 	/** Whether all program declaration tables match the previous build at this pipeline boundary. */
 	public var tablesUnchanged = false;
 
+	/** Conservative `IrChangeImpact` bitmask summarizing which whole-program pass families this change can affect. */
+	public var impact:Int = IrChangeImpact.ALL;
+
 	/** The producer's input length. Its finish may have appended helpers after this prefix. */
 	public var prefix = 0;
 
@@ -60,6 +192,7 @@ class IrStageChanges {
 		producer = 0;
 		current = null;
 		previousPositions = null;
+		impact = IrChangeImpact.ALL;
 	}
 
 	/** The functions are the output of run `producer`, which changed `current` since its run `previous`. */
@@ -69,6 +202,10 @@ class IrStageChanges {
 		this.current = current;
 		this.previousPositions = null;
 		this.prefix = prefix;
+		if (previous == 0 || current == null)
+			this.impact = IrChangeImpact.ALL;
+		else if (tablesUnchanged && current.length == 0)
+			this.impact = IrChangeImpact.NONE;
 	}
 
 	/** The functions are the output of run `producer` with structural insertions/removals mapped by `previousPositions`. */
@@ -79,6 +216,7 @@ class IrStageChanges {
 		this.current = current;
 		this.previousPositions = previousPositions;
 		this.prefix = prefix;
+		this.impact = IrChangeImpact.ALL;
 	}
 
 	/**
@@ -183,6 +321,7 @@ class IrStageChanges {
 		previous = 0;
 		current = null;
 		previousPositions = null;
+		impact = IrChangeImpact.ALL;
 	}
 
 	/**
