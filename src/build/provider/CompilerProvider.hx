@@ -11,6 +11,7 @@ import build.execution.CompilerClient;
 import build.execution.ExecutionAction;
 import build.execution.ExecutionAction.ActionFlags;
 import build.execution.ExecutionAction.ActionKind;
+import compiler.BuildModes;
 import compiler.CompileOptions;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
@@ -63,7 +64,7 @@ class CompilerProvider {
 			arguments = [
 				// A program compiled ahead of time is C, which the native build compiles (`ArtifactKind.CModule`).
 				"--target=" + target,
-				"--build-mode=" + (live || context.developmentMetadata ? "development" : "release"),
+				"--build-mode=" + (live ? BuildModes.DEVELOPMENT : buildMode(context)),
 				"--output=" + output
 			].concat(entry == null ? [] : ["--entry=" + entry]),
 			inputs:Array<String> = [],
@@ -323,6 +324,11 @@ class CompilerProvider {
 			new ActionFlags().orderOnly().deferred(deferredContent));
 	}
 
+	/** The compiler's build mode of `context`'s build. */
+	static function buildMode(context:LoweringContext):String
+		return context.developmentMetadata ? BuildModes.DEVELOPMENT : context.nativeDebugInfo
+			? BuildModes.OPTIMIZED_DEBUG : BuildModes.RELEASE;
+
 	/**
 	 * What of `pkg` is typed when it is checked or compiled as a unit (`--check-root=`), with whatever that imports: the
 	 * `sources` its manifest lists, or every module of its source roots when it lists none. The roots of a package that lists
@@ -383,7 +389,7 @@ class CompilerProvider {
 				"--unit-cache=" + unitCacheDir,
 				"--unit-stamp=" + stampPath,
 				"--target=" + target,
-				"--build-mode=" + (context.developmentMetadata ? "development" : "release")
+				"--build-mode=" + buildMode(context)
 			],
 			inputs:Array<String> = [],
 			deferredContent:Null<() -> String> = null,

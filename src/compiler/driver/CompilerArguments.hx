@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.BuildModes;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.core.DiagnosticFormat;
@@ -253,12 +254,14 @@ class CompilerArguments {
 			throw new UsageError("--baseline requires --live");
 		if (baselineOutput != null && backend != HashLink)
 			throw new UsageError("--baseline-output requires --target=hl");
-		if (buildMode != "release" && buildMode != "development")
-			throw new UsageError('Unknown compiler build mode "$buildMode". Valid: development, release');
+		if (buildMode != "release" && buildMode != "development" && buildMode != BuildModes.OPTIMIZED_DEBUG)
+			throw new UsageError('Unknown compiler build mode "$buildMode". Valid: development, release, optimized-debug');
+		if (buildMode == BuildModes.OPTIMIZED_DEBUG && backend != HashLinkC)
+			throw new UsageError("optimized-debug build mode requires --target=hlc");
 		if (live && buildModeExplicit && buildMode != "development")
 			throw new UsageError("--live requires development build mode");
 		if (live) buildMode = "development";
-		if (buildMode == "release" && optionFlags.indexOf(compiler.CompileOptions.VERIFY_IR) < 0)
+		if (buildMode != "development" && optionFlags.indexOf(compiler.CompileOptions.VERIFY_IR) < 0)
 			optionFlags.push(compiler.CompileOptions.NO_VERIFY_IR);
 		if ((wasmMemoryStats || wasmGcStress) && backend != Wasm32)
 			throw new UsageError("Wasm allocator options require --target=wasm32");

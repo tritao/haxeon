@@ -686,9 +686,9 @@ hxon = { target = "demo" }
 				expect(compiles > 0, '${toolchain.compiler} compiles');
 			}
 		// CMake derives its development options from the release ones the same way.
-		expectContains(cmake, 'list(TRANSFORM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS REPLACE "^-g1$$" "-g")',
+		expectContains(cmake, 'list(TRANSFORM HAXEON_C_MODULE_FULL_DEBUG_OPTIONS REPLACE "^-g1$$" "-g")',
 			"CMake development flags");
-		expectContains(cmake, "list(REMOVE_ITEM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS -gline-tables-only)",
+		expectContains(cmake, "list(REMOVE_ITEM HAXEON_C_MODULE_FULL_DEBUG_OPTIONS -gline-tables-only)",
 			"CMake development flags under clang-cl");
 	}
 

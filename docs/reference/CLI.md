@@ -34,10 +34,14 @@ Desktop and Wasm builds default to `development`, retaining metadata for
 debuggers and other development tools. Use `--build-mode release` to build a native executable
 for a host console project or desktop app, or to build a Wasm artifact for distribution.
 Use development mode for `run --watch` with a desktop app or host console project.
+`--build-mode optimized-debug` is the release build ahead of time with full debug information, for debugging what ships
+with gdb or lldb ([ADR 0026](../adr/0026-debugging-optimized-and-aot-builds.md)); it is for host console projects and apps,
+and builds into `build/OS-optimized-debug/`.
 The Android debug host uses development metadata for live patching. Release HashLink
 modules retain function names and line tables for profiler output and stack
 traces, and omit opcode spans and embedded source snapshots. The compiler CLI
-accepts the equivalent `--build-mode=release` or `--build-mode=development`.
+accepts the equivalent `--build-mode=release`, `--build-mode=development` or, with `--target=hlc`,
+`--build-mode=optimized-debug`.
 
 Module metadata mode is independent of native optimization. Host project builds
 keep optimized `Release` native libraries in both modes, including the default

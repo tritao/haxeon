@@ -52,16 +52,18 @@ class NativeCompilerSpec {
 	 *
 	 * These are the only debug-information flags a compile gets (ADR 0026), as `HaxeonTarget.cmake` says for CMake:
 	 *
-	 * | Tools                    | release                       | development |
-	 * | ------------------------ | ----------------------------- | ----------- |
-	 * | GCC, Clang, Zig          | `-g1`                         | `-g`        |
-	 * | `clang-cl`               | `/Z7` `-gline-tables-only`    | `/Z7`       |
-	 * | MSVC `cl`                | `/Z7`                         | `/Z7`       |
+	 * | Tools                    | release                       | development, optimized-debug |
+	 * | ------------------------ | ----------------------------- | ---------------------------- |
+	 * | GCC, Clang, Zig          | `-g1`                         | `-g`                         |
+	 * | `clang-cl`               | `/Z7` `-gline-tables-only`    | `/Z7`                        |
+	 * | MSVC `cl`                | `/Z7`                         | `/Z7`                        |
 	 *
-	 * A release build keeps line tables and inline records, which the stack traces read. A `development` build has all of
-	 * it, the variables and types a debugger shows. `/Z7` is full by itself: only `-gline-tables-only` reduces it.
+	 * A release build keeps line tables and inline records, which the stack traces read. With `fullDebugInfo`, a
+	 * development or an optimized-debug build, it has all of it, the variables and types a debugger shows. `/Z7` is full by
+	 * itself: only `-gline-tables-only` reduces it.
 	 */
-	public static function aotModuleFlags(msvc:Bool, clang:Bool, arch:TargetArch, development:Bool):Array<String> {
+	public static function aotModuleFlags(msvc:Bool, clang:Bool, arch:TargetArch,
+			fullDebugInfo:Bool):Array<String> {
 		var flags:Array<String>;
 		if (msvc)
 			flags = clang ? AOT_MSVC_FLAGS.concat(AOT_CLANG_CL_FLAGS) : AOT_MSVC_FLAGS.copy();
@@ -72,7 +74,7 @@ class NativeCompilerSpec {
 			if (arch == TargetArch.Arm64)
 				flags = flags.concat(AOT_GCC_ARM64_FLAGS);
 		}
-		return !development
+		return !fullDebugInfo
 			? flags : [for (flag in flags) if (flag != "-gline-tables-only") flag == "-g1" ? "-g" : flag];
 	}
 

@@ -86,6 +86,9 @@ class CompilationContext {
 
 	public final developmentMetadata:Bool;
 
+	/** See `Compiler.nativeDebugInfo`. */
+	public final nativeDebugInfo:Bool;
+
 	/** See `Compiler.meterPasses`. */
 	public final meterPasses:Bool;
 
@@ -194,6 +197,7 @@ class CompilationContext {
 		this.repairsSyntax = repairsSyntax;
 		this.indexedBodyModules = indexedBodyModules;
 		developmentMetadata = owner.developmentMetadata;
+		nativeDebugInfo = owner.nativeDebugInfo;
 		meterPasses = owner.meterPasses;
 		cDirectory = owner.cDirectory;
 		releaseSyntaxAfterTyping = owner.releaseSyntaxAfterTyping;
@@ -314,7 +318,7 @@ class CompilationContext {
 		return livePatching || isWasmTarget();
 
 	public function targetProfile():compiler.ir.pipeline.TargetProfile
-		return isWasmTarget() ? compiler.ir.pipeline.TargetProfile.wasm : compiler.ir.pipeline.TargetProfile.hashLink;
+		return owner.targetProfile();
 
 	public function valueArrayTarget():compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget
 		return switch owner.backendTarget {

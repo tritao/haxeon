@@ -41,6 +41,7 @@ typedef LoweringOptions = {
 	final ?session:BuildSession;
 	final ?nativeCache:() -> Null<String>;
 	final ?developmentMetadata:Bool;
+	final ?nativeDebugInfo:Bool;
 	final ?baseline:String;
 	final ?reportStyle:compiler.core.ReportStyle;
 	final ?checkOnly:Bool;
@@ -90,6 +91,9 @@ class LoweringContext {
 
 	/** Module metadata policy, independent of native optimization and debug information. */
 	public final developmentMetadata:Bool;
+
+	/** An optimized-debug build (`BuildModes.OPTIMIZED_DEBUG`): a release build ahead of time with full debug information. */
+	public final nativeDebugInfo:Bool;
 
 	/** Lower CMake packages onto workspace-wide trees keyed by (source, target) instead of per package. */
 	public final sharedNative:Bool;
@@ -182,6 +186,7 @@ class LoweringContext {
 		this.session = given.session;
 		this.findNativeCache = given.nativeCache;
 		this.developmentMetadata = given.developmentMetadata != false;
+		this.nativeDebugInfo = !developmentMetadata && given.nativeDebugInfo == true;
 		this.baseline = given.baseline;
 		this.reportStyle = given.reportStyle == null ? compiler.core.ReportStyle.DEFAULT : given.reportStyle;
 		this.checkOnly = given.checkOnly == true;

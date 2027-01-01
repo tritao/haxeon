@@ -75,6 +75,7 @@ for pinned in "$root_dir/.tools/ninja/ninja" "$root_dir/.tools/ninja/ninja.exe";
 	if [[ -x $pinned ]]; then ninja=$pinned; fi
 done
 development=$([[ $build_mode == development ]] && echo ON || echo OFF)
+optimized_debug=$([[ $build_mode == optimized-debug ]] && echo ON || echo OFF)
 sanitizer_flags=()
 if ((sanitize)); then
 	sanitizers="-fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer"
@@ -167,11 +168,14 @@ compile_arguments() {
 	if [[ $target == hl ]]; then
 		arguments+=(--output="$out_dir/$name/$name.hl")
 	else
-		if [[ $name == jit-inline-allocation || $build_mode == release ]]; then
+		if [[ $name == jit-inline-allocation || $build_mode != development ]]; then
 			arguments+=(--inline-allocation)
 		fi
 		arguments+=(--target=hlc --build-mode="$build_mode" --output="$out_dir/$name/$name")
 	fi
+	# These check every frame of a stack. An AOT build keeps more of them than the HashLink build, whose IR inlines what the
+	# C compiler is left (ADR 0026), so both are compiled with nothing inlined, and the C compiler inlines all it likes.
+	case $name in nested-call-stack | uncaught-inlined-stack) arguments+=(--no-inline) ;; esac
 	arguments+=("${sources[$index]}")
 }
 compile_programs() {
@@ -291,7 +295,7 @@ if ((${#runnable[@]} > 0)); then
 	build=$out_dir/build
 	rm -rf "$build"
 	if ! cmake -S "$root_dir/tests/aot" -B "$build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" -DHaxeon_DIR="$sdk/cmake" \
-		-DPROGRAMS="$(native_path "$out_dir/programs.list")" -DDEVELOPMENT="$development" ${toolchain:+-DCMAKE_C_COMPILER="$toolchain"} \
+		-DPROGRAMS="$(native_path "$out_dir/programs.list")" -DDEVELOPMENT="$development" -DOPTIMIZED_DEBUG="$optimized_debug" ${toolchain:+-DCMAKE_C_COMPILER="$toolchain"} \
 		${sanitizer_flags[@]+"${sanitizer_flags[@]}"} > "$out_dir/c-build.log" 2>&1; then
 		tail -40 "$out_dir/c-build.log"
 		echo "FAIL: the C build does not configure ($out_dir/c-build.log)" >&2

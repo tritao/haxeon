@@ -1,5 +1,6 @@
 package cli;
 
+import compiler.BuildModes;
 import compiler.core.DiagnosticFormat;
 import compiler.core.ReportStyle;
 import compiler.core.UsageError;
@@ -439,8 +440,8 @@ class CliBuildOptions {
 		}
 		if (projectPath.isEmpty())
 			throw new UsageError('Option "--project" requires a value');
-		if (buildMode != "release" && buildMode != "development")
-			throw new UsageError('Unknown build mode "$buildMode". Valid: development, release');
+		if (buildMode != "release" && buildMode != "development" && buildMode != BuildModes.OPTIMIZED_DEBUG)
+			throw new UsageError('Unknown build mode "$buildMode". Valid: development, release, optimized-debug');
 		if (patchable && buildModeExplicit && buildMode != "development")
 			throw new UsageError("--patchable requires development build mode");
 		if (standardLibrary && projectGiven)

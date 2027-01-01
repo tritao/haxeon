@@ -4,7 +4,7 @@ Date: 2026-12-05
 
 ## Status
 
-Proposed.
+Accepted. Steps 0 to 4 are done (see Order); step 5, inline frames in Haxeon's own debug information, remains.
 
 ## Context
 
@@ -50,15 +50,18 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
    - an object struct's fields are named after the Haxe fields, with a suffix where a name would collide with another
      field or a C keyword;
    - functions keep their Haxe names.
-3. **Inlining is split by purpose.**
-   - Inlining that only saves a call is left to the C compiler in AOT builds: the callee is emitted as a C function the
-     C compiler may inline, which then records the inline frame itself (`DW_TAG_inlined_subroutine`, or its PDB
-     equivalent). The debugger shows the inlined function as a frame, with its locals, at full speed.
-   - Inlining that enables an IR rewrite stays in the IR: when the inlined body lets a later pass remove an allocation,
-     a box or a dynamic call, fold a constant argument or devirtualize. Its rows keep the inlinee's source positions,
-     so breakpoints on its lines bind and stepping follows them, and its locals are named as in 2.
-   - The inliner records, for each call it inlines, which of the two it is; the rule for the second is settled by the
-     measurement of step 0, not guessed.
+3. **Inlining is split by purpose** in AOT builds, release and optimized-debug alike.
+   - Inlining that only saves a call is left to the C compiler where the C compiler can do it. The callee is emitted as a C
+     function, and the C compiler that inlines it records the inline frame itself (`DW_TAG_inlined_subroutine`, or its PDB
+     equivalent), so the debugger shows it as a frame, with its locals, at full speed.
+   - Every other inlining stays in the IR. Its rows keep the inlinee's source positions, so breakpoints on its lines bind and
+     stepping follows them, and its locals are named as in 2.
+   - The rule, settled by step 0 (`IrInlineBudget.admits`, `TargetProfile.cInlinesCalls`): a direct call is left to the C
+     compiler when its callee is in the caller's source file (one C file: nothing here builds with LTO, so the C compiler
+     cannot inline across files), is not `inline`, is one block of at most 8 instructions, allocates, boxes, casts and makes
+     no closure or method call, is given no object, box or closure the caller just made, and returns nothing or a primitive.
+     A constant argument does not count: the C compiler folds it. A reference result stays IR-inlined because the passes trust
+     a declared non-null return (ADR 0041), which `@:nullSafety(Off)` code can break.
 4. **IR-inlined calls are recorded as inline frames in Haxeon's own debug information**, not in the C compiler's: an
    inline-frames section in the HL debug sections (`docs/internals/HLB_DEBUG_SECTIONS.md`), mapping opcode ranges to the
    inlined function and its call site, which the HL debugger shows as frames and binds function breakpoints in; and the
@@ -74,33 +77,77 @@ an in-memory ELF image of symbols and lines), which names JIT frames in gdb but 
    | Mode | C flags | IR inlining | C inlining | Debugging |
    |---|---|---|---|---|
    | development | `-O0`, full debug info | none | none (`HLC_EXACT_FRAMES`) | exact: every Haxe call a frame, every local live |
-   | optimized with debug info | `-O2`, full debug info | rewrite-enabling only | call-only inlining | frames from both records; a local the optimizer removed shows as optimized out |
-   | release | `-O2 -g1` | rewrite-enabling only | call-only inlining | backtraces and lines, no variables |
+   | optimized-debug | `-O2`, full debug info | all but what 3 leaves to C | the C compiler's own | the C compiler's inline frames; a local the optimizer removed shows as optimized out |
+   | release | `-O2 -g1` | all but what 3 leaves to C | the C compiler's own | backtraces and lines, no variables |
 
    The development mode is what `haxeon run` and the extension's debug launch build; the second is a build mode of its
-   own, for debugging what ships.
+   own, for debugging what ships: `--build-mode optimized-debug` (`haxeon build`, the compiler), `haxeon dev aot
+   --optimized-debug`, and `OPTIMIZED_DEBUG` of `haxeon_add_c_executable`. It compiles ahead of time only, for a console
+   project or an app of the host, into a tree of its own (`build/OS-optimized-debug/`), and keeps the executable's symbol
+   table and uncompressed DWARF. IR-inlined calls show no frame there until step 5.
 7. **The extension launches AOT builds** through a native debug adapter with the scripts of 5 loaded: lldb-dap on Linux
    and macOS, the Visual Studio debugger (natvis) on Windows. A launch configuration names the backend; breakpoints,
    stepping and variables come from the native adapter, not from the HL debugger.
 
 ## Order
 
-0. **Measure what IR inlining buys.** Self-compile and the benchmarks with and without IR inlining, on the JIT and on AOT
+0. **Measure what IR inlining buys.** Done (below). Self-compile and the benchmarks with and without IR inlining, on the JIT and on AOT
    release builds, and the share of inlined calls a later pass rewrites. This sizes 3 and settles its rule.
-1. **Named C locals, scopes as C blocks, named struct fields** (decision 2), in every build mode, if a release build
+1. **Named C locals, scopes as C blocks, named struct fields** (done, except scopes as C blocks) (decision 2), in every build mode, if a release build
    compiles to the same speed; otherwise development and optimized-with-debug-info only. A gdb and lldb batch test
    stops in a program and checks locals by name, a local out of scope, and a field by name.
-2. **Debugger scripts** (decision 5): gdb and lldb first, natvis with the Windows launch. The test of 1 checks a String,
+2. **Debugger scripts** (decision 5; done, `tools/debug/`): gdb and lldb first, natvis with the Windows launch. The test of 1 checks a String,
    an array, an enum with a payload and a `Dynamic` value print as Haxe values, and a backtrace through a C native.
 3. **The AOT launch in the extension** (decision 7), with a scenario in `test-vscode-debug.cjs` on Linux. Done: the
    extension builds with `haxeon run --aot` and starts lldb-dap, gdb (which the decision did not name, for systems without
    lldb-dap) or the C/C++ extension's debugger.
-4. **The inlining split** (decision 3) in AOT builds, by the rule step 0 settles.
+4. **The inlining split** (decision 3) in AOT builds, by the rule step 0 settles. Done, with the optimized-debug mode of 6.
 5. **Inline frames in Haxeon's debug information** (decision 4): the HL debug section and the HL debugger's frames
    first, then `--debug-port` keeps inlining (the inline-function scenario then stops in an inlined copy), then the AOT
    table, the stack traces and the frame decorators.
 
 Each step lands alone, with its tests in the debug suites.
+
+## Step 0 measurements
+
+Linux x86-64, GCC, 20 cores, December 2026; the machine was shared (load 1 to 19), so differences of a few percent are
+noise. Self-compile: a compiler built with and without IR inlining compiles the same snapshot of `src/` and `stdlib/`,
+release, median wall time of 7. Runtime: `benchmarks/cross-lang`, bench size, median of 7.
+
+| Without IR inlining, relative to with | AOT release | JIT release |
+|---|---|---|
+| self-compile time | +19% (5.39 s vs 4.54 s) | +18% (7.92 s vs 6.69 s) |
+| compiler size | -13% (52.2 vs 60.0 MB) | -15% (10.7 vs 12.5 MB of bytecode) |
+| binarytrees | -2% | +33% |
+| nbody | +33% | +65% |
+| spectral-norm | +6% | +67% |
+| fasta | +6.5% | +4% |
+| merkletrees | +14% | +8% |
+| lru | +49% | +46% |
+
+Inlining leaves 26% fewer closure calls and 23% fewer static closures in the compiler's IR. Each inlined call of the
+compiler's own build (77,710) and of the six benchmarks (982), by what the call passes and where the callee is:
+
+| Inlined call | compiler, other file | compiler, same file | benchmarks, other file | benchmarks, same file |
+|---|---|---|---|---|
+| saves only the call | 52.6% | 12.5% | 66.1% | 2.2% |
+| constant argument, nothing else | 7.2% | 1.8% | 11.5% | 0% |
+| passes a box, fresh object or closure, or dispatches on an argument | 21.6% | 4.4% | 18.3% | 1.8% |
+
+Most inlining only saves a call, but the C compiler cannot do most of it, being across C files. Rules tried on AOT release,
+time relative to inlining everything:
+
+| Left to the C compiler | nbody | lru | fasta | self-compile |
+|---|---|---|---|---|
+| every call that only saves a call | +34% | +41% | +11% | +16% |
+| those within one file, of any size | - | +9% | +10% | +18% (CPU) |
+| those within one file, one block of at most 8 instructions | -0.7% | +2.8% | -0.5% | +0.7% (CPU) |
+
+The last, plus the reference-result condition, is the rule of 3. It leaves 1.6% of the compiler's inlined calls (1,228 of
+78,086) and none of the benchmarks' to the C compiler: measured again with it (minimum CPU time of 11 runs, 9 of
+self-compile), the AOT benchmarks are within 1% of inlining everything, the AOT self-compile within 1% (12.05 s vs 11.96 s),
+and the compiler's executable is the same size. So few calls gain a C inline frame; the rest of the inline frames a debugger
+should show are step 5's.
 
 ## Consequences
 

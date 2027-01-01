@@ -26,7 +26,7 @@ class CliHelp {
 		return [
 			"  --project PATH               The manifest to build, or its directory (default: this directory's haxeon.toml)",
 			"  --target TARGET              host, android, wasm32, wasm-gc or OS-ARCH (default: the project's; see haxeon platforms)",
-			"  --build-mode MODE            development (default) or release",
+			"  --build-mode MODE            development (default), release, or optimized-debug (release ahead of time with full debug info)",
 			"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
 			"  -W NAME=LEVEL, -W LEVEL      Set a warning's level (off, warn, error), or every warning's (repeatable; -W error fails on any)",
 			"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",

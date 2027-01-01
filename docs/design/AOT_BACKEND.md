@@ -238,11 +238,16 @@ from. Whether it inlines generated functions into each other follows the build m
   first time a frame lies in it. The line table is read only when a frame is named. Restoring the chains at capture made the
   first throw of each AOT-built process (the CLI's and the compile server's, which throw early and catch) inflate and index
   `.debug_info`.
+- **optimized-debug** is release with full debug information: the same `-O2`, and `-g` instead of `-g1`, named locals, and
+  an executable whose symbol table and DWARF are neither stripped nor compressed.
+
+The IR's inliner leaves a small call within one source file to the C compiler in release and optimized-debug builds, and
+inlines the rest itself (ADR 0026, decision 3).
 
 **Names** (ADR 0026). An object struct's fields are named after the Haxe fields in every build mode (`CSourceNames`): a
 name that C, a macro of the headers or another field of the class has gets a suffix (`int_1`), and a field of the runtime's
 own without a name is `f<index>`. A development build (`--build-mode=development`) also declares a C local for each Haxe
-parameter and local, and `this`, and assigns it wherever an SSA value of it is computed or a phi takes one; the function
+parameter and local, and `this` (as does an optimized-debug one), and assigns it wherever an SSA value of it is computed or a phi takes one; the function
 still reads only its numbered values (`v12`), so the named locals change nothing it does. A release build declares none.
 Limits: a local that only copies another value (`y = x`) changes where that value was computed, not at the assignment, as in
 the HashLink debugger; two locals of one name in a function are `x` and `x_1`, as lexical scopes are not C blocks yet; and a

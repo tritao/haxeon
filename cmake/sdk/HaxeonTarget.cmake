@@ -8,7 +8,7 @@
 #   haxeon_link_whole_archive(<target> <library>)    links every object of the static library target <library>
 #
 #   HAXEON_C_MODULE_OPTIONS       the C flags of a program compiled ahead of time, for a release build
-#   HAXEON_C_MODULE_DEVELOPMENT_OPTIONS  the same for a development build
+#   HAXEON_C_MODULE_FULL_DEBUG_OPTIONS  the same for a development or an optimized-debug build, with full debug information
 #
 #   HAXEON_VM_SYSTEM_LIBRARIES    the system libraries the VM and the runtime compiled into it use
 #   HAXEON_MAIN_STACK_OPTIONS     link options that give a program's main thread an 8 MB stack
@@ -121,16 +121,16 @@ else()
   endif()
 endif()
 
-# A development build takes these instead, never both. They differ only in the debug information, which is all of it, the
-# variables and types a debugger shows (docs/adr/0026):
+# A development or optimized-debug build takes these instead, never both. They differ only in the debug information, which
+# is all of it, the variables and types a debugger shows (docs/adr/0026):
 #
-#   tools             release                    development
+#   tools             release                    development, optimized-debug
 #   GCC, Clang, Zig   -g1                        -g
 #   clang-cl          /Z7 -gline-tables-only     /Z7
 #   MSVC cl           /Z7                        /Z7
 #
 # /Z7 is full by itself: only -gline-tables-only reduces it. NativeCompilerSpec.aotModuleFlags says the same for the builds
 # that do not run CMake.
-set(HAXEON_C_MODULE_DEVELOPMENT_OPTIONS ${HAXEON_C_MODULE_OPTIONS})
-list(TRANSFORM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS REPLACE "^-g1$" "-g")
-list(REMOVE_ITEM HAXEON_C_MODULE_DEVELOPMENT_OPTIONS -gline-tables-only)
+set(HAXEON_C_MODULE_FULL_DEBUG_OPTIONS ${HAXEON_C_MODULE_OPTIONS})
+list(TRANSFORM HAXEON_C_MODULE_FULL_DEBUG_OPTIONS REPLACE "^-g1$" "-g")
+list(REMOVE_ITEM HAXEON_C_MODULE_FULL_DEBUG_OPTIONS -gline-tables-only)

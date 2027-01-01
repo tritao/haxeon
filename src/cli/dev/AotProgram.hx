@@ -7,6 +7,7 @@ import build.native.MsvcEnvironment;
 import build.native.NativeCompilerCache;
 import build.native.NinjaToolchain;
 import build.native.ZigToolchain;
+import compiler.BuildModes;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
@@ -25,6 +26,8 @@ typedef AotLinkOptions = {
 	/** The executable, with the platform's suffix. */
 	final executable:String;
 	final development:Bool;
+	/** An optimized build with full debug information (`--optimized-debug`). */
+	final ?optimizedDebug:Bool;
 	final exports:Bool;
 	final toolchain:Null<String>;
 	final compileFlags:Array<String>;
@@ -36,8 +39,9 @@ typedef AotLinkOptions = {
  * Windows) with this checkout's compiler and SDK, without a project: the compiler writes its C at PATH.c/, which Ninja
  * builds in PATH.build/ (`AotNinjaBuilder`).
  *
- *   --release, --development   optimized (the default), or built to be debugged (ADR 0026): nothing inlined, every Haxe
- *                              local a C variable of its name, and full debug information
+ *   --release, --development, --optimized-debug
+ *                              optimized (the default), built to be debugged (ADR 0026: nothing inlined, every Haxe local a
+ *                              C variable of its name, and full debug information), or optimized with the latter two
  *   --exports                  keeps and exports the whole VM, for native libraries that find it in the executable
  *   --toolchain=NAME           the C compiler; without it CC or the platform's, clang-cl for an SDK built with MSVC
  *   --target=TRIPLE            the SDK's libraries to link (lib/TRIPLE), the host's by default
@@ -62,6 +66,7 @@ class AotProgram {
 			toolchain:Null<String> = null,
 			target = Target.detectHost(),
 			development = false,
+			optimizedDebug = false,
 			exports = false,
 			compileFlags:Array<String> = [],
 			linkFlags:Array<String> = [],
@@ -83,10 +88,10 @@ class AotProgram {
 				compileFlags.push(argument.removePrefix("--c-flag="));
 			else if (argument.startsWith("--link-flag="))
 				linkFlags.push(argument.removePrefix("--link-flag="));
-			else if (argument == "--release")
-				development = false;
-			else if (argument == "--development")
-				development = true;
+			else if (argument == "--release" || argument == "--development" || argument == "--optimized-debug") {
+				development = argument == "--development";
+				optimizedDebug = argument == "--optimized-debug";
+			}
 			else if (argument == "--exports")
 				exports = true;
 			else
@@ -102,7 +107,7 @@ class AotProgram {
 			sources = cSources == null ? '$path.c' : cli.Cli.resolvePath(cSources, directory);
 		if (entry != null) {
 			var status = compile(home, sdk, [
-				'--build-mode=${development ? "development" : "release"}',
+				'--build-mode=${development ? BuildModes.DEVELOPMENT : optimizedDebug ? BuildModes.OPTIMIZED_DEBUG : BuildModes.RELEASE}',
 				'--entry=$entry',
 				"--target=hlc",
 				'--output=$path'
@@ -118,6 +123,7 @@ class AotProgram {
 				buildDirectory: buildDirectory == null ? '$path.build' : cli.Cli.resolvePath(buildDirectory, directory),
 				executable: executable,
 				development: development,
+				optimizedDebug: optimizedDebug,
 				exports: exports,
 				toolchain: toolchain,
 				compileFlags: compileFlags,
@@ -165,6 +171,7 @@ class AotProgram {
 			outputExecutable: options.executable,
 			exports: options.exports,
 			development: options.development,
+			fullDebugInfo: options.optimizedDebug == true,
 			compilerOverride: toolchain,
 			ccache: ccache,
 			extraCompileFlags: options.compileFlags,

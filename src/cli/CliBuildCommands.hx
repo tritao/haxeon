@@ -1,5 +1,6 @@
 package cli;
 
+import compiler.BuildModes;
 import compiler.core.JsonText;
 import std.process.Child;
 import std.io.Reader;
@@ -251,6 +252,9 @@ class CliBuildCommands {
 		if ((options.debugPort != null || options.diagnosticsPort != null || options.launchPlan != null)
 			&& (command != Run || !hostBuild || options.watch || options.profile || options.buildMode != "development"))
 			throw new UsageError('"--debug-port", "--diagnostics-port" and "--launch-plan" require a host development "haxeon run" without watching or profiling');
+		var optimizedDebug = options.buildMode == BuildModes.OPTIMIZED_DEBUG;
+		if (optimizedDebug && !hostBuild)
+			throw new UsageError('The optimized-debug build mode compiles ahead of time, which is for host projects; "$target" is not one');
 		if (command == Test && !hostBuild && !targetInfo.isWasm())
 			throw new UsageError('"haxeon test" runs a project\'s tests on the host, wasm32 or wasm-gc; "$target" is none');
 		if (command == Test && targetInfo.isWasm() && (options.watch || options.profile || options.debugPort != null))
@@ -317,12 +321,14 @@ class CliBuildCommands {
 			// its native libraries (`ConsoleProgram`). A development build keeps the JIT, which --watch patches.
 			// `--aot` compiles a console program ahead of time in either mode.
 			var consoleAot = app == null && program == null && !options.compilerOnly
-				&& (options.buildMode == "release" || options.aot),
-				aheadOfTime = consoleAot || (app != null && options.buildMode == "release"),
+				&& (options.buildMode != "development" || options.aot),
+				aheadOfTime = consoleAot || (app != null && options.buildMode != "development"),
 				developmentAot = options.aot && options.buildMode == "development";
+			if (optimizedDebug && !aheadOfTime)
+				throw new UsageError("The optimized-debug build mode compiles a console program or an app ahead of time; a script or --compiler-only console build does not");
 			if (aheadOfTime && options.watch)
-				throw new UsageError((app == null ? "A console program's" : "An app's")
-					+ " release build is compiled ahead of time and cannot be watched or patched live; use the development build mode");
+				throw new UsageError((app == null ? "A console program's " : "An app's ") + options.buildMode
+					+ " build is compiled ahead of time and cannot be watched or patched live; use the development build mode");
 			if (consoleAot && options.profile)
 				throw new UsageError("Profiling a console program's release build is not supported yet; profile its development build");
 			if (consoleAot && options.gcConcurrentMark)
@@ -335,12 +341,13 @@ class CliBuildCommands {
 				? Paths.join([
 					buildDirectory,
 					"host",
-					developmentAot ? "aot-debug/main" : aheadOfTime ? "main" : "main.hl"
+					developmentAot ? "aot-debug/main" : optimizedDebug ? "aot-optimized-debug/main" : aheadOfTime
+						? "main" : "main.hl"
 				])
 				: Cli.resolvePath(options.output,
 				project.root),
 				executable = consoleAot ? ConsoleProgram.executablePath(buildDirectory, Target.detectHost(),
-					project.rootPackage.name, developmentAot) : null;
+					project.rootPackage.name, developmentAot, optimizedDebug) : null;
 			if (consoleAot && !options.plan)
 				ToolchainCheck.requireAheadOfTime();
 			// A stamp left by an earlier compiler would pin the live host to that revision if this compiler (a bootstrap
@@ -392,6 +399,7 @@ class CliBuildCommands {
 				instrument: instrument,
 				session: session,
 				developmentMetadata: options.buildMode == "development",
+				nativeDebugInfo: optimizedDebug,
 				style: options.style,
 				aheadOfTime: aheadOfTime,
 				scriptModule: program == null ? null : program.scriptModule,
@@ -420,7 +428,7 @@ class CliBuildCommands {
 			}
 			if (app != null && buildStatus == 0 && !options.plan && !options.compilerOnly)
 				buildStatus = AppRunner.build(project, home, hostPlatform, output, aheadOfTime,
-					options.quiet);
+					options.quiet, optimizedDebug);
 			var publishTo = program == null ? null : program.publishTo;
 			if (buildStatus == 0 && publishTo != null && !options.plan) {
 				Files.createDirectory(Paths.directory(publishTo)).unwrap();
@@ -675,7 +683,7 @@ class CliBuildCommands {
 		if (!targetInfo.isAndroid())
 			throw new UsageError('Target "$target" cannot be built yet; build for the host, wasm32 or android');
 		// The Android debug host always accepts live patches.
-		if (options.buildModeExplicit && options.buildMode == "release")
+		if (options.buildModeExplicit && options.buildMode != "development")
 			throw new UsageError("The Android live-patch host requires development build mode");
 		if (app == null && !options.compilerOnly)
 			throw new UsageError("Packaging for Android requires an app with an Android runner");

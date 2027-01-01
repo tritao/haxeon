@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A development build ahead of time is debugged by a native debugger (ADR 0026): gdb stops at Haxe lines and reads Haxe locals,
-# reassigned ones too, and object fields by name. A release build keeps line tables only and gets no such locals.
+# reassigned ones too, and object fields by name. A release build keeps line tables only and gets no such locals. An
+# optimized-debug build is -O2 with all of the debug information: a helper the C compiler inlined is a frame of its own, and
+# the locals and fields of its caller are read by name (gdb, and lldb where installed).
 set -euo pipefail
 
 root_dir="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -139,3 +141,49 @@ grep -q -- ' -O0 -g ' "$out_dir/development/main.build/build.ninja" || { echo "F
 	exit 1
 }
 echo "PASS: gdb reads Haxe locals and fields of a development build by name"
+
+sources="$root_dir/tests/fixtures/aot-debug-optimized"
+build optimized-debug
+optimized="$out_dir/optimized-debug"
+fail() { echo "FAIL: $1" >&2; exit 1; }
+grep -q -- ' -O2 -g ' "$optimized/main.build/build.ninja" || fail "an optimized-debug build is not -O2 -g"
+! grep -q -- 'HLC_EXACT_FRAMES\|-gline\|-g1' "$optimized/main.build/build.ninja" || fail "an optimized-debug build has exact frames or reduced debug information"
+# What the compiler itself recorded it was given, where it records it (GCC does).
+if command -v readelf > /dev/null; then
+	producer=$(readelf --debug-dump=info "$optimized/main" 2> /dev/null | grep -m1 'DW_AT_producer.*GNU C' || true)
+	[[ -z $producer || $producer == *" -O2 "* ]] || fail "the binary was not compiled with -O2: $producer"
+	readelf -S "$optimized/main" | grep -q ' \.symtab ' || fail "an optimized-debug build is stripped"
+fi
+# The IR left the call to `cover` to the C compiler, which is what can record it as an inline frame.
+grep -q '= hx_Main_cover(' "$optimized"/main.c/Main*.c || fail "the IR inlined cover, which an AOT build leaves to the C compiler"
+inlined=$(line_of BP_INLINED)
+output="$out_dir/gdb-optimized.txt"
+haxeon_timeout 120 gdb -q -batch -nx -ex "set print thread-events off" -ex "break Main.hx:$inlined" -ex run -ex bt \
+	-ex "info frame" -ex "frame 1" -ex 'echo CHECK width=' -ex 'output box->width' -ex 'echo \n' \
+	-ex 'echo CHECK height=' -ex 'output box->height' -ex 'echo \n' -ex 'echo CHECK rounds=' -ex 'output rounds' -ex 'echo \n' \
+	"$optimized/main" > "$output" 2>&1 || { cat "$output" >&2; fail "gdb failed"; }
+expect() {
+	grep -q -- "$1" "$output" || { cat "$output" >&2; fail "gdb shows no $2"; }
+}
+expect "^#0 .*hx_Main_cover .*Main.hx:$inlined\$" "frame of cover at its line"
+expect "^#1 .*hx_Main_measure .*Main.hx" "frame of its caller"
+expect "inlined into frame 1" "inline frame: cover was not inlined by the C compiler"
+expect "^CHECK width=6\$" "object field by name"
+expect "^CHECK height=7\$" "object field by name"
+expect "^CHECK rounds=5\$" "local by name"
+
+if command -v lldb > /dev/null; then
+	output="$out_dir/lldb-optimized.txt"
+	haxeon_timeout 120 lldb --batch --no-lldbinit -o "breakpoint set --file Main.hx --line $inlined" -o run \
+		-o "thread backtrace" -o "frame select 1" -o "frame variable box->width box->height rounds" "$optimized/main" \
+		> "$output" 2>&1 || { cat "$output" >&2; fail "lldb failed"; }
+	expect "frame #0: .*\\[inlined\\] hx_Main_cover.*Main.hx:$inlined" "lldb inline frame of cover"
+	expect "box->width = 6" "lldb field by name"
+	expect "box->height = 7" "lldb field by name"
+	expect "rounds = 5" "lldb local by name"
+fi
+
+# What ships, what is debugged and what is developed print the same.
+build release
+[[ $("$optimized/main" 2>&1) == $("$out_dir/release/main" 2>&1) ]] || fail "the release and optimized-debug builds print different results"
+echo "PASS: gdb debugs an optimized-debug build: an inlined frame, locals and fields by name"

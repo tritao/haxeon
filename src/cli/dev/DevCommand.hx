@@ -45,7 +45,7 @@ import std.process.Environment;
  *       command and the CLI run it while it is current (build.AotCompiler, AotBuild): what a release ships prebuilt.
  *       --no-publish leaves it in out/aot.
  *
- *   haxeon dev aot --entry=NAME --output=PATH [--release|--development] [--exports] [--toolchain=NAME] [--root=DIR]...
+ *   haxeon dev aot --entry=NAME --output=PATH [--release|--development|--optimized-debug] [--exports] [--toolchain=NAME] [--root=DIR]...
  *       [compiler arguments...] [sources...]
  *       Compile a program ahead of time into the executable PATH (AotProgram).
  *
@@ -251,7 +251,7 @@ class DevCommand {
 			usage: "aot [--toolchain=NAME] [--no-publish]",
 			summary: "Build the CLI and the compiler to C (default toolchain: the hlc SDK's target's) and publish them beside the VM"
 				+ "; --no-publish: leave the executable in out/aot"
-				+ ". With --entry=NAME --output=PATH (--release|--development, --exports, --root=DIR, sources...): compile a program"
+				+ ". With --entry=NAME --output=PATH (--release|--development|--optimized-debug, --exports, --root=DIR, sources...): compile a program"
 				+ " ahead of time into the executable PATH"
 		},
 		{

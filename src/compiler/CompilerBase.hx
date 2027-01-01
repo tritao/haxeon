@@ -253,6 +253,12 @@ class CompilerBase {
 	public var developmentMetadata = true;
 
 	/**
+	 * The C of a build that is not for development names Haxe locals for a native debugger: an optimized-debug build
+	 * (`BuildModes.OPTIMIZED_DEBUG`, ADR 0026). A development build's always does.
+	 */
+	public var nativeDebugInfo = false;
+
+	/**
 	 * Meter each IR pass: its time, its allocation and the functions it read, made and dropped (`IrPassMeter`), for the pass
 	 * reports a request at `--verbosity=diagnostic` prints. Off, a build pays nothing for them.
 	 */
@@ -718,8 +724,7 @@ class CompilerBase {
 			}
 		}
 		state.inputs.setConfiguration(identity, scopeIdentity);
-		state.inputs.setTarget(isWasmTarget()
-			? compiler.ir.pipeline.TargetProfile.wasm : compiler.ir.pipeline.TargetProfile.hashLink);
+		state.inputs.setTarget(targetProfile());
 	}
 
 	/** Update semantic state without assembling or publishing a runtime artifact, as `request` asks (an editor's, by default). */
@@ -1257,6 +1262,14 @@ class CompilerBase {
 	/** True when the active target uses one of the experimental WebAssembly backends. */
 	public function isWasmTarget():Bool
 		return BackendTargets.isWasm(backendTarget);
+
+	/** The IR passes' profile of the target the builds are for. */
+	public function targetProfile():compiler.ir.pipeline.TargetProfile
+		return switch backendTarget {
+			case WasmGc | Wasm32 | Wasm64: compiler.ir.pipeline.TargetProfile.wasm;
+			case HashLinkC: compiler.ir.pipeline.TargetProfile.c;
+			case HashLink: compiler.ir.pipeline.TargetProfile.hashLink;
+		};
 
 	public function moduleIdBytes():Bytes
 		return moduleId;

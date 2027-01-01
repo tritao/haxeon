@@ -27,16 +27,21 @@ import std.regex.Regex;
  */
 class ConsoleProgram {
 	/**
-	 * The CMake tree the program is built in; `bin/` inside it holds what ships. A `development` build (`--aot`) has a tree of
-	 * its own, so it and the release build do not rebuild each other.
+	 * The CMake tree the program is built in; `bin/` inside it holds what ships. A `development` build (`--aot`) and an
+	 * `optimized-debug` one (`nativeDebugInfo`) have trees of their own, so no build mode rebuilds another's.
 	 */
-	public static function directory(buildDirectory:String, target:Target, development:Bool):String
-		return Paths.join([buildDirectory, Target.osName(target.os) + (development ? "-debug" : "")]);
+	public static function directory(buildDirectory:String, target:Target, development:Bool,
+			nativeDebugInfo = false):String
+		return Paths.join([
+			buildDirectory,
+			Target.osName(target.os) + (development ? "-debug" : nativeDebugInfo ? "-optimized-debug" : "")
+		]);
 
 	/** Where the executable of the program named `name` is written. */
-	public static function executablePath(buildDirectory:String, target:Target, name:String, development:Bool):String
+	public static function executablePath(buildDirectory:String, target:Target, name:String, development:Bool,
+			nativeDebugInfo = false):String
 		return Paths.join([
-			directory(buildDirectory, target, development),
+			directory(buildDirectory, target, development, nativeDebugInfo),
 			"bin",
 			name + (target.os == TargetOs.Windows ? ".exe" : "")
 		]);
@@ -81,8 +86,9 @@ class ConsoleProgram {
 		var target = context.environment.target,
 			sdk = context.compilerHome,
 			development = context.developmentMetadata,
-			tree = directory(buildDirectory, target, development),
-			output = executablePath(buildDirectory, target, project.rootPackage.name, development),
+			nativeDebugInfo = context.nativeDebugInfo,
+			tree = directory(buildDirectory, target, development, nativeDebugInfo),
+			output = executablePath(buildDirectory, target, project.rootPackage.name, development, nativeDebugInfo),
 			shipped = Paths.directory(output),
 			key = executable.id.key(),
 			configureId = new ActionId('program-configure:$key'),
@@ -192,6 +198,7 @@ class ConsoleProgram {
 						outputExecutable: output,
 						exports: exports,
 						development: development,
+						fullDebugInfo: nativeDebugInfo,
 						// The libraries and the program are built with the same compilers.
 						compilerOverride: cmake == null ? null : cmake.cc,
 						linkerOverride: cmake == null || !statics.usesCxx ? null : cmake.cxx,

@@ -1,49 +1,48 @@
 package compiler.ir.passes;
 
-import std.text.StringBuilder;
+import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
-import compiler.ir.IrTypeTools;
-import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
+import compiler.ir.Ir;
 import compiler.ir.IrBody;
-import compiler.ir.passes.cleanup.IrCopyElision;
-import compiler.ir.passes.cleanup.IrDeadPureValues;
-import compiler.ir.inspect.IrInstrumentation;
-import compiler.ir.passes.cleanup.IrJumpThreading;
-import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
+import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrOpcode;
+import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.IrValueId;
+import compiler.ir.IrVerifier;
 import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrScratchArena;
-import compiler.ir.IrObjectTable;
-import compiler.ir.IrProgramIndex;
-import compiler.ir.IrOpcode;
-import compiler.ir.IrPassScratch;
+import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.ir.inspect.IrInstrumentation;
+import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
+import compiler.ir.passes.IrInlineQueries.IrInlinerScratch;
+import compiler.ir.passes.cleanup.IrCopyElision;
+import compiler.ir.passes.cleanup.IrDeadPureValues;
+import compiler.ir.passes.cleanup.IrJumpThreading;
+import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
+import compiler.ir.passes.cleanup.IrStrengthReduction;
+import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.ir.passes.scalars.IrEscapeSroa;
 import compiler.ir.passes.scalars.IrResultAreaPromotion;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValuePhiScalarization;
-import compiler.ir.passes.cleanup.IrStrengthReduction;
-import compiler.ir.IrSymbol;
-import compiler.ir.IrTypeIdentity;
-import compiler.ir.IrTypeIds;
-import compiler.ir.IrValueId;
-import compiler.ir.passes.objects.IrTypedDispatch;
-import compiler.ir.IrVerifier;
-import compiler.ir.pipeline.TargetProfile;
-
-import compiler.core.InternalError;
-import compiler.ir.Ir;
-import compiler.ir.IrFunction;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
+import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrStageFacts;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStepKey;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
-import compiler.ir.passes.IrInlineQueries.IrInlinerScratch;
+import std.text.StringBuilder;
 
 /**
  * A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it, and
@@ -407,7 +406,11 @@ private class IrInlineBudget {
 	var loopBlocksChecked = false;
 	var loopBlocks:Null<Array<Bool>> = null;
 
-	public function new(caller:IrBody) {
+	/** The build is C (`TargetProfile.cInlinesCalls`), whose compiler takes some calls (`IrInliner.leftToC`). */
+	final cInlinesCalls:Bool;
+
+	public function new(caller:IrBody, cInlinesCalls:Bool) {
+		this.cInlinesCalls = cInlinesCalls;
 		instructions = caller.instructionCount();
 		var own = Math.trunc(instructions / GrowthDivisor);
 		room = own > MinGrowth ? own : MinGrowth;
@@ -428,6 +431,8 @@ private class IrInlineBudget {
 	 * natural loops get a dedicated `loopGrowth` reserve so earlier cold/hinted inlines do not starve hot loops.
 	 */
 	public function admits(body:IrBody, blockIndex:Int, row:Int, callee:IrBody, closure:Bool):Bool {
+		if (cInlinesCalls && !closure && leftToC(body, row, callee))
+			return false;
 		var size = callee.instructionCount();
 		if (replacesCall(body, row, callee, size)) {
 			lastKind = 0;
@@ -498,6 +503,70 @@ private class IrInlineBudget {
 			return false;
 		var id = body.blockId(blockIndex);
 		return id >= 0 && id < marks.length && marks[id];
+	}
+
+	/**
+	 * Whether the call at `row` of `body` to `callee` only saves a call, which the C compiler does itself, recording the inline
+	 * frame a debugger shows (ADR 0026, decision 3, and its step 0 measurements). It must be able to, and lose nothing by it:
+	 *
+	 * - `callee` is in the caller's source file, so in its C file: the C compiler inlines nothing across files;
+	 * - it is small and straight-line, which GCC and Clang inline at `-O2` unasked, and was not declared `inline`, which the C
+	 *   compiler is not told;
+	 * - no later pass can rewrite what inlining it would show it: it makes no object, enum, closure or box, casts nothing and
+	 *   calls no method or closure, and is passed no fresh object, enum, closure or box;
+	 * - it returns no reference: a call is trusted to give the non-null its declared type says (ADR 0041), where inlining
+	 *   shows later passes the value itself, and with it the null checks it needs.
+	 *
+	 * Arguments that are constants do not count: the C compiler folds them.
+	 */
+	static function leftToC(body:IrBody, row:Int, callee:IrBody):Bool {
+		if (callee.inlineHint || callee.blockCount() != 1 || callee.instructionCount() > IrInliner.CCalleeBudget)
+			return false;
+		var made = callee.firstRow(0);
+		while (made >= 0) {
+			switch callee.opcode(made) {
+				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
+					IrOpcode.InstanceClosure, IrOpcode.ToDyn, IrOpcode.ToVirtual, IrOpcode.SafeCast,
+					IrOpcode.MethodCall, IrOpcode.CallClosure:
+					return false;
+				default:
+			}
+			made = callee.nextRow(made);
+		}
+		for (index in 0...body.operandCount(row)) {
+			var value = body.resolve(body.operand(row, index));
+			var def = (value:Int) < body.valueLimit() ? body.definingRow(value) : -1;
+			if (def >= 0)
+				switch body.opcode(def) {
+					case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
+						IrOpcode.InstanceClosure, IrOpcode.ToDyn, IrOpcode.ToVirtual:
+						return false;
+					default:
+				}
+		}
+		if (hasFreshLocalArgument(body, row))
+			return false;
+		var result = body.output(row);
+		if (result.exists() && !isPrimitive(body.valueType(result)))
+			return false;
+		// The call row and the callee's own return are at their function's source, whatever was inlined into either.
+		var from = sourcePath(body, row),
+			to = sourcePath(callee, callee.terminatorRow(0));
+		return from != null && from == to;
+	}
+
+	static function isPrimitive(type:compiler.ir.Ir.IrType):Bool
+		return switch type {
+			case Void, Bool, I8, U8, I16, U16, U32, U64, I32, I64, F32, F64: true;
+			default: false;
+		};
+
+	/** The source file of the row, or null for a row of no source. */
+	static function sourcePath(body:IrBody, row:Int):Null<String> {
+		if (row < 0)
+			return null;
+		var position = body.position(row);
+		return position.located() ? compiler.core.SourceAnchor.at(position.anchor()).path : null;
 	}
 
 	static function hasFreshLocalArgument(body:IrBody, row:Int):Bool {
@@ -647,6 +716,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Bit 30 follows the argument bits. The sign bit stays free for negative splice rules. */
 	static inline final FreshResult = 1 << IrArgEscapeSummary.MAX_ARGUMENTS;
+
+	/** Instructions of the largest callee a C build leaves its C compiler to inline (`IrInlineBudget.leftToC`). */
+	public static inline final CCalleeBudget = 8;
 
 	static inline final MaxBlocks = 12;
 	static inline final HintMaxBlocks = 48;
@@ -2700,7 +2772,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
 		// Only the body's own rows are call sites: rows spliced in are a callee's final form, its calls already decided by the callee.
-		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body);
+		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body, profile.cInlinesCalls);
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
 			var row = from >= 0 ? from : body.firstRow(index);
@@ -3205,7 +3277,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body);
+		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body, profile.cInlinesCalls);
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
 			var row = from >= 0 ? from : body.firstRow(index);
@@ -3512,7 +3584,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body);
+		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body, profile.cInlinesCalls);
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
 			var row = from >= 0 ? from : body.firstRow(index);

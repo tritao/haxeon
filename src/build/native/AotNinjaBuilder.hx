@@ -16,7 +16,10 @@ typedef AotNinjaOptions = {
 	final buildDir:String;
 	final outputExecutable:String;
 	final exports:Bool;
+	/** Built to be debugged: nothing optimized or inlined (`-O0`, `HLC_EXACT_FRAMES`), with full debug information. */
 	final development:Bool;
+	/** An optimized build with full debug information (`optimized-debug`, ADR 0026): implied by `development`. */
+	final ?fullDebugInfo:Bool;
 	final ?compilerOverride:String;
 	/** The program that links, instead of the compiler or the C++ driver that goes with it. */
 	final ?linkerOverride:String;
@@ -82,7 +85,8 @@ class AotNinjaBuilder {
 			isMsvc = NativeCompilerSpec.targetsMsvc(target, zigActive) && NativeCompilerSpec.isMsvcCompiler(cc),
 			isClangCl = isMsvc && cc.toLowerCase().contains("clang-cl"),
 			isClang = isMsvc ? isClangCl : zigActive || NativeCompilerSpec.isClangCompiler(cc),
-			objSuffix = isMsvc ? ".obj" : ".o";
+			objSuffix = isMsvc ? ".obj" : ".o",
+			fullDebugInfo = options.development || options.fullDebugInfo == true;
 
 		var libDir = Paths.join([sdk, "lib", target.toString()]);
 		if (!HostFiles.exists(libDir))
@@ -106,7 +110,8 @@ class AotNinjaBuilder {
 			ninja.variable("cxx", NinjaWriter.shellArg(cxx, isMsvc));
 		ninja.blank();
 
-		var objcopy = target.os == TargetOs.Linux && !options.development
+		// A build debugged keeps its symbol table and DWARF as the compiler wrote them.
+		var objcopy = target.os == TargetOs.Linux && !fullDebugInfo
 			? NativeCompilerSpec.resolveObjcopy(sdk, zigActive) : null;
 		NativeCompilerSpec.compileRule(ninja, "cc", "cc", "cflags", "CC", isMsvc,
 			NativeCompilerSpec.ccachePrefix(options.ccache, isMsvc));
@@ -122,7 +127,8 @@ class AotNinjaBuilder {
 			ninja.rule("link_exe", linkCmd, "LINK $out", null, null, "$out.rsp", "$in");
 		}
 
-		var cFlags = buildCompileFlags(cSourcesDir, sdkInclude, target, options.development, isMsvc, isClang,
+		var cFlags = buildCompileFlags(cSourcesDir, sdkInclude, target, options.development, fullDebugInfo, isMsvc,
+			isClang,
 			options.extraDefines)
 			.concat([for (flag in options.extraCompileFlags ?? []) NinjaWriter.shellArg(flag, isMsvc)]),
 			cFlagsStr = cFlags.join(" "),
@@ -165,7 +171,7 @@ class AotNinjaBuilder {
 		}
 
 		var linkFlags = [for (flag in options.extraLinkFlags ?? []) NinjaWriter.escapeDollar(flag)]
-			.concat(buildLinkFlags(target, exports, options.development, isMsvc));
+			.concat(buildLinkFlags(target, exports, fullDebugInfo, isMsvc));
 		if (options.development && target.os == TargetOs.Linux && !isMsvc && !zigActive) {
 			var fast = NativeCompilerSpec.fastLinkerFlag(cc);
 			if (fast != null)
@@ -184,12 +190,12 @@ class AotNinjaBuilder {
 	}
 
 	static function buildCompileFlags(cSourcesDir:String, sdkInclude:String, target:Target, development:Bool,
-			isMsvc:Bool, isClang:Bool, extraDefines:Null<Array<String>>):Array<String> {
+			fullDebugInfo:Bool, isMsvc:Bool, isClang:Bool, extraDefines:Null<Array<String>>):Array<String> {
 		var flags = isMsvc ? ["/MD", "/std:c11", "/experimental:c11atomics", development ? "/Od" : "/O2"] : [
 			"-std=gnu11",
 			development ? "-O0" : "-O2"
 		];
-		for (flag in NativeCompilerSpec.aotModuleFlags(isMsvc, isClang, target.arch, development))
+		for (flag in NativeCompilerSpec.aotModuleFlags(isMsvc, isClang, target.arch, fullDebugInfo))
 			flags.push(flag);
 		var defines:Array<String> = [];
 		if (development)
@@ -206,7 +212,7 @@ class AotNinjaBuilder {
 		return flags;
 	}
 
-	static function buildLinkFlags(target:Target, exports:Bool, development:Bool, isMsvc:Bool):Array<String> {
+	static function buildLinkFlags(target:Target, exports:Bool, fullDebugInfo:Bool, isMsvc:Bool):Array<String> {
 		var flags:Array<String> = [];
 		if (isMsvc) {
 			flags.push("/STACK:8388608");
@@ -230,7 +236,7 @@ class AotNinjaBuilder {
 					flags.push("-Wl,--export-dynamic");
 				else
 					flags.push("-Wl,--gc-sections");
-				if (!development)
+				if (!fullDebugInfo)
 					flags.push("-Wl,--compress-debug-sections=zlib");
 			}
 		}

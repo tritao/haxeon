@@ -2,7 +2,7 @@
 # probed and the SDK's package read once, not once per program. Each comes from the SDK's haxeon_add_c_executable, as an
 # application's does.
 #
-#   cmake -S tests/aot -B BUILD -G Ninja -DHaxeon_DIR=SDK/cmake -DPROGRAMS=FILE [-DDEVELOPMENT=ON]
+#   cmake -S tests/aot -B BUILD -G Ninja -DHaxeon_DIR=SDK/cmake -DPROGRAMS=FILE [-DDEVELOPMENT=ON | -DOPTIMIZED_DEBUG=ON]
 #
 # PROGRAMS lists the programs, a line each: NAME|DIRECTORY, whose C is in DIRECTORY/NAME.c and whose executable is
 # DIRECTORY/NAME. Its target is `program-NAME`, as a program may be named like a target CMake reserves (`test`).
@@ -18,6 +18,8 @@ endforeach()
 set(_options)
 if(DEVELOPMENT)
   set(_options DEVELOPMENT)
+elseif(OPTIMIZED_DEBUG)
+  set(_options OPTIMIZED_DEBUG)
 endif()
 
 # A program finds the shared libraries it loads in its own directory first; Windows searches it itself.

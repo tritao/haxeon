@@ -94,14 +94,15 @@ if(NOT TARGET Haxeon::app)
   message(FATAL_ERROR "HaxeonApp.cmake is part of the Haxeon package: use find_package(Haxeon)")
 endif()
 
-#   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT] [EXPORTS])
+#   haxeon_add_c_executable(<target> SOURCES_DIR <dir> [DEVELOPMENT | OPTIMIZED_DEBUG] [EXPORTS])
 #
 # makes the executable <target> of a program compiled ahead of time (`--target=hlc`): the C the compiler wrote in <dir>, with
 # the SDK's entry points (haxeon_app.c, which run hlc_main.c's haxeon_app_run) and stack capture, linked against the VM without the JIT. A release build (the default) is optimized
 # and lets the C compiler inline generated functions, whose frames the stack capture restores from the debug information; on
 # Linux its DWARF is compressed and its symbol table dropped. DEVELOPMENT builds quickly and inlines nothing (-O0,
-# HLC_EXACT_FRAMES), so its frames are the JIT's one for one. Configure with no build type or Release: the flags here set the
-# optimization.
+# HLC_EXACT_FRAMES), so its frames are the JIT's one for one. OPTIMIZED_DEBUG is a release build with full debug information,
+# which keeps its DWARF and symbol table as the compiler wrote them, for debugging what ships. Configure with no build type or
+# Release: the flags here set the optimization.
 #
 # The program has only what it uses of the VM: the C names each native it calls, so the linker drops the rest. A HashLink
 # library (.hdll) finds the VM's functions by name in the executable, which then has all of them and exports them: when the
@@ -109,7 +110,10 @@ endif()
 # EXPORTS, for a program with native libraries of its own beside it. What debugs another process (Haxeon::debug) is never among
 # them: it is linked only where the C names its natives (runtime.ProcessDebug).
 function(haxeon_add_c_executable target)
-  cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT;EXPORTS" "SOURCES_DIR" "")
+  cmake_parse_arguments(PARSE_ARGV 1 C "DEVELOPMENT;OPTIMIZED_DEBUG;EXPORTS" "SOURCES_DIR" "")
+  if(C_DEVELOPMENT AND C_OPTIMIZED_DEBUG)
+    message(FATAL_ERROR "haxeon_add_c_executable(${target}): DEVELOPMENT or OPTIMIZED_DEBUG, not both")
+  endif()
   if(NOT C_SOURCES_DIR)
     message(FATAL_ERROR "haxeon_add_c_executable(${target}) needs SOURCES_DIR, the directory --target=hlc wrote")
   endif()
@@ -128,8 +132,10 @@ function(haxeon_add_c_executable target)
   target_include_directories(${target} PRIVATE "${C_SOURCES_DIR}")
   # The debug information is part of the module options, by mode (HaxeonTarget.cmake): nothing is added to it here.
   if(C_DEVELOPMENT)
-    target_compile_options(${target} PRIVATE ${HAXEON_C_MODULE_DEVELOPMENT_OPTIONS})
+    target_compile_options(${target} PRIVATE ${HAXEON_C_MODULE_FULL_DEBUG_OPTIONS})
     target_compile_definitions(${target} PRIVATE HLC_EXACT_FRAMES)
+  elseif(C_OPTIMIZED_DEBUG)
+    target_compile_options(${target} PRIVATE ${HAXEON_C_MODULE_FULL_DEBUG_OPTIONS})
   else()
     target_compile_options(${target} PRIVATE ${HAXEON_C_MODULE_OPTIONS})
   endif()
@@ -175,7 +181,7 @@ function(haxeon_add_c_executable target)
     target_link_options(${target} PRIVATE /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:NOICF)
   elseif(APPLE AND C_EXPORTS)
     target_link_options(${target} PRIVATE -Wl,-export_dynamic)
-  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT C_DEVELOPMENT)
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT C_DEVELOPMENT AND NOT C_OPTIMIZED_DEBUG)
     # The DWARF compressed with zlib, which the stack traces inflate and gdb, perf and addr2line read as it is; then the
     # symbol table and .debug_aranges dropped, as the traces name frames from the module image and read only the line
     # tables and inline records. The dynamic symbols a HashLink library resolves the VM by stay.
@@ -238,6 +244,10 @@ function(haxeon_add_app target)
     set(_exports)
     if(APP_NATIVE_TARGETS)
       set(_exports EXPORTS)
+    endif()
+    # The generated fragment sets it for an optimized-debug build.
+    if(HAXEON_MODULE_OPTIMIZED_DEBUG)
+      list(APPEND _exports OPTIMIZED_DEBUG)
     endif()
     haxeon_add_c_executable(${target} SOURCES_DIR "${HAXEON_MODULE_C}" ${_exports})
   endif()

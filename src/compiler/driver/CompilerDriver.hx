@@ -1,5 +1,6 @@
 package compiler.driver;
 
+import compiler.BuildModes;
 import compiler.core.DiskFiles;
 import compiler.core.Verbosity;
 import std.time.Clock;
@@ -143,6 +144,7 @@ class CompilerDriver {
 		// A persistent session serves interactive and batch requests alike, so the mode is set per request.
 		compiler.livePatching = request.live;
 		compiler.developmentMetadata = request.buildMode == "development";
+		compiler.nativeDebugInfo = request.buildMode == BuildModes.OPTIMIZED_DEBUG;
 		compiler.meterPasses = verbosity.atLeast(Verbosity.Diagnostic);
 		compiler.cDirectory = request.options.keepSession ? null : cDirectory(request);
 		var target = compiler.backendTarget, isWasm = BackendTargets.isWasm(target);

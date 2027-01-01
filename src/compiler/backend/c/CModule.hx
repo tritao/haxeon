@@ -190,7 +190,10 @@ class CModule {
 	/** Whether objects are allocated inline (`CompileOptions.inlineAllocation`), else by `hl_alloc_obj`. */
 	public final inlineAllocation:Bool;
 
-	/** Whether Haxe locals get C locals of their names (`CFunctionLower.declareSourceLocals`): in a development build. */
+	/**
+	 * Whether Haxe locals get C locals of their names (`CFunctionLower.declareSourceLocals`): in a development or an
+	 * optimized-debug build.
+	 */
 	public final debugLocals:Bool;
 
 	/** The fields of the program never null once constructed, and the arguments never null on entry. */

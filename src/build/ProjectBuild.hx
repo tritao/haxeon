@@ -67,6 +67,9 @@ typedef ProjectBuildOptions = {
 	/** Module metadata for development; on by default. */
 	final ?developmentMetadata:Bool;
 
+	/** Full debug information in a release build ahead of time (`optimized-debug`); off by default. */
+	final ?nativeDebugInfo:Bool;
+
 	/** The host by default. */
 	final ?target:Target;
 
@@ -181,6 +184,7 @@ class ProjectBuild {
 				// Android packages build their own trees, publishing into jniLibs, as Gradle packages them.
 				nativeCache: buildTarget.isAndroid() ? null : () -> NativeCache.root(home, environment),
 				developmentMetadata: options.developmentMetadata,
+				nativeDebugInfo: options.nativeDebugInfo,
 				baseline: options.baseline,
 				reportStyle: timingsEnabled ? timedReportStyle(shown) : shown,
 				checkOnly: scope == Check,
