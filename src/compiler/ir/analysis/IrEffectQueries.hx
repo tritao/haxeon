@@ -248,7 +248,8 @@ class IrEffectQueries {
 				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.GlobalGet,
+				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
+				IrOpcode.FloatUnary, IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
 				IrOpcode.ValueInit,
@@ -327,7 +328,8 @@ class IrEffectQueries {
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.StaticDataAddress, IrOpcode.PointerOffset,
 				IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
-				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.ArraySize,
+				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
+				IrOpcode.FloatUnary, IrOpcode.ArraySize,
 				IrOpcode.EnumIndex, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow,
 				IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				IrHeldEffect.Keeps;
@@ -405,7 +407,8 @@ class IrEffectQueries {
 			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.PointerOffset, IrOpcode.IntToFloat,
 				IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
-				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Return, IrOpcode.Jump, IrOpcode.Branch,
+				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.Return,
+				IrOpcode.Jump, IrOpcode.Branch,
 				IrOpcode.Switch:
 				true;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,

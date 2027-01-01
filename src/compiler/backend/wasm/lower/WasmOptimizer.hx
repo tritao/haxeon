@@ -1023,7 +1023,9 @@ class WasmOptimizer {
 				| I32Mul | I32And | I32Xor | I32Or | I32Shl | I32ShrS | I32ShrU | I32Eqz | I32Eq | I32LtS | I32LeS
 				| I32LtU | I32LeU | I64Add | I64Sub | I64Mul | I64And | I64Xor | I64Or | I64Shl | I64ShrS | I64ShrU
 				| I64Eqz | I64Eq | I64LtS | I64LtU | I64LeS | I64LeU | F32Add | F32Sub | F32Mul | F32Div | F64Add
-				| F64Sub | F64Mul | F64Div | F64Ceil | F64Floor | F64Sqrt | F64Abs | F64Min | F64Max | F32Eq | F32Lt
+				| F64Sub | F64Mul | F64Div | F64Ceil | F64Floor | F64Trunc | F64Nearest | F64Sqrt | F64Abs
+				| F32Abs | F32Ceil | F32Floor | F32Trunc | F32Nearest | F32Sqrt | Select | SelectTyped(_)
+				| F64Min | F64Max | F32Eq | F32Lt
 				| F32Le | F64Eq | F64Lt | F64Le | F64ConvertI32S | F64ConvertI64S | F64ConvertI32U | F64ConvertI64U
 				| I64ExtendI32S | I64ExtendI32U | F64PromoteF32 | F32DemoteF64 | I32WrapI64 | I32ReinterpretF32
 				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefEq | RefTest(_):
@@ -1060,12 +1062,14 @@ class WasmOptimizer {
 			return (pops << 8) | pushes;
 		return switch instruction {
 			case Nop: effect(0, 0);
+			case Select, SelectTyped(_): effect(3, 1);
 			case LocalGet(_) | GlobalGet(_) | I32Const(_) | I64Const(_) | F32Const(_) | F64Const(_) | RefNull(_)
 				| MemorySize | StructNewDefault(_):
 				effect(0, 1);
 			case LocalSet(_) | GlobalSet(_) | Drop: effect(1, 0);
 			case LocalTee(_) | MemoryGrow | I32Load(_) | I32Load8S(_) | I32Load8U(_) | I32Load16S(_) | I32Load16U(_)
-				| I64Load(_) | F32Load(_) | F64Load(_) | I32Eqz | I64Eqz | F64Ceil | F64Floor | F64Sqrt | F64Abs
+				| I64Load(_) | F32Load(_) | F64Load(_) | I32Eqz | I64Eqz | F64Ceil | F64Floor | F64Trunc | F64Nearest
+				| F64Sqrt | F64Abs | F32Abs | F32Ceil | F32Floor | F32Trunc | F32Nearest | F32Sqrt
 				| F64ConvertI32S | F64ConvertI64S | F64ConvertI32U | F64ConvertI64U | I64ExtendI32S | I64ExtendI32U
 				| F64PromoteF32 | F32DemoteF64 | I32WrapI64 | I32FromF64 | I64FromF64 | I32ReinterpretF32
 				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefTest(_) | RefCast(_)

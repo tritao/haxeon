@@ -1410,7 +1410,7 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 				IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr,
 				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
-				IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ExactTypeTest:
+				IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ExactTypeTest, IrOpcode.Select, IrOpcode.FloatUnary:
 				true;
 			default:
 				false;

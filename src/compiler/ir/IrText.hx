@@ -129,7 +129,10 @@ class IrText {
 		var aux = body.aux(row);
 		switch opcode.aux() {
 			case Plain:
-				if (aux != 0)
+				if (opcode == IrOpcode.FloatUnary) {
+					var op:compiler.ir.IrOpcode.IrFloatUnaryOp = aux;
+					text.append(" " + op.name());
+				} else if (aux != 0)
 					text.append(" #" + aux);
 			case FloatIndex:
 				text.append(" " + float(body.float(row)));

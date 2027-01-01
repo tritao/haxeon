@@ -18,7 +18,8 @@ class IrDeadPureValues {
 				IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight,
 				IrOpcode.UnsignedShiftRight, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedToFloat, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
-				IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast: true;
+				IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.FloatUnary, IrOpcode.Select, IrOpcode.Upcast:
+				true;
 			default: false;
 		};
 

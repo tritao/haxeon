@@ -251,25 +251,18 @@ class HlNativeLower {
 				default: false;
 			})): ensureNative(runtimeNatives, "__reflect_is_function", [IrType.Dyn], IrType.Bool);
 			case IrOpcode.TypeValue:
-				var type = body.typeOperand(row), nested = HlLoweringDecisions.nestedArrayElement(type);
-				while (nested != null) {
-					ensureNative(runtimeNatives, HlLoweringDecisions.ARRAY_TYPE_OF, [IrType.TypeRef], IrType.TypeRef);
-					type = nested;
-					nested = HlLoweringDecisions.nestedArrayElement(type);
-				}
-				var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
-				if (sizedNative != null)
-					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
+				discoverTypeValueNatives(runtimeNatives, body.typeOperand(row));
 			case IrOpcode.NewArray:
 				var element = switch body.valueType(body.output(row)) {
 					case Array(e): e;
 					default: IrType.Dyn;
 				};
 				var kind = compiler.ir.IrArrayNatives.kindOf(element);
-				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element))
+				if (kind == "ref" && !compiler.ir.IrTypeTools.isDynamic(element)) {
+					discoverTypeValueNatives(runtimeNatives, element);
 					ensureNative(runtimeNatives, "__array_alloc_typed_ref", [IrType.I32, IrType.TypeRef],
 						IrType.Array(IrType.Dyn));
-				else
+				} else
 					ensureNative(runtimeNatives, "__array_alloc_" + kind, [IrType.I32],
 						IrType.Array(kind == "ref" ? IrType.Dyn : element));
 			case IrOpcode.IteratorNew:
@@ -293,6 +286,18 @@ class HlNativeLower {
 					nextNative.result);
 			default:
 		}
+
+	static function discoverTypeValueNatives(runtimeNatives:Array<IrNative>, type:IrType):Void {
+		var nested = HlLoweringDecisions.nestedArrayElement(type);
+		while (nested != null) {
+			ensureNative(runtimeNatives, HlLoweringDecisions.ARRAY_TYPE_OF, [IrType.TypeRef], IrType.TypeRef);
+			type = nested;
+			nested = HlLoweringDecisions.nestedArrayElement(type);
+		}
+		var sizedNative = HlLoweringDecisions.sizedElementTypeNative(type);
+		if (sizedNative != null)
+			ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
+	}
 
 	static function ensureNative(natives:Array<IrNative>, name:String, arguments:Array<IrType>, result:IrType,
 			?library:String, ?symbol:String):Void {

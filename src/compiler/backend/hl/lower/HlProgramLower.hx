@@ -21,6 +21,40 @@ import std.time.Clock;
 @:allow(compiler.backend.hl.lower)
 class HlProgramLower {
 	static function lowerProgramWithNatives(lower:HlLower, program:IrProgram, runtimeNatives:Array<IrNative>):Void {
+		var hasFloatUnary = false;
+		for (fn in program.functions)
+			if (fn.mayContain(compiler.ir.IrOpcode.FloatUnary)) {
+				hasFloatUnary = true;
+				break;
+			}
+		if (hasFloatUnary) {
+			var hasSqrt = false, hasAbs = false;
+			for (native in runtimeNatives) {
+				if (native.name == "__math_sqrt")
+					hasSqrt = true;
+				else if (native.name == "__math_abs")
+					hasAbs = true;
+			}
+			if (!hasSqrt || !hasAbs) {
+				runtimeNatives = runtimeNatives.copy();
+				if (!hasSqrt)
+					runtimeNatives.push({
+						name: "__math_sqrt",
+						library: "haxeon_runtime",
+						symbol: "__math_sqrt",
+						arguments: [F64],
+						result: F64
+					});
+				if (!hasAbs)
+					runtimeNatives.push({
+						name: "__math_abs",
+						library: "haxeon_runtime",
+						symbol: "__math_abs",
+						arguments: [F64],
+						result: F64
+					});
+			}
+		}
 		for (native in runtimeNatives) {
 			if (HlNativeLower.isReceiverQuery(native))
 				lower.receiverQueries.set(IrSymbol.of(native.name).id, true);

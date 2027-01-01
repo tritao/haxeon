@@ -183,6 +183,33 @@ class HlRowLower {
 			case IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat:
 				instructions.emit(HlOp.ToSFloat, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));
+			case IrOpcode.Select:
+				var dst = HlSymbolLower.defineRegister(lower, output, registers, registerTypes);
+				var cond = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers);
+				var whenTrue = HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers);
+				var whenFalse = HlSymbolLower.requireRegister(lower, body.operand(row, 2), registers);
+				instructions.emit(HlOp.Select, dst, cond, whenTrue, whenFalse);
+			case IrOpcode.FloatUnary:
+				var dst = HlSymbolLower.defineRegister(lower, output, registers, registerTypes);
+				var arg = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers);
+				var isF32 = body.valueType(output).match(F32);
+				var op:compiler.ir.IrOpcode.IrFloatUnaryOp = body.aux(row);
+				var nativeName = switch op {
+					case Sqrt: "__math_sqrt";
+					case Abs: "__math_abs";
+					case Floor: "__math_ffloor";
+					case Ceil: "__math_fceil";
+					case Trunc: "__math_ftrunc";
+					case Nearest: "__math_fnearest";
+					default: throw new InternalError('Unsupported FloatUnary op ${body.aux(row)}');
+				};
+				var f64Arg = isF32 ? HlSymbolLower.temporaryRegister(lower, IrType.F64, registerTypes) : arg;
+				if (isF32)
+					instructions.emit(HlOp.ToSFloat, f64Arg, arg);
+				var f64Dst = isF32 ? HlSymbolLower.temporaryRegister(lower, IrType.F64, registerTypes) : dst;
+				instructions.emit(HlOp.Call1, f64Dst, HlCallLower.requireFunction(lower, nativeName), f64Arg);
+				if (isF32)
+					instructions.emit(HlOp.ToSFloat, dst, f64Dst);
 			case IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.FloatToInt:
 				instructions.emit(HlOp.ToInt, HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
 					HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers));

@@ -274,6 +274,33 @@ class IrInterpreter {
 			case IrOpcode.FloatToFloat:
 				var floatValue:Float = input(0);
 				outType == F32 ? runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(floatValue)) : floatValue;
+			case IrOpcode.Select:
+				(input(0):Bool) ? input(1) : input(2);
+			case IrOpcode.FloatUnary:
+				var floatValue:Float = input(0);
+				var op:IrOpcode.IrFloatUnaryOp = body.aux(row);
+				var res:Float = switch op {
+					case Sqrt: Math.sqrt(floatValue);
+					case Abs: Math.abs(floatValue);
+					case Floor: Math.ffloor(floatValue);
+					case Ceil: Math.fceil(floatValue);
+					case Trunc:
+						if (Math.isNaN(floatValue) || !Math.isFinite(floatValue) || floatValue == 0.0)
+							floatValue
+								else if (floatValue > 0.0) Math.ffloor(floatValue) else Math.fceil(floatValue);
+					case Nearest:
+						if (Math.isNaN(floatValue) || !Math.isFinite(floatValue) || floatValue == 0.0)
+							floatValue
+								else {
+								var lower = Math.ffloor(floatValue);
+								var diff = floatValue - lower;
+								if (diff < 0.5) lower
+								else if (diff > 0.5) lower + 1.0
+								else (lower % 2.0 == 0.0) ? lower : lower + 1.0;
+							}
+					default: throw new compiler.core.InternalError('Unsupported FloatUnary op ${body.aux(row)}');
+				};
+				outType == F32 ? runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(res)) : res;
 			case IrOpcode.GlobalGet: globals.get(body.symbol(row).name);
 			case IrOpcode.TypeDescriptor: globals.get(compiler.ir.passes.objects.IrTypeDescriptors
 				.global(body.symbol(row).name));

@@ -773,7 +773,8 @@ class WasmScalarAbi {
 				IrOpcode.ConstNull, IrOpcode.ToDyn, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd,
 				IrOpcode.BitXor, IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
 				IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
-				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.UnsignedLess,
+				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.FloatUnary,
+				IrOpcode.Select, IrOpcode.UnsignedLess,
 				IrOpcode.UnsignedLessEqual, IrOpcode.UnsignedToFloat:
 				for (index in 0...body.operandCount(row))
 					if (aliases.exists(body.operand(row, index)))

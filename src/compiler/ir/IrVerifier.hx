@@ -2059,6 +2059,24 @@ class IrVerifier {
 					default: false;
 				}))
 					throw new InternalError("Invalid receiver check");
+			case IrOpcode.Select:
+				if (body.operandCount(row) != 3)
+					throw new InternalError('IR Select requires 3 operands (cond, whenTrue, whenFalse)');
+				if (!sameType(body.valueType(body.operand(row, 0)), Bool))
+					throw new InternalError('IR Select condition must be Bool');
+				if (!sameType(body.valueType(body.operand(row, 1)), outType)
+					|| !sameType(body.valueType(body.operand(row, 2)), outType))
+					throw new InternalError('IR Select arms must match output type $outType');
+				if (body.aux(row) != 0)
+					throw new InternalError('IR Select auxiliary field must be 0');
+			case IrOpcode.FloatUnary:
+				if (body.operandCount(row) != 1)
+					throw new InternalError('IR FloatUnary requires 1 operand');
+				var valueType = body.valueType(body.operand(row, 0));
+				if (!(sameType(valueType, F64) || sameType(valueType, F32)) || !sameType(valueType, outType))
+					throw new InternalError('IR FloatUnary requires matching F64 or F32 input and output types');
+				if (!compiler.ir.IrOpcode.IrFloatUnaryOp.isValid(body.aux(row)))
+					throw new InternalError('IR FloatUnary has invalid op ${body.aux(row)}');
 			case IrOpcode.ToVirtual:
 				switch [outType, body.valueType(body.operand(row, 0))] {
 					case [Virtual(_), _]:

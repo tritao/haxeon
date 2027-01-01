@@ -187,6 +187,16 @@ class WasmBodyDecoder {
 			case 0x86: I64Shl;
 			case 0x87: I64ShrS;
 			case 0x88: I64ShrU;
+			case 0x1b: Select;
+			case 0x1c:
+				u32(); // vec count (always 1)
+				SelectTyped(valueType(byte()));
+			case 0x8b: F32Abs;
+			case 0x8d: F32Ceil;
+			case 0x8e: F32Floor;
+			case 0x8f: F32Trunc;
+			case 0x90: F32Nearest;
+			case 0x91: F32Sqrt;
 			case 0x92: F32Add;
 			case 0x93: F32Sub;
 			case 0x94: F32Mul;
@@ -194,6 +204,8 @@ class WasmBodyDecoder {
 			case 0x99: F64Abs;
 			case 0x9b: F64Ceil;
 			case 0x9c: F64Floor;
+			case 0x9d: F64Trunc;
+			case 0x9e: F64Nearest;
 			case 0x9f: F64Sqrt;
 			case 0xa0: F64Add;
 			case 0xa1: F64Sub;

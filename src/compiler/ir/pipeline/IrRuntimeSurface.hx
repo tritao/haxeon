@@ -498,6 +498,8 @@ class IrRuntimeSurface {
 							needFlags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
 						case IrOpcode.Unreachable:
 							needFlags |= IrRuntimeNeeds.UNREACHABLE;
+						case IrOpcode.FloatUnary:
+							needFlags |= IrRuntimeNeeds.FLOAT_UNARY;
 						default:
 					}
 					row = body.nextRow(row);
@@ -562,6 +564,24 @@ class IrRuntimeSurface {
 				arguments: [],
 				result: Void
 			});
+		if (needFlags & IrRuntimeNeeds.FLOAT_UNARY != 0) {
+			if (!hasNative(natives, "__math_sqrt"))
+				program.natives.push({
+					name: "__math_sqrt",
+					library: "haxeon_runtime",
+					symbol: "__math_sqrt",
+					arguments: [F64],
+					result: F64
+				});
+			if (!hasNative(natives, "__math_abs"))
+				program.natives.push({
+					name: "__math_abs",
+					library: "haxeon_runtime",
+					symbol: "__math_abs",
+					arguments: [F64],
+					result: F64
+				});
+		}
 		// IR passes emit dynamic equality (`IrValueDynamicDispatch`, `IrEnumDynamicDispatch`) where no typed code declared it.
 		if (needFlags & IrRuntimeNeeds.DYNAMIC_EQUALITY != 0 && !hasNative(natives, "__dynamic_equal"))
 			program.natives.push({
@@ -663,6 +683,8 @@ class IrRuntimeSurface {
 						flags |= IrRuntimeNeeds.ARRAY | IrRuntimeNeeds.ANY_ARRAY;
 					case IrOpcode.Unreachable:
 						flags |= IrRuntimeNeeds.UNREACHABLE;
+					case IrOpcode.FloatUnary:
+						flags |= IrRuntimeNeeds.FLOAT_UNARY;
 					default:
 				}
 				row = body.nextRow(row);
@@ -985,6 +1007,7 @@ class IrRuntimeNeeds {
 	public static inline final SIZED_BOX = 65536;
 	public static inline final MAP_WALK = 131072;
 	public static inline final RUNTIME_FAIL = 262144;
+	public static inline final FLOAT_UNARY = 524288;
 
 	public var flags(default, null) = 0;
 	public var fastPaths(default, null):Array<String> = [];
@@ -1228,6 +1251,8 @@ class IrRuntimeNeeds {
 						flags |= ARRAY | ANY_ARRAY;
 					case IrOpcode.Unreachable:
 						flags |= UNREACHABLE;
+					case IrOpcode.FloatUnary:
+						flags |= FLOAT_UNARY;
 					default:
 				}
 				row = body.nextRow(row);

@@ -566,7 +566,7 @@ class WasmGcModuleBuilder {
 				| IrOpcode.ToDyn
 				| IrOpcode.SafeCast
 				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId
-				| IrOpcode.ExactTypeTest | IrOpcode.NullCheck:
+				| IrOpcode.ExactTypeTest | IrOpcode.NullCheck | IrOpcode.Select | IrOpcode.FloatUnary:
 				true;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);

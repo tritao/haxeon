@@ -399,6 +399,10 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.EnumIndex, value("index", I32), e, at),
 			(rows, at) -> rows.enumField(value("radius", F64), e, 1, 0, at),
 			(rows, at) -> rows.store(IrOpcode.NullCheck, [o], 0, at),
+			(rows, at) -> rows.unary(IrOpcode.NewArray, value("arrNew", Array(I32)), a, at),
+			(rows, at) -> rows.operation(IrOpcode.Select, value("sel", I32), [b, a, a], 0, at),
+			(rows, at) -> rows.unaryAux(IrOpcode.FloatUnary, value("sq", F64), f, (IrOpcode.IrFloatUnaryOp.Sqrt:Int),
+				at),
 		];
 		var terminators:Array<RowWriter> = [
 			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),

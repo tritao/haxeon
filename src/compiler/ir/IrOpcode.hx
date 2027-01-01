@@ -115,16 +115,22 @@ enum abstract IrOpcode(Int) from Int to Int {
 	/** Allocates a fresh non-null array of the output's `Array(element)` type with `length` (operand 0 : I32) zero/null elements. */
 	var NewArray = 74;
 
-	var Unreachable = 75;
-	var Return = 76;
-	var Throw = 77;
-	var Rethrow = 78;
-	var Jump = 79;
-	var Branch = 80;
-	var Switch = 81;
+	/** Branchless selection: `[cond : Bool, whenTrue : T, whenFalse : T] -> T`, pure and non-trapping. */
+	var Select = 75;
+
+	/** Pure IEEE-754 floating-point unary operation (`IrFloatUnaryOp` in aux): `[value : F64 | F32] -> same float type`. */
+	var FloatUnary = 76;
+
+	var Unreachable = 77;
+	var Return = 78;
+	var Throw = 79;
+	var Rethrow = 80;
+	var Jump = 81;
+	var Branch = 82;
+	var Switch = 83;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 82;
+	public static inline final COUNT = 84;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -217,6 +223,8 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"ExactTypeTest",
 		"NullCheck",
 		"NewArray",
+		"Select",
+		"FloatUnary",
 		"Unreachable",
 		"Return",
 		"Throw",
@@ -279,4 +287,28 @@ enum abstract IrAux(Int) {
 
 	/** The start of a two-entry run of symbol ids in the int pool (`StructureGet`, `StructureSet`). */
 	var SymbolPair;
+}
+
+/** Pure IEEE-754 floating-point unary operation held in the auxiliary field of `IrOpcode.FloatUnary`. */
+enum abstract IrFloatUnaryOp(Int) from Int to Int {
+	var Sqrt = 0;
+	var Abs = 1;
+	var Floor = 2;
+	var Ceil = 3;
+	var Trunc = 4;
+	var Nearest = 5;
+
+	public function name():String
+		return switch this {
+			case Sqrt: "sqrt";
+			case Abs: "abs";
+			case Floor: "floor";
+			case Ceil: "ceil";
+			case Trunc: "trunc";
+			case Nearest: "nearest";
+			default: "unknown";
+		};
+
+	public static function isValid(value:Int):Bool
+		return value >= Sqrt && value <= Nearest;
 }

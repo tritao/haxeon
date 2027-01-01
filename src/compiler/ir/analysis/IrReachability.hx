@@ -173,7 +173,8 @@ class IrReachability {
 			switch body.opcode(row) {
 				case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstFloat | IrOpcode.ConstBool
 					| IrOpcode.ConstNull | IrOpcode.ConstInt64 | IrOpcode.GlobalGet | IrOpcode.GlobalSet
-					| IrOpcode.StaticClosure | IrOpcode.Upcast | IrOpcode.NewObject | IrOpcode.BeginTry
+					| IrOpcode.StaticClosure | IrOpcode.Upcast | IrOpcode.Select | IrOpcode.FloatUnary
+					| IrOpcode.NewObject | IrOpcode.BeginTry
 					| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.Unreachable | IrOpcode.Return | IrOpcode.Throw
 					| IrOpcode.Rethrow | IrOpcode.Jump | IrOpcode.Branch | IrOpcode.Switch:
 				case IrOpcode.IntToFloat | IrOpcode.IntToInt64 | IrOpcode.Int64ToInt | IrOpcode.Int64ToFloat

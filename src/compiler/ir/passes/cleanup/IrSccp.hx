@@ -62,6 +62,8 @@ class IrSccp {
 			|| fn.mayContain(IrOpcode.IntToFloat) || fn.mayContain(IrOpcode.FloatToInt)
 			|| fn.mayContain(IrOpcode.IntToInt64) || fn.mayContain(IrOpcode.Int64ToInt)
 			|| fn.mayContain(IrOpcode.FloatToFloat)
+			|| fn.mayContain(IrOpcode.FloatUnary)
+			|| fn.mayContain(IrOpcode.Select)
 			|| fn.mayContain(IrOpcode.Call));
 
 	public static inline function mayHaveBodyCandidates(body:IrBody):Bool
@@ -81,6 +83,8 @@ class IrSccp {
 			|| body.mayContain(IrOpcode.IntToFloat) || body.mayContain(IrOpcode.FloatToInt)
 			|| body.mayContain(IrOpcode.IntToInt64) || body.mayContain(IrOpcode.Int64ToInt)
 			|| body.mayContain(IrOpcode.FloatToFloat)
+			|| body.mayContain(IrOpcode.FloatUnary)
+			|| body.mayContain(IrOpcode.Select)
 			|| body.mayContain(IrOpcode.Call));
 
 	// Per-value lattice state (indexed by value id).
@@ -738,6 +742,51 @@ class IrSccp {
 					setLattice(outId, CONST_FLOAT, 0, valFloat[a]);
 				else if (sa != TOP)
 					setLattice(outId, BOTTOM, 0, 0.0);
+			case IrOpcode.FloatUnary:
+				var a:Int = body.operand(row, 0);
+				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
+				if (sa == CONST_FLOAT && body.valueType(out) == F64) {
+					var f = valFloat[a];
+					var op:IrOpcode.IrFloatUnaryOp = body.aux(row);
+					var r:Float = switch op {
+						case Sqrt: Math.sqrt(f);
+						case Abs: Math.abs(f);
+						case Floor: Math.ffloor(f);
+						case Ceil: Math.fceil(f);
+						case Trunc:
+							if (Math.isNaN(f) || !Math.isFinite(f) || f == 0.0) f
+							else if (f > 0.0) Math.ffloor(f) else Math.fceil(f);
+						case Nearest:
+							if (Math.isNaN(f) || !Math.isFinite(f) || f == 0.0) f
+							else {
+								var lower = Math.ffloor(f);
+								var diff = f - lower;
+								if (diff < 0.5) lower
+								else if (diff > 0.5) lower + 1.0
+								else (lower % 2.0 == 0.0) ? lower : lower + 1.0;
+							}
+						default: Math.NaN;
+					};
+					setLattice(outId, CONST_FLOAT, 0, r);
+				} else if (sa != TOP) {
+					setLattice(outId, BOTTOM, 0, 0.0);
+				}
+			case IrOpcode.Select:
+				var c:Int = body.operand(row, 0);
+				var sc = c >= 0 && c < valueLimit ? state[c] : BOTTOM;
+				if (sc == CONST_BOOL) {
+					var chosen:Int = body.operand(row, valInt[c] != 0 ? 1 : 2);
+					var sv = chosen >= 0 && chosen < valueLimit ? state[chosen] : BOTTOM;
+					if (sv == CONST_I32 || sv == CONST_BOOL || sv == CONST_FLOAT || sv == CONST_NULL
+						|| sv == CONST_STRING)
+						setLattice(outId, sv, valInt[chosen], valFloat[chosen]);
+					else if (sv == CONST_I64)
+						setLattice64(outId, valIntHi[chosen], valInt[chosen]);
+					else if (sv != TOP)
+						setLattice(outId, BOTTOM, 0, 0.0);
+				} else if (sc != TOP) {
+					setLattice(outId, BOTTOM, 0, 0.0);
+				}
 			case IrOpcode.FloatToInt:
 				var a:Int = body.operand(row, 0);
 				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;

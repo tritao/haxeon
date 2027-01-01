@@ -818,6 +818,18 @@ class WasmEncoder {
 					output.writeByte(0x93);
 				case F32Mul:
 					output.writeByte(0x94);
+				case F32Abs:
+					output.writeByte(0x8b);
+				case F32Ceil:
+					output.writeByte(0x8d);
+				case F32Floor:
+					output.writeByte(0x8e);
+				case F32Trunc:
+					output.writeByte(0x8f);
+				case F32Nearest:
+					output.writeByte(0x90);
+				case F32Sqrt:
+					output.writeByte(0x91);
 				case F32Div:
 					output.writeByte(0x95);
 				case F64Add:
@@ -832,10 +844,20 @@ class WasmEncoder {
 					output.writeByte(0x9b);
 				case F64Floor:
 					output.writeByte(0x9c);
+				case F64Trunc:
+					output.writeByte(0x9d);
+				case F64Nearest:
+					output.writeByte(0x9e);
 				case F64Sqrt:
 					output.writeByte(0x9f);
 				case F64Abs:
 					output.writeByte(0x99);
+				case Select:
+					output.writeByte(0x1b);
+				case SelectTyped(type):
+					output.writeByte(0x1c);
+					writeU32(output, 1);
+					writeValueType(output, type, plan);
 				case F64Min:
 					output.writeByte(0xa4);
 				case F64Max:

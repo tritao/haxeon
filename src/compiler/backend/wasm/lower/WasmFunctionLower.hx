@@ -1689,6 +1689,52 @@ class WasmFunctionLower {
 					[LocalGet(requiredLocal(values, value.id))].concat(conversion)
 					.concat([LocalSet(requiredLocal(values,
 					output.id))]));
+			case IrOpcode.Select:
+				var output = ir.value(ir.output(row));
+				var cond = ir.operand(row, 0);
+				var whenTrue = ir.operand(row, 1);
+				var whenFalse = ir.operand(row, 2);
+				var wasmType = context.representation.values.valueType(output.type);
+				var selectOp:WasmInstruction = switch wasmType {
+					case I32 | I64 | F32 | F64: Select;
+					default: SelectTyped(wasmType);
+				};
+				emit(body, [
+					LocalGet(requiredLocal(values, whenTrue)),
+					LocalGet(requiredLocal(values, whenFalse)),
+					LocalGet(requiredLocal(values, cond)),
+					selectOp,
+					LocalSet(requiredLocal(values, output.id))
+				]);
+			case IrOpcode.FloatUnary:
+				var output = ir.value(ir.output(row)), value = ir.value(ir.operand(row, 0));
+				var op:IrOpcode.IrFloatUnaryOp = ir.aux(row);
+				var instr:WasmInstruction = if (output.type.match(F32)) {
+					switch op {
+						case Sqrt: F32Sqrt;
+						case Abs: F32Abs;
+						case Floor: F32Floor;
+						case Ceil: F32Ceil;
+						case Trunc: F32Trunc;
+						case Nearest: F32Nearest;
+						default: throw new InternalError('Unsupported FloatUnary op ${ir.aux(row)}');
+					}
+				} else {
+					switch op {
+						case Sqrt: F64Sqrt;
+						case Abs: F64Abs;
+						case Floor: F64Floor;
+						case Ceil: F64Ceil;
+						case Trunc: F64Trunc;
+						case Nearest: F64Nearest;
+						default: throw new InternalError('Unsupported FloatUnary op ${ir.aux(row)}');
+					}
+				};
+				emit(body, [
+					LocalGet(requiredLocal(values, value.id)),
+					instr,
+					LocalSet(requiredLocal(values, output.id))
+				]);
 			case IrOpcode.NewObject:
 				var output = ir.value(ir.output(row)), typeName = ir.symbol(row).name;
 				emit(body, context.representation.aggregates.newObject(typeName, requiredLocal(values, output.id)));

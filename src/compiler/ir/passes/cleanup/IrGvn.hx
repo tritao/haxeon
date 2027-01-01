@@ -341,6 +341,8 @@ class IrBodyGvn {
 		bits[IrOpcode.Upcast] = 1 << 20;
 		bits[IrOpcode.ClassId] = 1 << 21;
 		bits[IrOpcode.ExactTypeTest] = 1 << 21;
+		bits[IrOpcode.FloatUnary] = 1 << 21;
+		bits[IrOpcode.Select] = 1 << 21;
 		bits[IrOpcode.EnumIndex] = 1 << 22;
 		bits[IrOpcode.ArraySize] = BIT_ARRAY_SIZE;
 		bits[IrOpcode.FieldGet] = BIT_FIELD_GET;
@@ -820,6 +822,38 @@ class IrBodyGvn {
 						true;
 					if (!pureSafe) {
 						updateLocalBarriers(body, row, objects, funcArraysStable);
+					} else if (op == IrOpcode.Select) {
+						var c = resolveCanon(body.operand(row, 0));
+						var a = resolveCanon(body.operand(row, 1));
+						var b = resolveCanon(body.operand(row, 2));
+						var condDef = body.definingRow(IrValueId.of(c));
+						if (a == b) {
+							recordElimination(blockIdx, row, outId, a);
+							lastPure++;
+						} else if (condDef >= 0 && body.opcode(condDef) == IrOpcode.ConstBool) {
+							recordElimination(blockIdx, row, outId, body.aux(condDef) != 0 ? a : b);
+							lastPure++;
+						} else {
+							var outTypeId = body.valueTypeId(out);
+							var prev = lookup(op, outTypeId, c, a, b);
+							if (prev >= 0) {
+								recordElimination(blockIdx, row, outId, prev);
+								lastPure++;
+							} else {
+								insert(op, outTypeId, c, a, b, outId);
+							}
+						}
+					} else if (op == IrOpcode.FloatUnary) {
+						var a = resolveCanon(body.operand(row, 0));
+						var aux = body.aux(row);
+						var outTypeId = body.valueTypeId(out);
+						var prev = lookup(op, outTypeId, aux, a, -1);
+						if (prev >= 0) {
+							recordElimination(blockIdx, row, outId, prev);
+							lastPure++;
+						} else {
+							insert(op, outTypeId, aux, a, -1, outId);
+						}
 					} else if (outId != branchCond || !IrEffectQueries.isComparison(op)) {
 						// Pure non-trapping op: preserve branch-fused comparisons so HlLower keeps fused compare+branch.
 						var a = resolveCanon(body.operand(row, 0));
@@ -1345,7 +1379,7 @@ class IrBodyGvn {
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck,
-				IrOpcode.GlobalGet,
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,

@@ -1064,6 +1064,21 @@ class CFunctionLower {
 				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
 			case IrOpcode.NullCheck:
 				nullCheck(row, body.operand(row, 0));
+			case IrOpcode.Select:
+				line('${v(output)} = ${v(body.operand(row, 0))} ? ${v(body.operand(row, 1))} : ${v(body.operand(row, 2))};');
+			case IrOpcode.FloatUnary:
+				var op:IrOpcode.IrFloatUnaryOp = body.aux(row);
+				var isF32 = body.valueType(output).match(F32);
+				var fnName = switch op {
+					case Sqrt: isF32 ? "sqrtf" : "sqrt";
+					case Abs: isF32 ? "fabsf" : "fabs";
+					case Floor: isF32 ? "floorf" : "floor";
+					case Ceil: isF32 ? "ceilf" : "ceil";
+					case Trunc: isF32 ? "truncf" : "trunc";
+					case Nearest: isF32 ? "nearbyintf" : "nearbyint";
+					default: throw new InternalError('Unsupported FloatUnary op ${body.aux(row)}');
+				};
+				line('${v(output)} = $fnName(${v(body.operand(row, 0))});');
 			case IrOpcode.MethodCall:
 				lowerMethodCall(row);
 			case IrOpcode.CNativeCall:

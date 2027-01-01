@@ -168,6 +168,12 @@ enum WasmInstruction {
 	I64LtU;
 	I64LeS;
 	I64LeU;
+	F32Abs;
+	F32Ceil;
+	F32Floor;
+	F32Trunc;
+	F32Nearest;
+	F32Sqrt;
 	F32Add;
 	F32Sub;
 	F32Mul;
@@ -178,6 +184,8 @@ enum WasmInstruction {
 	F64Div;
 	F64Ceil;
 	F64Floor;
+	F64Trunc;
+	F64Nearest;
 	F64Sqrt;
 	F64Abs;
 	F64Min;
@@ -206,6 +214,8 @@ enum WasmInstruction {
 	F32ReinterpretI32;
 	I64ReinterpretF64;
 	F64ReinterpretI64;
+	Select;
+	SelectTyped(type:WasmValueType);
 	RefNull(heapType:WasmHeapType);
 	RefIsNull;
 	RefEq;

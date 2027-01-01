@@ -501,10 +501,26 @@ class WasmValidator {
 					binary(stack, F32, F32, fn);
 				case F64Add, F64Sub, F64Mul, F64Div, F64Min, F64Max:
 					binary(stack, F64, F64, fn);
-				case F64Ceil, F64Floor, F64Sqrt, F64Abs:
+				case F32Abs, F32Ceil, F32Floor, F32Trunc, F32Nearest, F32Sqrt:
+					pop(stack, F32, fn);
+					if (reachable)
+						stack.push(F32);
+				case F64Ceil, F64Floor, F64Trunc, F64Nearest, F64Sqrt, F64Abs:
 					pop(stack, F64, fn);
 					if (reachable)
 						stack.push(F64);
+				case Select:
+					pop(stack, I32, fn);
+					var falseVal = popAny(stack, fn);
+					var trueVal = popAny(stack, fn);
+					if (reachable)
+						stack.push(trueVal != null ? trueVal : falseVal);
+				case SelectTyped(type):
+					pop(stack, I32, fn);
+					pop(stack, type, fn);
+					pop(stack, type, fn);
+					if (reachable)
+						stack.push(type);
 				case F32Eq, F32Lt, F32Le:
 					binary(stack, F32, I32, fn);
 				case F64Eq, F64Lt, F64Le:

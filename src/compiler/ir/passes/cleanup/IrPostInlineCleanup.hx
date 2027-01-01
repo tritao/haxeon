@@ -288,7 +288,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var mayLicm = fn.mayContain(IrOpcode.Jump);
 		var mayGvn = IrGvn.mayHaveCandidates(fn);
 		var mayFold = fn.mayContain(IrOpcode.StructureGet) || fn.mayContain(IrOpcode.StructureSet);
-		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold)
+		var mayFloatUnary = fn.mayContain(IrOpcode.Call);
+		var maySelect = fn.mayContain(IrOpcode.Branch) && fn.mayContain(IrOpcode.Phi);
+		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold && !mayFloatUnary && !maySelect)
 			return fn;
 
 		var currentBody = fn.encodedBody();
@@ -308,6 +310,20 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			currentBody = thawed;
 			mutated = true;
 			maySroa = true;
+		}
+
+		// 0.5. Lower exact IEEE-754 unary math calls (__math_sqrt, __math_abs, ...) to FloatUnary so
+		//      SCCP/GVN/LICM fold, CSE, and hoist them uniformly across all targets.
+		if (mayFloatUnary && IrFloatUnaryLowering.hasCandidate(currentBody)) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+			if (IrFloatUnaryLowering.runBody(thawed) > 0) {
+				edited = thawed;
+				currentBody = thawed;
+				mutated = true;
+			}
 		}
 
 		// 1. Escape analysis + SRoA.
@@ -661,6 +677,28 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				var before = thawed.edits;
 				IrJumpThreading.runBody(thawed, s);
 				if (thawed.edits != before) {
+					edited = thawed;
+					currentBody = thawed;
+					mutated = true;
+				}
+			}
+		}
+
+		// 6.5. Fold empty full/half diamonds into branchless IrOpcode.Select.
+		if (currentBody.blockCount() >= 3 && currentBody.mayContain(IrOpcode.Branch)
+			&& currentBody.mayContain(IrOpcode.Phi)) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			if (edited != null) {
+				if (IrSelectFolding.runBody(edited, s) > 0) {
+					IrJumpThreading.runBody(edited, s);
+					mutated = true;
+				}
+			} else if (IrSelectFolding.hasCandidate(currentBody)) {
+				var thawed = acquireEditable(currentBody, s);
+				if (IrSelectFolding.runBody(thawed, s) > 0) {
+					IrJumpThreading.runBody(thawed, s);
 					edited = thawed;
 					currentBody = thawed;
 					mutated = true;

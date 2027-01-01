@@ -700,6 +700,9 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			case IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.SafeCast:
 				if (has(facts, body.operand(row, 0)))
 					set(facts, body.output(row), true);
+			case IrOpcode.Select:
+				if (has(facts, body.operand(row, 1)) && has(facts, body.operand(row, 2)))
+					set(facts, body.output(row), true);
 			case IrOpcode.Phi if (allowPhi && body.operandCount(row) > 0):
 				var all = true;
 				for (input in 0...body.operandCount(row))

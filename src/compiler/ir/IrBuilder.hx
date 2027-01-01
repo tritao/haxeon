@@ -808,6 +808,20 @@ class IrBuilder {
 	public function nullCheck(value:IrValue):Void
 		writable().store(IrOpcode.NullCheck, [value], 0, here());
 
+	/** Branchless selection of `whenTrue` or `whenFalse` based on `cond` (`Select`). */
+	public function selectValue(cond:IrValue, whenTrue:IrValue, whenFalse:IrValue):IrValue {
+		var out = temporary(whenTrue.type);
+		writable().operation(IrOpcode.Select, out, [cond, whenTrue, whenFalse], 0, here());
+		return out;
+	}
+
+	/** Pure IEEE-754 unary operation `op` on `value` (`FloatUnary`). */
+	public function floatUnary(op:IrOpcode.IrFloatUnaryOp, value:IrValue):IrValue {
+		var out = temporary(value.type);
+		writable().unaryAux(IrOpcode.FloatUnary, out, value, (op:Int), here());
+		return out;
+	}
+
 	public function safeCast(value:IrValue, type:IrType):IrValue {
 		// `Void` is the unit type: a value read as one, such as an erased `T` at `Void`, is the unit value.
 		if (type.match(Void))
