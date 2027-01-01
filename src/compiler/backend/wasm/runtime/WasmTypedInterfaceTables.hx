@@ -5,6 +5,7 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmTypes;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
+import compiler.ir.IrFunction;
 import compiler.ir.passes.objects.IrTypedDispatch;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -108,15 +109,16 @@ class WasmTypedInterfaceTables {
 			var dispatch = IrTypedDispatch.dispatcherOf(fn.kind);
 			if (dispatch != null) {
 				if (functions.exists(fn.name))
-					dispatchers.set(fn.name, dispatch);
+					dispatchers.set(fn.name, IrFunction.copyPath(fn.kind) + dispatch);
 				continue;
 			}
 			var entry = IrTypedDispatch.entryOf(fn.kind);
 			if (entry != null && tableSlots.exists(fn.name)) {
-				var bucket = byDispatch.get(entry.dispatch);
+				var key = IrFunction.copyPath(fn.kind) + entry.dispatch;
+				var bucket = byDispatch.get(key);
 				if (bucket == null) {
 					bucket = [];
-					byDispatch.set(entry.dispatch, bucket);
+					byDispatch.set(key, bucket);
 				}
 				bucket.push({name: fn.name, object: entry.object});
 			}

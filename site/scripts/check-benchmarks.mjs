@@ -170,8 +170,21 @@ try {
     }
   }
 
+  // Verify the Web UI (Market) interactive bar chart & tables.
+  await page.setViewportSize(viewports[0]);
+  const uiBars = page.locator('#ui-market-bars .bar-row');
+  assert.equal(await uiBars.count(), 8, 'Expected 8 Canvas/GPU bars initially in #ui-market-bars');
+  await page.locator('[data-ui-group="all"]').click();
+  assert.equal(await uiBars.count(), 13, 'Expected 13 bars when All group is selected');
+  await page.locator('[data-ui-metric="transferBytes"]').click();
+  await page.locator('[data-ui-scale="log"]').click();
+  const transferTitle = await page.locator('#ui-market-chart-title').textContent();
+  assert.ok(transferTitle?.includes('wire transfer') && transferTitle?.includes('log scale'), `Unexpected title: ${transferTitle}`);
+  await page.locator('[data-ui-group="DOM"]').click();
+  assert.equal(await uiBars.count(), 5, 'Expected 5 DOM bars when DOM group is selected');
+
   assert.deepEqual(errors, [], `Benchmarks page emitted console/page errors:\n${errors.join('\n')}`);
-  console.log(`Benchmarks scatter verified: ${summary.join(', ')} — 0 overlaps, 0 out-of-bounds.`);
+  console.log(`Benchmarks scatter & Web UI Market verified: ${summary.join(', ')} — 0 overlaps, 0 out-of-bounds.`);
   await context.close();
 } finally {
   await browser.close();

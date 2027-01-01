@@ -78,9 +78,8 @@ internal struct SelectableText implements Stateful<SelectableTextState> implemen
 		node.cursor = CursorShape.Text;
 
 		var states = state.focused ? AccessibilityState.Focused : AccessibilityState.empty();
-		node.semantics = Semantics(AccessibilityRole.Text, text.value.spokenText(), states:,
-			selectionStart: hasSelection ? selStart : -1,
-			selectionEnd: hasSelection ? selEnd : -1);
+		node.semantics = Semantics(AccessibilityRole.Text, text.value.spokenText(), hasSelection ? rawText : null,
+			states:, selectionStart: hasSelection ? selStart : -1, selectionEnd: hasSelection ? selEnd : -1);
 
 		function hitTest(x:Float, y:Float, clampToClip:Bool):Null<TextHit> {
 			return TextSelectionLogic.hitTestTextNode(node, context.fonts, rawText, shapingRuns,

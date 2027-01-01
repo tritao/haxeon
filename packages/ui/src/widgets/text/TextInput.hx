@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.text;
 
+import haxeon.platform.input.TextEdit;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.Text as Text;
 
@@ -12,23 +13,31 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
+import haxeon.ui.TextLayout.TextRangeRect;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Handler;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
+import haxeon.ui.core.TextInputBridge.TextInputWindow;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
-import haxeon.ui.widgets.text.TextField;
+import haxeon.ui.widgets.text.PlatformTextInput;
+import haxeon.ui.widgets.text.PlatformTextInput.EditableTextTarget;
+import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextSelectionLogic;
+import nativekit.ffi.NativeKitTypes.TextEditAction;
+import nativekit.ffi.NativeKitTypes.TextEditHistoryKind;
+import nativekit.ffi.NativeKitTypes.TextInputFlags;
+import nativekit.ffi.NativeKitTypes.TextInputType;
 import std.reactive.Signal;
 
 /**
@@ -36,11 +45,16 @@ import std.reactive.Signal;
  * input unmounts.
  */
 class TextInputState implements Disposable {
+	static final EmptyRangeRects:Array<TextRangeRect> = [];
+
 	internal var text:String;
 	/** The caller's value this state last took: a description bringing another one replaces the user's text. */
 	var external:String;
 	internal var anchor:Int = 0;
 	internal var caret:Int = 0;
+	internal var compositionStart:Int = -1;
+	internal var compositionEnd:Int = -1;
+	internal var focused:Bool = false;
 	internal var scrollX:Float = 0.0;
 	internal var dragging:Bool = false;
 	internal final version:Signal<Int>;
@@ -51,6 +65,11 @@ class TextInputState implements Disposable {
 	internal var contentOriginY:Float = 0.0;
 	internal var contentWidth:Float = 0.0;
 	internal var contentHeight:Float = 0.0;
+	internal var caretScreenX:Float = 0.0;
+	internal var caretScreenY:Float = 0.0;
+	internal var caretScreenWidth:Float = 1.5;
+	internal var caretScreenHeight:Float = 16.0;
+	internal var hasCaretScreen:Bool = false;
 
 	internal function new(initial:String) {
 		text = initial;
@@ -78,10 +97,161 @@ class TextInputState implements Disposable {
 		external = next;
 		if (text == next) return;
 		text = next;
+		compositionStart = -1;
+		compositionEnd = -1;
 		var max = codePointCount(next);
 		if (anchor > max) anchor = max;
 		if (caret > max) caret = max;
 		if (next.isEmpty()) scrollX = 0.0;
+	}
+
+	internal function textLength():Int
+		return codePointCount(text);
+
+	internal function clampOffset(offset:Int, max:Int):Int
+		return offset < 0 ? 0 : (offset > max ? max : offset);
+
+	internal function insertText(value:String):Bool {
+		var start = compositionStart >= 0 ? compositionStart : selectionStart();
+		var end = compositionStart >= 0 ? compositionEnd : selectionEnd();
+		compositionStart = -1;
+		compositionEnd = -1;
+		replaceRange(start, end, value);
+		return true;
+	}
+
+	internal function replaceTextRange(start:Int, end:Int, value:String):Bool {
+		var max = codePointCount(text);
+		var first = clampOffset(start, max);
+		var last = clampOffset(end, max);
+		if (last < first) {
+			var tmp = first;
+			first = last;
+			last = tmp;
+		}
+		compositionStart = -1;
+		compositionEnd = -1;
+		replaceRange(first, last, value);
+		return true;
+	}
+
+	internal function setSelectionRange(start:Int, end:Int):Bool {
+		var max = codePointCount(text);
+		var nextAnchor = clampOffset(start, max);
+		var nextCaret = clampOffset(end, max);
+		if (nextAnchor == anchor && nextCaret == caret && compositionStart < 0 && compositionEnd < 0)
+			return false;
+		anchor = nextAnchor;
+		caret = nextCaret;
+		compositionStart = -1;
+		compositionEnd = -1;
+		bump();
+		return true;
+	}
+
+	internal function applyPlatformTextEdit(edit:TextEdit):Bool {
+		if (edit == null) return false;
+		var historyKind = edit.historyKind;
+		#if wasm
+		if (edit.action == TextEditAction.Commit && historyKind == TextEditHistoryKind.Paste)
+			return insertText(edit.text ?? "");
+		if (edit.action == TextEditAction.Commit
+			&& (historyKind == TextEditHistoryKind.Typing || historyKind == TextEditHistoryKind.Generic)
+			&& compositionStart < 0)
+			return insertText(edit.text ?? "");
+		if (edit.action == TextEditAction.Compose
+			|| (edit.action == TextEditAction.Commit
+			&& (historyKind == TextEditHistoryKind.Composition || compositionStart >= 0))) {
+			var max = codePointCount(text);
+			var first = clampOffset(compositionStart >= 0 ? compositionStart : selectionStart(), max);
+			var last = clampOffset(compositionStart >= 0 ? compositionEnd : selectionEnd(), max);
+			if (last < first) last = first;
+			var offset = first - edit.replaceStart;
+			var clean = stripLineBreaks(edit.text ?? "");
+			text = sliceCodePoints(text, 0, first) + clean + sliceCodePoints(text, last, max);
+			var nextMax = codePointCount(text);
+			var nextSelStart = clampOffset(edit.selectionStart + offset, nextMax);
+			var nextSelEnd = clampOffset(edit.selectionEnd + offset, nextMax);
+			anchor = nextSelStart;
+			caret = nextSelEnd;
+			if (edit.action == TextEditAction.Compose) {
+				if (edit.compositionStart >= 0 && edit.compositionEnd >= edit.compositionStart) {
+					compositionStart = clampOffset(edit.compositionStart + offset, nextMax);
+					compositionEnd = clampOffset(edit.compositionEnd + offset, nextMax);
+				} else {
+					var cleanLen = codePointCount(clean);
+					compositionStart = cleanLen > 0 ? first : -1;
+					compositionEnd = cleanLen > 0 ? first + cleanLen : -1;
+				}
+			} else {
+				compositionStart = -1;
+				compositionEnd = -1;
+			}
+			bump();
+			return true;
+		}
+		#end
+		var prevAnchor = anchor;
+		var prevCaret = caret;
+		var prevCompStart = compositionStart;
+		var prevCompEnd = compositionEnd;
+		switch (edit.action) {
+			case TextEditAction.Compose | TextEditAction.Commit | TextEditAction.Delete:
+				var max = codePointCount(text);
+				var first = clampOffset(edit.replaceStart, max);
+				var last = clampOffset(edit.replaceEnd, max);
+				if (last < first) last = first;
+				var clean = edit.action == TextEditAction.Delete ? "" : stripLineBreaks(edit.text ?? "");
+				text = sliceCodePoints(text, 0, first) + clean + sliceCodePoints(text, last, max);
+				var nextMax = codePointCount(text);
+				anchor = clampOffset(edit.selectionStart, nextMax);
+				caret = clampOffset(edit.selectionEnd, nextMax);
+				if (edit.action == TextEditAction.Compose && edit.compositionStart >= 0
+					&& edit.compositionEnd >= edit.compositionStart) {
+					compositionStart = clampOffset(edit.compositionStart, nextMax);
+					compositionEnd = clampOffset(edit.compositionEnd, nextMax);
+				} else {
+					compositionStart = -1;
+					compositionEnd = -1;
+				}
+				bump();
+				return true;
+			case TextEditAction.SetSelection:
+				var max = codePointCount(text);
+				anchor = clampOffset(edit.selectionStart, max);
+				caret = clampOffset(edit.selectionEnd, max);
+				compositionStart = edit.compositionStart >= 0 ? clampOffset(edit.compositionStart, max) : -1;
+				compositionEnd = edit.compositionEnd >= 0 ? clampOffset(edit.compositionEnd, max) : -1;
+			case TextEditAction.SetComposition:
+				var max = codePointCount(text);
+				compositionStart = edit.compositionStart >= 0 ? clampOffset(edit.compositionStart, max) : -1;
+				compositionEnd = edit.compositionEnd >= 0 ? clampOffset(edit.compositionEnd, max) : -1;
+			case TextEditAction.FinishComposition:
+				var max = codePointCount(text);
+				compositionStart = -1;
+				compositionEnd = -1;
+				anchor = clampOffset(edit.selectionStart, max);
+				caret = clampOffset(edit.selectionEnd, max);
+			case _:
+				return false;
+		}
+		var changed = prevAnchor != anchor || prevCaret != caret || prevCompStart != compositionStart
+			|| prevCompEnd != compositionEnd;
+		if (changed) bump();
+		return changed;
+	}
+
+	internal function syncPlatformInput(context:BuildContext, id:NodeId):Void {
+		if (!focused || !context.textInput.isOwner(id)) return;
+		var total = codePointCount(text);
+		var selStart = selectionStart();
+		var selEnd = selectionEnd();
+		var window = TextInputWindow(text, 0, total, selStart, selEnd);
+		var cursor = hasCaretScreen
+			? Rect(caretScreenX, caretScreenY, caretScreenWidth, caretScreenHeight)
+			: Rect(contentOriginX, contentOriginY, 1.5, contentHeight > 0.0 ? contentHeight : 16.0);
+		context.textInput.update(window, total, selStart, selEnd, compositionStart, compositionEnd,
+			TextInputType.Text, TextInputFlags.empty(), cursor, EmptyRangeRects, EmptyRangeRects);
 	}
 
 	internal function selectionStart():Int
@@ -159,6 +329,7 @@ class TextInputState implements Disposable {
 struct TextInput implements Stateful<TextInputState> implements Equatable {
 	/** The kind of component it is, "text-input". */
 	public static final Kind = StyleType("text-input");
+	static final FieldKind = StyleType("text-field");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -242,12 +413,13 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var root = context.styledLocal(id, LayoutVisualKind.Box,
-			StyleIdentity(TextField.Kind, styleId), style, authored);
+			StyleIdentity(FieldKind, styleId), style, authored);
 		root.focusable = enabled;
 		root.enabled = enabled;
 
 		var focused = (context.interactionStates.read(id, StyleState.Focused).rawValue
 			& StyleState.Focused.rawValue) != 0;
+		state.focused = focused;
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle ?? inherited.textStyle();
 		var paragraph = inherited.paragraphStyle().withWrap(TextWrap.None);
@@ -333,6 +505,25 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 			viewportNode.add(textNode);
 		}
 
+		if (focused && state.compositionEnd > state.compositionStart && !showPlaceholder && textLayout != null) {
+			var compRects = textLayout.selectionRects(TextPosition(state.compositionStart, 0),
+				TextPosition(state.compositionEnd, 0));
+			for (i in 0...compRects.length) {
+				var r = compRects[i];
+				if (r.width <= 0.0 || r.height <= 0.0) continue;
+				var compStyle = LayoutStyle();
+				compStyle.positioning = LayoutPositioning.Absolute;
+				compStyle.positionX = r.x - state.scrollX;
+				compStyle.positionY = textY + r.y + r.height - 1.5;
+				compStyle.width = LayoutAxis.fixed(r.width);
+				compStyle.height = LayoutAxis.fixed(1.5);
+				compStyle.background = accent;
+				var compNode = context.createNode(context.rootId("comp-" + i), LayoutVisualKind.Box, compStyle);
+				compNode.hitTestSelf = false;
+				viewportNode.add(compNode);
+			}
+		}
+
 		if (caretRect != null && caretRect.width > 0.0 && caretRect.height > 0.0) {
 			var caretStyle = LayoutStyle();
 			caretStyle.positioning = LayoutPositioning.Absolute;
@@ -355,9 +546,13 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 			state.contentHeight = geometry.height;
 			var caret = capturedCaret;
 			if (caret != null) {
-				context.textInput.publishCaret(id,
-					Rect(geometry.x + caret.x, geometry.y + caret.y, caret.width, caret.height));
+				state.caretScreenX = geometry.x + caret.x;
+				state.caretScreenY = geometry.y + caret.y;
+				state.caretScreenWidth = caret.width;
+				state.caretScreenHeight = caret.height;
+				state.hasCaretScreen = true;
 			}
+			state.syncPlatformInput(context, id);
 			if (sizeChanged && geometry.width > 0.0 && geometry.height > 0.0)
 				state.bump();
 		});
@@ -383,11 +578,18 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 
 		root.on(UiEventKind.Focus, _ -> {
 			if (!isEnabled) return;
-			if (!isReadOnly) context.textInput.activate(id);
+			state.focused = true;
+			if (!isReadOnly) {
+				context.textInput.activate(id);
+				state.syncPlatformInput(context, id);
+			}
 			state.bump();
 		});
 		var onBlur = (_:UiEvent) -> {
+			state.focused = false;
 			state.dragging = false;
+			state.compositionStart = -1;
+			state.compositionEnd = -1;
 			context.textInput.deactivate(id);
 			state.bump();
 		};
@@ -395,6 +597,7 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 		root.on(UiEventKind.FocusLost, onBlur);
 		root.on(UiEventKind.PointerDown, event -> {
 			if (!isEnabled || event.button != 0) return;
+			state.focused = true;
 			context.requestFocus(id);
 			if (!isReadOnly) context.textInput.activate(id);
 			var offset = hitOffset(event.x);
@@ -405,7 +608,10 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 				state.anchor = offset;
 				state.caret = offset;
 			}
+			state.compositionStart = -1;
+			state.compositionEnd = -1;
 			state.dragging = true;
+			state.syncPlatformInput(context, id);
 			state.bump();
 			event.capturePointer();
 			event.stopPropagation();
@@ -415,6 +621,7 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 			var offset = hitOffset(event.x);
 			if (offset != state.caret) {
 				state.caret = offset;
+				state.syncPlatformInput(context, id);
 				state.bump();
 			}
 			event.stopPropagation();
@@ -431,12 +638,8 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 				event.stopPropagation();
 			}
 		});
-		root.on(UiEventKind.TextInput, event -> {
-			if (!isEnabled || isReadOnly || event.text == null || event.text.isEmpty()) return;
-			var next = state.replaceRange(state.selectionStart(), state.selectionEnd(), event.text);
-			emitChange(next);
-			event.stopPropagation();
-		});
+		PlatformTextInput.attach(root, TextInputTarget(state, context, id), isEnabled, isReadOnly,
+			() -> emitChange(state.text), () -> state.bump());
 		root.on(UiEventKind.KeyDown, event -> {
 			if (!isEnabled) return;
 			var primary = event.modifiers.contains(UiModifier.Control)
@@ -548,9 +751,43 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 					default:
 				}
 			}
+			#if wasm
+			state.syncPlatformInput(context, id);
+			#end
 		});
 
-		root.semantics = Semantics(AccessibilityRole.TextField, label, state.text);
+		root.semantics = PlatformTextInput.describeField(label, state.text, state.selectionStart(),
+			state.selectionEnd(), isEnabled, isReadOnly, focused, false);
 		return root;
 	}
+}
+
+private class TextInputTarget implements EditableTextTarget {
+	final state:TextInputState;
+	final context:BuildContext;
+	final id:NodeId;
+
+	public function new(state:TextInputState, context:BuildContext, id:NodeId) {
+		this.state = state;
+		this.context = context;
+		this.id = id;
+	}
+
+	public function textLength():Int
+		return state.textLength();
+
+	public function insertText(value:String):Bool
+		return state.insertText(value);
+
+	public function replaceTextRange(start:Int, end:Int, value:String):Bool
+		return state.replaceTextRange(start, end, value);
+
+	public function setSelectionRange(start:Int, end:Int):Bool
+		return state.setSelectionRange(start, end);
+
+	public function applyPlatformTextEdit(edit:TextEdit):Bool
+		return state.applyPlatformTextEdit(edit);
+
+	public function syncPlatformInput():Void
+		state.syncPlatformInput(context, id);
 }

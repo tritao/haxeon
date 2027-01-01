@@ -196,8 +196,9 @@ function caretYFor(fonts:FontCollection, node:RenderNode, offset:Int):Float {
 	if (root == null) return Expect.fail("root missing after drag");
 	selectNode = root.children[1];
 	var sem = selectNode.semantics;
-	Expect.that(sem != null && sem.selectionStart == 6 && sem.selectionEnd == 16,
-		'expected selection 6..16, got ${sem?.selectionStart}..${sem?.selectionEnd}');
+	Expect.that(sem != null && sem.value == "Hello selectable café world" && sem.selectionStart == 6
+		&& sem.selectionEnd == 16,
+		'expected value + selection 6..16, got value=${sem?.value} sel=${sem?.selectionStart}..${sem?.selectionEnd}');
 	var runs = selectNode.textRuns;
 	Expect.that(runs != null && runs.paint.length == 1
 		&& runs.paint[0].start == 6 && runs.paint[0].end == 16

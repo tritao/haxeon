@@ -1312,12 +1312,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		// Windows sends Backspace/Delete as both a key event and a text-edit
 		// transaction. handleKey owns deletion; applying this transaction too
 		// would delete a second character, potentially at a stale native caret.
-		#if !wasm
-		if (Environment.operatingSystem() == OperatingSystem.Windows
-			&& edit.action == TextEditAction.Delete) {
-			return;
-		}
-		#end
+		if (PlatformTextInput.shouldIgnoreDeleteEdit(edit)) return;
 		var previousRevision = editor.documentRevision();
 		if (editor.applyTextEdit(edit)) {
 			editor.resetCaretBlink(PlatformClock.now());

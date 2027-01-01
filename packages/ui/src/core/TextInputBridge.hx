@@ -1,6 +1,5 @@
 package haxeon.ui.core;
 
-import haxeon.editor.CodepointOffset;
 import haxeon.platform.input.TextInput;
 import haxeon.platform.input.TextInputState;
 import haxeon.platform.window.Surface;
@@ -364,12 +363,12 @@ class TextInputBridge implements Disposable {
  **/
 internal class TextInputWindow {
 	public final text:String;
-	public final selectionStart:CodepointOffset;
-	public final selectionEnd:CodepointOffset;
+	public final selectionStart:Int;
+	public final selectionEnd:Int;
 
-	public function new(text:String, public final start:CodepointOffset, public final end:CodepointOffset,
-			?selectionStart:CodepointOffset,
-			?selectionEnd:CodepointOffset) {
+	public function new(text:String, public final start:Int, public final end:Int,
+			?selectionStart:Int,
+			?selectionEnd:Int) {
 		this.text = text ?? "";
 		this.selectionStart = selectionStart ?? start;
 		this.selectionEnd = selectionEnd ?? this.selectionStart;

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market</title>
+<style>
+    html, body { margin: 0; overflow: hidden; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100dvh; outline: none; }
+    #status { position: absolute; inset: 0 auto auto 0; margin: 12px; }
+    #frames { position: fixed; top: 24px; left: 135px; z-index: 20; pointer-events: none;
+      color: #d4fa85; font: 12px/16px system-ui; font-variant-numeric: tabular-nums; }
+    @media(max-width: 350px) { #frames { display: none; } }
+</style>
+<!-- Only NativeKit issues WebGL commands on this canvas, including between frames. -->
+<canvas id="canvas" tabindex="0" aria-label="Market" data-nativekit-exclusive-webgl></canvas>
+<p id="status" role="status">Loading…</p>
+<output id="frames" title="Browser animation callbacks per second"></output>
+<script src="haxeon-host.js"></script>
+<script type="module">
+    import { module } from "./haxeon-build.js";
+
+    const canvas = document.querySelector("#canvas");
+    const status = document.querySelector("#status");
+    const fail = error => { status.hidden = false; status.textContent = error.message; };
+    const frameStats = new URLSearchParams(location.search).has("frameStats")
+        ? (window.marketFrameStats = {}) : undefined;
+    try {
+        await HaxeonWasmHost.mountApp(module, canvas, {
+            wakeOnDemand: true,
+            frameStats,
+            onPresented() { status.hidden = true; },
+            onError: fail
+        });
+        // Sample browser animation callbacks only while interacting, including fling time.
+        const meter = document.querySelector('#frames')
+        let until = 0, start = 0, frames = 0, running = false
+        function sample(now) {
+          if (now >= until) {
+            running = false
+            meter.textContent = ''
+            return
+          }
+          if (!start) start = now
+          else frames++
+          if (now - start >= 500) {
+            meter.textContent = Math.round(frames * 1000 / (now - start)) + ' rAF/s'
+            frames = 0
+            start = now
+          }
+          requestAnimationFrame(sample)
+        }
+        function measure(event) {
+          if (event.type === 'pointermove' && !event.buttons) return
+          until = performance.now() + 3000
+          if (!running) {
+            running = true
+            start = frames = 0
+            requestAnimationFrame(sample)
+          }
+        }
+        for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown', 'input']) {
+          window.addEventListener(type, measure, {capture: true, passive: true})
+        }
+    } catch (error) {
+        fail(error);
+    }
+</script>
+</html>
