@@ -462,3 +462,127 @@ function manifest(id:String, deps:Array<String>):PluginManifest
 		Expect.equal(viaSchema[i].content, viaGuestSdk[i].content);
 	}
 }
+
+function syntheticMethod(name:String, inputJson:String, outputJson:String):ServiceMethodInfo {
+	return {
+		name: name,
+		doc: "",
+		readOnly: true,
+		inputSchema: Json.parse(inputJson).unwrap(),
+		outputSchema: Json.parse(outputJson).unwrap(),
+		errorSchema: null,
+		invokeJson: _ -> Ok(JsonValue.Null),
+		invokeWithProgress: (_, _) -> Ok(JsonValue.Null)
+	};
+}
+
+@:test function sdkGeneratorMethodPrefixCamelCaseWirePreservationAndCollisions():Void {
+	var emptyInput = '{"type":"object","properties":{},"additionalProperties":false}';
+	var idInput =
+		'{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}';
+	var partSchema =
+		'{"type":"object","properties":{"id":{"type":"string"},"volume":{"type":"number"}},"required":["id","volume"],"title":"CadPart"}';
+
+	var methods = [
+		syntheticMethod("cad.part.info", idInput, partSchema),
+		syntheticMethod("cad.box", emptyInput, '{"type":"number"}'),
+		syntheticMethod("cad.part_info", idInput, '{"type":"string"}'),
+		syntheticMethod("cad.class", emptyInput, '{"type":"boolean"}'),
+		syntheticMethod("cad.my-part.get_bounds", idInput, '{"type":"string"}')
+	];
+
+	var prefixed = PluginSdkGenerator.generate({
+		packageName: "demo.domains",
+		className: "Cad",
+		apiVersion: 1,
+		includeGenericCall: false,
+		methodPrefix: "cad."
+	}, methods);
+
+	Expect.equal(prefixed.contains("package demo.domains;"), true);
+	Expect.equal(prefixed.contains("public static function partInfo(id:String):CadPart"), true);
+	Expect.equal(prefixed.contains('PluginRpc.invoke("cad.part.info",'), true);
+	Expect.equal(prefixed.contains("public static function box():Float return PluginRpc.invokeFloat(\"cad.box\","),
+		true);
+	Expect.equal(prefixed.contains("public static function partInfo2(id:String):String return PluginRpc.invokeString(\"cad.part_info\","),
+		true);
+	Expect.equal(prefixed.contains("public static function class_():Bool return PluginRpc.invokeBool(\"cad.class\","),
+		true);
+	Expect.equal(prefixed.contains("public static function myPartGetBounds(id:String):String return PluginRpc.invokeString(\"cad.my-part.get_bounds\","),
+		true);
+	Expect.equal(prefixed.contains("callService("), false);
+
+	// Without methodPrefix, existing sanitizeIdentifier behavior is preserved.
+	var unprefixed = PluginSdkGenerator.generate({
+		packageName: "demo",
+		className: "LegacyApi",
+		includeGenericCall: false
+	}, [
+		syntheticMethod("cad.part.info", idInput, '{"type":"string"}'),
+		syntheticMethod("cad.my-part.get_bounds", idInput, '{"type":"string"}')
+	]);
+	Expect.equal(unprefixed.contains("public static function info(id:String):String"), true);
+	Expect.equal(unprefixed.contains("public static function get_bounds(id:String):String"), true);
+}
+
+@:test function sdkGeneratorGenerateDomainModulesGroupsDottedDomainsAndSkipsUndotted():Void {
+	var emptyInput = '{"type":"object","properties":{},"additionalProperties":false}';
+	var idInput =
+		'{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}';
+
+	var methods = [
+		syntheticMethod("cad.part.info", idInput, '{"type":"string"}'),
+		syntheticMethod("greet", emptyInput, '{"type":"string"}'),
+		syntheticMethod("aec.wall_create", emptyInput, '{"type":"string"}'),
+		syntheticMethod(".leading", emptyInput, '{"type":"string"}'),
+		syntheticMethod("cad.", emptyInput, '{"type":"string"}'),
+		syntheticMethod("bim_core.check", emptyInput, '{"type":"boolean"}'),
+		syntheticMethod("cad.box", emptyInput, '{"type":"number"}'),
+		syntheticMethod("bim-core.sync", emptyInput, '{"type":"boolean"}')
+	];
+
+	var modules = PluginSdkGenerator.generateDomainModules("demo.domains", methods, 2);
+	Expect.equal(modules.length, 4);
+
+	Expect.equal(modules[0].domain, "aec");
+	Expect.equal(modules[0].className, "Aec");
+	Expect.equal(modules[0].virtualPath, "demo/domains/Aec.hx");
+	Expect.equal(modules[0].source.contains("package demo.domains;"), true);
+	Expect.equal(modules[0].source.contains("class Aec {"), true);
+	Expect.equal(modules[0].source.contains("public static inline final API_VERSION = 2;"), true);
+	Expect.equal(modules[0].source.contains("public static function wallCreate():String"), true);
+	Expect.equal(modules[0].source.contains('"aec.wall_create"'), true);
+	Expect.equal(modules[0].source.contains("callService("), false);
+
+	Expect.equal(modules[1].domain, "bim-core");
+	Expect.equal(modules[1].className, "BimCore");
+	Expect.equal(modules[1].virtualPath, "demo/domains/BimCore.hx");
+	Expect.equal(modules[1].source.contains("public static function sync():Bool"), true);
+	Expect.equal(modules[1].source.contains('"bim-core.sync"'), true);
+
+	Expect.equal(modules[2].domain, "bim_core");
+	Expect.equal(modules[2].className, "BimCore2");
+	Expect.equal(modules[2].virtualPath, "demo/domains/BimCore2.hx");
+	Expect.equal(modules[2].source.contains("public static function check():Bool"), true);
+	Expect.equal(modules[2].source.contains('"bim_core.check"'), true);
+
+	Expect.equal(modules[3].domain, "cad");
+	Expect.equal(modules[3].className, "Cad");
+	Expect.equal(modules[3].virtualPath, "demo/domains/Cad.hx");
+	Expect.equal(modules[3].source.contains("public static function partInfo(id:String):String"), true);
+	Expect.equal(modules[3].source.contains('"cad.part.info"'), true);
+	Expect.equal(modules[3].source.contains("public static function box():Float"), true);
+	Expect.equal(modules[3].source.contains('"cad.box"'), true);
+
+	for (mod in modules) {
+		Expect.equal(mod.source.contains("greet"), false);
+		Expect.equal(mod.source.contains(".leading"), false);
+		Expect.equal(mod.source.contains('"cad."'), false);
+	}
+
+	var rootModules = PluginSdkGenerator.generateDomainModules("",
+		[syntheticMethod("cad.box", emptyInput, '{"type":"number"}')]);
+	Expect.equal(rootModules.length, 1);
+	Expect.equal(rootModules[0].virtualPath, "Cad.hx");
+	Expect.equal(rootModules[0].source.contains("package "), false);
+}

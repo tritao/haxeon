@@ -1,5 +1,6 @@
 package haxeon.plugins;
 
+import std.Comparison;
 import std.collections.ReadonlyArray;
 import std.json.JsonObject;
 import std.json.JsonValue;
@@ -21,6 +22,24 @@ typedef PluginSdkOptions = {
 
 	/** Optional extra static member declarations appended inside the generated class body. */
 	final ?extraMembers:ReadonlyArray<String>;
+
+	/** Optional dot/prefix stripped from method names when deriving Haxeon method identifiers (wire RPC names stay unchanged). */
+	final ?methodPrefix:String;
+}
+
+/** One generated typed virtual SDK module for a dotted RPC domain (for example `"cad"` -> `materia/domains/Cad.hx`). */
+struct PluginDomainSdkModule {
+	/** Dotted domain prefix (for example `"cad"`). */
+	public final domain:String;
+
+	/** Generated Haxeon class name (for example `"Cad"`). */
+	public final className:String;
+
+	/** Virtual module path (for example `"materia/domains/Cad.hx"`). */
+	public final virtualPath:String;
+
+	/** Generated Haxeon virtual module source. */
+	public final source:String;
 }
 
 private enum EnumWireStyle {
@@ -98,8 +117,12 @@ class PluginSdkGenerator {
 		lines.push("import std.json.JsonValue;");
 
 		var methodLines:Array<String> = [];
+		var usedMethodNames = Map<String, Bool>();
+		if (options.includeGenericCall != false)
+			usedMethodNames.set("callService", true);
 		for (method in methods) {
-			var methodIdent = sanitizeIdentifier(method.name);
+			var rawMethodIdent = deriveMethodIdentifier(method.name, options.methodPrefix);
+			var methodIdent = claimMethodName(rawMethodIdent, usedMethodNames);
 			var pascalMethod = toPascalCase(methodIdent);
 			var params = extractParameters(method.inputSchema, pascalMethod, decls);
 			var retType = parseSchema(method.outputSchema, '${pascalMethod}Result', decls);
@@ -179,6 +202,52 @@ class PluginSdkGenerator {
 		}
 		lines.push("}");
 		return lines.join("\n") + "\n";
+	}
+
+	/**
+		Groups dotted `methods` (`"<domain>.<op>"`) by domain prefix and generates one typed virtual SDK module per domain
+		(for example `packageName = "materia.domains"` produces `materia/domains/Cad.hx` with `class Cad`).
+		Methods without a dotted domain prefix are ignored.
+	 **/
+	public static function generateDomainModules(packageName:String, methods:ReadonlyArray<ServiceMethodInfo>,
+			?apiVersion:Int):Array<PluginDomainSdkModule> {
+		var grouped = Map<String, Array<ServiceMethodInfo>>();
+		var domains:Array<String> = [];
+		for (method in methods) {
+			var split = method.name.splitOnce(".");
+			if (split == null || split.before.isEmpty() || split.after.isEmpty())
+				continue;
+			var domain = split.before;
+			var bucket = grouped.get(domain);
+			if (bucket == null) {
+				bucket = [];
+				grouped.set(domain, bucket);
+				domains.push(domain);
+			}
+			bucket.push(method);
+		}
+		Comparison.sort(domains);
+
+		var normalizedPkg = packageName.trim();
+		var pkgPath = normalizedPkg.replace(".", "/");
+		var usedClassNames = Map<String, Bool>();
+		var modules:Array<PluginDomainSdkModule> = [];
+		for (domain in domains) {
+			var domainMethods = grouped.get(domain);
+			if (domainMethods == null || domainMethods.length == 0)
+				continue;
+			var className = claimDomainClassName(domain, usedClassNames);
+			var virtualPath = normalizedPkg.isEmpty() ? '$className.hx' : '$pkgPath/$className.hx';
+			var source = generate({
+				packageName: normalizedPkg,
+				className: className,
+				apiVersion: apiVersion,
+				includeGenericCall: false,
+				methodPrefix: '$domain.'
+			}, domainMethods);
+			modules.push(PluginDomainSdkModule(domain, className, virtualPath, source));
+		}
+		return modules;
 	}
 
 	static function extractParameters(schema:JsonValue, methodHint:String, decls:DeclState):Array<{
@@ -809,6 +878,9 @@ class PluginSdkGenerator {
 				isNew:Bool
 			} {
 		var base = preferredName ?? (typeHint.isEmpty() ? "PluginRecord" : typeHint);
+		var firstCode = firstCodePoint(base);
+		if (firstCode == null || !isAsciiUpper(firstCode))
+			base = 'Type$base';
 		if (decls.declaredSchemas.get(base) == canonicalSig)
 			return {name: base, isNew: false};
 		if (!decls.declaredNames.exists(base)) {
@@ -884,8 +956,80 @@ class PluginSdkGenerator {
 	static function isAsciiUpper(code:Int):Bool
 		return code >= 65 && code <= 90;
 
+	static function isAsciiAlphaNum(code:Int):Bool
+		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+
 	static function isAsciiAlphaNumOrUnderscore(code:Int):Bool
-		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code == 95;
+		return isAsciiAlphaNum(code) || code == 95;
+
+	static function deriveMethodIdentifier(methodName:String, methodPrefix:Null<String>):String {
+		if (methodPrefix != null && !methodPrefix.isEmpty() && methodName.startsWith(methodPrefix))
+			return toCamelCaseIdentifier(methodName.removePrefix(methodPrefix));
+		return sanitizeIdentifier(methodName);
+	}
+
+	static function claimMethodName(base:String, used:Map<String, Bool>):String {
+		var name = base.isEmpty() ? "method" : base;
+		if (!used.exists(name)) {
+			used.set(name, true);
+			return name;
+		}
+		var idx = 2;
+		while (used.exists('$name$idx'))
+			idx++;
+		var chosen = '$name$idx';
+		used.set(chosen, true);
+		return chosen;
+	}
+
+	static function claimDomainClassName(domain:String, used:Map<String, Bool>):String {
+		var base = toPascalCase(domain);
+		var first = firstCodePoint(base);
+		if (first == null || !isAsciiUpper(first))
+			base = 'Domain$base';
+		if (!used.exists(base)) {
+			used.set(base, true);
+			return base;
+		}
+		var idx = 2;
+		while (used.exists('$base$idx'))
+			idx++;
+		var chosen = '$base$idx';
+		used.set(chosen, true);
+		return chosen;
+	}
+
+	static function toCamelCaseIdentifier(name:String):String {
+		var segments:Array<String> = [];
+		var current = "";
+		for (cp in name.codePoints()) {
+			if (isAsciiAlphaNum(cp)) {
+				current += String.fromCharCode(cp);
+			} else if (!current.isEmpty()) {
+				segments.push(current);
+				current = "";
+			}
+		}
+		if (!current.isEmpty())
+			segments.push(current);
+		if (segments.length == 0)
+			return "method";
+		var out = "";
+		for (i => part in segments) {
+			var start = part.startIndex();
+			var next = part.indexAfter(start);
+			var head = part.slice(start, next);
+			var tail = part.slice(next);
+			if (i == 0)
+				out += head.toLowerCase() + tail;
+			else
+				out += head.toUpperCase() + tail;
+		}
+		var first = firstCodePoint(out);
+		if (first != null && first >= 48 && first <= 57)
+			out = '_$out';
+		return isReservedKeyword(out) ? '${out}_' : out;
+	}
 
 	static function sanitizeIdentifier(name:String):String {
 		var afterDot = name.splitOnceLast(".")?.after ?? name;

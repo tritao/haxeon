@@ -3,6 +3,7 @@ import haxeon.plugins.ManagedSourcePlugin;
 import haxeon.plugins.PluginBatchLoader;
 import haxeon.plugins.PluginBridge;
 import haxeon.plugins.PluginHostRouter;
+import haxeon.plugins.PluginHostRouter.PluginCapabilityPolicy;
 import haxeon.plugins.PluginManifest;
 import haxeon.plugins.PluginOrder;
 import haxeon.plugins.PluginSdkGenerator;
@@ -140,6 +141,46 @@ class DemoEnumHostServiceImpl implements DemoEnumHostService {
 			out.push(fallback);
 		return Ok(out);
 	}
+}
+
+struct DemoCadPartInfo {
+	public final id:String;
+	public final volume:Float;
+	public final material:Null<String>;
+}
+
+@:service
+interface DemoDomainHostService {
+	@:name("cad.part.info")
+	@:readOnly
+	function cadPartInfo(id:String):Result<DemoCadPartInfo, String>;
+
+	@:name("cad.box")
+	function cadBox(width:Float, height:Float):Result<Float, String>;
+
+	@:name("aec.wall_create")
+	function aecWallCreate(length:Float):Result<String, String>;
+
+	@:readOnly
+	function ping():Result<String, String>;
+}
+
+class DemoDomainHostServiceImpl implements DemoDomainHostService {
+	public function new() {}
+
+	public function cadPartInfo(id:String):Result<DemoCadPartInfo, String> {
+		var material:Null<String> = id == "raw" ? null : "steel";
+		return Ok(DemoCadPartInfo(id, 12.5, material));
+	}
+
+	public function cadBox(width:Float, height:Float):Result<Float, String>
+		return Ok(width * height);
+
+	public function aecWallCreate(length:Float):Result<String, String>
+		return Ok('wall:$length');
+
+	public function ping():Result<String, String>
+		return Ok("pong");
 }
 
 @:test function bridgeRoundTripWithUnicode():Void {
@@ -975,4 +1016,102 @@ class DemoEnumHostServiceImpl implements DemoEnumHostService {
 		default:
 			Expect.fail("expected ScrollView(Column)");
 	}
+}
+
+@:test function generatedDomainSdkModulesRoundTripWithCapabilityGating():Void {
+	var dir = Files.workingDirectory().join("packages/plugins/tests/build/tmp-domain-sdk");
+	_ = Files.removeTree(dir);
+	_ = Files.createDirectory(dir);
+	defer _ = Files.removeTree(dir);
+
+	var pluginSource = [
+		'import demo.domains.Aec;',
+		'import demo.domains.Cad;',
+		'import demo.domains.Cad.DemoCadPartInfo;',
+		'function verifyGranted():Int {',
+		'  final info:DemoCadPartInfo = Cad.partInfo("bracket");',
+		'  if (info.id != "bracket" || info.volume != 12.5 || info.material != "steel") return 1;',
+		'  final rawInfo:DemoCadPartInfo = Cad.partInfo("raw");',
+		'  if (rawInfo.id != "raw" || rawInfo.volume != 12.5 || rawInfo.material != null) return 2;',
+		'  if (Cad.box(3.0, 4.0) != 12.0) return 3;',
+		'  return 100;',
+		'}',
+		'function callCadDenied():String {',
+		'  try {',
+		'    final info = Cad.partInfo("bracket");',
+		'    return "unexpected:" + info.id;',
+		'  } catch (err:String) {',
+		'    return "denied:" + err;',
+		'  } catch (err:std.Exception) {',
+		'    return "denied:" + err.message;',
+		'  }',
+		'}',
+		'function callAecDenied():String {',
+		'  try {',
+		'    return "unexpected:" + Aec.wallCreate(5.0);',
+		'  } catch (err:String) {',
+		'    return "denied:" + err;',
+		'  } catch (err:std.Exception) {',
+		'    return "denied:" + err.message;',
+		'  }',
+		'}',
+		'function main():Void {}',
+	].join("\n");
+
+	var deniedDir = dir.join("denied");
+	var grantedDir = dir.join("granted");
+	_ = Files.createDirectory(deniedDir);
+	_ = Files.createDirectory(grantedDir);
+	_ = Files.writeText(deniedDir.join("plugin.toml"),
+		'id = "demo.cad.denied"\napiVersion = 1\nsource = "DomainPlugin.hx"\n');
+	_ = Files.writeText(deniedDir.join("DomainPlugin.hx"), pluginSource);
+	_ = Files.writeText(grantedDir.join("plugin.toml"),
+		'id = "demo.cad.granted"\napiVersion = 1\nsource = "DomainPlugin.hx"\ncapabilities = ["cad.service"]\n');
+	_ = Files.writeText(grantedDir.join("DomainPlugin.hx"), pluginSource);
+
+	var methods = ServiceDispatch.of<DemoDomainHostService>(DemoDomainHostServiceImpl());
+	var domainModules = PluginSdkGenerator.generateDomainModules("demo.domains", methods, 1);
+	Expect.equal(domainModules.length, 2);
+	Expect.equal(domainModules[0].domain, "aec");
+	Expect.equal(domainModules[0].virtualPath, "demo/domains/Aec.hx");
+	Expect.equal(domainModules[1].domain, "cad");
+	Expect.equal(domainModules[1].virtualPath, "demo/domains/Cad.hx");
+	var virtualSources = [for (m in domainModules) {path: m.virtualPath, content: m.source}];
+
+	var deniedManifest = switch PluginManifest.loadTomlFile(deniedDir.join("plugin.toml").toString()) {
+		case Ok(m): m;
+		case Err(err):
+			Expect.fail('loadTomlFile(denied) failed: $err');
+			return;
+	};
+	var deniedPolicy = PluginCapabilityPolicy(deniedManifest.capabilities, Map(), false, null, ".service");
+	var deniedPlugin = ManagedSourcePlugin({
+		manifest: deniedManifest,
+		virtualSources: virtualSources,
+		dispatch: (method, payload) -> PluginHostRouter.dispatchServiceChecked(methods, method, payload, deniedPolicy)
+	});
+	defer deniedPlugin.dispose();
+
+	var deniedMsg = deniedPlugin.plugin.callString("callCadDenied") ?? "";
+	Expect.equal(deniedMsg.contains('Plugin lacks required capability "cad.service" for host method "cad.part.info"'),
+		true);
+
+	var grantedManifest = switch PluginManifest.loadTomlFile(grantedDir.join("plugin.toml").toString()) {
+		case Ok(m): m;
+		case Err(err):
+			Expect.fail('loadTomlFile(granted) failed: $err');
+			return;
+	};
+	var grantedPolicy = PluginCapabilityPolicy(grantedManifest.capabilities, Map(), false, null, ".service");
+	var grantedPlugin = ManagedSourcePlugin({
+		manifest: grantedManifest,
+		virtualSources: virtualSources,
+		dispatch: (method, payload) -> PluginHostRouter.dispatchServiceChecked(methods, method, payload, grantedPolicy)
+	});
+	defer grantedPlugin.dispose();
+
+	Expect.equal(grantedPlugin.plugin.callInt("verifyGranted"), 100);
+	var aecDeniedMsg = grantedPlugin.plugin.callString("callAecDenied") ?? "";
+	Expect.equal(aecDeniedMsg.contains('Plugin lacks required capability "aec.service" for host method "aec.wall_create"'),
+		true);
 }
