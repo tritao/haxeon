@@ -216,6 +216,26 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return result;
 	}
 
+	public function stringLength(sourceLocal:Int, outputLocal:Int):Array<WasmInstruction>
+		return [LocalGet(sourceLocal), StructGet(plan.bytesTypeIndex, 2), LocalSet(outputLocal)];
+
+	public function stringByteAt(sourceLocal:Int, indexLocal:Int, outputLocal:Int,
+			unchecked:Bool):Array<WasmInstruction> {
+		var loadByte:Array<WasmInstruction> = [
+			LocalGet(sourceLocal),
+			StructGet(plan.bytesTypeIndex, 0),
+			LocalGet(sourceLocal),
+			StructGet(plan.bytesTypeIndex, 1),
+			LocalGet(indexLocal),
+			I32Add,
+			ArrayGetUnsigned(plan.byteArrayTypeIndex)
+		];
+		if (unchecked)
+			return loadByte.concat([LocalSet(outputLocal)]);
+		return WasmStringSupport.emitStringByteAt(indexLocal,
+			[LocalGet(sourceLocal), StructGet(plan.bytesTypeIndex, 2)], loadByte, outputLocal);
+	}
+
 	/** Dynamic equality requires eqref, including its trap for unsupported host values. */
 	public function nullEquality(otherLocal:Int, outputLocal:Int):Null<Array<WasmInstruction>>
 		return [

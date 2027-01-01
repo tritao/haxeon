@@ -565,7 +565,7 @@ class WasmGcModuleBuilder {
 				| IrOpcode.SafeCast
 				| IrOpcode.ToVirtual | IrOpcode.Upcast | IrOpcode.ExactCast | IrOpcode.ClassId
 				| IrOpcode.ExactTypeTest | IrOpcode.NullCheck | IrOpcode.Select | IrOpcode.FloatUnary
-				| IrOpcode.RefEqual | IrOpcode.BitCast:
+				| IrOpcode.RefEqual | IrOpcode.BitCast | IrOpcode.StringLength | IrOpcode.StringByteAt:
 				true;
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
@@ -997,7 +997,7 @@ class WasmGcModuleBuilder {
 				"__reflect_object_field_name", "__reflect_object_delete_field", "__f64_to_i64_bits",
 				"__i64_to_f64_bits", "__f32_to_i32_bits",
 				"__i32_to_f32_bits", "__float_to_f32_bits", "__f32_bits_to_float",
-				"__bytes_alloc", "__bytes_of_string", "__string_utf8_length", "__string_byte_at", "__string_byte_slice",
+				"__bytes_alloc", "__bytes_of_string", "__string_byte_slice",
 				"__string_byte_find",
 				"__string_byte_find_last", "__string_byte_matches_at",
 				"__bytes_set_utf8", "__bytes_length",

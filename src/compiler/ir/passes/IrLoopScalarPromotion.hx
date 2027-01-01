@@ -279,7 +279,8 @@ class IrLoopScalarPromotion {
 				IrOpcode.TypeDescriptor, IrOpcode.StaticDataAddress, IrOpcode.StaticClosure, IrOpcode.PointerOffset,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactTypeTest,
-				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast,
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength,
+				IrOpcode.StringByteAt,
 				IrOpcode.GlobalGet, IrOpcode.GlobalSet, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				true;
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr,

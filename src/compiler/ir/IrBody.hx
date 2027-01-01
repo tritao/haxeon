@@ -33,7 +33,7 @@ typedef IrBodyBlock = AtomicSlab;
  * it changes a copy (`thaw`). One no cache holds is owned by the stage that has it, which edits it in place (`forEditing`).
  *
  * The auxiliary field by opcode: a constant (`ConstInt`, `ConstBool` 0 or 1, `MemoryStore` size, `MemoryLoad` and
- * `SpanGet` size << 1 | signed, `PointerOffset` `ELEMENT_OFFSET`, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArraySet` flags: `OWN_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`, `ArrayGet` flags: `IrBoundsCheckElimination.UNCHECKED_AUX`, `NON_NULL_ELEMENT`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
+ * `SpanGet` size << 1 | signed, `PointerOffset` `ELEMENT_OFFSET`, `Jump` target, `SafeCast` `IrBuilder.PROVEN_CAST` for a cast the typer proved, `ArraySet` flags: `OWN_STORAGE`, `IrBoundsCheckElimination.UNCHECKED_AUX`, `ArrayGet` flags: `IrBoundsCheckElimination.UNCHECKED_AUX`, `NON_NULL_ELEMENT`, `StringByteAt` flags: `IrBoundsCheckElimination.UNCHECKED_AUX`); an index into the float or string pool (`ConstFloat`, `ConstString`); a type id (`TypeValue`);
  * a symbol id (`Call`, `StaticClosure`, `InstanceClosure`, `CNativeCall`, `GlobalGet`, `GlobalSet`, `NewObject`, `FieldGet`,
  * `FieldSet`, `StructureGet`, `StructureSet`; `MethodCall` as symbol << 1 | terminal receiver); or the start of a run in the
  * int pool: `Phi` one predecessor block per operand, `StaticDataAddress` [count, bytes], `BeginTry` [catch, after, preserve], `EndTry` [catch, preserve], `MakeEnum`

@@ -208,6 +208,54 @@ class HlRowLower {
 				else
 					HlCallLower.lowerEqualityBool(lower, pointers[0], pointers[1], output, instructions, registers,
 						registerTypes);
+			case IrOpcode.StringLength:
+				// Matches `native/runtime/bytes.c`: 0 for null, else `byte_length`.
+				var str = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
+					result = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
+					header = HlSymbolLower.temporaryRegisterType(lower,
+						HlSymbolLower.internRuntimeHeader(lower, StringHeader), registerTypes);
+				if (nonNull.has(row)) {
+					instructions.emit(HlOp.UnsafeCast, header, str);
+					instructions.emit(HlOp.FieldGet, result, header,
+						compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+				} else {
+					var done = HlSymbolLower.freshLabel(lower);
+					instructions.emit(HlOp.LoadInt, result, HlSymbolLower.internInt(lower, 0));
+					instructions.emit(HlOp.JumpNull, str, done);
+					instructions.emit(HlOp.UnsafeCast, header, str);
+					instructions.emit(HlOp.FieldGet, result, header,
+						compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+					instructions.emit(HlOp.Label, done);
+				}
+			case IrOpcode.StringByteAt:
+				// Matches `native/runtime/strings.c`: 0 for null or out of range, else the UTF-8 byte.
+				// When `UNCHECKED_AUX` is set, BCE proved `0 <= index < StringLength(str)` (which implies `str != null`).
+				var str = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
+					index = HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers),
+					result = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
+					header = HlSymbolLower.temporaryRegisterType(lower,
+						HlSymbolLower.internRuntimeHeader(lower, StringHeader), registerTypes),
+					bytes = HlSymbolLower.temporaryRegister(lower, IrType.RawPtr, registerTypes);
+				if (compiler.ir.passes.arrays.IrBoundsCheckElimination.unchecked(body.aux(row))) {
+					instructions.emit(HlOp.UnsafeCast, header, str);
+					instructions.emit(HlOp.FieldGet, bytes, header,
+						compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
+					instructions.emit(HlOp.GetI8, result, bytes, index);
+				} else {
+					var byteLength = HlSymbolLower.temporaryRegister(lower, IrType.I32, registerTypes),
+						done = HlSymbolLower.freshLabel(lower);
+					instructions.emit(HlOp.LoadInt, result, HlSymbolLower.internInt(lower, 0));
+					if (!nonNull.has(row))
+						instructions.emit(HlOp.JumpNull, str, done);
+					instructions.emit(HlOp.UnsafeCast, header, str);
+					instructions.emit(HlOp.FieldGet, byteLength, header,
+						compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+					instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, byteLength, done);
+					instructions.emit(HlOp.FieldGet, bytes, header,
+						compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
+					instructions.emit(HlOp.GetI8, result, bytes, index);
+					instructions.emit(HlOp.Label, done);
+				}
 			case IrOpcode.BitCast:
 				var src = body.operand(row, 0),
 					inType = body.valueType(src),

@@ -245,7 +245,8 @@ class IrEffectQueries {
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
-				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.GlobalGet,
+				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength, IrOpcode.StringByteAt,
+				IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
 				IrOpcode.ValueInit,
@@ -324,7 +325,8 @@ class IrEffectQueries {
 				IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
 				IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
 				IrOpcode.FloatToFloat, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
-				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.ArraySize,
+				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength, IrOpcode.StringByteAt,
+				IrOpcode.ArraySize,
 				IrOpcode.EnumIndex, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow,
 				IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
 				IrHeldEffect.Keeps;
@@ -403,7 +405,7 @@ class IrEffectQueries {
 				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.PointerOffset, IrOpcode.IntToFloat,
 				IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat,
 				IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual,
-				IrOpcode.BitCast, IrOpcode.Return,
+				IrOpcode.BitCast, IrOpcode.StringLength, IrOpcode.StringByteAt, IrOpcode.Return,
 				IrOpcode.Jump, IrOpcode.Branch,
 				IrOpcode.Switch:
 				true;

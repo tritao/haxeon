@@ -56,6 +56,14 @@ class ProgramFacts {
 	public var equatableTypeIds:SymbolMap<Bool> = new SymbolMap();
 	public var observableClasses:SymbolMap<Bool> = new SymbolMap();
 	public var observableStateOwners:SymbolMap<String> = new SymbolMap();
+	/** Maps `@:hlNative("haxeon_runtime", "__string_utf8_length" | "__string_byte_at")` declaration names to their opcode. */
+	public var stringNativeOpcodes:Map<String, Int> = [];
+
+	/** Returns `IrOpcode.StringLength` or `IrOpcode.StringByteAt` if `name` binds that `haxeon_runtime` string native, else -1. */
+	public inline function stringNativeOpcode(name:String):Int {
+		var op = stringNativeOpcodes.get(name);
+		return op == null ? -1 : op;
+	}
 
 	/**
 	 * Per class, its type parameters and the element types, in terms of them, of the array fields it or a class it extends holds
@@ -207,6 +215,13 @@ class ProgramFacts {
 		}
 		for (classDecl in typed.classes)
 			add(classDecl);
+		for (native in typed.natives)
+			if (native.library == "haxeon_runtime" && native.convention.match(HashLinkNative)) {
+				if (native.symbol == "__string_utf8_length" && native.arguments.length == 1)
+					facts.stringNativeOpcodes.set(native.name, compiler.ir.IrOpcode.StringLength);
+				else if (native.symbol == "__string_byte_at" && native.arguments.length == 2)
+					facts.stringNativeOpcodes.set(native.name, compiler.ir.IrOpcode.StringByteAt);
+			}
 		facts.genericOwnerAliases = typed.genericOwnerAliases;
 		facts.nativeAbiTarget = typed.nativeAbiTarget;
 		facts.allStructuresOpen = allStructuresOpen;
@@ -229,8 +244,11 @@ class ProgramFacts {
 		if (!sameFlags(openStructures, nextOpened == null ? [] : nextOpened))
 			return false;
 		if (previous.enums == current.enums && previous.interfaces == current.interfaces
-			&& previous.classes == current.classes && previous.genericOwnerAliases == current.genericOwnerAliases)
+			&& previous.classes == current.classes && previous.genericOwnerAliases == current.genericOwnerAliases
+			&& previous.natives == current.natives)
 			return true;
+		if (previous.natives != current.natives && !sameStringNatives(previous.natives, current.natives))
+			return false;
 		if (previous.enums.length != current.enums.length
 			|| previous.interfaces.length != current.interfaces.length
 			|| previous.classes.length != current.classes.length)
@@ -374,6 +392,8 @@ class ProgramFacts {
 		});
 		section("genericOwnerAliases", [for (key in genericOwnerAliases.keys()) key],
 			key -> text(genericOwnerAliases.get(key)));
+		section("stringNativeOpcodes", [for (key in stringNativeOpcodes.keys()) key],
+			key -> '${stringNativeOpcodes.get(key)}');
 		symbolSection("genericClasses", [for (id in genericClassIds.keys()) id], id -> flag(genericClassIds.get(id)));
 		symbolSection("genericOwnerOrigins", [for (id in genericOwnerOrigins.keys()) id],
 			id -> text(genericOwnerOrigins.get(id)));
@@ -428,6 +448,8 @@ class ProgramFacts {
 			return "classBases";
 		if (!sameTexts(genericOwnerAliases, other.genericOwnerAliases))
 			return "genericOwnerAliases";
+		if (!sameIntMaps(stringNativeOpcodes, other.stringNativeOpcodes))
+			return "stringNativeOpcodes";
 		if (!sameSymbolFlags(genericClassIds, other.genericClassIds))
 			return "genericClasses";
 		if (!sameSymbolTexts(genericOwnerOrigins, other.genericOwnerOrigins))
@@ -858,5 +880,44 @@ class ProgramFacts {
 			if (bit >= count)
 				count = bit + 1;
 		return count < 1 ? 1 : count;
+	}
+
+	static function stringNativeOpcodeOf(native:compiler.types.TypedAst.TypedNative):Int {
+		if (native.library == "haxeon_runtime" && native.convention.match(HashLinkNative)) {
+			if (native.symbol == "__string_utf8_length" && native.arguments.length == 1)
+				return compiler.ir.IrOpcode.StringLength;
+			if (native.symbol == "__string_byte_at" && native.arguments.length == 2)
+				return compiler.ir.IrOpcode.StringByteAt;
+		}
+		return -1;
+	}
+
+	static function sameStringNatives(left:Array<compiler.types.TypedAst.TypedNative>,
+			right:Array<compiler.types.TypedAst.TypedNative>):Bool {
+		var leftMap:Map<String, Int> = [];
+		for (native in left) {
+			var op = stringNativeOpcodeOf(native);
+			if (op >= 0)
+				leftMap.set(native.name, op);
+		}
+		var rightMap:Map<String, Int> = [];
+		for (native in right) {
+			var op = stringNativeOpcodeOf(native);
+			if (op >= 0)
+				rightMap.set(native.name, op);
+		}
+		return sameIntMaps(leftMap, rightMap);
+	}
+
+	static function sameIntMaps(left:Map<String, Int>, right:Map<String, Int>):Bool {
+		var count = 0;
+		for (key => value in left) {
+			count++;
+			if (right.get(key) != value)
+				return false;
+		}
+		for (_ in right.keys())
+			count--;
+		return count == 0;
 	}
 }

@@ -1759,6 +1759,19 @@ class WasmFunctionLower {
 						body.push(output.type.match(I64) ? I64ExtendI32U : I32WrapI64);
 				}
 				body.push(LocalSet(requiredLocal(values, output.id)));
+			case IrOpcode.StringLength:
+				var output = ir.value(ir.output(row)), source = ir.value(ir.operand(row, 0));
+				emit(body,
+					context.representation.model.stringLength(requiredLocal(values, source.id),
+					requiredLocal(values, output.id)));
+			case IrOpcode.StringByteAt:
+				var output = ir.value(ir.output(row)),
+					source = ir.value(ir.operand(row, 0)),
+					index = ir.value(ir.operand(row, 1));
+				emit(body,
+					context.representation.model.stringByteAt(requiredLocal(values, source.id),
+					requiredLocal(values, index.id), requiredLocal(values, output.id),
+					compiler.ir.passes.arrays.IrBoundsCheckElimination.unchecked(ir.aux(row))));
 			case IrOpcode.NewObject:
 				var output = ir.value(ir.output(row)), typeName = ir.symbol(row).name;
 				emit(body, context.representation.aggregates.newObject(typeName, requiredLocal(values, output.id)));

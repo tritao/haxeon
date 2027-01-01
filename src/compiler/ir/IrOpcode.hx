@@ -127,16 +127,22 @@ enum abstract IrOpcode(Int) from Int to Int {
 	/** Same-width bit-pattern reinterpretation between scalar/storage types: `[value : T1] -> T2`. Pure, non-trapping. */
 	var BitCast = 78;
 
-	var Unreachable = 79;
-	var Return = 80;
-	var Throw = 81;
-	var Rethrow = 82;
-	var Jump = 83;
-	var Branch = 84;
-	var Switch = 85;
+	/** UTF-8 byte length of a string: `[str : Bytes] -> I32`. Pure, non-trapping; returns 0 on null. */
+	var StringLength = 79;
+
+	/** UTF-8 byte read of a string at byte offset: `[str : Bytes, index : I32] -> I32`. `aux` bit 0 = `UNCHECKED_AUX`. */
+	var StringByteAt = 80;
+
+	var Unreachable = 81;
+	var Return = 82;
+	var Throw = 83;
+	var Rethrow = 84;
+	var Jump = 85;
+	var Branch = 86;
+	var Switch = 87;
 
 	/** How many opcodes there are: every opcode is below it, so it sizes a table indexed by opcode. */
-	public static inline final COUNT = 86;
+	public static inline final COUNT = 88;
 
 	/**
 	 * The word of an opcode set (`IrBody.mayContain`) that holds this opcode: a set is exact, one bit per opcode in three words,
@@ -233,6 +239,8 @@ enum abstract IrOpcode(Int) from Int to Int {
 		"FloatUnary",
 		"RefEqual",
 		"BitCast",
+		"StringLength",
+		"StringByteAt",
 		"Unreachable",
 		"Return",
 		"Throw",

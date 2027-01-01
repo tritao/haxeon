@@ -107,21 +107,6 @@ class WasmGcStrings {
 	function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
 		return switch name {
-			case "__string_utf8_length":
-				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
-					"Invalid Wasm GC String UTF-8 length signature");
-				[
-					LocalGet(argumentLocals[0]),
-					StructGet(plan.bytesTypeIndex, 2),
-					LocalSet(outputLocal)
-				];
-			// std.text.Storage reads a string at its byte offsets, which are what a TextIndex holds on Wasm (ADR 0012).
-			case "__string_byte_at":
-				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes, I32],
-					"Invalid Wasm GC String byte signature");
-				// -1 outside the string, which no byte is.
-				WasmStringSupport.emitStringByteAt(argumentLocals[1], stringByteLength(argumentLocals[0]),
-					stringByteAt(argumentLocals[0], argumentLocals[1]), outputLocal);
 			case "__string_byte_slice":
 				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, Bytes, [Bytes, I32, I32],
 					"Invalid Wasm GC String byte slice signature");

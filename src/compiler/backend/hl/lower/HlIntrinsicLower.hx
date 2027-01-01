@@ -85,7 +85,8 @@ class HlIntrinsicLower {
 				IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft,
 				IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal,
 				IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat, IrOpcode.IntToInt64,
-				IrOpcode.Int64ToInt, IrOpcode.FloatToInt, IrOpcode.Upcast, IrOpcode.RefEqual, IrOpcode.BitCast: true;
+				IrOpcode.Int64ToInt, IrOpcode.FloatToInt, IrOpcode.Upcast, IrOpcode.RefEqual, IrOpcode.BitCast,
+				IrOpcode.StringLength, IrOpcode.StringByteAt: true;
 			default: false;
 		};
 

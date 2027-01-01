@@ -32,9 +32,6 @@ class WasmLinearStrings {
 			case "__string_concat": addStringConcat(module, name, allocator, requiredStringOffset(strings, "null"));
 			case "__string_equal": addStringEqual(module, name);
 			case "__string_hash": addStringHash(module, name);
-			// Strings are laid out as bytes are, and are UTF-8 already.
-			case "__string_utf8_length": WasmLinearBytes.addBytesLength(module, name);
-			case "__string_byte_at": addStringByteAt(module, name);
 			case "__string_byte_slice": addStringByteSlice(module, name, allocator);
 			case "__string_byte_find" | "__string_byte_find_last" | "__string_byte_matches_at":
 				addStringSearch(module, name, symbol);
@@ -56,15 +53,6 @@ class WasmLinearStrings {
 			default: null;
 		};
 	}
-
-	/**
-	 * A string's byte at an offset, -1 outside it: std.text.Storage reads a string at its byte offsets, which are what a
-	 * TextIndex holds on Wasm (ADR 0012).
-	 */
-	static function addStringByteAt(module:WasmModule, name:String):Int
-		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32], results: [I32]}, [],
-			WasmStringSupport.emitStringByteAt(1, [LocalGet(0), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
-			stringByteAt(0, 1))));
 
 	/** A new string of the bytes from `start` to `end` of a string, offsets std.text.Storage has checked. */
 	static function addStringByteSlice(module:WasmModule, name:String, allocator:Int):Int {

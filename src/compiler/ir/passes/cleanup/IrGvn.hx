@@ -343,6 +343,8 @@ class IrBodyGvn {
 		bits[IrOpcode.FloatUnary] = 1 << 21;
 		bits[IrOpcode.RefEqual] = 1 << 21;
 		bits[IrOpcode.BitCast] = 1 << 21;
+		bits[IrOpcode.StringLength] = 1 << 21;
+		bits[IrOpcode.StringByteAt] = 1 << 21;
 		bits[IrOpcode.Select] = 1 << 21;
 		bits[IrOpcode.EnumIndex] = 1 << 22;
 		bits[IrOpcode.ArraySize] = BIT_ARRAY_SIZE;
@@ -1398,7 +1400,8 @@ class IrBodyGvn {
 				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.SafeCast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck,
-				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.GlobalGet,
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength,
+				IrOpcode.StringByteAt, IrOpcode.GlobalGet,
 				IrOpcode.GlobalSet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,

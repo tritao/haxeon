@@ -117,6 +117,13 @@ interface WasmModelRepresentation {
 	/** Reference identity of the values in `argumentLocals`, stored to `outputLocal`. */
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction>;
 
+	/** UTF-8 byte length of the string in `sourceLocal`, stored to `outputLocal`. */
+	public function stringLength(sourceLocal:Int, outputLocal:Int):Array<WasmInstruction>;
+
+	/** UTF-8 byte at `indexLocal` of the string in `sourceLocal`, stored to `outputLocal`. */
+	public function stringByteAt(sourceLocal:Int, indexLocal:Int, outputLocal:Int,
+			unchecked:Bool):Array<WasmInstruction>;
+
 	/**
 	 * `IrOpcode.ExactTypeTest`: whether the value `valueLocal` holds is an object whose type id is the one
 	 * `typeLocal` holds; false for null and for a value that is no object.

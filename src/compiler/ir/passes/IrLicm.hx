@@ -788,6 +788,9 @@ class IrBodyLicm {
 			return KIND_NONE;
 
 		if (isPureNonTrapping(op)) {
+			if (op == IrOpcode.StringByteAt
+				&& compiler.ir.passes.arrays.IrBoundsCheckElimination.unchecked(body.aux(row)))
+				return KIND_NONE;
 			if (op == IrOpcode.Equal) {
 				if (!IrEffectQueries.isPureEqual(body, row))
 					return KIND_NONE;
@@ -1183,7 +1186,8 @@ class IrBodyLicm {
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactTypeTest,
-				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.PointerOffset:
+				IrOpcode.Select, IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength,
+				IrOpcode.StringByteAt, IrOpcode.PointerOffset:
 				true;
 			default:
 				false;
@@ -1247,7 +1251,8 @@ class IrBodyLicm {
 				IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
 				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
 				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.NullCheck, IrOpcode.Select,
-				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.GlobalGet,
+				IrOpcode.FloatUnary, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength, IrOpcode.StringByteAt,
+				IrOpcode.GlobalGet,
 				IrOpcode.TypeDescriptor,
 				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.NewArray,
 				IrOpcode.ValueInit,

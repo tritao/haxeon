@@ -25,9 +25,7 @@ class HlProgramLower {
 			if (HlNativeLower.isReceiverQuery(native))
 				lower.receiverQueries.set(IrSymbol.of(native.name).id, true);
 			if (native.library == "haxeon_runtime"
-				&& ((native.symbol == "__string_utf8_length" && native.arguments.length == 1)
-				|| (native.symbol == "__string_byte_at" && native.arguments.length == 2)
-				|| (native.symbol == "__bytes_held" && native.arguments.length == 2)
+				&& ((native.symbol == "__bytes_held" && native.arguments.length == 2)
 				|| (native.symbol == "__array_get_any" && native.arguments.length == 2)
 				|| (!lower.trustCache && native.symbol == "__reflect_field" && native.arguments.length == 2)))
 				lower.inlineRuntimeNatives.set(IrSymbol.of(native.name).id, native.symbol);

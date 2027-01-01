@@ -310,6 +310,12 @@ class IrInterpreter {
 					case [I64, F64]: runtime.FloatBits.fromInt64(input(0));
 					default: throw new Exception("IR interpreter cannot execute native scalar word transport");
 				};
+			case IrOpcode.StringLength:
+				var s = input(0);
+				s == null ? 0 : '${s}'.byteLength();
+			case IrOpcode.StringByteAt:
+				var s = input(0);
+				s == null ? -1 : utf8ByteAt('${s}', Math.trunc(input(1)));
 			case IrOpcode.GlobalGet: globals.get(body.symbol(row).name);
 			case IrOpcode.TypeDescriptor: globals.get(compiler.ir.passes.objects.IrTypeDescriptors
 				.global(body.symbol(row).name));
@@ -580,8 +586,6 @@ class IrInterpreter {
 			case "__string_equal": arguments[0] == null || arguments[1] == null ? arguments[0]
 				== arguments[1] : '${arguments[0]}' == '${arguments[1]}';
 			case "__string_hash": stringHash(arguments[0]);
-			case "__string_utf8_length": '${arguments[0]}'.byteLength();
-			case "__string_byte_at": utf8ByteAt('${arguments[0]}', Math.trunc(arguments[1]));
 			case "__string_is_ascii": isAsciiText('${arguments[0]}');
 			case "__string_byte_find": '${arguments[0]}'.utf8Bytes()
 				.indexOf('${arguments[1]}', Math.trunc(arguments[2]));

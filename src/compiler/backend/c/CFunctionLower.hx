@@ -1081,6 +1081,13 @@ class CFunctionLower {
 				line('${v(output)} = $fnName(${v(body.operand(row, 0))});');
 			case IrOpcode.RefEqual:
 				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
+			case IrOpcode.StringLength:
+				line('${v(output)} = hlc_string_utf8_length(${valueOrNull(body.operand(row, 0))});');
+			case IrOpcode.StringByteAt:
+				if (compiler.ir.passes.arrays.IrBoundsCheckElimination.unchecked(body.aux(row)))
+					line('${v(output)} = (int)((const vbyte *)((vstring *)${v(body.operand(row, 0))})->bytes)[${v(body.operand(row, 1))}];');
+				else
+					line('${v(output)} = hlc_string_byte_at(${valueOrNull(body.operand(row, 0))}, ${v(body.operand(row, 1))});');
 			case IrOpcode.BitCast:
 				var src = body.operand(row, 0),
 					inType = typeOf(src),
@@ -2060,14 +2067,6 @@ class CFunctionLower {
 			case "__string_ends_with":
 				if (out != "")
 					line('${out}hlc_string_ends_with(${valueOrNull(body.operand(row, 0))}, ${valueOrNull(body.operand(row, 1))});');
-				return true;
-			case "__string_utf8_length":
-				if (out != "")
-					line('${out}hlc_string_utf8_length(${valueOrNull(body.operand(row, 0))});');
-				return true;
-			case "__string_byte_at":
-				if (out != "")
-					line('${out}hlc_string_byte_at(${valueOrNull(body.operand(row, 0))}, ${v(body.operand(row, 1))});');
 				return true;
 			case "__bytes_held":
 				if (out != "")

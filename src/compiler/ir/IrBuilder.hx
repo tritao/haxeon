@@ -830,6 +830,18 @@ class IrBuilder {
 	public function bitCast(value:IrValue, targetType:IrType):IrValue
 		return unary(IrOpcode.BitCast, targetType, value);
 
+	/** UTF-8 byte length of `str` (`StringLength`). */
+	public function stringLength(str:IrValue):IrValue
+		return unary(IrOpcode.StringLength, I32, str);
+
+	/** UTF-8 byte at offset `index` in `str` (`StringByteAt`). */
+	public function stringByteAt(str:IrValue, index:IrValue, unchecked:Bool = false):IrValue {
+		var out = temporary(I32);
+		writable().operation(IrOpcode.StringByteAt, out, [str, index],
+			unchecked ? compiler.ir.passes.arrays.IrBoundsCheckElimination.UNCHECKED_AUX : 0, here());
+		return out;
+	}
+
 	public function safeCast(value:IrValue, type:IrType):IrValue {
 		// `Void` is the unit type: a value read as one, such as an erased `T` at `Void`, is the unit value.
 		if (type.match(Void))

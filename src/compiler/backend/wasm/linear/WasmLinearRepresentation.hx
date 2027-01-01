@@ -470,6 +470,25 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		return result;
 	}
 
+	public function stringLength(sourceLocal:Int, outputLocal:Int):Array<WasmInstruction>
+		return [LocalGet(sourceLocal), I32Load(WasmLayout.STRING_LENGTH_OFFSET), LocalSet(outputLocal)];
+
+	public function stringByteAt(sourceLocal:Int, indexLocal:Int, outputLocal:Int,
+			unchecked:Bool):Array<WasmInstruction> {
+		var loadByte:Array<WasmInstruction> = [
+			LocalGet(sourceLocal),
+			I32Const(WasmLayout.STRING_DATA_OFFSET),
+			I32Add,
+			LocalGet(indexLocal),
+			I32Add,
+			I32Load8U(0)
+		];
+		if (unchecked)
+			return loadByte.concat([LocalSet(outputLocal)]);
+		return WasmStringSupport.emitStringByteAt(indexLocal,
+			[LocalGet(sourceLocal), I32Load(WasmLayout.STRING_LENGTH_OFFSET)], loadByte, outputLocal);
+	}
+
 	public function nullEquality(otherLocal:Int, outputLocal:Int):Null<Array<WasmInstruction>>
 		return null;
 

@@ -315,7 +315,8 @@ class IrBodyCopyElision {
 				fresh.add(body.output(row));
 			if (at >= from && at < to)
 				switch opcode {
-					case IrOpcode.NullCheck, IrOpcode.RefEqual, IrOpcode.BitCast:
+					case IrOpcode.NullCheck, IrOpcode.RefEqual, IrOpcode.BitCast, IrOpcode.StringLength,
+						IrOpcode.StringByteAt:
 					case IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure, IrOpcode.CNativeCall,
 						IrOpcode.ArraySet, IrOpcode.GlobalSet, IrOpcode.MemoryStore, IrOpcode.IteratorNext,
 						IrOpcode.BeginTry, IrOpcode.EndTry,

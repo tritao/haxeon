@@ -140,46 +140,6 @@ class HlCallLower {
 					registerTypes);
 			case Plain:
 				switch lower.inlineRuntimeNatives.get(functionSym.id) {
-					case "__string_utf8_length":
-						// Matches `native/runtime/bytes.c`: 0 for null, else `byte_length`.
-						var str = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
-							result = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-							header = HlSymbolLower.temporaryRegisterType(lower,
-								HlSymbolLower.internRuntimeHeader(lower, StringHeader), registerTypes);
-						if (nonNull.has(row)) {
-							instructions.emit(HlOp.UnsafeCast, header, str);
-							instructions.emit(HlOp.FieldGet, result, header,
-								compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-						} else {
-							var done = HlSymbolLower.freshLabel(lower);
-							instructions.emit(HlOp.LoadInt, result, HlSymbolLower.internInt(lower, 0));
-							instructions.emit(HlOp.JumpNull, str, done);
-							instructions.emit(HlOp.UnsafeCast, header, str);
-							instructions.emit(HlOp.FieldGet, result, header,
-								compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-							instructions.emit(HlOp.Label, done);
-						}
-					case "__string_byte_at":
-						// Matches `native/runtime/strings.c`: 0 for null or out of range, else the UTF-8 byte.
-						var str = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),
-							index = HlSymbolLower.requireRegister(lower, body.operand(row, 1), registers),
-							result = HlSymbolLower.defineRegister(lower, output, registers, registerTypes),
-							header = HlSymbolLower.temporaryRegisterType(lower,
-								HlSymbolLower.internRuntimeHeader(lower, StringHeader), registerTypes),
-							byteLength = HlSymbolLower.temporaryRegister(lower, IrType.I32, registerTypes),
-							bytes = HlSymbolLower.temporaryRegister(lower, IrType.RawPtr, registerTypes),
-							done = HlSymbolLower.freshLabel(lower);
-						instructions.emit(HlOp.LoadInt, result, HlSymbolLower.internInt(lower, 0));
-						if (!nonNull.has(row))
-							instructions.emit(HlOp.JumpNull, str, done);
-						instructions.emit(HlOp.UnsafeCast, header, str);
-						instructions.emit(HlOp.FieldGet, byteLength, header,
-							compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-						instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, byteLength, done);
-						instructions.emit(HlOp.FieldGet, bytes, header,
-							compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTES_FIELD);
-						instructions.emit(HlOp.GetI8, result, bytes, index);
-						instructions.emit(HlOp.Label, done);
 					case "__bytes_held":
 						// Matches `native/runtime/bytes.c`: the data while the bytes are at least `end` long, else null.
 						var bytes = HlSymbolLower.requireRegister(lower, body.operand(row, 0), registers),

@@ -174,7 +174,7 @@ class IrReachability {
 				case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstFloat | IrOpcode.ConstBool
 					| IrOpcode.ConstNull | IrOpcode.ConstInt64 | IrOpcode.GlobalGet | IrOpcode.GlobalSet
 					| IrOpcode.StaticClosure | IrOpcode.Upcast | IrOpcode.Select | IrOpcode.FloatUnary
-					| IrOpcode.RefEqual | IrOpcode.BitCast
+					| IrOpcode.RefEqual | IrOpcode.BitCast | IrOpcode.StringLength | IrOpcode.StringByteAt
 					| IrOpcode.NewObject | IrOpcode.BeginTry
 					| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.Unreachable | IrOpcode.Return | IrOpcode.Throw
 					| IrOpcode.Rethrow | IrOpcode.Jump | IrOpcode.Branch | IrOpcode.Switch:

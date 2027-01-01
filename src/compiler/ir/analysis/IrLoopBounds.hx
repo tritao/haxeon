@@ -667,7 +667,9 @@ class IrLoopBounds {
 
 	public static inline function isArraySizeOf(body:IrBody, value:IrValueId, array:IrValueId):Bool {
 		var row = body.definingRow(value);
-		return row >= 0 && body.opcode(row) == IrOpcode.ArraySize && body.operand(row, 0) == array;
+		return row >= 0
+			&& (body.opcode(row) == IrOpcode.ArraySize || body.opcode(row) == IrOpcode.StringLength)
+			&& body.operand(row, 0) == array;
 	}
 
 	/** Whether `row` allocates a fresh array of known length operand 0 (`NewArray`). */
@@ -719,7 +721,7 @@ class IrLoopBounds {
 		if (row < 0)
 			return false;
 		return switch body.opcode(row) {
-			case IrOpcode.ArraySize: true;
+			case IrOpcode.ArraySize, IrOpcode.StringLength: true;
 			case IrOpcode.BitAnd:
 				var a = evalConstInt(body, body.operand(row, 0), 0);
 				if (a != null && a >= 0) true;

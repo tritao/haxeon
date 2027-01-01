@@ -2101,6 +2101,28 @@ class IrVerifier {
 					throw new InternalError('Invalid IR BitCast from ${IrTypeIdentity.text(body.valueType(body.operand(row, 0)))} to ${IrTypeIdentity.text(outType)}');
 				if (body.aux(row) != 0)
 					throw new InternalError('IR BitCast auxiliary field must be 0');
+			case IrOpcode.StringLength:
+				if (body.operandCount(row) != 1)
+					throw new InternalError('IR StringLength expects 1 operand');
+				if (body.aux(row) != 0)
+					throw new InternalError('IR StringLength auxiliary field must be 0');
+				switch body.valueType(body.operand(row, 0)) {
+					case Bytes | Nullable(Bytes):
+					default: throw new InternalError('IR StringLength requires a string (Bytes) operand');
+				}
+				expect(body, out, I32);
+			case IrOpcode.StringByteAt:
+				if (body.operandCount(row) != 2)
+					throw new InternalError('IR StringByteAt expects 2 operands');
+				var aux = body.aux(row);
+				if (aux & ~IrBoundsCheckElimination.UNCHECKED_AUX != 0)
+					throw new InternalError('IR StringByteAt has invalid aux flags $aux');
+				switch body.valueType(body.operand(row, 0)) {
+					case Bytes | Nullable(Bytes):
+					default: throw new InternalError('IR StringByteAt requires a string (Bytes) operand');
+				}
+				expect(body, body.operand(row, 1), I32);
+				expect(body, out, I32);
 			case IrOpcode.ToVirtual:
 				switch [outType, body.valueType(body.operand(row, 0))] {
 					case [Virtual(_), _]:

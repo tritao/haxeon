@@ -103,7 +103,8 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 	}
 
 	static inline function mayHaveCandidates(fn:IrFunction):Bool
-		return fn.mayContain(IrOpcode.ArrayGet) || fn.mayContain(IrOpcode.ArraySet);
+		return fn.mayContain(IrOpcode.ArrayGet) || fn.mayContain(IrOpcode.ArraySet)
+			|| fn.mayContain(IrOpcode.StringByteAt);
 
 	final scratch:IrPassScratch;
 	final parallelTransform:Bool;
@@ -254,7 +255,8 @@ class IrBodyBoundsCheckElimination {
 
 		if (body.blockCount() == 0)
 			return 0;
-		if (!body.mayContain(IrOpcode.ArrayGet) && !body.mayContain(IrOpcode.ArraySet))
+		if (!body.mayContain(IrOpcode.ArrayGet) && !body.mayContain(IrOpcode.ArraySet)
+			&& !body.mayContain(IrOpcode.StringByteAt))
 			return 0;
 
 		// Fast pre-scan: verify at least one eligible unchecked ArrayGet/ArraySet exists before building CFG.
@@ -271,15 +273,16 @@ class IrBodyBoundsCheckElimination {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var op = body.opcode(row);
-				if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet) {
-					if (allArrayTypes || IrLoopBounds.isRawArrayType(body.valueType(body.operand(row, 0)))) {
+				if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.StringByteAt) {
+					if (op == IrOpcode.StringByteAt || allArrayTypes
+						|| IrLoopBounds.isRawArrayType(body.valueType(body.operand(row, 0)))) {
 						arrayAccessCount++;
 						if (!IrBoundsCheckElimination.unchecked(body.aux(row)))
 							hasCandidate = true;
 					}
 				} else if (op == IrOpcode.Branch) {
 					hasBranch = true;
-				} else if (op == IrOpcode.ArraySize || op == IrOpcode.NewArray) {
+				} else if (op == IrOpcode.ArraySize || op == IrOpcode.NewArray || op == IrOpcode.StringLength) {
 					hasSizeOrAlloc = true;
 				}
 				row = body.nextRow(row);
@@ -374,11 +377,12 @@ class IrBodyBoundsCheckElimination {
 		var row = body.firstRow(blockIdx);
 		while (row >= 0) {
 			var op = body.opcode(row);
-			if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet) {
+			if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.StringByteAt) {
 				var arr = body.operand(row, 0);
 				var idx = body.operand(row, 1);
-				var eligible = allArrayTypes || IrLoopBounds.isRawArrayType(body.valueType(arr));
-				var markNonLoop = allArrayTypes || op == IrOpcode.ArraySet;
+				var isString = op == IrOpcode.StringByteAt;
+				var eligible = isString || allArrayTypes || IrLoopBounds.isRawArrayType(body.valueType(arr));
+				var markNonLoop = isString || allArrayTypes || op == IrOpcode.ArraySet;
 				if (eligible && !IrBoundsCheckElimination.unchecked(body.aux(row))) {
 					if (markNonLoop && (isInBlockPairs(arr, idx)
 						|| provenByDominatingAccess(bounds, arr, idx, blockId, row, blockStartMark, curFloor))) {
@@ -387,7 +391,7 @@ class IrBodyBoundsCheckElimination {
 					} else if (hasBranch && hasSizeOrAlloc && bounds.proven(arr, idx, blockId)) {
 						markedRows.push(row);
 						lastLoop++;
-					} else if (markNonLoop && hasSizeOrAlloc
+					} else if (!isString && markNonLoop && hasSizeOrAlloc
 						&& provenByConstOrAlloc(body, bounds, arr, idx, blockId, row)) {
 						markedRows.push(row);
 						lastConst++;
@@ -401,7 +405,9 @@ class IrBodyBoundsCheckElimination {
 						lastGuard++;
 					}
 				}
-				if (eligible) {
+				// A checked StringByteAt returns 0/-1 on OOB without throwing, so only an already-proven
+				// unchecked StringByteAt establishes that `(arr, idx)` is in bounds for dominated reads.
+				if (eligible && (!isString || IrBoundsCheckElimination.unchecked(body.aux(row)))) {
 					recordBlockPair(arr, idx);
 					recordDomPair(arr, idx, row, blockStartMark);
 				}
@@ -452,16 +458,17 @@ class IrBodyBoundsCheckElimination {
 		var row = body.firstRow(0);
 		while (row >= 0) {
 			var op = body.opcode(row);
-			if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet) {
+			if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.StringByteAt) {
 				var arr = body.operand(row, 0);
 				var idx = body.operand(row, 1);
-				var isRaw = IrLoopBounds.isRawArrayType(body.valueType(arr));
-				var eligible = allArrayTypes || (op == IrOpcode.ArraySet && isRaw);
+				var isString = op == IrOpcode.StringByteAt;
+				var isRaw = !isString && IrLoopBounds.isRawArrayType(body.valueType(arr));
+				var eligible = isString || allArrayTypes || (op == IrOpcode.ArraySet && isRaw);
 				if (eligible && !IrBoundsCheckElimination.unchecked(body.aux(row))) {
 					if (isInBlockPairs(arr, idx)) {
 						markedRows.push(row);
 						lastRedundant++;
-					} else {
+					} else if (!isString) {
 						var c = IrLoopBounds.evalConstInt(body, idx);
 						if (c != null && c >= 0 && c < INT32_MAX) {
 							var arrDef = body.definingRow(arr);
@@ -475,7 +482,8 @@ class IrBodyBoundsCheckElimination {
 						}
 					}
 				}
-				if (allArrayTypes || isRaw)
+				if ((isString && IrBoundsCheckElimination.unchecked(body.aux(row)))
+					|| (!isString && (allArrayTypes || isRaw)))
 					recordBlockPair(arr, idx);
 			} else if (!IrEffectQueries.keepsArrays(body, row, callees)) {
 				blockArrays.truncate(0);

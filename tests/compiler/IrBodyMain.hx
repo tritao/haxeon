@@ -405,6 +405,8 @@ class IrBodyMain {
 				at),
 			(rows, at) -> rows.binary(IrOpcode.RefEqual, value("refEq", Bool), o, o, at),
 			(rows, at) -> rows.unary(IrOpcode.BitCast, value("bc", I64), f, at),
+			(rows, at) -> rows.unary(IrOpcode.StringLength, value("strLen", I32), value("strOp", Bytes), at),
+			(rows, at) -> rows.binary(IrOpcode.StringByteAt, value("strByte", I32), value("strOp2", Bytes), a, at),
 		];
 		var terminators:Array<RowWriter> = [
 			(rows, at) -> rows.row(IrOpcode.Unreachable, -1, 0, at),

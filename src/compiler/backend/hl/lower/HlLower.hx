@@ -212,7 +212,7 @@ class HlLower {
 	/** The runtime natives that are closure receiver queries (`IrScalarClosures.RECEIVER_QUERY`), by name symbol id. */
 	final receiverQueries:Map<Int, Bool>;
 
-	/** Runtime natives inlined directly in `lowerCall` (`__string_utf8_length`, `__string_byte_at`, `__bytes_held`), by name symbol id. */
+	/** Runtime natives inlined directly in `lowerCall` (`__bytes_held`, `__array_get_any`, `__reflect_field`), by name symbol id. */
 	final inlineRuntimeNatives:Map<Int, String>;
 
 	/**

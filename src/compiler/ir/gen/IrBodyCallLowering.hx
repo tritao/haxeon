@@ -350,6 +350,19 @@ class IrBodyCallLowering {
 		}
 		if (handledCall != null)
 			return handledCall;
+		var stringOp = gen.facts.stringNativeOpcode(name);
+		if (stringOp == compiler.ir.IrOpcode.StringLength && argsCount == 1) {
+			var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+			if (builder.isTerminated())
+				return arg;
+			return builder.stringLength(arg);
+		}
+		if (stringOp == compiler.ir.IrOpcode.StringByteAt && argsCount == 2) {
+			var args = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes);
+			if (builder.isTerminated())
+				return builder.constVoid();
+			return builder.stringByteAt(args[0], args[1]);
+		}
 		var specPlace = (argsCount > 0 && compiler.semantic.GeneratedNames.isSpecialization(name)
 			&& IrBodyPlaceLowering.hasSpecialPlace(gen, body, body.poolAt(argsStart)))
 			? IrBodyPlaceLowering.optionalFieldPlaceInBody(gen, body, body.poolAt(argsStart)) : null;
