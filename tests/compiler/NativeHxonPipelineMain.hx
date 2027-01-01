@@ -2,6 +2,7 @@ import build.BuildEnvironment;
 import build.BuildEnvironment.BuildProfile;
 import build.native.AotNinjaBuilder;
 import build.native.CMakeToolchain;
+import build.native.MsvcEnvironment;
 import build.native.NativeCompilerSpec;
 import build.native.NativeFileOps;
 import build.native.NativeHxonCMake;
@@ -14,6 +15,7 @@ import build.native.StaticLinkManifest;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
+import platform.HostSystem;
 import platform.Target;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
@@ -75,6 +77,7 @@ class NativeHxonPipelineMain {
 			testNativeHxonVariants(tmpRoot);
 			testStaticSymbols(tmpRoot);
 			testAotNinjaBuilder(tmpRoot);
+			testMsvcLinker(tmpRoot);
 			testStaticLinkManifest(tmpRoot);
 			testCMakeFlagParity(tmpRoot);
 			testNativeFileOps(tmpRoot);
@@ -548,6 +551,81 @@ hxon = { target = "demo" }
 		expectContains(winRel, "deps = msvc", "msvc AOT uses deps = msvc");
 		expectContains(winRel, "/STACK:8388608", "msvc AOT sets 8MiB stack");
 		expectContains(winRel, "/WHOLEARCHIVE:", "msvc exports uses /WHOLEARCHIVE");
+	}
+
+	/** MSVC links are named by path: a bare `link` under Git Bash is GNU coreutils'. Uses `testAotNinjaBuilder`'s tree. */
+	static function testMsvcLinker(tmpRoot:String):Void {
+		var root = Paths.join([tmpRoot, "Program Files (x86)"]),
+			tools = Paths.join([root, "MSVC", "14.0"]),
+			host = MsvcEnvironment.archName(MsvcEnvironment.hostArch()) ?? "x64",
+			toolsBin = Paths.join([tools, "bin", "Host" + host, "x64"]),
+			clBin = Paths.join([root, "cl bin"]),
+			llvmBin = Paths.join([root, "LLVM", "bin"]),
+			gnuBin = Paths.join([root, "usr", "bin"]),
+			windows = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc);
+		for (file in [
+			Paths.join([toolsBin, "link.exe"]),
+			Paths.join([clBin, "cl.exe"]),
+			Paths.join([clBin, "link.exe"]),
+			Paths.join([llvmBin, "clang-cl.exe"]),
+			Paths.join([llvmBin, "lld-link.exe"]),
+			Paths.join([gnuBin, "link.exe"])
+		]) {
+			HostFiles.createDirectory(Paths.directory(file));
+			HostFiles.writeText(file, "");
+		}
+
+		function expectLinker(compiler:String, linker:String, label:String):Void {
+			var ninja = AotNinjaBuilder.generate({
+				sdk: Paths.join([tmpRoot, "fake-sdk"]),
+				target: windows,
+				cSourcesDir: Paths.join([tmpRoot, "gen-c"]),
+				buildDir: Paths.join([tmpRoot, "aot-linker"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-linker", "demo.exe"]),
+				exports: false,
+				development: false,
+				compilerOverride: compiler
+			});
+			expectContains(ninja, 'command = $linker /nologo /OUT:', label);
+		}
+		function quoted(directory:String, name:String):String
+			return '"' + Paths.join([directory, name]) + '"';
+
+		var path = Environment.variable("PATH"),
+			toolsVariable = Environment.variable("VCToolsInstallDir"),
+			separator = HostSystem.isWindows() ? ";" : ":";
+		function restore():Void {
+			for (name => value in ["PATH" => path, "VCToolsInstallDir" => toolsVariable])
+				if (value == null)
+					Environment.removeVariable(name);
+				else
+					Environment.setVariable(name, value);
+		}
+		try {
+			// Git Bash's order: GNU's `link` ahead of MSVC's.
+			Environment.setVariable("PATH", [gnuBin, clBin, llvmBin].join(separator));
+			Environment.removeVariable("VCToolsInstallDir");
+			expectLinker(Paths.join([clBin, "cl.exe"]), quoted(clBin, "link.exe"), "link.exe beside a full cl path");
+			expectLinker("cl", quoted(clBin, "link.exe"), "link.exe beside the cl on PATH");
+			expectLinker("clang-cl", quoted(clBin, "link.exe"), "clang-cl links with the link.exe beside cl");
+
+			Environment.setVariable("VCToolsInstallDir", tools + "/");
+			expectLinker("clang-cl", quoted(toolsBin, "link.exe"), "clang-cl links with the toolset's link.exe");
+			expectLinker(Paths.join([clBin, "cl.exe"]), quoted(clBin, "link.exe"),
+				"a full cl path wins over the toolset");
+			Environment.setVariable("PATH", gnuBin);
+			expectLinker("cl", quoted(toolsBin, "link.exe"), "the toolset's link.exe without cl on PATH");
+
+			Environment.removeVariable("VCToolsInstallDir");
+			expectLinker(Paths.join([llvmBin, "clang-cl.exe"]), quoted(llvmBin, "lld-link.exe"),
+				"lld-link.exe beside clang-cl without MSVC");
+			Environment.setVariable("PATH", [gnuBin, llvmBin].join(separator));
+			expectLinker("clang-cl", quoted(llvmBin, "lld-link.exe"), "lld-link.exe beside the clang-cl on PATH");
+		} catch (error:Exception) {
+			restore();
+			throw error;
+		}
+		restore();
 	}
 
 	/** Reads what `cmake/static-link` and CMake's file API leave, and links by it. */

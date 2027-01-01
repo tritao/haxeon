@@ -3,6 +3,7 @@ package build.native;
 import compiler.core.Paths;
 import compiler.core.UsageError;
 import platform.HostFiles;
+import platform.HostSystem;
 import platform.Target;
 import platform.Target.TargetAbi;
 import platform.Target.TargetArch;
@@ -196,8 +197,65 @@ class NativeCompilerSpec {
 				"gcc", "$out.d");
 	}
 
-	/** Writes a Ninja rule that runs MSVC's `link` with `options`, passing the objects in a response file. */
-	public static function msvcLinkRule(ninja:NinjaWriter, name:String, options:String):Void
-		ninja.rule(name, 'link /nologo $options $$ldflags @$$out.rsp $$libs', "LINK $out", null, null, "$out.rsp",
-			"$in_newline");
+	/**
+	 * The linker that goes with MSVC's `cl` or `clang-cl` for `arch`, as a full path: Ninja would run a bare `link` from
+	 * `PATH`, where Git Bash puts GNU coreutils' `link` ahead of MSVC's.
+	 *
+	 * `cl` links with the `link.exe` beside it, beside the first `cl.exe` on `PATH` when `cc` is a bare name. `clang-cl`
+	 * links with MSVC's too, from the developer environment (`VCToolsInstallDir`) or beside the `cl.exe` on `PATH`, and
+	 * without either with the `lld-link.exe` beside it. Only a machine with none of these gets the bare name.
+	 */
+	public static function resolveMsvcLinker(cc:String, arch:TargetArch):String {
+		var compiler = Paths.normalize(cc),
+			name = Paths.withoutDirectory(compiler),
+			bare = name == compiler,
+			directory = bare ? directoryOnPath(name.toLowerCase().endsWith(".exe") ? name : name + ".exe")
+				: Paths.directory(compiler);
+		var linker = if (compilerName(compiler) == "clang-cl")
+			toolsetLinker(arch)
+			?? fileIn(directoryOnPath("cl.exe"), "link.exe")
+			?? fileIn(directory, "lld-link.exe")
+			?? fileIn(directory, "link.exe");
+		else
+			fileIn(directory, "link.exe") ?? toolsetLinker(arch) ?? fileIn(directoryOnPath("cl.exe"), "link.exe");
+		return linker ?? "link";
+	}
+
+	/** MSVC's `link.exe` for `arch` in the developer environment's toolset, or null without one. */
+	static function toolsetLinker(arch:TargetArch):Null<String> {
+		var tools = Environment.variable("VCToolsInstallDir"),
+			host = MsvcEnvironment.archName(MsvcEnvironment.hostArch()),
+			target = MsvcEnvironment.archName(arch);
+		if (tools == null || tools.trim() == "" || host == null || target == null)
+			return null;
+		return fileIn(Paths.join([Paths.normalize(tools), "bin", "Host" + host, target]), "link.exe");
+	}
+
+	/** The first directory of `PATH` with the file `name`, or null without one. */
+	static function directoryOnPath(name:String):Null<String> {
+		var search = Environment.variable("PATH");
+		if (search == null)
+			return null;
+		for (entry in search.split(HostSystem.isWindows() ? ";" : ":")) {
+			if (entry.isEmpty())
+				continue;
+			var directory = Paths.normalize(entry);
+			if (fileIn(directory, name) != null)
+				return directory;
+		}
+		return null;
+	}
+
+	static function fileIn(directory:Null<String>, name:String):Null<String> {
+		if (directory == null)
+			return null;
+		var path = Paths.join([directory, name]);
+		return HostFiles.exists(path) && !HostFiles.isDirectory(path) ? path : null;
+	}
+
+	/** Writes a Ninja rule that runs the MSVC `linker` with `options`, passing the objects in a response file. */
+	public static function msvcLinkRule(ninja:NinjaWriter, name:String, linker:String, options:String):Void
+		ninja.rule(name, '${NinjaWriter.shellArg(linker, true)} /nologo $options $$ldflags @$$out.rsp $$libs',
+			"LINK $out",
+			null, null, "$out.rsp", "$in_newline");
 }

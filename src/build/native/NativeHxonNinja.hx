@@ -53,7 +53,8 @@ class NativeHxonNinja {
 		ninja.variable("cxx", NinjaWriter.shellArg(cxxCompiler, msvc));
 		ninja.variable("ar", NinjaWriter.shellArg(archiver, msvc));
 		ninja.blank();
-		emitRules(ninja, target.os, msvc, NativeCompilerSpec.ccachePrefix(ccache, msvc));
+		emitRules(ninja, target.os, msvc, msvc ? NativeCompilerSpec.resolveMsvcLinker(cCompiler, target.arch) : "",
+			NativeCompilerSpec.ccachePrefix(ccache, msvc));
 
 		var targetOutputs = new Map<String, String>(),
 			targetImportLibs = new Map<String, String>(),
@@ -217,15 +218,16 @@ class NativeHxonNinja {
 		};
 	}
 
-	static function emitRules(ninja:NinjaWriter, os:TargetOs, msvc:Bool, ccachePrefix:String):Void {
+	static function emitRules(ninja:NinjaWriter, os:TargetOs, msvc:Bool, msvcLinker:String,
+			ccachePrefix:String):Void {
 		NativeCompilerSpec.compileRule(ninja, "cc", "cc", "cflags", "CC", msvc, ccachePrefix);
 		NativeCompilerSpec.compileRule(ninja, "cxx", "cxx", "cxxflags", "CXX", msvc, ccachePrefix);
 		if (msvc) {
 			ninja.rule("rc", "rc /nologo $rcflags /fo$out $in", "RC $out");
 			ninja.rule("ar", "$ar /nologo /OUT:$out @$out.rsp", "AR $out", null, null, "$out.rsp", "$in_newline");
-			NativeCompilerSpec.msvcLinkRule(ninja, "link_shared", "/DLL /OUT:$out /IMPLIB:$implib");
-			NativeCompilerSpec.msvcLinkRule(ninja, "link_resource_dll", "/DLL /OUT:$out");
-			NativeCompilerSpec.msvcLinkRule(ninja, "link_exe", "/OUT:$out");
+			NativeCompilerSpec.msvcLinkRule(ninja, "link_shared", msvcLinker, "/DLL /OUT:$out /IMPLIB:$implib");
+			NativeCompilerSpec.msvcLinkRule(ninja, "link_resource_dll", msvcLinker, "/DLL /OUT:$out");
+			NativeCompilerSpec.msvcLinkRule(ninja, "link_exe", msvcLinker, "/OUT:$out");
 			ninja.rule("stamp", "cmd /c type nul > $out", "STAMP $out");
 			return;
 		}

@@ -66,12 +66,13 @@ class MsvcEnvironment {
 		};
 	}
 
-	static function archName(arch:TargetArch):Null<String>
+	/** The name vcvarsall and MSVC's tool directories give `arch`, or null for one MSVC does not build. */
+	public static function archName(arch:TargetArch):Null<String>
 		return arch == TargetArch.X64 ? "x64" : arch == TargetArch.Arm64 ? "arm64" : arch == TargetArch.X86
 			? "x86" : null;
 
 	/** The machine's architecture, also from a 32-bit process, which Windows tells through PROCESSOR_ARCHITEW6432. */
-	static function hostArch():TargetArch {
+	public static function hostArch():TargetArch {
 		var wow = Environment.variable("PROCESSOR_ARCHITEW6432"),
 			name = wow != null ? wow : Environment.variable("PROCESSOR_ARCHITECTURE");
 		return name == "ARM64" ? TargetArch.Arm64 : name == "x86" ? TargetArch.X86 : TargetArch.X64;

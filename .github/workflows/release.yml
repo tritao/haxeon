@@ -139,7 +139,8 @@ jobs:
         if: matrix.aot && runner.os != 'Windows'
         run: ${{ steps.version.outputs.haxeon }} dev aot
 
-      # Not in Git Bash, whose coreutils link.exe would come before MSVC's on PATH, which Ninja runs by name.
+      # In PowerShell, to check what was published. The smoke test stays in Git Bash, whose coreutils link.exe comes before
+      # MSVC's on PATH: Ninja builds there must name the linker by its path (NativeCompilerSpec.resolveMsvcLinker).
       - name: Build the compiler ahead of time (Windows)
         if: matrix.aot && runner.os == 'Windows'
         shell: pwsh

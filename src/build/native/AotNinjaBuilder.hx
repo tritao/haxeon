@@ -122,7 +122,8 @@ class AotNinjaBuilder {
 			NativeCompilerSpec.compileRule(ninja, "cxx", "cxx", "cxxflags", "CXX", isMsvc,
 				NativeCompilerSpec.ccachePrefix(options.ccache, isMsvc));
 		if (isMsvc)
-			NativeCompilerSpec.msvcLinkRule(ninja, "link_exe", "/OUT:$out");
+			NativeCompilerSpec.msvcLinkRule(ninja, "link_exe", NativeCompilerSpec.resolveMsvcLinker(cc, target.arch),
+				"/OUT:$out");
 		else {
 			var linkCmd = "$linker -o $out @$out.rsp $ldflags $libs";
 			if (objcopy != null)
