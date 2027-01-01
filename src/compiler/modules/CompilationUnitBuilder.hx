@@ -360,7 +360,7 @@ class CompilationUnitBuilder {
 					signatures.push({name: typed.name, signature: sig});
 					declarationDigests.push({name: typed.name, digest: digestString(digest, sig)});
 				}
-				if (typed.isInline == true) {
+				if (typed.isInline == compiler.types.TypedAst.InlineRequest.Inline) {
 					var ir = unit.ir;
 					var bodyKey = ir != null ? IrBodyCodec.codeFingerprint(ir) : describeFunctionSignature(typed);
 					inlineBodies.push({name: typed.name, bytes: Bytes.ofString(bodyKey)});
@@ -585,7 +585,8 @@ class CompilationUnitBuilder {
 		var buf = new StringBuilder();
 		if (fn.isStatic) buf.append("S");
 		if (fn.isConstructor) buf.append("C");
-		if (fn.isInline == true) buf.append("I");
+		if (fn.isInline == compiler.types.TypedAst.InlineRequest.Inline) buf.append("I");
+		if (fn.isInline == compiler.types.TypedAst.InlineRequest.Never) buf.append("X");
 		if (fn.isNullSafe == true) buf.append("N");
 		buf.append("(");
 		for (i in 0...fn.arguments.length) {

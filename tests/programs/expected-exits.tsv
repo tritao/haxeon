@@ -996,3 +996,4 @@ float-multiply-add-rounding	42
 closed-enum-tag-checked	42
 structure-forwarded-open	42
 typed-dispatch-single-field-struct	42
+closure-inlining-defer	42

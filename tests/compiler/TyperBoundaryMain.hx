@@ -56,7 +56,7 @@ class TyperBoundaryMain {
 			+ "function main():Int return f() + g() + new C().m() + new C().n();");
 		var inlineFlags:Map<String, Bool> = [];
 		for (fn in inlineProgram.functions)
-			inlineFlags.set(fn.name, fn.isInline == true);
+			inlineFlags.set(fn.name, fn.isInline == compiler.types.TypedAst.InlineRequest.Inline);
 		expect(inlineFlags.get(compiler.Frontend.functionName("f")) == true && inlineFlags.get("C.m") == true,
 			"inline functions and methods should carry the inline flag");
 		expect(inlineFlags.get(compiler.Frontend.functionName("g")) == false && inlineFlags.get("C.n") == false,

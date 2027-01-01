@@ -1540,7 +1540,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		builder.operandId(result);
 		builder.row(IrOpcode.Return, -1, 0, where);
 		var body = builder.finishAs(source.name, source.kind, source.result, source.inlineHint, source.retention,
-			source.nonNullMask & IrBody.NO_GC),
+			source.nonNullMask & IrBody.FUNCTION_MARKS),
 			plans = planCalls(body);
 		if (plans.length != 1 || plans[0].variant != Slots)
 			return null;
@@ -2034,7 +2034,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			builder.copyBinding(source, index, source.bindingValue(index));
 		return builder.finishAs(cloneName(source.name, variant), ScalarArguments(source.name, source.kind),
 			leafTypes.length > 0 ? IrTypeIds.id(leafTypes[0]) : source.result, source.inlineHint, Reachable,
-			source.nonNullMask & IrBody.NO_GC);
+			source.nonNullMask & IrBody.FUNCTION_MARKS);
 	}
 
 	/**

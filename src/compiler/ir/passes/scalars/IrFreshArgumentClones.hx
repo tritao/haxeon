@@ -1558,7 +1558,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			builder.copyBinding(source, index, IrValueId.of(replaced));
 		}
 		return builder.finishAs(name, FreshArguments(source.name), source.result, false, Reachable,
-			source.nonNullMask & IrBody.NO_GC);
+			source.nonNullMask & IrBody.FUNCTION_MARKS);
 	}
 
 	/**

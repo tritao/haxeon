@@ -124,11 +124,17 @@ class IrBody extends AtomicIntSpan {
 	 */
 	public static inline final UNCHECKED = 1 << 30;
 
+	/** Bit 29 of `nonNullMask`: the function is declared `@:noInline`, so the IR inliner never splices it. */
+	public static inline final NO_INLINE = 1 << 29;
+
 	/** How many arguments, from the first, `nonNullMask` has a bit for. */
-	public static inline final MASKED_ARGUMENTS = 29;
+	public static inline final MASKED_ARGUMENTS = 28;
+
+	/** The bits of `nonNullMask` that mark the function, which every copy of it keeps. */
+	public static inline final FUNCTION_MARKS = NO_GC | UNCHECKED | NO_INLINE;
 
 	/** The bits of `nonNullMask` that say an argument is not null. */
-	public static inline final NON_NULL_ARGUMENTS = ~(NON_NULL_RETURN | NO_GC | UNCHECKED);
+	public static inline final NON_NULL_ARGUMENTS = ~(NON_NULL_RETURN | FUNCTION_MARKS);
 
 	public final name:String;
 	public final kind:IrFunctionKind;
@@ -137,7 +143,7 @@ class IrBody extends AtomicIntSpan {
 
 	/**
 	 * Declared non-nullability bitmask for a `@:nullSafety(Strict)` function (ADR 0041):
-	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < MASKED_ARGUMENTS`), and beside them bit 30, `UNCHECKED`, and bit 31, `NO_GC`.
+	 * bit 0 (`NON_NULL_RETURN`) for the return value, bit `index + 1` for argument `index` (`0 <= index < MASKED_ARGUMENTS`), and beside them bit 29, `NO_INLINE`, bit 30, `UNCHECKED`, and bit 31, `NO_GC`.
 	 */
 	public final nonNullMask:Int;
 

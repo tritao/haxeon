@@ -236,6 +236,7 @@ class SemanticSignature {
 			+ (fn.isOverride == true ? " override" : "")
 			+ (fn.isAbstract == true ? " abstract" : "")
 			+ (fn.isInline == true ? " inline" : "")
+			+ (isNoInline(fn) ? " noInline" : "")
 			+ (fn.visibility == AstVisibility.Unwritten ? "" : " " + fn.visibility.modifier())
 			+ ((typeParameters == null
 			|| typeParameters.length == 0) ? ""
@@ -243,6 +244,15 @@ class SemanticSignature {
 			+ "(" // Whether an argument may be omitted is part of the signature: callers are checked against the arity range.
 			+ [for (argument in fn.arguments) parsedArgument(argument, definitions)].join(",") + ")->"
 			+ parsedType(fn.result, definitions, null);
+	}
+
+	static function isNoInline(fn:AstFunction):Bool {
+		var metadata = fn.metadata;
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == "noInline")
+					return true;
+		return false;
 	}
 
 	/**

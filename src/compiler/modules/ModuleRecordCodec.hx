@@ -115,6 +115,10 @@ class ModuleRecordWriter {
 	function optionalFlag(value:Null<Bool>):Void
 		output.scalar(value == null ? 2 : value ? 1 : 0);
 
+	function inlineRequest(value:Null<compiler.types.TypedAst.InlineRequest>):Void
+		output.scalar(value == compiler.types.TypedAst.InlineRequest.Inline
+			? 1 : value == compiler.types.TypedAst.InlineRequest.Never ? 2 : 0);
+
 	function textMap(values:Map<String, String>):Void {
 		var keys = [for (key in values.keys()) key];
 		std.Comparison.sort(keys);
@@ -212,7 +216,7 @@ class ModuleRecordWriter {
 		optionalText(fn.physicalOwner);
 		output.flag(fn.isStatic);
 		output.flag(fn.isConstructor);
-		optionalFlag(fn.isInline);
+		inlineRequest(fn.isInline);
 		optionalFlag(fn.isKept);
 		optionalFlag(fn.isExposed);
 		optionalFlag(fn.isNullSafe);
@@ -436,6 +440,13 @@ class ModuleRecordReader {
 	public function optionalText():Null<String>
 		return input.flag() ? input.text() : null;
 
+	function inlineRequest():compiler.types.TypedAst.InlineRequest
+		return switch input.scalar() {
+			case 1: compiler.types.TypedAst.InlineRequest.Inline;
+			case 2: compiler.types.TypedAst.InlineRequest.Never;
+			case _: compiler.types.TypedAst.InlineRequest.Unspecified;
+		};
+
 	function optionalFlag():Null<Bool>
 		return switch input.scalar() {
 			case 0: false;
@@ -489,7 +500,7 @@ class ModuleRecordReader {
 			physicalOwner = optionalText(),
 			isStatic = input.flag(),
 			isConstructor = input.flag(),
-			isInline = optionalFlag(),
+			isInline = inlineRequest(),
 			isKept = optionalFlag(),
 			isExposed = optionalFlag(),
 			isNullSafe = optionalFlag(),

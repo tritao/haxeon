@@ -680,6 +680,8 @@ class TestCatalog {
 			generatorCase("runtime", "jit-spilled-element-address", "JitSpilledElementAddressMain",
 				"jit-spilled-element-address.hl", 42,
 				"element addresses are right when base, index and result are all in the frame"),
+			generatorCase("runtime", "closure-inlining", "ClosureInliningMain", "closure-inlining.hl", 42,
+				"closures of inlined carriers and their defer regions left no allocation (ADR 0028)"),
 			generatorCase("runtime", "array-splice", "ArraySpliceMain", "array-splice.hl", 42,
 				"Array.splice mutation and removed values executed"),
 			generatorCase("runtime", "null-reference", "NullReferenceMain", "null-reference.hl", 42,

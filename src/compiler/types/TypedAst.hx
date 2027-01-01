@@ -792,6 +792,17 @@ typedef TypedArgument = {
 	final ?filledByCallee:Bool;
 }
 
+/** What a function's declaration asks of the inliner (`TypedFunction.isInline`). */
+enum abstract InlineRequest(Int) {
+	var Unspecified = 0;
+
+	/** Declared `inline`: the inliner allows a larger body. */
+	var Inline = 1;
+
+	/** Declared `@:noInline`: the IR inliner never splices it. */
+	var Never = 2;
+}
+
 typedef TypedFunction = {
 	final name:String;
 	final role:TypedFunctionRole;
@@ -814,8 +825,8 @@ typedef TypedFunction = {
 	final isStatic:Bool;
 	final isConstructor:Bool;
 
-	/** Declared `inline`. */
-	final ?isInline:Bool;
+	/** What the declaration asks of the inliner: `inline`, `@:noInline`, or neither. */
+	final ?isInline:InlineRequest;
 
 	/** Declared `@:keep`: backends keep it even when nothing calls it. */
 	final ?isKept:Bool;

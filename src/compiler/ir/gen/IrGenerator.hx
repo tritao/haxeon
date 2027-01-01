@@ -509,6 +509,8 @@ class IrGenerator {
 			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
 			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
 			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
+		if (fn.isInline == compiler.types.TypedAst.InlineRequest.Never)
+			nonNullMask |= compiler.ir.IrBody.NO_INLINE;
 		return builder.finish(fn.name, resultType, kindOf(fn), null, false, retentionOf(fn), nonNullMask);
 	}
 
@@ -674,7 +676,11 @@ class IrGenerator {
 			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
 		if (isUnchecked(fn))
 			nonNullMask |= compiler.ir.IrBody.UNCHECKED;
-		return builder.finish(fn.name, resultType, kind, null, fn.isInline == true, retention, nonNullMask);
+		if (fn.isInline == compiler.types.TypedAst.InlineRequest.Never)
+			nonNullMask |= compiler.ir.IrBody.NO_INLINE;
+		return builder.finish(fn.name, resultType, kind, null,
+			fn.isInline == compiler.types.TypedAst.InlineRequest.Inline,
+			retention, nonNullMask);
 	}
 
 	/**

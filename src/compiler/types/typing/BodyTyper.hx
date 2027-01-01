@@ -901,7 +901,9 @@ class BodyTyper implements BodyTyping {
 			arguments:Array<TypedArgument>, result:CompilerType,
 			body:Null<compiler.types.TypedBody>, cells:Map<TypedLocal, String>,
 			warnings:Array<compiler.core.Diagnostic>, isNullSafe:Bool):TypedFunction {
-		var isInline = fn.isInline == true,
+		var isInline = hasFunctionMetadata(fn, "noInline")
+			? compiler.types.TypedAst.InlineRequest.Never : fn.isInline == true
+			? compiler.types.TypedAst.InlineRequest.Inline : compiler.types.TypedAst.InlineRequest.Unspecified,
 			isKept = hasFunctionMetadata(fn, "keep"),
 			isExposed = hasFunctionMetadata(fn, "expose"),
 			isNoGc = noGcIslands.isChecked(fn, owner),

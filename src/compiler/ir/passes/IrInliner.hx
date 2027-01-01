@@ -23,6 +23,7 @@ import compiler.ir.inspect.IrInstrumentation;
 import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.passes.IrInlineQueries.IrInlinerScratch;
 import compiler.ir.passes.cleanup.IrCopyElision;
+import compiler.ir.passes.cleanup.IrDeadTryRegions;
 import compiler.ir.passes.cleanup.IrDeadPureValues;
 import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
@@ -422,7 +423,8 @@ private class IrInlineBudget {
 
 	/**
 	 * Whether the call at `row` of `body` (in block `blockIndex`) may take `callee`, a form that may be spliced there.
-	 * `closure`: the call was one of a closure made in this body. Inlining a known closure or a callee given a fresh
+	 * `closure`: the call was one of a closure made in this body; `moves`: its only use, so inlining a lambda there moves its
+	 * body rather than copying it. Inlining a known closure or a callee given a fresh
 	 * local object or closure removes an allocation or indirect closure call that scalar replacement or devirtualization
 	 * then takes apart, so only the absolute limits hold for it and it does not burn the ordinary caller-growth room.
 	 * A callee declared `inline` is likewise admitted past `room`, while still charging `growth` so callers with many
@@ -430,7 +432,14 @@ private class IrInlineBudget {
 	 * eligible past `MaxInlines` while still charging `growth` and respecting `MaxInstructions`. Small callees inside
 	 * natural loops get a dedicated `loopGrowth` reserve so earlier cold/hinted inlines do not starve hot loops.
 	 */
-	public function admits(body:IrBody, blockIndex:Int, row:Int, callee:IrBody, closure:Bool):Bool {
+	public function admits(body:IrBody, blockIndex:Int, row:Int, callee:IrBody, closure:Bool, moves:Bool):Bool {
+		// A lambda's only calls are those of its closure, each made direct here.
+		if (IrInliner.isLambda(callee)) {
+			// Only a lambda that moves gets the room of an `inline` function: a closure called twice, or kept, would copy it.
+			if (!moves && !IrInliner.fitsCopied(callee))
+				return false;
+			closure = true;
+		}
 		if (cInlinesCalls && !closure && leftToC(body, row, callee))
 			return false;
 		var size = callee.instructionCount();
@@ -2222,6 +2231,22 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return known;
 	}
 
+	/**
+	 * Whether `form` gets the budget of an `inline` function, and may be spliced with its branches: one declared `inline`, and a
+	 * lambda, whose only calls are those of its closure made direct in the body that made it, where inlining removes the
+	 * closure and its environment (ADR 0028, decision 3).
+	 */
+	public static inline function hinted(form:IrBody):Bool
+		return form.inlineHint || isLambda(form);
+
+	/** Whether `form` is a lambda of the source, or its copy in another call ABI. */
+	public static inline function isLambda(form:IrBody):Bool
+		return IrFunction.declarationOf(form.kind) == SourceLambda;
+
+	/** Whether a lambda `form` is small enough to copy where its closure stays: as any other function is spliced. */
+	public static function fitsCopied(form:IrBody):Bool
+		return form.inlineHint || (fitsWithin(form, MaxBlocks, SmallBudget) && isStraightLine(form));
+
 	/** Which calls may splice `form`, an inlined form (`splices`). */
 	public static function spliceRuleOf(form:IrBody):Int {
 		if (spliceableForm(form))
@@ -2287,8 +2312,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * `inline` already has its own larger budget.
 	 */
 	public static function allocationMaskOf(form:IrBody):Int {
-		if (form.inlineHint || !fitsWithin(form, MaxBlocks, AllocationBudget))
+		if (hinted(form) || !fitsWithin(form, MaxBlocks, AllocationBudget, true))
 			return 0;
+		// A form with a `try` region is spliced only for a closure it calls: that removes the closure and its environment, and
+		// can remove the region, where the caller would otherwise only gain a handler.
+		if (form.mayContain(IrOpcode.BeginTry) || form.mayContain(IrOpcode.Catch))
+			return IrArgEscapeSummary.invokedClosureArgMask(form);
 		var mask = IrArgEscapeSummary.noEscapeArgMask(form) | IrArgEscapeSummary.invokedClosureArgMask(form);
 		return IrArgEscapeSummary.returnsFreshObject(form) ? mask | FreshResult : mask;
 	}
@@ -2298,7 +2327,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * JIT keeps registers only inside a basic block, so a branching body costs more spliced in than called).
 	 */
 	public static function spliceableForm(form:IrBody):Bool
-		return fits(form) && (isStraightLine(form) || form.inlineHint);
+		return fits(form) && (isStraightLine(form) || hinted(form));
 
 	/** Whether function `id` may be spliced at all, by its name and its source alone. */
 	inline function isCandidate(id:Int):Bool
@@ -2673,7 +2702,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return edgesOf(id).inlinable && functions[id].name != entryPoint;
 
 	static inline function fits(fn:IrBody):Bool
-		return fn.inlineHint ? fitsWithin(fn, HintMaxBlocks, HintBudget) : fitsWithin(fn, MaxBlocks, SmallBudget);
+		return hinted(fn) ? fitsWithin(fn, HintMaxBlocks, HintBudget, true) : fitsWithin(fn, MaxBlocks, SmallBudget);
 
 	/**
 	 * The splice rule of `form` (`spliceRuleOf`) when a memo keeps it for its callers, as it keeps a form some call may splice or
@@ -2685,16 +2714,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	}
 
 	/**
-	 * Whether `fn` has at most `maxBlocks` blocks and `budget` instructions, returns, and, unless it is declared `inline`, has no
+	 * Whether `fn` has at most `maxBlocks` blocks and `budget` instructions, returns, and, unless `handlers`, has no
 	 * exception handler.
 	 */
-	static function fitsWithin(fn:IrBody, maxBlocks:Int, budget:Int):Bool {
+	static function fitsWithin(fn:IrBody, maxBlocks:Int, budget:Int, handlers = false):Bool {
 		if (fn.blockCount() > maxBlocks || fn.instructionCount() > budget)
 			return false;
 		var returns = 0;
 		for (block in 0...fn.blockCount()) {
 			var row = fn.firstRow(block);
-			if (!fn.inlineHint)
+			if (!handlers)
 				while (row >= 0) {
 					switch fn.opcode(row) {
 						case IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch:
@@ -2778,16 +2807,17 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var row = from >= 0 ? from : body.firstRow(index);
 			from = -1;
 			while (row >= 0) {
-				var made = false;
+				var made = false, moves = false;
 				if (body.opcode(row) == IrOpcode.CallClosure) {
 					var def = closureTarget(body, row);
 					if (def >= 0) {
+						moves = usedOnce(body, body.output(def));
 						row = devirtualizeClosureCall(body, index, row, def);
 						made = true;
 					}
 				}
 				callee = made || row < ownRows ? calleeOf(body, row) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made)) {
+				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
 					call = row;
 					break;
 				}
@@ -2817,14 +2847,29 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			index++;
 		}
 		body.sweepAliases();
+		foldClosureNullTests(body);
 		var removedInstanceClosure = removeDeadClosures(body, passScratch);
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, table, phiLayout(), packetNames(), passScratch);
-		IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, removedInstanceClosure);
-		while (removedInstanceClosure && removeDeadClosures(body, passScratch))
-			IrScalarReplacement.runBody(body, table, passScratch, false, profile.packedValueFields, true);
+		takeApart(body, table, passScratch, removedInstanceClosure, expanded);
 		IrCopyElision.runBody(body, this, passScratch);
 		return body;
+	}
+
+	/**
+	 * Takes apart what inlining left behind in `body`: the objects only read and written through their fields, closure
+	 * environments among them once their closures are gone (`removedInstanceClosure`), and, after an `expanded` callee, the
+	 * `try` regions of its cleanups that nothing can throw in any more (ADR 0028). Removing a region frees what its handlers
+	 * held, so it is followed by the replacement again.
+	 */
+	function takeApart(body:IrBody, objectTable:IrObjectTable, scratch:IrPassScratch, removedInstanceClosure:Bool,
+			expanded:Bool):Void {
+		var valueFields = profile.packedValueFields;
+		IrScalarReplacement.runBody(body, objectTable, scratch, false, valueFields, removedInstanceClosure);
+		while (removedInstanceClosure && removeDeadClosures(body, scratch))
+			IrScalarReplacement.runBody(body, objectTable, scratch, false, valueFields, true);
+		if (expanded && IrDeadTryRegions.runBody(body, objectTable, scratch))
+			IrScalarReplacement.runBody(body, objectTable, scratch, false, valueFields, removedInstanceClosure);
 	}
 
 	/**
@@ -2963,6 +3008,33 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		};
 	}
 
+	/**
+	 * Whether one operand of `body`, and no variable of its own, is the closure `value`; a comparison with null does not
+	 * count, as it folds away (`foldClosureNullTests`).
+	 */
+	static function usedOnce(body:IrBody, value:IrValueId):Bool {
+		if (!value.exists())
+			return false;
+		var value = body.resolve(value), uses = 0;
+		for (index in 0...body.bindingCount())
+			if (!body.isInlineBinding(index) && body.resolve(body.bindingValue(index)) == value)
+				return false;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var count = body.operandCount(row);
+				for (index in 0...count)
+					if (body.resolve(body.operand(row, index)) == value
+						&& !(body.opcode(row) == IrOpcode.Equal && count == 2
+						&& definingOpcode(body, body.operand(row, 1 - index)) == IrOpcode.ConstNull)
+						&& ++uses > 1)
+						return false;
+				row = body.nextRow(row);
+			}
+		}
+		return uses == 1;
+	}
+
 	/** Rewrites `CallClosure` at `row` of `block` whose target is `StaticClosure` or `InstanceClosure` at `def` into a direct `Call`. */
 	static function devirtualizeClosureCall(body:IrBody, block:Int, row:Int, def:Int):Int {
 		var where = body.position(row), output = body.output(row), count = body.operandCount(row);
@@ -2976,6 +3048,43 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		body.removeRow(block, row);
 		return direct;
 	}
+
+	/**
+	 * Makes a comparison of a closure made in `body` with null false: the null check of a carrier's callback, inlined. It is a
+	 * use of the closure that would keep it and its environment until constant folding, which runs after them.
+	 */
+	static function foldClosureNullTests(body:IrBody):Void {
+		if (!body.mayContain(IrOpcode.Equal)
+			|| !(body.mayContain(IrOpcode.InstanceClosure) || body.mayContain(IrOpcode.StaticClosure)))
+			return;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var next = body.nextRow(row);
+				if (body.opcode(row) == IrOpcode.Equal && body.operandCount(row) == 2) {
+					var left = definingOpcode(body, body.operand(row, 0)),
+						right = definingOpcode(body, body.operand(row, 1));
+					if (left == IrOpcode.ConstNull && isClosureOpcode(right)
+						|| right == IrOpcode.ConstNull && isClosureOpcode(left)) {
+						var output = body.output(row), where = body.position(row);
+						body.beginRow();
+						body.linkBefore(block, row, body.endRow(IrOpcode.ConstBool, output, 0, where));
+						body.removeRow(block, row);
+					}
+				}
+				row = next;
+			}
+		}
+	}
+
+	static function definingOpcode(body:IrBody, value:IrValueId):IrOpcode {
+		var resolved = body.resolve(value),
+			def = (resolved:Int) < body.valueLimit() ? body.definingRow(resolved) : -1;
+		return def < 0 ? IrOpcode.Unreachable : body.opcode(def);
+	}
+
+	static inline function isClosureOpcode(opcode:IrOpcode):Bool
+		return opcode == IrOpcode.InstanceClosure || opcode == IrOpcode.StaticClosure;
 
 	/**
 	 * Removes unused `StaticClosure` rows and unused `InstanceClosure` rows whose receiver is a fresh allocation (so removing
@@ -3284,16 +3393,17 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var row = from >= 0 ? from : body.firstRow(index);
 			from = -1;
 			while (row >= 0) {
-				var made = false;
+				var made = false, moves = false;
 				if (body.opcode(row) == IrOpcode.CallClosure) {
 					var def = closureTarget(body, row);
 					if (def >= 0) {
+						moves = usedOnce(body, body.output(def));
 						row = devirtualizeClosureCall(body, index, row, def);
 						made = true;
 					}
 				}
 				callee = made || row < ownRows ? calleeOfWave(callerId, body, row, resolved) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made)) {
+				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
 					call = row;
 					break;
 				}
@@ -3321,12 +3431,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			index++;
 		}
 		body.sweepAliases();
+		foldClosureNullTests(body);
 		var removedInstanceClosure = removeDeadClosures(body, scratch);
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, table, worker.layout, prePackets, scratch);
-		IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, removedInstanceClosure);
-		while (removedInstanceClosure && removeDeadClosures(body, scratch))
-			IrScalarReplacement.runBody(body, table, scratch, false, profile.packedValueFields, true);
+		takeApart(body, table, scratch, removedInstanceClosure, expanded);
 		IrCopyElision.runBody(body, waveCallees, scratch);
 		return body;
 	}
@@ -3591,16 +3700,17 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var row = from >= 0 ? from : body.firstRow(index);
 			from = -1;
 			while (row >= 0) {
-				var made = false;
+				var made = false, moves = false;
 				if (body.opcode(row) == IrOpcode.CallClosure) {
 					var def = closureTarget(body, row);
 					if (def >= 0) {
+						moves = usedOnce(body, body.output(def));
 						row = devirtualizeClosureCall(body, index, row, def);
 						made = true;
 					}
 				}
 				callee = made || row < ownRows ? calleeOfMemoWave(callerId, body, row, resolved, worker) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made)) {
+				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
 					call = row;
 					break;
 				}
@@ -3631,13 +3741,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			index++;
 		}
 		body.sweepAliases();
+		foldClosureNullTests(body);
 		var removedInstanceClosure = removeDeadClosures(body, scratch);
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, workerTable, worker.layout, prePackets, scratch);
-		IrScalarReplacement.runBody(body, workerTable, scratch, false, profile.packedValueFields,
-			removedInstanceClosure);
-		while (removedInstanceClosure && removeDeadClosures(body, scratch))
-			IrScalarReplacement.runBody(body, workerTable, scratch, false, profile.packedValueFields, true);
+		takeApart(body, workerTable, scratch, removedInstanceClosure, expanded);
 		IrCopyElision.runBody(body, worker.copyCallees, scratch);
 		return body;
 	}
@@ -4072,8 +4180,8 @@ class IrCallEdges {
 	public static function read(body:IrBody):IrCallEdges {
 		var edges = new IrCallEdges(), name = body.name;
 		edges.size = body.instructionCount();
-		edges.inlinable = !name.startsWith("__")
-			&& edges.size <= (body.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
+		edges.inlinable = !name.startsWith("__") && (body.nonNullMask & IrBody.NO_INLINE) == 0
+			&& edges.size <= (IrInliner.hinted(body) ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
 		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind)
 			&& !compiler.ir.passes.values.IrValueInterfaceBoxes.isWrap(name);
 		// The sites, at most one a row, copied out at their number.

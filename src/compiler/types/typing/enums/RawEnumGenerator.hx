@@ -222,7 +222,8 @@ class RawEnumGenerator {
 			isStatic: true,
 			isConstructor: false,
 			// A name lookup has a branch per value: keep it one call, not a copy at every string conversion.
-			isInline: request.method != "toString",
+			isInline: request.method != "toString" ? compiler.types.TypedAst.InlineRequest.Inline
+				: compiler.types.TypedAst.InlineRequest.Unspecified,
 			arguments: [{local: valueLocal, type: inputType}],
 			result: outputType,
 			body: compactBody,

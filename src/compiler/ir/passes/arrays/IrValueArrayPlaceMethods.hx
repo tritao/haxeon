@@ -737,7 +737,7 @@ class IrValueArrayPlaceMethods {
 				rows.copyBinding(source, position, value);
 		}
 		return IrFunction.ofOwnedBody(rows.finishAs(name, kind, source.result, source.inlineHint, source.retention,
-			source.nonNullMask & IrBody.NO_GC));
+			source.nonNullMask & IrBody.FUNCTION_MARKS));
 	}
 
 	/** What a generated access's name encodes: its type or method, then the path, as `[head,[path...]]`. */

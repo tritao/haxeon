@@ -12,6 +12,9 @@ import compiler.ir.Ir;
  * blocks that no longer flow into the phi's block, and the debug bindings of values only removed blocks defined. Reachability
  * counts a try region's handler and its after block as reached from where the region begins, and the handler from where it ends,
  * so a rewrite never removes a handler some reached block installs.
+ *
+ * The verifier's graph has no edge from a region's beginning to its after block. Once a rewrite leaves a region that only
+ * throws, that block is kept here and unreachable there, so a phi takes nothing from it or from what only it reaches.
  */
 class IrUnreachableBlocks {
 	/** `remove` on a body, in place; whether it changed the body. */
@@ -44,9 +47,15 @@ class IrUnreachableBlocks {
 				}
 		}
 		inline function isReached(id:Int):Bool
-			return id >= 0 && id < size && reached[id] == 1;
+			return id >= 0 && id < size && reached[id] != 0;
+		// 2 marks the blocks control reaches without the edge from a region's beginning to its after block.
+		if (body.mayContain(IrOpcode.BeginTry))
+			markControlReached(body, indices, reached, work, targets);
+		else
+			for (id in 0...size)
+				reached[id] *= 2;
 		function flows(from:Int, to:Int):Bool {
-			if (!isReached(from) || indices[from] < 0)
+			if (!isReached(from) || indices[from] < 0 || reached[to] == 2 && reached[from] != 2)
 				return false;
 			bodyEdges(body, indices[from], targets);
 			return targets.indexOf(to) >= 0;
@@ -104,15 +113,34 @@ class IrUnreachableBlocks {
 		return true;
 	}
 
+	/** Raises to 2 the mark of each block the entry reaches through jumps and handlers alone. */
+	static function markControlReached(body:IrBody, indices:Array<Int>, reached:Array<Int>, work:Array<Int>,
+			targets:Array<Int>):Void {
+		work.truncate(0);
+		reached[body.blockId(0)] = 2;
+		work.push(body.blockId(0));
+		while (work.length > 0) {
+			var id = work[work.length - 1];
+			work.resize(work.length - 1);
+			bodyEdges(body, indices[id], targets, false);
+			for (target in targets)
+				if (target >= 0 && target < reached.length && reached[target] == 1) {
+					reached[target] = 2;
+					work.push(target);
+				}
+		}
+	}
+
 	/** `edges` of a body's block (an index), into `targets`. */
-	static function bodyEdges(body:IrBody, block:Int, targets:Array<Int>):Void {
+	static function bodyEdges(body:IrBody, block:Int, targets:Array<Int>, afterRegions = true):Void {
 		targets.truncate(0);
 		var row = body.firstRow(block);
 		while (row >= 0) {
 			switch body.opcode(row) {
 				case IrOpcode.BeginTry:
 					targets.push(body.auxInt(row, 0));
-					targets.push(body.auxInt(row, 1));
+					if (afterRegions)
+						targets.push(body.auxInt(row, 1));
 				case IrOpcode.EndTry:
 					targets.push(body.auxInt(row, 0));
 				default:

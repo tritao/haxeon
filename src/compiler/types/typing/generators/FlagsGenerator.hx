@@ -271,7 +271,7 @@ class FlagsGenerator {
 			owner: null,
 			isStatic: true,
 			isConstructor: false,
-			isInline: true,
+			isInline: compiler.types.TypedAst.InlineRequest.Inline,
 			arguments: arguments,
 			result: info.result,
 			body: compactBody,
