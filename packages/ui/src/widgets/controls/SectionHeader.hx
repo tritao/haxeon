@@ -148,7 +148,7 @@ struct SectionHeader implements View implements Equatable {
 				labelView: labelRow,
 				iconSize: Length.px(12.0),
 				accessibilityLabel: accessible,
-				styleId: styleId).build(context);
+				styleId:).build(context);
 		} else {
 			var barStyle = LayoutStyle {
 				width = LayoutAxis.stretch(),

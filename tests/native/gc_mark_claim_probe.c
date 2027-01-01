@@ -20,9 +20,11 @@ static void *worker(void *arg) {
  return NULL;
 }
 HL_PRIM int HL_NAME(run)(void) {
+ /* The collector sizes its mark threads on first use, which also makes a one-CPU mark serial: ask before checking. */
+ int mark_threads=hl_gc_get_mark_threads(NULL);
  const char *expected=getenv("HL_TEST_SERIAL");
  if(expected && hl_gc_mark_serial_test() != (atoi(expected)!=0)) return 3;
- if(hl_gc_get_mark_threads(NULL)==0) {
+ if(mark_threads==0) {
   for(int round=0;round<10000;round++) {
    unsigned char bitmap=0;
    for(int bit=0;bit<8;bit++) {

@@ -128,8 +128,6 @@ class UiLayoutAudit {
 	static inline final MAX_FORM_LABEL_CHARS = 18;
 	static final HEX_DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
 
-	final frame:LayoutFrame;
-	final fonts:FontCollection;
 	final findings:Array<UiFinding> = [];
 	final named:Map<String, Array<RenderNode>> = Map();
 	final names:Array<String> = [];
@@ -138,17 +136,14 @@ class UiLayoutAudit {
 	var ellipsized = 0;
 	var unmeasured = 0;
 
-	function new(frame:LayoutFrame, fonts:FontCollection) {
-		this.frame = frame;
-		this.fonts = fonts;
-	}
+	function new(final frame:LayoutFrame, final fonts:FontCollection) {}
 
 	/** Audits `root` within `frame`, measuring single-style text nodes with `fonts`. */
 	public static function inspect(root:RenderNode, frame:LayoutFrame, fonts:FontCollection):UiAuditReport {
-		final audit = new UiLayoutAudit(frame, fonts);
+		final audit = UiLayoutAudit(frame, fonts);
 		audit.visit(modalOf(root) ?? root);
 		audit.reportDuplicates();
-		return new UiAuditReport(audit.findings, audit.controls, audit.texts, audit.ellipsized, audit.unmeasured);
+		return UiAuditReport(audit.findings, audit.controls, audit.texts, audit.ellipsized, audit.unmeasured);
 	}
 
 	/** The kebab-case identifier used for `rule` in reports and finding keys. */
@@ -518,7 +513,7 @@ class UiLayoutAudit {
 			final nodes = named.get(name);
 			if (nodes == null || nodes.length < 2) continue;
 			final places = [for (node in nodes) place(node)];
-			findings.push(new UiFinding(DuplicateLabel, name, "", nodes.length + " visible controls share this name: "
+			findings.push(UiFinding(DuplicateLabel, name, "", nodes.length + " visible controls share this name: "
 				+ [for (index => where in places)(where == "" ? "window" : where) + " at "
 				+ Math.round(nodes[index].viewportBounds().x) + ","
 				+ Math.round(nodes[index].viewportBounds().y)].join("; "), nodes[0].viewportBounds()));
@@ -526,7 +521,7 @@ class UiLayoutAudit {
 	}
 
 	function report(rule:UiRule, node:RenderNode, detail:String):Void
-		findings.push(new UiFinding(rule, describe(node), place(node), detail, node.viewportBounds()));
+		findings.push(UiFinding(rule, describe(node), place(node), detail, node.viewportBounds()));
 
 	/** The named containers around `node`, outermost first. */
 	static function place(node:RenderNode):String {
