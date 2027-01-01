@@ -1088,6 +1088,40 @@ class CompilerBase {
 		state.queries.close();
 	}
 
+	/** The source file of the spans of `program`'s declarations, null for one that has none. */
+	@:allow(compiler.compilation)
+	static function programSource(program:Null<compiler.syntax.Ast.AstProgram>):Null<SourceFile> {
+		if (program == null)
+			return null;
+		if (program.classes.length > 0)
+			return program.classes[0].span.file;
+		if (program.functions.length > 0)
+			return program.functions[0].span.file;
+		if (program.enums.length > 0)
+			return program.enums[0].span.file;
+		if (program.interfaces.length > 0)
+			return program.interfaces[0].span.file;
+		if (program.abstracts.length > 0)
+			return program.abstracts[0].span.file;
+		if (program.aliases.length > 0)
+			return program.aliases[0].span.file;
+		var dims = program.dimensions;
+		if (dims != null && dims.length > 0)
+			return dims[0].span.file;
+		var fields = program.fields;
+		if (fields != null && fields.length > 0)
+			return fields[0].span.file;
+		for (imp in program.imports) {
+			var span = imp.span;
+			if (span != null)
+				return span.file;
+		}
+		var usings = program.usings;
+		if (usings != null && usings.length > 0)
+			return usings[0].span.file;
+		return null;
+	}
+
 	/**
 	 * The source of each module of the current state (including any `SourceFile` still referenced by live cached ASTs,
 	 * semantic models, diagnostics, or canonical declarations), of the modules it removed, and of the states a rejected or
@@ -1104,52 +1138,9 @@ class CompilerBase {
 			}
 		}
 		function holdAst(program:Null<compiler.syntax.Ast.AstProgram>):Void {
-			if (program == null)
-				return;
-			if (program.classes.length > 0) {
-				holdOrigin(program.classes[0].span.file);
-				return;
-			}
-			if (program.functions.length > 0) {
-				holdOrigin(program.functions[0].span.file);
-				return;
-			}
-			if (program.enums.length > 0) {
-				holdOrigin(program.enums[0].span.file);
-				return;
-			}
-			if (program.interfaces.length > 0) {
-				holdOrigin(program.interfaces[0].span.file);
-				return;
-			}
-			if (program.abstracts.length > 0) {
-				holdOrigin(program.abstracts[0].span.file);
-				return;
-			}
-			if (program.aliases.length > 0) {
-				holdOrigin(program.aliases[0].span.file);
-				return;
-			}
-			var dims = program.dimensions;
-			if (dims != null && dims.length > 0) {
-				holdOrigin(dims[0].span.file);
-				return;
-			}
-			var fields = program.fields;
-			if (fields != null && fields.length > 0) {
-				holdOrigin(fields[0].span.file);
-				return;
-			}
-			for (imp in program.imports) {
-				var span = imp.span;
-				if (span != null) {
-					holdOrigin(span.file);
-					return;
-				}
-			}
-			var usings = program.usings;
-			if (usings != null && usings.length > 0)
-				holdOrigin(usings[0].span.file);
+			var file = programSource(program);
+			if (file != null)
+				holdOrigin(file);
 		}
 		function holdCanonical(canonical:Null<compiler.semantic.CanonicalModule>):Void {
 			if (canonical == null)

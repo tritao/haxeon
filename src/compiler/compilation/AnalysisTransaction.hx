@@ -711,6 +711,11 @@ class AnalysisTransaction {
 		} else {
 			// Body edits do not advance declaration queries. Until the next patch their stored reads may be stale.
 			snapshot.recordFastBodyRetyped(dirtyState.name, retypedNames);
+			// The functions typed here are no program's: a type kept for one would keep its syntax as long as the index.
+			var declared = semantic.declarations.declaredTypes;
+			for (m in edit.modules)
+				for (target in m.targets)
+					declared.forgetFunction(target.fn);
 		}
 		var diagnosticModules:Array<String> = [];
 		for (m in edit.modules) {
@@ -722,8 +727,8 @@ class AnalysisTransaction {
 				&& diagnosticFingerprint(before) != diagnosticFingerprint(after))
 				diagnosticModules.push(m.writable.name);
 		}
-		retireFastSupersededSource(snapshot, dirtyState.name,
-			oldModel == null ? null : oldModel.declarations.fallbackSpan.file, writable.source);
+		retireFastSupersededSource(snapshot, dirtyState.name, compiler.CompilerBase.programSource(oldAst),
+			writable.source);
 
 		if (PeakProbe.on())
 			PeakProbe.mark(patch == null ? "lsp-fast-body" : "lsp-fast-member", dirtyState.name + " typed=" + typedCount
