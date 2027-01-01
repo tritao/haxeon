@@ -92,6 +92,78 @@ class WasmRuntimeSupport {
 	public static function defineHostStackStub(module:WasmModule, name:String, type:WasmFunctionType):Int
 		return module.addFunction(new WasmFunction(name, type, [], [I32Const(0), Return]));
 
+	/**
+	 * When `CompileOptions.wasmHostStacks` is disabled, `std.StackTrace.hostFrames` always sees length 0 from
+	 * `hostStackCapture()` and returns its empty `[]`. Folding it before backend reachability keeps the host-stack
+	 * parsing helpers (`isCaptureFrame`, `isGeneratedFrame`, `WasmStrings.split`, `BytesBounds`) and their strings out
+	 * of the module altogether rather than dropping only the branches after string pooling.
+	 */
+	public static function stubHostStackFrames(program:IrProgram):Void {
+		var hostFramesIndex = -1;
+		for (index in 0...program.functions.length)
+			if (program.functions[index].name == "std.StackTrace.hostFrames") {
+				hostFramesIndex = index;
+				break;
+			}
+		if (hostFramesIndex < 0)
+			return;
+		var fn = program.functions[hostFramesIndex];
+		if (fn.arguments.length != 0)
+			return;
+		var body = fn.encodedBody();
+		// Locate the `hostStackCapture()` call whose result is checked against 0.
+		var captureName:Null<String> = null;
+		for (native in program.natives)
+			if (isHostStackNative(native.symbol) && native.arguments.length == 0) {
+				captureName = native.name;
+				break;
+			}
+		if (captureName == null)
+			return;
+		var entry = 0, term = body.terminatorRow(entry);
+		if (term < 0 || body.opcode(term) != IrOpcode.Branch)
+			return;
+		var cond = body.definingRow(body.operand(term, 0));
+		if (cond < 0 || body.opcode(cond) != IrOpcode.Equal)
+			return;
+		var left = body.definingRow(body.operand(cond, 0)),
+			right = body.definingRow(body.operand(cond, 1));
+		var isCaptureEqZero = (left >= 0 && body.opcode(left) == IrOpcode.Call
+			&& body.symbol(left).name == captureName && right >= 0
+			&& body.opcode(right) == IrOpcode.ConstInt && body.aux(right) == 0)
+			|| (right >= 0 && body.opcode(right) == IrOpcode.Call
+			&& body.symbol(right).name == captureName && left >= 0
+			&& body.opcode(left) == IrOpcode.ConstInt && body.aux(left) == 0);
+		if (!isCaptureEqZero)
+			return;
+		var emptyBlock = body.successor(term, 0);
+		var emptyTerm = body.terminatorRow(emptyBlock);
+		if (emptyTerm < 0 || body.opcode(emptyTerm) != IrOpcode.Return || body.operandCount(emptyTerm) != 1)
+			return;
+		var retVal = body.operand(emptyTerm, 0);
+		var retRow = body.definingRow(retVal);
+		if (retRow < 0 || body.opcode(retRow) != IrOpcode.Call)
+			return;
+		var builder = new compiler.ir.IrBuilder(),
+			values:Array<IrValue> = [];
+		for (argIndex in 0...body.operandCount(retRow)) {
+			var argDef = body.definingRow(body.operand(retRow, argIndex));
+			if (argDef < 0)
+				return;
+			switch body.opcode(argDef) {
+				case IrOpcode.ConstInt:
+					values.push(builder.constInt(body.aux(argDef)));
+				case IrOpcode.TypeValue:
+					values.push(builder.typeValue(body.typeOperand(argDef)));
+				default:
+					return;
+			}
+		}
+		var empty = builder.call(body.symbol(retRow).name, values, fn.result);
+		builder.returnValue(empty);
+		program.functions[hostFramesIndex] = builder.finish(fn.name, fn.result, fn.kind);
+	}
+
 	/** Shared IEEE-754 remainder implementation (`__math_fmod`). */
 	public static function defineFmodFunction(module:WasmModule, name:String, type:WasmFunctionType):Int
 		return module.addFunction(new WasmFunction(name, type, WasmFmod.locals(), WasmFmod.body()));

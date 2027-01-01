@@ -158,7 +158,7 @@ class WasmLinearTargetIr {
 		roots = exportRoots(boundaryExports, exportAdapters);
 		if (WasmModuleSupport.hasFunction(flattened, "__init"))
 			roots.push("__init");
-		var reachable = retainedReachable(flattened, roots, abi, fields, adapters);
+		var reachable = retainedReachable(flattened, roots, abi, fields, adapters, options.wasmHostStacks == true);
 		usedCNatives = WasmModuleSupport.reachableCNatives(flattened, reachable);
 		usedNatives = IrReachability.natives(flattened, reachable);
 		WasmValueLaneRuntime.attach(flattened, reachable, usedNatives);
@@ -196,7 +196,10 @@ class WasmLinearTargetIr {
 	 * place-method clone stands for, the virtual targets of scalar dispatch and the closure cast a reachable cast calls.
 	 */
 	static function retainedReachable(program:IrProgram, roots:Array<String>, abi:WasmScalarAbi,
-			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters):compiler.core.Symbol.SymbolMap<Bool> {
+			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters,
+			hostStacks:Bool):compiler.core.Symbol.SymbolMap<Bool> {
+		if (!hostStacks)
+			WasmRuntimeSupport.stubHostStackFrames(program);
 		var preferredEntry = WasmModuleSupport.mainOf(program),
 			reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
 		var plannedFunctions:Map<String, Bool> = [],

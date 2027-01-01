@@ -216,7 +216,8 @@ class IrTargetLowering extends IrFunctionPass {
 					var count = body.operandCount(row);
 					count <= 2 ? Unchanged : singleConcat(count) ? InPlace : Appending;
 				} else if (name == "__std_string" || name == StdlibNames.VALUE_TEXT_OF)
-					profile.nativeStringFastPaths && textOperand(body, row) != null ? InPlace : Unchanged;
+					(profile.nativeStringFastPaths || profile.kind == TargetKind.Wasm)
+						&& textOperand(body, row) != null ? InPlace : Unchanged;
 				else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
 					profile.dynamicObjectLiterals ? InPlace : Unchanged;
 				else if (isDirectDynamicSetField(name))
@@ -502,11 +503,18 @@ private class IrTargetBodyLowering {
 				return;
 			var box = body.definingRow(body.operand(row, 0));
 			body.setOperand(row, 0, value);
-			var targetName = switch body.valueType(value) {
-				case I32: "__string_from_int";
-				case I64: "__int64_to_string";
-				default: "__string_from_f64";
-			};
+			var targetName = if (profile.kind == TargetKind.Wasm)
+				switch body.valueType(value) {
+					case I32: StdlibNames.WASM_STRINGS_INT_TO_STRING;
+					case I64: StdlibNames.WASM_STRINGS_INT64_TO_STRING;
+					default: StdlibNames.FLOAT_TEXT_FORMAT;
+				}
+				else
+				switch body.valueType(value) {
+					case I32: "__string_from_int";
+					case I64: "__int64_to_string";
+					default: "__string_from_f64";
+				};
 			body.setOperation(row, IrOpcode.Call, symbol(targetName));
 			body.removeRow(block, box);
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE) {
