@@ -40,6 +40,12 @@ class CanonicalDigest {
 	static inline final RECORD_UPDATE = 74;
 
 	final digest:WideDigest;
+	var filePathDigest:Null<WideDigest> = null;
+	var lastPathFile:Null<compiler.core.Source.SourceFile> = null;
+	var lastPath0 = 0;
+	var lastPath1 = 0;
+	var lastPath2 = 0;
+	var lastPath3 = 0;
 	var positions = PositionsCount.Ignored;
 	var baseOffset = 0;
 	var skippedParts:Null<Array<String>> = null;
@@ -166,18 +172,39 @@ class CanonicalDigest {
 			spanPositions(span);
 	}
 
+	function spanPath(file:compiler.core.Source.SourceFile):Void {
+		if (file != lastPathFile) {
+			var pathDigest = filePathDigest;
+			if (pathDigest == null) {
+				pathDigest = new WideDigest();
+				filePathDigest = pathDigest;
+			}
+			pathDigest.string(file.path);
+			pathDigest.finish();
+			lastPathFile = file;
+			lastPath0 = pathDigest.first;
+			lastPath1 = pathDigest.second;
+			lastPath2 = pathDigest.third;
+			lastPath3 = pathDigest.fourth;
+		}
+		digest.int(lastPath0);
+		digest.int(lastPath1);
+		digest.int(lastPath2);
+		digest.int(lastPath3);
+	}
+
 	function spanPositions(span:SourceSpan):Void {
 		switch positions {
 			case Ignored:
 			case Lines:
-				string(span.file.path);
+				spanPath(span.file);
 				int(span.file.text.isEmpty() ? 0 : span.file.lineAt(span.start));
 			case Offsets:
-				string(span.file.path);
+				spanPath(span.file);
 				int(span.start);
 				int(span.end);
 			case RelativeOffsets:
-				string(span.file.path);
+				spanPath(span.file);
 				int(span.file.text.isEmpty() ? 0 : span.file.lineAt(span.start));
 				int(span.start - baseOffset);
 				int(span.end - baseOffset);
