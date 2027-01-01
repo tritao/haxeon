@@ -2,6 +2,7 @@ package haxeon.ui.core;
 
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.BuildContext.SelectionScope;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier.AppliedModifier;
 import haxeon.ui.semantics.Semantics;
@@ -35,6 +36,9 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	/** The scoped sheets the body builds under. */
 	public private(set) var capturedSheets:Null<StyleScope>;
 
+	/** The enclosing selection scope the body builds under. */
+	public private(set) var capturedSelectionScope:Null<SelectionScope>;
+
 	/** The style revision and viewport the body last ran with: a parent's equal description reuses it only under these. */
 	@:allow(haxeon.ui.core.BuildContext) var builtStyleRevision:Int = 0;
 
@@ -64,7 +68,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 			component:ScopedView,
 			slot:Slot,
 			parent:Null<ComputedStyle>,
-			sheets:Null<StyleScope>) {
+			sheets:Null<StyleScope>,
+			selection:Null<SelectionScope>) {
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
 			|| component == null) {
@@ -74,6 +79,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		capturedSlot = slot;
 		capturedParent = parent;
 		capturedSheets = sheets;
+		capturedSelectionScope = selection;
 	}
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
@@ -319,10 +325,11 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
 	@:allow(haxeon.ui.core.BuildContext) function keep(slot:Slot, parent:Null<ComputedStyle>,
-			sheets:Null<StyleScope>):Void {
+			sheets:Null<StyleScope>, selection:Null<SelectionScope>):Void {
 		capturedSlot = slot;
 		capturedParent = parent;
 		capturedSheets = sheets;
+		capturedSelectionScope = selection;
 	}
 
 	public function dispose():Void {

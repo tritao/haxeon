@@ -136,6 +136,9 @@ class BuildContext {
 	/** The sheets scoped to what is being built, nearest first; null outside every scope. */
 	var scopedSheets:Null<StyleScope> = null;
 
+	/** The enclosing selection area scope, if any; null outside every `SelectionArea`. */
+	internal var selectionScope:Null<SelectionScope> = null;
+
 	/** Bumped when the theme, application sheet, or density changes, so swaps never reuse a fingerprint. */
 	var styleEpoch:Int = 0;
 
@@ -317,6 +320,15 @@ class BuildContext {
 		var previous = scopedSheets;
 		scopedSheets = StyleScope(sheet, previous, theme.tokens);
 		defer scopedSheets = previous;
+		return build();
+	}
+
+	/** Builds descendants under `scope` as their active selection area scope (or null to opt out). */
+	internal function withSelectionScope<T>(scope:Null<SelectionScope>, build:() -> T):T {
+		if (build == null) throw Exception("A build callback is required");
+		var previous = selectionScope;
+		selectionScope = scope;
+		defer selectionScope = previous;
 		return build();
 	}
 
@@ -655,7 +667,7 @@ class BuildContext {
 				// The slots and the IDs they cache are bounded together: each cached ID has its path in its slot.
 				if (rootSlot.cachedEntries() >= 8192) {
 					rootSlot = Slot.root();
-					owner.keep(rootSlot.child(Key(root.kind().name)), null, null);
+					owner.keep(rootSlot.child(Key(root.kind().name)), null, null, null);
 				}
 				owner.forceRun();
 			}
@@ -1335,7 +1347,7 @@ class BuildContext {
 			// The caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
 			handlerPairs.adopt(buildSerial, previous.identityId);
-			previous.keep(slot, styleParent, scopedSheets);
+			previous.keep(slot, styleParent, scopedSheets, selectionScope);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
 			if (root == null) throw Exception("Reused render slot has no root");
@@ -1355,7 +1367,8 @@ class BuildContext {
 			if (explainRebuilds) explainRebuild(key, blocker ?? "inputs", previous.component, component);
 		}
 		var resourceId = stateStore.beginScope();
-		var owner = ComponentScope(resourceId, identity.value, this, component, slot, styleParent, scopedSheets);
+		var owner = ComponentScope(resourceId, identity.value, this, component, slot, styleParent, scopedSheets,
+			selectionScope);
 		owner.parentScope = activeComponentScope;
 		owner.placedRun = bodyRun;
 		if (mountingFrameRoot) {
@@ -1442,6 +1455,7 @@ class BuildContext {
 		if (StyleDiff.compare(previous.capturedParent, styleParent).changed) return "inherited-style";
 		if (previous.capturedSheets != scopedSheets && !StyleScope.same(previous.capturedSheets, scopedSheets))
 			return "style-sheets";
+		if (previous.capturedSelectionScope != selectionScope) return "selection-scope";
 		// The comparison pairs the handlers of the two descriptions; the caller has a kept body adopt them.
 		if (!pairedInputs(previous.component, component)) return "inputs";
 		if (!handlerPairs.consistent(buildSerial, previous.identityId)) {
@@ -1624,6 +1638,7 @@ class BuildContext {
 		var previous = activeComponentScope;
 		var previousObserved = activeObserved;
 		var previousScope = slot, previousParent = styleParent, previousSheets = scopedSheets;
+		var previousSelection = selectionScope;
 		var previousRoot = pendingScopeRootId;
 		var previousBuildId = activeBuildRootId, previousBuildingRoot = buildingRoot;
 		// The frame's root reserves no ID: the view builds its root as it would anywhere.
@@ -1636,6 +1651,7 @@ class BuildContext {
 		slot = owner.capturedSlot;
 		styleParent = owner.capturedParent;
 		scopedSheets = owner.capturedSheets;
+		selectionScope = owner.capturedSelectionScope;
 		activeObserved = capture;
 		activeComponentScope = owner;
 		var completed = false;
@@ -1654,6 +1670,7 @@ class BuildContext {
 			slot = previousScope;
 			styleParent = previousParent;
 			scopedSheets = previousSheets;
+			selectionScope = previousSelection;
 			pendingScopeRootId = previousRoot;
 			activeBuildRootId = previousBuildId;
 			buildingRoot = previousBuildingRoot;
@@ -2265,3 +2282,6 @@ private class KeptNodeIds implements haxeon.ui.core.Key.NodeIdKeep {
 			|| (retained != null && retained.has(id)));
 	}
 }
+
+/** Opaque marker for an enclosing selection area scope propagated through `BuildContext` and `ComponentScope`. */
+internal interface SelectionScope {}

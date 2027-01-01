@@ -26,6 +26,7 @@ import haxeon.ui.style.StyleTarget;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.widgets.text.SelectionArea.SelectionAreaParticipant;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleValue;
@@ -229,6 +230,7 @@ struct Text implements View implements Equatable {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
+		if (context.selectionScope != null) return context.build(SelectionAreaParticipant(this));
 		if (selectable) return context.build(SelectableText(this));
 		final link = onLink;
 		if (link == null) return makeNodeOf(context, false, null);

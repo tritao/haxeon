@@ -28,6 +28,7 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.text.TextField;
+import haxeon.ui.widgets.text.TextSelectionLogic;
 import std.reactive.Signal;
 
 /**
@@ -136,23 +137,8 @@ class TextInputState implements Disposable {
 	internal static inline function codePointCount(value:String):Int
 		return value.codePointCount();
 
-	internal static function sliceCodePoints(value:String, start:Int, end:Int):String {
-		if (start >= end) return "";
-		var s = start < 0 ? 0 : start;
-		var stop = value.endIndex();
-		var startIdx = stop;
-		var endIdx = stop;
-		var current = 0;
-		for (index in value.indices()) {
-			if (current == s) startIdx = index;
-			if (current == end) {
-				endIdx = index;
-				break;
-			}
-			current++;
-		}
-		return startIdx == endIdx ? "" : value.slice(startIdx, endIdx);
-	}
+	internal static inline function sliceCodePoints(value:String, start:Int, end:Int):String
+		return TextSelectionLogic.sliceCodePoints(value, start, end);
 
 	internal static function stripLineBreaks(value:String):String {
 		if (value == null || value.isEmpty()) return "";
