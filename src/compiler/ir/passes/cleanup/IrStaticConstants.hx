@@ -197,6 +197,11 @@ private class IrStaticInitializationWalk {
 	var sccpBody:Null<IrBody> = null;
 	var allMethods = false;
 
+	/** The method names called and classes constructed so far: following one again would enqueue nothing new. */
+	final followedSites:Map<String, Bool> = [];
+
+	final followedClasses:Map<String, Bool> = [];
+
 	public function new(program:IrProgram, functions:Array<IrFunction>, facts:Array<IrNullFoldFacts>,
 			candidates:SymbolMap<IrType>, result:SymbolMap<IrStaticConstant>, walkedBoots:SymbolMap<Bool>) {
 		this.program = program;
@@ -460,7 +465,9 @@ private class IrStaticInitializationWalk {
 				enqueue(SymbolId.fromInt(IrEdges.subject(edge)));
 			case IrEdgeKind.Construct:
 				var object = objects.get(IrEdges.nameOf(edge));
-				while (object != null) {
+				// A class followed before has had its bases followed too.
+				while (object != null && !followedClasses.exists(object.name)) {
+					followedClasses.set(object.name, true);
 					for (method in object.methods)
 						enqueue(method.functionName.symbolId());
 					var base = object.base;
@@ -468,10 +475,13 @@ private class IrStaticInitializationWalk {
 				}
 			case IrEdgeKind.ClassSite, IrEdgeKind.InterfaceSite:
 				var name = IrEdges.siteMethod(edge);
-				for (object in program.objects)
-					for (method in object.methods)
-						if (method.name == name)
-							enqueue(method.functionName.symbolId());
+				if (!followedSites.exists(name)) {
+					followedSites.set(name, true);
+					for (object in program.objects)
+						for (method in object.methods)
+							if (method.name == name)
+								enqueue(method.functionName.symbolId());
+				}
 			default:
 		}
 	}
