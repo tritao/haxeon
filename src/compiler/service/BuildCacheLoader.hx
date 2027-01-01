@@ -2,8 +2,8 @@ package compiler.service;
 
 import compiler.backend.BackendTargets;
 import compiler.core.DiskFiles;
-import compiler.core.DynamicJson;
 import compiler.core.HostEnv;
+import compiler.core.JsonText;
 import compiler.core.Paths;
 import compiler.core.WasmHostFfi;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
@@ -16,7 +16,7 @@ import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreFiles;
 import compiler.query.QueryStoreIdentity;
-import runtime.DynamicAccess;
+import std.json.JsonValue;
 
 private enum CacheSetting {
 	Off;
@@ -266,30 +266,39 @@ class BuildCacheLoader {
 		var project = identity.after.splitOnce(PROJECT_SEPARATOR);
 		if (project == null)
 			return false;
-		var base:Dynamic;
-		try {
-			base = DynamicJson.parse(project.before);
-		} catch (_:Exception) {
-			return false;
-		}
+		var base = JsonText.read(project.before);
 		if (base == null)
 			return false;
-		var storedTarget:Null<String> = DynamicAccess.field(base, "target");
+		var storedTarget = JsonText.textOf(JsonText.field(base, "target"));
 		if (storedTarget == null || BackendTargets.parse(storedTarget) != BackendTargets.parse(target))
 			return false;
-		var rawDefines:Dynamic = DynamicAccess.field(base, "defines");
-		if (!(rawDefines is Array))
+		var storedDefines = stringsOf(JsonText.field(base, "defines"));
+		if (storedDefines == null)
 			return false;
-		var storedDefines:Array<String> = [for (d in cast(rawDefines, Array<Dynamic>)) '$d'];
 		var effectiveStoredDefines = normalizeDefines(storedDefines.concat(BackendTargets.defines(storedTarget)),
 			storedTarget);
 		if (!sameStrings(effectiveStoredDefines, effectiveDefines))
 			return false;
-		var storedInterfaces = extractUserFfiTexts(DynamicAccess.field(base, "interfaces")),
-			storedProjections = extractUserFfiTexts(DynamicAccess.field(base, "projections"));
+		var storedInterfaces = extractUserFfiTexts(JsonText.field(base, "interfaces")),
+			storedProjections = extractUserFfiTexts(JsonText.field(base, "projections"));
 		if (storedInterfaces == null || storedProjections == null)
 			return false;
 		return sameStrings(storedInterfaces, ffiInterfaces) && sameStrings(storedProjections, ffiProjections);
+	}
+
+	/** The strings of the array `value`, or null when it is not an array of strings. */
+	static function stringsOf(value:Null<JsonValue>):Null<Array<String>> {
+		var items = value == null ? null : value.asList();
+		if (items == null)
+			return null;
+		var result:Array<String> = [];
+		for (item in items) {
+			var text = item.asText();
+			if (text == null)
+				return null;
+			result.push(text);
+		}
+		return result;
 	}
 
 	static function targetFromDefines(defines:Array<String>):String {
@@ -317,19 +326,19 @@ class BuildCacheLoader {
 		return result;
 	}
 
-	static function extractUserFfiTexts(raw:Dynamic):Null<Array<String>> {
-		if (raw == null)
+	/** The texts of the FFI sources `value` lists, but the Wasm host's; none when left out, null when malformed. */
+	static function extractUserFfiTexts(value:Null<JsonValue>):Null<Array<String>> {
+		if (value == null)
 			return [];
-		if (!(raw is Array))
+		var entries = value.asList();
+		if (entries == null)
 			return null;
 		var texts:Array<String> = [];
-		for (entry in cast(raw, Array<Dynamic>)) {
-			if (entry == null)
-				return null;
-			var path:Null<String> = DynamicAccess.field(entry, "path"),
-				text:Null<String> = DynamicAccess.field(entry, "text");
+		for (entry in entries) {
+			var text = JsonText.textOf(JsonText.field(entry, "text"));
 			if (text == null)
 				return null;
+			var path = JsonText.textOf(JsonText.field(entry, "path"));
 			if (path != null && isWasmHostFfiPath(path))
 				continue;
 			texts.push(text);

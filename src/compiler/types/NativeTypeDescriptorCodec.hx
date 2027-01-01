@@ -1,7 +1,7 @@
 package compiler.types;
 
-import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationArgument;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationData;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
@@ -13,6 +13,7 @@ import std.bytes.Bytes;
 import std.bytes.BytesReader;
 import std.bytes.BytesWriter;
 import std.bytes.EndOfBytes;
+import std.json.JsonWriter;
 import std.text.StringBuilder;
 
 /** Versioned container for the descriptors emitted by a compiled program. */
@@ -87,32 +88,12 @@ class NativeTypeDescriptorCodec {
 
 	/** Stable JSON companion for tests and tooling that inspect the binary artifact. */
 	public static function toJson(descriptors:Array<NativeTypeDescriptorData>):String {
-		var replacements:Array<{marker:String, number:String}> = [],
-			json = DynamicJson.stringify({
-				formatVersion: FORMAT_VERSION,
-				descriptors: [
-					for (descriptor in orderedDescriptors(descriptors))
-						descriptorJson(descriptor, replacements)
-				]
-			}, "  ");
-		if (replacements.length == 0)
-			return json + "\n";
-		var numbers:Map<String, String> = [for (replacement in replacements) replacement.marker => replacement.number];
-		var out = new StringBuilder(), copied = json.startIndex(), at = json.find("\"__HAXEON_");
-		while (at != null) {
-			var start = json.indexAfter(at), end = json.find("\"", start);
-			if (end == null)
-				break;
-			var number = numbers.get(json.slice(start, end));
-			if (number != null) {
-				out.append(json.slice(copied, at));
-				out.append(number);
-				copied = json.indexAfter(end);
-			}
-			at = json.find("\"__HAXEON_", json.indexAfter(end));
-		}
-		out.append(json.slice(copied));
-		return out.toString() + "\n";
+		var out = JsonText.writer("  ").beginObject();
+		out.name("formatVersion").int(FORMAT_VERSION);
+		out.name("descriptors").beginArray();
+		for (descriptor in orderedDescriptors(descriptors))
+			writeDescriptorJson(out, descriptor);
+		return out.endArray().endObject().toString() + "\n";
 	}
 
 	static function orderedDescriptors(descriptors:Array<NativeTypeDescriptorData>):Array<NativeTypeDescriptorData> {
@@ -357,85 +338,99 @@ class NativeTypeDescriptorCodec {
 		}
 	}
 
-	static function descriptorJson(descriptor:NativeTypeDescriptorData, replacements:Array<{
-		marker:String,
-		number:String
-	}>):Dynamic
-		return {
-			version: descriptor.version,
-			name: descriptor.name,
-			type: descriptor.type,
-			sourceKind: descriptor.sourceKind,
-			interfaces: descriptor.interfaces,
-			flat: descriptor.flat,
-			portable: descriptor.portable,
-			size: descriptor.size,
-			alignment: descriptor.alignment,
-			annotations: descriptor.annotations,
-			annotationValues: annotationValuesJson(descriptor.annotationValues, replacements),
-			fields: [for (field in descriptor.fields) nodeJson(field, replacements)],
-			arguments: [for (argument in descriptor.arguments) nodeJson(argument, replacements)],
-			hash: descriptor.hash
-		};
-
-	static function nodeJson(node:NativeTypeDescriptorField,
-			replacements:Array<{marker:String, number:String}>):Dynamic {
-		var result:Dynamic = {
-			name: node.name,
-			type: node.type,
-			flat: node.flat,
-			portable: node.portable,
-			size: node.size,
-			alignment: node.alignment,
-			offset: node.offset,
-			defaultValue: defaultJson(node, node.defaultValue, replacements),
-			annotations: node.annotations,
-			annotationValues: annotationValuesJson(node.annotationValues, replacements),
-			fields: [for (field in node.fields) nodeJson(field, replacements)],
-			arguments: [for (argument in node.arguments) nodeJson(argument, replacements)],
-			recursive: node.recursive
-		};
-		if (node.quantity != null)
-			result.quantity = {
-				dimension: node.quantity.dimension,
-				canonicalUnit: node.quantity.canonicalUnit
-			};
-		if (node.enumValues != null && node.enumValues.length > 0)
-			result.enumValues = node.enumValues;
-		if (node.doc != null && !node.doc.isEmpty())
-			result.doc = node.doc;
-		return result;
+	static function writeDescriptorJson(out:JsonWriter, descriptor:NativeTypeDescriptorData):Void {
+		out.beginObject();
+		out.name("version").int(descriptor.version);
+		out.name("name").string(descriptor.name);
+		out.name("type").string(descriptor.type);
+		out.name("sourceKind").string(descriptor.sourceKind);
+		out.name("interfaces").strings(descriptor.interfaces);
+		out.name("flat").bool(descriptor.flat);
+		out.name("portable").bool(descriptor.portable);
+		writeNullableIntJson(out.name("size"), descriptor.size);
+		writeNullableIntJson(out.name("alignment"), descriptor.alignment);
+		out.name("annotations").strings(descriptor.annotations);
+		writeAnnotationValuesJson(out.name("annotationValues"), descriptor.annotationValues);
+		writeNodesJson(out.name("fields"), descriptor.fields);
+		writeNodesJson(out.name("arguments"), descriptor.arguments);
+		out.name("hash").string(descriptor.hash);
+		out.endObject();
 	}
 
-	static function annotationValuesJson(values:Array<NativeTypeAnnotationData>, replacements:Array<{
-		marker:String,
-		number:String
-	}>):Array<Dynamic>
-		return [for (annotation in values)
-			{
-				name: annotation.name,
-				arguments: [for (argument in annotation.arguments)
-					{
-						name: argument.name,
-						type: argument.type,
-						value: annotationConstantJson(argument.value, replacements)
-					}]
-			}];
+	static function writeNodesJson(out:JsonWriter, nodes:Array<NativeTypeDescriptorField>):Void {
+		out.beginArray();
+		for (node in nodes)
+			writeNodeJson(out, node);
+		out.endArray();
+	}
 
-	static function annotationConstantJson(value:NativeTypeAnnotationValue, replacements:Array<{
-		marker:String,
-		number:String
-	}>):Dynamic
-		return switch value {
-			case IntValue(value): value;
+	static function writeNodeJson(out:JsonWriter, node:NativeTypeDescriptorField):Void {
+		out.beginObject();
+		out.name("name").string(node.name);
+		out.name("type").string(node.type);
+		out.name("flat").bool(node.flat);
+		out.name("portable").bool(node.portable);
+		writeNullableIntJson(out.name("size"), node.size);
+		writeNullableIntJson(out.name("alignment"), node.alignment);
+		writeNullableIntJson(out.name("offset"), node.offset);
+		writeDefaultJson(out.name("defaultValue"), node, node.defaultValue);
+		out.name("annotations").strings(node.annotations);
+		writeAnnotationValuesJson(out.name("annotationValues"), node.annotationValues);
+		writeNodesJson(out.name("fields"), node.fields);
+		writeNodesJson(out.name("arguments"), node.arguments);
+		out.name("recursive").bool(node.recursive);
+		var quantity = node.quantity;
+		if (quantity != null) {
+			out.name("quantity").beginObject();
+			// The artifact's established field order.
+			out.name("canonicalUnit").string(quantity.canonicalUnit);
+			out.name("dimension").string(quantity.dimension);
+			out.endObject();
+		}
+		var enumValues = node.enumValues;
+		if (enumValues != null && enumValues.length > 0)
+			out.name("enumValues").strings(enumValues);
+		var doc = node.doc;
+		if (doc != null && !doc.isEmpty())
+			out.name("doc").string(doc);
+		out.endObject();
+	}
+
+	static function writeNullableIntJson(out:JsonWriter, value:Null<Int>):Void {
+		if (value == null)
+			out.nil();
+		else
+			out.int(value);
+	}
+
+	static function writeAnnotationValuesJson(out:JsonWriter, values:Array<NativeTypeAnnotationData>):Void {
+		out.beginArray();
+		for (annotation in values) {
+			out.beginObject().name("name").string(annotation.name).name("arguments").beginArray();
+			for (argument in annotation.arguments) {
+				out.beginObject().name("name").string(argument.name).name("type").string(argument.type);
+				writeConstantJson(out.name("value"), argument.value);
+				out.endObject();
+			}
+			out.endArray().endObject();
+		}
+		out.endArray();
+	}
+
+	static function writeConstantJson(out:JsonWriter, value:NativeTypeAnnotationValue):Void {
+		switch value {
+			case IntValue(value):
+				out.int(value);
 			case FloatValue(value):
-				var marker = '__HAXEON_FLOAT_VALUE_${replacements.length}__';
-				replacements.push({marker: marker, number: exactAnnotationFloatJson(value)});
-				marker;
-			case StringValue(value): value;
-			case BoolValue(value): value;
-			case NullValue: null;
-		};
+				out.raw(exactAnnotationFloatJson(value));
+			case StringValue(value):
+				out.string(value);
+			case BoolValue(value):
+				out.bool(value);
+			case NullValue:
+				out.nil();
+		}
+	}
 
 	static function exactAnnotationFloatJson(value:Float):String {
 		var number = ValueText.of(value);
@@ -449,23 +444,20 @@ class NativeTypeDescriptorCodec {
 		return number;
 	}
 
-	static function defaultJson(node:NativeTypeDescriptorField, value:Null<NativeTypeDescriptorDefault>,
-			replacements:Array<{
-				marker:String,
-				number:String
-			}>):Dynamic {
-		if (value == null)
-			return null;
-		return switch value.value {
+	static function writeDefaultJson(out:JsonWriter, node:NativeTypeDescriptorField,
+			value:Null<NativeTypeDescriptorDefault>):Void {
+		if (value == null) {
+			out.nil();
+			return;
+		}
+		out.beginObject().name("type").string(value.type).name("value");
+		switch value.value {
 			case FloatValue(number) if (containsFloat32(node)):
-				var marker = '__HAXEON_F32_DEFAULT_${replacements.length}__';
-				replacements.push({marker: marker, number: exactFloat32Decimal(number)});
-				{
-					type: value.type, value: marker
-				};
+				out.raw(exactFloat32Decimal(number));
 			case _:
-				{type: value.type, value: annotationConstantJson(value.value, replacements)};
-		};
+				writeConstantJson(out, value.value);
+		}
+		out.endObject();
 	}
 
 	static function exactFloat32Decimal(value:Float):String {
