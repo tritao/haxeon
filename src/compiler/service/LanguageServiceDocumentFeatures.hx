@@ -65,7 +65,7 @@ class LanguageServiceDocumentFeatures {
 			if (diagnostic.importCandidates.length == 0)
 				continue;
 			var file = diagnostic.span.file;
-			var tokens:Null<Array<compiler.syntax.Token>> = null;
+			var tokens:Null<compiler.syntax.TokenTable> = null;
 			try
 				tokens = ImportOrder.tokens(file.path, file.text)
 			catch (_:CompileError) {}

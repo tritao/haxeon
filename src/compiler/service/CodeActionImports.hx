@@ -15,6 +15,8 @@ import compiler.service.LanguageService.CodeAction;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstVisibility;
 import compiler.syntax.Token.TokenKind;
+import compiler.syntax.TokenTable;
+import compiler.syntax.TokenTable.TokenId;
 
 /**
  * Auto-import quick fixes (diagnostic candidates, workspace modules, and stdlib index)
@@ -25,7 +27,7 @@ class CodeActionImports {
 	static function addDiagnosticImportFixes(service:LanguageService, state:ModuleState, diagnostic:Diagnostic,
 			result:Array<CodeAction>):Void {
 		var file = diagnostic.span.file;
-		var tokens:Null<Array<compiler.syntax.Token>> = null;
+		var tokens:Null<TokenTable> = null;
 		try
 			tokens = ImportOrder.tokens(file.path, file.text)
 		catch (_:CompileError) {}
@@ -75,7 +77,7 @@ class CodeActionImports {
 		var file = state.source;
 		if (CodeActionText.find(file.text, "import ") < 0 && CodeActionText.find(file.text, "import\t") < 0)
 			return;
-		var tokens:Null<Array<compiler.syntax.Token>> = null;
+		var tokens:Null<TokenTable> = null;
 		try
 			tokens = ImportOrder.tokens(file.path, file.text)
 		catch (_:CompileError) {
@@ -163,7 +165,7 @@ class CodeActionImports {
 			if (sortedKeys.join("\n") != keys.join("\n")) {
 				// Use ImportOrder to verify sorting this block does not introduce a short-name conflict.
 				var blockSource = [for (line in kept) line.text].join("\n");
-				var blockTokens:Null<Array<compiler.syntax.Token>> = null;
+				var blockTokens:Null<TokenTable> = null;
 				try
 					blockTokens = ImportOrder.tokens(file.path, blockSource)
 				catch (_:CompileError) {}
@@ -199,7 +201,7 @@ class CodeActionImports {
 	}
 
 	static function collectImportRuns(file:SourceFile,
-			tokens:Array<compiler.syntax.Token>):Array<Array<{
+			tokens:TokenTable):Array<Array<{
 				start:Int,
 				end:Int,
 				statementStart:Int,
@@ -236,29 +238,29 @@ class CodeActionImports {
 			current = [];
 		}
 		while (index < tokens.length) {
-			if (tokens[index].kind != TokenKind.Import) {
+			if (tokens.kind(TokenId.ofRow(index)) != TokenKind.Import) {
 				index++;
 				continue;
 			}
 			var first = index, parts:Array<String> = [], alias:Null<String> = null, wildcard = false;
 			index++;
-			while (index < tokens.length && tokens[index].kind != TokenKind.Semicolon
-				&& tokens[index].kind != TokenKind.Eof) {
-				var tok = tokens[index];
-				if (tok.kind == TokenKind.Star)
+			while (index < tokens.length && tokens.kind(TokenId.ofRow(index)) != TokenKind.Semicolon
+				&& tokens.kind(TokenId.ofRow(index)) != TokenKind.Eof) {
+				var tok = TokenId.ofRow(index), kind = tokens.kind(tok);
+				if (kind == TokenKind.Star)
 					wildcard = true;
-				else if (tok.kind == TokenKind.Identifier && tok.text == "as" && parts.length > 0)
-					alias = index + 1 < tokens.length ? tokens[index + 1].text : null;
-				else if (tok.kind == TokenKind.Identifier && alias == null)
-					parts.push(tok.text);
+				else if (kind == TokenKind.Identifier && tokens.text(tok) == "as" && parts.length > 0)
+					alias = index + 1 < tokens.length ? tokens.text(TokenId.ofRow(index + 1)) : null;
+				else if (kind == TokenKind.Identifier && alias == null)
+					parts.push(tokens.text(tok));
 				index++;
 			}
-			if (index >= tokens.length || tokens[index].kind != TokenKind.Semicolon) {
+			if (index >= tokens.length || tokens.kind(TokenId.ofRow(index)) != TokenKind.Semicolon) {
 				close();
 				continue;
 			}
-			var statementStart = tokens[first].span.start,
-				statementEnd = tokens[index].span.end;
+			var statementStart = tokens.start(TokenId.ofRow(first)),
+				statementEnd = tokens.end(TokenId.ofRow(index));
 			var lineStart = SourceEdits.lineStartAt(file, statementStart),
 				lineEnd = SourceEdits.lineEndAt(file, statementEnd);
 			var alone = SourceEdits.isBlank(file, lineStart, statementStart)
@@ -390,7 +392,7 @@ class CodeActionImports {
 		if (candidates.length == 0)
 			return false;
 		std.Comparison.sort(candidates);
-		var tokens:Null<Array<compiler.syntax.Token>> = null;
+		var tokens:Null<TokenTable> = null;
 		try
 			tokens = ImportOrder.tokens(file.path, file.text)
 		catch (_:CompileError) {

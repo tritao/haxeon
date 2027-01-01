@@ -644,7 +644,7 @@ class LintCommand {
 		// Sorted after the removal, which can join two runs or empty one.
 		for (rule in active)
 			if (rule.name == "import-order") {
-				var tokens:Null<Array<compiler.syntax.Token>> = try ImportOrder.tokens(path, edited)
+				var tokens:Null<compiler.syntax.TokenTable> = try ImportOrder.tokens(path, edited)
 					catch (_:Exception) null;
 				if (tokens != null)
 					edited = ImportOrder.sort(edited, tokens, context.resolve);

@@ -9,6 +9,7 @@ import compiler.service.UnusedImports.ImportTarget;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Lexer;
 import compiler.syntax.Token;
+import compiler.syntax.TokenTable;
 import lint.LocalBindingLint.LocalBindings;
 import lint.PolicyAndMaintainabilityLint.PolicyAstWalker;
 
@@ -56,7 +57,7 @@ enum LintCheck {
 	RawTokens(find:(context:LintContext, tokens:Array<Token>) -> Array<LintFinding>);
 
 	/** The tokens read through the conditional directives (`ImportOrder.tokens`). */
-	OrderTokens(find:(context:LintContext, tokens:Array<Token>) -> Array<LintFinding>);
+	OrderTokens(find:(context:LintContext, tokens:TokenTable) -> Array<LintFinding>);
 
 	/** The formatter's tokens without comments and whitespace. */
 	FormatTokens(find:(context:LintContext, code:Array<FormatToken>) -> Array<LintFinding>);
@@ -160,7 +161,7 @@ class LintContext {
 	final active:Map<String, Bool>;
 
 	var raw:Null<{tokens:Null<Array<Token>>}> = null;
-	var ordered:Null<{tokens:Null<Array<Token>>}> = null;
+	var ordered:Null<{tokens:Null<TokenTable>}> = null;
 	var formatted:Null<{tokens:Null<Array<FormatToken>>}> = null;
 	var parsed:Null<{program:Null<AstProgram>}> = null;
 	var bound:Null<{bindings:Null<LocalBindings>}> = null;
@@ -198,7 +199,7 @@ class LintContext {
 		return known.tokens;
 	}
 
-	public function orderTokens():Null<Array<Token>> {
+	public function orderTokens():Null<TokenTable> {
 		var known = ordered;
 		if (known == null)
 			ordered = known = {tokens: try ImportOrder.tokens(path, source) catch (_: Exception) null};
