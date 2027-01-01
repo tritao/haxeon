@@ -1164,12 +1164,15 @@ class WasmBackendMain {
 			nodeElementType = switch storageType.type {
 				case Value(Ref(ref)): ref.nullable && ref.heap == WasmHeapType.Any;
 				default: false;
-			}, // Every array shares one wrapper: backing storage behind an abstract arrayref, plus its element type id.
-				arrayDataType = (switch nodeArrayType[1].type {
-			case Value(Ref(ref)): !ref.nullable && ref.heap == WasmHeapType.Array;
-			default: false;
-		}) && (switch nodeArrayType[2].type {
+			}, // Concrete typed array wrappers subtype `$ArrayBase` (`len`, `elem_type`) and hold typed backing storage.
+				arrayDataType = module.typeAt(nodesArrayIndex).supertypes.length == 1
+				&& module.typeAt(nodesArrayIndex).supertypes[0] == plan.arrayWrapperTypeIndex
+				&& (switch nodeArrayType[1].type {
 			case Value(I32): true;
+			default: false;
+		})
+			&& (switch nodeArrayType[2].type {
+			case Value(Ref(ref)): !ref.nullable && isTypeHeap(ref.heap, nodeStorageIndex);
 			default: false;
 		}),
 			iteratorArrayType = switch iteratorFields[0].type {

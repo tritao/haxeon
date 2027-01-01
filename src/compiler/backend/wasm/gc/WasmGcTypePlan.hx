@@ -414,6 +414,8 @@ class WasmGcTypePlan {
 			case Enum(nameSym):
 				var decl = enumDeclarations.get(nameSym);
 				decl != null && decl.inlineStorage != null;
+			case EnumTag(_):
+				true;
 			default: false;
 		};
 	}
