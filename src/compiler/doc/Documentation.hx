@@ -4,6 +4,7 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import std.regex.Regex;
 import std.text.TextCursor;
+import std.thread.Once;
 
 /** Normalized Haxe documentation shared by editor and export tooling. */
 typedef Documentation = {
@@ -144,20 +145,24 @@ class DocumentationTools {
 		};
 	}
 
-	static final API_TAG_PATTERN = Regex.compile("^@([a-z]+)(?:[ \\t]+(.*))?$").unwrap();
-	static final API_PARAM_PATTERN = Regex.compile("^([^ \\t]+)(?:[ \\t]+(.*))?$").unwrap();
+	/** Compiled by the first export of API documentation, not by every program that holds this class. */
+	static final apiPatterns = new Once<{tag:Regex, parameter:Regex}>();
 
 	/** Keeps prose and tags separate for renderers; editor Markdown retains its current presentation. */
 	public static function forApi(documentation:Documentation):ApiModel.ApiDocumentation {
 		var body:Array<String> = [],
 			tags:Array<{name:String, parameter:Null<String>, text:String}> = [];
+		final patterns = apiPatterns.get(() -> {
+			tag: Regex.compile("^@([a-z]+)(?:[ \\t]+(.*))?$").unwrap(),
+			parameter: Regex.compile("^([^ \\t]+)(?:[ \\t]+(.*))?$").unwrap()
+		});
 		for (line in documentation.lines) {
-			var tag = API_TAG_PATTERN.find(line);
+			var tag = patterns.tag.find(line);
 			if (tag != null) {
 				var name = tag.group(1) ?? "", value = tag.group(2) ?? "", parameter = null;
 				switch name {
 					case "param":
-						var named = API_PARAM_PATTERN.find(value);
+						var named = patterns.parameter.find(value);
 						if (named != null) {
 							parameter = named.group(1);
 							value = named.group(2) ?? "";

@@ -75,7 +75,10 @@ final class IrSymbol {
 	 * `ofSymbol` hits need no lock.
 	 */
 	@:processWide("interned IR symbols by SymbolId: the chunks only fill")
-	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = [for (_ in 0...1 << 12) null];
+	static final chunks:Array<Null<Array<Null<IrSymbol>>>> = {var slots: Array<Null<Array<Null<IrSymbol>>>> = [];
+	slots.resize(1 << 12);
+	slots;
+	};
 
 	public final id:Int;
 	public final name:String;

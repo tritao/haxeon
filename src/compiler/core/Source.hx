@@ -635,10 +635,16 @@ private class SourceFileTable {
 	static final lock = new Mutex();
 
 	@:processWide("first 4096 registered SourceFile instances for single-load lock-free lookup")
-	static final fastFiles:Array<Null<SourceFile>> = [for (_ in 0...FAST_SIZE) null];
+	static final fastFiles:Array<Null<SourceFile>> = {var slots: Array<Null<SourceFile>> = [];
+	slots.resize(FAST_SIZE);
+	slots;
+	};
 
 	@:processWide("registered SourceFile instances beyond FAST_SIZE by id: chunks never move once allocated")
-	static final chunks:Array<Null<Array<Null<SourceFile>>>> = [for (_ in 0...1 << 11) null];
+	static final chunks:Array<Null<Array<Null<SourceFile>>>> = {var slots: Array<Null<Array<Null<SourceFile>>>> = [];
+	slots.resize(1 << 11);
+	slots;
+	};
 
 	@:processWide("number of registered SourceFile instances, written under lock")
 	static var count = 0;
@@ -647,7 +653,10 @@ private class SourceFileTable {
 	static final generatedByReason:Map<String, SourceFile> = [];
 
 	@:processWide("overflow SourceSpan entries (fileId, start, end) by index: chunks never move once allocated")
-	static final overflowChunks:Array<Null<Array<Int>>> = [for (_ in 0...1 << 10) null];
+	static final overflowChunks:Array<Null<Array<Int>>> = {var slots: Array<Null<Array<Int>>> = [];
+	slots.resize(1 << 10);
+	slots;
+	};
 
 	@:processWide("number of overflow SourceSpan entries, written under lock")
 	static var overflowCount = 0;
