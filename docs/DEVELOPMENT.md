@@ -606,17 +606,17 @@ With `--aot` it times the same cold build without `bin/haxeon-aot`, which also e
 
 ### The release workflow
 
-`.github/workflows/release.yml` runs on `v*` tags and by hand (workflow_dispatch). One job per platform (Linux, Windows,
-macOS) builds the VM and the CLI in release mode and the compiler ahead of time where supported, packages, smoke-tests the
-archive and uploads it. It runs no test suites; the macOS job may fail without failing the run. A final job downloads the
+`.github/workflows/release.yml` runs on `v*` tags and by hand (workflow_dispatch). One job per platform (Linux x86-64 and arm64,
+Windows x86-64, macOS arm64) builds the VM and the CLI in release mode and the compiler ahead of time, packages, smoke-tests
+the archive and uploads it. It runs no test suites; the macOS job may fail without failing the run. A final job downloads the
 archives and writes `SHA256SUMS`. For a tag it then checks that the tagged commit is on `main` and has a successful
 `ci.yml` run, and creates the GitHub release with the archives and checksums, or uploads them to the release if it exists.
 Run by hand, it stops before that: the archives are the run's artifacts. A tag's version must be the CLI's version,
 optionally with a suffix (`v0.3.0`, `v0.3.0-rc.1`).
 
-The Windows job builds with MSVC, as `ci.yml` does, and does not build the compiler ahead of time until the MSVC AOT build
-has passed on CI. Turning it on is `aot: true` for the job in `release.yml`: `haxeon dev package` takes the executable,
-and its `haxeon-aot.pdb`, whenever they are built.
+The Windows job builds with MSVC, as `ci.yml` does, and the compiler ahead of time with clang-cl; `haxeon dev package`
+takes the executable and its `haxeon-aot.pdb`. That step runs in PowerShell, as Git Bash's `link.exe` would come before
+MSVC's on `PATH`. `aot-msvc.yml`, run by hand, checks the stack traces of programs built with MSVC's toolchain.
 
 ### A checkout's stale compiler
 

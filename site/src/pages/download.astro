@@ -50,6 +50,7 @@ const vsixHref = vsixAsset?.[1] ?? null;
 
 const platformNames: Record<string, { name: string; architecture: string; icon: Platform }> = {
   'linux-x86_64': { name: 'Linux', architecture: 'x86-64', icon: 'linux' },
+  'linux-arm64': { name: 'Linux', architecture: 'arm64', icon: 'linux' },
   'windows-x86_64': { name: 'Windows', architecture: 'x86-64', icon: 'windows' },
   'macos-arm64': { name: 'macOS', architecture: 'Apple Silicon', icon: 'apple' },
 };
@@ -172,7 +173,7 @@ npm ci && npm run build`;
         )
       }
       <p class="note">
-        On other machines, including Linux arm64 and Intel Macs, build from source. <a
+        On other machines, including Intel Macs, build from source. <a
           href={docsUrl('reference/RELEASES.md')}>What an archive holds</a
         > · <a href={`${projectRepo}/releases`}>All releases</a>
       </p>

@@ -27,14 +27,20 @@ how to install them. [Get started](../guides/00-get-started.md) walks through in
 | `lib/<target>/`, `include/`, `src/`, `cmake/` | The VM libraries, runtime headers, entry points and the CMake package that an app's runner, or any build of a program compiled ahead of time (`haxeon_add_c_executable`), finds with `find_package(Haxeon)`. The SDK also includes the CMake project that builds console release executables. |
 | `LICENSE`, `NOTICE`, `README.md` | |
 
-Platforms:
+Platforms, as the release workflow builds them:
 
-- **Linux x86-64**: with the CLI and the compiler built ahead of time.
-- **Windows x86-64**: built with MSVC. The archive has no `bin/haxeon-aot` yet, so the CLI and the compiler run on the VM
-  from `bin/haxeon-cli.hl` and `bin/haxeon-compiler.hl`: the same programs with a slower start. `haxeon doctor` says `not
-  built: CLI and compiler built ahead of time`.
-- **macOS arm64**: experimental. It has the CLI and the compiler built ahead of time, whose stack traces are not verified
-  on macOS.
+| Archive | Status | CLI and compiler |
+| --- | --- | --- |
+| `linux-x86_64` | Supported | Built ahead of time (`bin/haxeon-aot`). |
+| `linux-arm64` | Supported | Built ahead of time (`bin/haxeon-aot`). |
+| `windows-x86_64` | Supported | Built ahead of time with clang-cl against MSVC (`bin/haxeon-aot.exe` and `bin/haxeon-aot.pdb`). |
+| `macos-arm64` | Experimental | Built ahead of time (`bin/haxeon-aot`), without Haxe stack traces. |
+
+On macOS, a program compiled ahead of time captures no stack frames yet, and `haxeon-aot` is one: an exception it reports
+names no Haxe functions or lines, and neither does one in a program built with `--build-mode release`. A development run on
+the VM has them.
+
+There is no archive for other systems, such as Intel Macs or Windows on ARM.
 
 Each release also publishes a companion VS Code extension package (`haxeon-vscode-VERSION.vsix`), installable with
 `code --install-extension haxeon-vscode-VERSION.vsix`, alongside `SHA256SUMS`.

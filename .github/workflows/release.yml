@@ -77,13 +77,17 @@ jobs:
             runs_on: ubuntu-24.04
             aot: true
             experimental: false
-          # MSVC, as ci.yml's windows job builds it. The compiler built ahead of time with MSVC waits for its first CI run, so
-          # the archive ships the compiler's bytecode, which the VM runs; `aot: true` turns it on (with its .pdb).
+          - platform: linux-arm64
+            runs_on: ubuntu-24.04-arm
+            aot: true
+            experimental: false
+          # MSVC, as ci.yml's windows job builds it. The compiler built ahead of time is compiled with clang-cl and ships with
+          # its .pdb, which its stack traces read (aot-msvc.yml checks those).
           - platform: windows-x86_64
             runs_on: windows-2022
-            aot: false
+            aot: true
             experimental: false
-          # Experimental: the compiler built ahead of time has not had its stack traces verified on macOS.
+          # Experimental: the compiler built ahead of time has no Haxe stack traces on macOS yet (docs/design/AOT_BACKEND.md).
           - platform: macos-arm64
             runs_on: macos-15
             aot: true
@@ -132,8 +136,19 @@ jobs:
         run: scripts/build-native.sh
 
       - name: Build the compiler ahead of time
-        if: matrix.aot
+        if: matrix.aot && runner.os != 'Windows'
         run: ${{ steps.version.outputs.haxeon }} dev aot
+
+      # Not in Git Bash, whose coreutils link.exe would come before MSVC's on PATH, which Ninja runs by name.
+      - name: Build the compiler ahead of time (Windows)
+        if: matrix.aot && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/haxeon.ps1 dev aot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in "out/sdk/bin/haxeon-aot.exe", "out/sdk/bin/haxeon-aot.pdb") {
+            if (-not (Test-Path $file)) { Write-Error "haxeon dev aot published no $file"; exit 1 }
+          }
 
       - uses: actions/download-artifact@v7
         with:
@@ -244,11 +259,12 @@ jobs:
             echo "Haxeon $version: unpack the archive for your platform anywhere and run \`bin/haxeon\` (docs/reference/RELEASES.md)."
             echo
             echo "- **Linux (x86_64)**: with the CLI and the compiler built ahead of time (\`bin/haxeon-aot\`)."
-            echo "- **Windows (x86_64)**: built with MSVC, without the CLI and compiler built ahead of time for now: they run on"
-            echo "  the VM from their bytecode (\`bin/haxeon-cli.hl\`, \`bin/haxeon-compiler.hl\`), a slower start."
+            echo "- **Linux (arm64)**: with the CLI and the compiler built ahead of time."
+            echo "- **Windows (x86_64)**: built with MSVC, with the CLI and the compiler built ahead of time (\`bin/haxeon-aot.exe\`"
+            echo "  and its \`.pdb\`)."
             if [[ $macos != 0 ]]; then
-              echo "- **macOS (arm64)**: experimental. It has the CLI and compiler built ahead of time, whose stack traces are not verified"
-              echo "  on macOS yet."
+              echo "- **macOS (arm64)**: experimental. It has the CLI and compiler built ahead of time, which report no Haxe stack"
+              echo "  traces on macOS yet."
             fi
             vsix=$(ls dist/haxeon-vscode-*.vsix 2>/dev/null | head -n 1 || true)
             if [[ -n $vsix ]]; then

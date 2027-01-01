@@ -505,8 +505,7 @@ A release ships the executable and its stamp for each platform in the VM's direc
 (docs/reference/RELEASES.md). It also ships the compiler's roles as bytecode with a stamp of its own (`haxeon-compiler.hl`, one of
 the programs `AotCompiler.shipped` names, with the live development host), which `AotCompiler.program` runs on the VM when there
 is no current executable, as the launcher then runs the CLI's bytecode
-(`haxeon-cli.hl`): a release has no pinned Haxe to build them from its sources, and the Windows release does not build the
-executable yet. The executable is made by `haxeon dev aot [--toolchain=NAME]` (`tools.dev.AotBuild`): the native build (for the hlc SDK), `--target=hlc` of
+(`haxeon-cli.hl`): a release has no pinned Haxe to build them from its sources. The executable is made by `haxeon dev aot [--toolchain=NAME]` (`tools.dev.AotBuild`): the native build (for the hlc SDK), `--target=hlc` of
 `tools.CompilerExecutable` in release mode (`ToolArtifacts.BUILD_MODE`) by the executable published before, current or
 not, and by the checkout's compiler built to bytecode only when there is none or it rejects the new sources, the C built
 with Ninja (`AotProgram.link`) by the C compiler given, else `CC` or the platform's, or clang-cl for an SDK built with MSVC, then

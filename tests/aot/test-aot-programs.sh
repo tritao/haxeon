@@ -96,10 +96,12 @@ phase() {
 	phase_started=$SECONDS
 }
 
-# Why this run leaves program NAME out, or nothing (tests/aot/skips.tsv).
+# Why this run leaves program NAME out, or nothing (tests/aot/skips.tsv). HAXEON_AOT_NO_MACOS_SKIPS=1 runs what macOS leaves out.
+macos=0
+if [[ $(uname -s) == Darwin && ${HAXEON_AOT_NO_MACOS_SKIPS:-0} != 1 ]]; then macos=1; fi
 skip_reason() {
-	awk -F '\t' -v name="$1" -v sanitized="$sanitize" \
-		'$1 == name && ($2 == "all" || ($2 == "sanitized" && sanitized == 1)) { sub(/\r$/, "", $3); print $3 }' "$root_dir/tests/aot/skips.tsv"
+	awk -F '\t' -v name="$1" -v sanitized="$sanitize" -v macos="$macos" \
+		'$1 == name && ($2 == "all" || ($2 == "sanitized" && sanitized == 1) || ($2 == "macos" && macos == 1)) { sub(/\r$/, "", $3); print $3 }' "$root_dir/tests/aot/skips.tsv"
 }
 while IFS= read -r stale; do
 	echo "FAIL: tests/aot/skips.tsv names $stale, which expected-exits.tsv does not"
@@ -115,7 +117,7 @@ reference_key() {
 	(
 		cd "$root_dir" || exit 1
 		{
-			echo "$TZ ${haxeon_compile_options[*]}"
+			echo "$TZ ${haxeon_compile_options[*]-}"
 			digest "$HAXEON_COMPILER_HL" out/sdk/bin/* 2> /dev/null | cut -d' ' -f1
 			find stdlib tests/programs tests/fixtures -type f -print0 | LC_ALL=C sort -z | xargs -0 bash -c 'digest "$@"' digest
 		} | digest | cut -c1-32
@@ -194,10 +196,13 @@ compile_programs() {
 	done
 }
 
+# macOS has no timeout(1): there a bare `timeout` failed both runs alike, which matched, so no program ran.
+limit=haxeon_timeout
+if command -v timeout > /dev/null; then limit=timeout; fi
 run_program() {
 	local work=$1 prefix=$2
 	shift 2
-	(cd "$root_dir" && timeout 60 "$@" > "$work/$prefix.out" 2> "$work/$prefix.err")
+	(cd "$root_dir" && "$limit" 60 "$@" > "$work/$prefix.out" 2> "$work/$prefix.err")
 	echo $? > "$work/$prefix.exit"
 }
 matches_reference() {

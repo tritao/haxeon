@@ -47,8 +47,8 @@ developer prompt required.
 ## Install Haxeon
 
 Download the release archive for your system from the [releases page](https://github.com/tritao/haxeon/releases):
-`haxeon-VERSION-linux-x86_64.tar.gz`, `haxeon-VERSION-macos-arm64.tar.gz` or `haxeon-VERSION-windows-x86_64.zip`. An
-archive holds one directory, which is all of Haxeon: the compiler, the runtime, the standard library and the first-party
+`haxeon-VERSION-linux-x86_64.tar.gz`, `haxeon-VERSION-linux-arm64.tar.gz`, `haxeon-VERSION-macos-arm64.tar.gz` or
+`haxeon-VERSION-windows-x86_64.zip`. An archive holds one directory, which is all of Haxeon: the compiler, the runtime, the standard library and the first-party
 packages ([Releases](../reference/RELEASES.md) lists what is in it). Unpack it anywhere and put its `bin` directory on
 your `PATH`. On Linux and macOS:
 

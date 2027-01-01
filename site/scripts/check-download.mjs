@@ -10,11 +10,11 @@ const chrome = (os) => `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Geck
 const visitors = [
   ['Windows x64', chrome('Windows NT 10.0; Win64; x64'), null, 'windows-x86_64'],
   ['Linux x86-64', chrome('X11; Linux x86_64'), null, 'linux-x86_64'],
-  ['Linux arm64', chrome('X11; Linux aarch64'), null, null],
+  ['Linux arm64', chrome('X11; Linux aarch64'), null, 'linux-arm64'],
   ['Intel-reporting Mac', chrome('Macintosh; Intel Mac OS X 10_15_7'), null, 'macos-arm64'],
   ['Android phone', chrome('Linux; Android 15; Pixel 9'), null, null],
   ['iPad', chrome('Macintosh; Intel Mac OS X 10_15_7'), { touch: 5 }, null],
-  ['Linux arm64 by client hints', chrome('X11; Linux x86_64'), { platform: 'Linux', architecture: 'arm', bitness: '64' }, null],
+  ['Linux arm64 by client hints', chrome('X11; Linux x86_64'), { platform: 'Linux', architecture: 'arm', bitness: '64' }, 'linux-arm64'],
   ['Windows by client hints', chrome('Windows NT 10.0; Win64; x64'), { platform: 'Windows', architecture: 'x86', bitness: '64' }, 'windows-x86_64'],
 ];
 
@@ -47,7 +47,7 @@ try {
   await serveDirectory(context, dist);
   const page = await context.newPage();
   await page.goto(origin + '/download/');
-  assert.equal(await page.locator('.archives > li').count(), 3, 'every archive is listed without JavaScript');
+  assert.equal(await page.locator('.archives > li').count(), 4, 'every archive is listed without JavaScript');
   assert.equal(await page.locator('.yours:visible').count(), 0, 'no archive is marked without JavaScript');
   await context.close();
 } finally {

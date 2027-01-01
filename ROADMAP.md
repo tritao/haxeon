@@ -1,8 +1,8 @@
 # Roadmap
 
 Haxeon is a Haxe-compatible compiler and runtime. It targets HashLink (desktop and Android, with live patching) and
-WebAssembly (`wasm32`, `wasm-gc`) from one IR. The official Haxe compiler is the bootstrap and differential-testing
-oracle only; it is not part of a normal build.
+WebAssembly (`wasm32`, `wasm-gc`) from one IR, and compiles ahead of time through C. It builds itself from the checked-in
+`bootstrap/compiler.hl`; the official Haxe compiler is only what the differential tests and benchmarks compare with.
 
 This file tracks the compiler, runtime and editor gates toward converting the Pragtical editor. Language features are
 planned in [docs/design/LANGUAGE_ROADMAP.md](docs/design/LANGUAGE_ROADMAP.md). What the language supports, and the ordinary Haxe it
@@ -39,14 +39,16 @@ See [WebAssembly](docs/reference/WASM_BACKEND.md) for supported features and tar
 - [x] `using` static extensions, indexing arrays through `Dynamic`, structure and extractor patterns, rest parameters,
   and pattern captures that shadow functions or variables.
 - [x] Code after a `try` whose branches all return warns (`W1007`); `W1001` can be silenced per package or declaration.
-  `haxe.ds.ObjectMap` supports identity keys.
-- [x] File handles (`sys.io.File.read`/`write`) and `Type.getClass`/`getClassName`.
-- [ ] `haxe.ds.List`, `haxe.ds.Vector` and `Lambda.list`. See [remaining gaps](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported).
+- [x] The standard library is Haxeon's own `std.*`, with file handles in `std.fs`. Haxe's `Std`, `Sys`, `Lambda`, `haxe.*`
+  and `sys.*` are not provided, so code that uses them is ported
+  ([LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md#compatibility-at-a-glance)).
 - [~] Standard maps have typed storage. Finish nullable storage across collections and inline `Null<T>` through the callable
   ABI ([LANGUAGE_ROADMAP.md](docs/design/LANGUAGE_ROADMAP.md#order), items 7 and 8).
-- [ ] Width subtyping for anonymous structures. Designed in [STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md)
-  (architecture plan step 2.6); an object literal's structure stays open while its unit is typed (`5598a3dfc`), but a
-  wider structure where a narrower one is expected is still rejected.
+- [x] Width subtyping for anonymous structures: a wider structure, class or interface value is viewed as the narrower one
+  without copying, and an object literal's structure stays open while its unit is typed
+  ([STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md), slices 4, 4a, 5 to 8;
+  [ADR 0040](docs/adr/0040-closed-structures-are-their-record.md) for the representation). Accessor (`get`, `set`) fields
+  in structures are still open.
 
 ### B. Incremental compiler service
 
@@ -79,19 +81,28 @@ served over LSP (`haxeon lsp`) and the JSON-lines protocol.
 
 - [~] Navigation follows compiler symbol identity for locals, members and imported functions; full type-aware navigation
   remains.
-- [~] Editing recovers through last-good snapshots; true partial parsing of incomplete code remains. A type error now
+- [~] The parser repairs incomplete code (`tests/compiler/ParserRecoveryMain.hx`), and the service falls back to
+  last-good snapshots where that is not enough. A type error
   drops only its function body, and the rest of the module keeps its typed information (`7baff2763`); inside the failed
   body the service still falls back to syntax.
 
 ### E. Self-hosting and release
 
-Done: the compiler's own sources compile with Haxeon; compiler A (built by official Haxe) and compiler B (built by A) are
-byte-identical; CI checks that the sources build themselves to a fixed point (`scripts/check-self-hosting.hx`). `bootstrap/compiler.hl`
+Done: the compiler's own sources compile with Haxeon, starting from the checked-in bootstrap compiler, with no official Haxe;
+CI checks that the sources build themselves to a fixed point (`scripts/check-self-hosting.hx`). `bootstrap/compiler.hl`
 is checked in and refreshed by `bootstrap-compiler.sh`; `bootstrap-compiler.sh --self` says whether it is still that fixed
 point, which no CI step requires.
 
-- [~] The differential suite compares official Haxe and Haxeon on 92 paired programs (`tests/differential`); collections,
+- [~] The differential suite compares official Haxe and Haxeon on 239 paired programs (`tests/differential`); collections,
   diagnostics and reload classification need more coverage.
+- [x] CI runs torture gates for the language server, the debug adapter (Linux x86-64 and arm64, Windows) and the profiler
+  (Linux, Windows, macOS).
+- [~] Release archives for Linux x86-64, Linux arm64, Windows x86-64 and macOS arm64, each with the compiler built ahead of
+  time ([RELEASES.md](docs/reference/RELEASES.md), `.github/workflows/release.yml`). The workflow has not yet run with the
+  Linux arm64 job or the Windows ahead-of-time build, and no release is published.
+- [ ] Haxe stack traces in programs compiled ahead of time on macOS
+  ([AOT_BACKEND.md](docs/design/AOT_BACKEND.md)); until then the macOS archive is experimental.
+- [ ] Signed release archives.
 
 ### F. UI library
 
@@ -125,7 +136,7 @@ The evidence and the order are in [docs/reports/2026-11-architecture-review.md](
 
 ## Next
 
-1. Close the remaining library and structural typing gaps in section A needed by Pragtical.
+1. Close the remaining gaps in section A that Pragtical needs.
 2. Measure memory and latency on a realistic Pragtical project across worker counts.
 3. Turn the Pragtical fixture (`tests/fixtures/pragtical`) into a real Pragtical utility plugin running in a reload
    domain.
