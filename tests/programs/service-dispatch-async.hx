@@ -158,7 +158,7 @@ function main():Int {
 		== '{"type":"object","properties":{"amount":{"type":"integer","minimum":1,"maximum":9,"description":"how many"}},"required":["amount"],"additionalProperties":false}');
 	expect(12, sell.outputSchema.toString() == '{"type":"string"}');
 	expect(13, sell.errorSchema?.toString()
-		== '{"type":"object","properties":{"code":{"type":"integer"},"reason":{"type":"string","enum":["Closed","too_far"]}},"required":["code","reason"],"additionalProperties":false}');
+		== '{"type":"object","properties":{"code":{"type":"integer"},"reason":{"type":"string","enum":["Closed","too_far"],"title":"Refusal"}},"required":["code","reason"],"additionalProperties":false,"title":"Fault"}');
 	expect(14, method("total").outputSchema.toString() == '{"type":"integer"}' && method("total").errorSchema == null);
 	expect(15, method("close").outputSchema.toString() == '{"type":"null"}');
 	expect(16, method("clean").errorSchema?.toString() == '{"type":"string"}');

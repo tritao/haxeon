@@ -85,7 +85,7 @@ function checkEnum():Void {
 	expect(18, MessagePack.decode<Map<Direction, Int>>(MessagePack.encode(keyed)).unwrap().get(North) == 1);
 
 	expect(19, JsonSchema.toJson<Direction>()
-		== '{"type":"string","enum":["North","south","the east"],"description":"Where to go."}');
+		== '{"type":"string","enum":["North","south","the east"],"title":"Direction","description":"Where to go."}');
 	expect(20,
 		JsonSchema.toJson<Map<Direction, Bool>>()
 		== '{"type":"object","propertyNames":{"enum":["North","south","the east"]},"additionalProperties":{"type":"boolean"}}');
@@ -108,8 +108,9 @@ function checkEmpty():Void {
 	expect(43, MessagePack.decode<Blank>(MessagePack.encode(["later" => 1])).isOk());
 	expect(44, malformed(MessagePack.decode<Blank>(MessagePack.encode([1]))));
 	expect(45, JsonSchema.toJson<Nothing>()
-		== '{"type":"object","properties":{},"additionalProperties":false,"description":"Nothing to say."}');
-	expect(46, JsonSchema.toJson<Blank>() == '{"type":"object","properties":{},"additionalProperties":false}');
+		== '{"type":"object","properties":{},"additionalProperties":false,"title":"Nothing","description":"Nothing to say."}');
+	expect(46, JsonSchema.toJson<Blank>()
+		== '{"type":"object","properties":{},"additionalProperties":false,"title":"Blank"}');
 	expect(47, Json.encode([Nothing(), Nothing()]) == "[{},{}]");
 	expect(48, Json.decode<Array<Nothing>>("[{},{}]").unwrap().length == 2);
 	final hollow:Hollow = {};

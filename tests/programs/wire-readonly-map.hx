@@ -139,7 +139,8 @@ function checkSchemas():Void {
 		== '{"type":"object","additionalProperties":{"type":"integer"}}');
 	expect(42, JsonSchema.toJson<Null<ReadonlyMap<Colour, ReadonlyMap<Int, String>>>>()
 		== JsonSchema.toJson<Null<Map<Colour, Map<Int, String>>>>());
-	expect(43, JsonSchema.toJson<Frozen>() == JsonSchema.toJson<Mutable>());
+	expect(43, JsonSchema.toJson<Frozen>().replace('"title":"Frozen"', '"title":"Mutable"')
+		== JsonSchema.toJson<Mutable>());
 }
 
 function checkService():Void {

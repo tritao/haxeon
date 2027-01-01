@@ -209,9 +209,9 @@ function main():Int {
 	expect("no doc", method("find").doc, "");
 
 	expect("record input", method("arch.resize_room").inputSchema.toString(),
-		'{"type":"object","properties":{"room":{"type":"string","description":"The room to resize."},"size":{"type":"object","properties":{"width":{"type":"integer","description":"In metres."},"height":{"type":"integer"}},"required":["width","height"],"additionalProperties":false},"note":{"anyOf":[{"type":"string"},{"type":"null"}]},"snap":{"type":"boolean","default":true}},"required":["room","size"],"additionalProperties":false}');
+		'{"type":"object","properties":{"room":{"type":"string","description":"The room to resize."},"size":{"type":"object","properties":{"width":{"type":"integer","description":"In metres."},"height":{"type":"integer"}},"required":["width","height"],"additionalProperties":false,"title":"Size"},"note":{"anyOf":[{"type":"string"},{"type":"null"}]},"snap":{"type":"boolean","default":true}},"required":["room","size"],"additionalProperties":false,"title":"ResizeRoom"}');
 	expect("Result output", method("arch.resize_room").outputSchema.toString(),
-		'{"type":"object","properties":{"name":{"type":"string"},"area":{"type":"integer"}},"required":["name","area"],"additionalProperties":false}');
+		'{"type":"object","properties":{"name":{"type":"string"},"area":{"type":"integer"}},"required":["name","area"],"additionalProperties":false,"title":"Room"}');
 	expect("no input", method("count").inputSchema.toString(),
 		'{"type":"object","properties":{},"additionalProperties":false}');
 	expect("output", method("count").outputSchema.toString(), '{"type":"integer"}');
@@ -222,13 +222,14 @@ function main():Int {
 	expect("nothing output", method("remove").outputSchema.toString(), '{"type":"null"}');
 	expect("Void output", method("clear").outputSchema.toString(), '{"type":"null"}');
 
+	expect("enum error title", method("arch.resize_room").errorSchema?.field("title")?.asText() ?? "", "RoomError");
 	expect("enum error", method("arch.resize_room").errorSchema?.field("oneOf")?.at(0)?.toString() ?? "",
 		'{"type":"object","properties":{"Unknown":{"type":"array","prefixItems":[{"type":"string"}],"minItems":1,"maxItems":1}},"required":["Unknown"],"additionalProperties":false}');
 	expect("String error", method("remove").errorSchema?.toString() ?? "", '{"type":"string"}');
 	expect("no error", '${method("count").errorSchema == null}', "true");
 	expect("opaque error", '${method("lock").errorSchema == null}', "true");
 	expect("empty input", method("enter").inputSchema.toString(),
-		'{"type":"object","properties":{},"additionalProperties":false}');
+		'{"type":"object","properties":{},"additionalProperties":false,"title":"Nothing"}');
 
 	// The implementation gets the caller's own value: no JSON on the way.
 	final request = ResizeRoom("hall", Size(3, 4), null);

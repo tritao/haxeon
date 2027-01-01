@@ -48,6 +48,12 @@ private typedef CodecState = {
 	final helperLines:Array<String>;
 }
 
+private typedef DeclState = {
+	final typeDecls:Array<String>;
+	final declaredNames:Map<String, Bool>;
+	final declaredSchemas:Map<String, String>;
+}
+
 private enum SchemaType {
 	TStr;
 	TBool;
@@ -71,8 +77,11 @@ class PluginSdkGenerator {
 	/** Generates Haxeon source for a typed plugin facade calling `methods` via `haxeon.PluginRpc`. */
 	public static function generate(options:PluginSdkOptions, methods:ReadonlyArray<ServiceMethodInfo>):String {
 		var lines:Array<String> = [];
-		var typeDecls:Array<String> = [];
-		var declaredNames = Map<String, Bool>();
+		var decls:DeclState = {
+			typeDecls: [],
+			declaredNames: reservedTypeNames(options.className),
+			declaredSchemas: Map()
+		};
 		var codecState:CodecState = {
 			enumEncoders: Map(),
 			enumDecoders: Map(),
@@ -92,8 +101,8 @@ class PluginSdkGenerator {
 		for (method in methods) {
 			var methodIdent = sanitizeIdentifier(method.name);
 			var pascalMethod = toPascalCase(methodIdent);
-			var params = extractParameters(method.inputSchema, pascalMethod, typeDecls, declaredNames);
-			var retType = parseSchema(method.outputSchema, '${pascalMethod}Result', typeDecls, declaredNames);
+			var params = extractParameters(method.inputSchema, pascalMethod, decls);
+			var retType = parseSchema(method.outputSchema, '${pascalMethod}Result', decls);
 
 			var sigParams:Array<String> = [];
 			var fieldExprs:Array<String> = [];
@@ -140,7 +149,7 @@ class PluginSdkGenerator {
 			}
 		}
 
-		for (decl in typeDecls)
+		for (decl in decls.typeDecls)
 			lines.push(decl);
 
 		lines.push('class ${options.className} {');
@@ -172,12 +181,11 @@ class PluginSdkGenerator {
 		return lines.join("\n") + "\n";
 	}
 
-	static function extractParameters(schema:JsonValue, methodHint:String, typeDecls:Array<String>,
-			declaredNames:Map<String, Bool>):Array<{
-				name:String,
-				type:SchemaType,
-				required:Bool
-			}> {
+	static function extractParameters(schema:JsonValue, methodHint:String, decls:DeclState):Array<{
+		name:String,
+		type:SchemaType,
+		required:Bool
+	}> {
 		var obj = schema.asObject();
 		if (obj == null)
 			return [];
@@ -188,18 +196,20 @@ class PluginSdkGenerator {
 		var out:Array<{name:String, type:SchemaType, required:Bool}> = [];
 		for (field in props) {
 			var hint = '${methodHint}${toPascalCase(field.name)}Input';
-			var parsed = parseSchema(field.value, hint, typeDecls, declaredNames);
+			var parsed = parseSchema(field.value, hint, decls);
 			var isRequired = reqSet.exists(field.name) && !isNullable(parsed);
 			out.push({name: field.name, type: parsed, required: isRequired});
 		}
 		return out;
 	}
 
-	static function parseSchema(schema:JsonValue, typeHint:String, typeDecls:Array<String>,
-			declaredNames:Map<String, Bool>):SchemaType {
+	static function parseSchema(schema:JsonValue, typeHint:String, decls:DeclState):SchemaType {
 		var obj = schema.asObject();
 		if (obj == null)
 			return TRaw;
+
+		var preferredName = titleToTypeName(obj.string("title"));
+		var effectiveHint = preferredName ?? typeHint;
 
 		// Handle anyOf / oneOf nullable union: e.g. [{"type":"string"}, {"type":"null"}]
 		var anyOf = obj.array("anyOf");
@@ -215,14 +225,14 @@ class PluginSdkGenerator {
 					nonNull = variant;
 			}
 			if (hasNull && nonNull != null) {
-				var inner = parseSchema(nonNull, typeHint, typeDecls, declaredNames);
+				var inner = parseSchema(nonNull, effectiveHint, decls);
 				return isNullable(inner) ? inner : TNullable(inner);
 			}
 		}
 
 		// Handle tagged enum unions emitted as `oneOf` of object variants (internal-tag or external-tag).
 		if (oneOf != null && oneOf.length > 0) {
-			var parsedEnum = tryParseTaggedEnum(oneOf, typeHint, typeDecls, declaredNames);
+			var parsedEnum = tryParseTaggedEnum(oneOf, preferredName, typeHint, decls);
 			if (parsedEnum != null)
 				return parsedEnum;
 		}
@@ -242,26 +252,26 @@ class PluginSdkGenerator {
 							primary = name;
 					}
 					if (hasNull && primary != null) {
-						var inner = parseNamedType(primary, obj, typeHint, typeDecls, declaredNames);
+						var inner = parseNamedType(primary, obj, preferredName, typeHint, decls);
 						return isNullable(inner) ? inner : TNullable(inner);
 					}
 					if (primary != null)
-						return parseNamedType(primary, obj, typeHint, typeDecls, declaredNames);
+						return parseNamedType(primary, obj, preferredName, typeHint, decls);
 				case Text(name):
-					return parseNamedType(name, obj, typeHint, typeDecls, declaredNames);
+					return parseNamedType(name, obj, preferredName, typeHint, decls);
 				default:
 			}
 		}
 		return TRaw;
 	}
 
-	static function parseNamedType(kind:String, obj:JsonObject, typeHint:String, typeDecls:Array<String>,
-			declaredNames:Map<String, Bool>):SchemaType {
+	static function parseNamedType(kind:String, obj:JsonObject, preferredName:Null<String>, typeHint:String,
+			decls:DeclState):SchemaType {
 		return switch kind {
 			case "string":
 				var enumValues = obj.array("enum");
 				if (enumValues != null && enumValues.length > 0) {
-					var parsedEnum = tryParseStringEnum(enumValues, typeHint, typeDecls, declaredNames);
+					var parsedEnum = tryParseStringEnum(enumValues, preferredName, typeHint, decls);
 					if (parsedEnum != null)
 						return parsedEnum;
 				}
@@ -273,7 +283,7 @@ class PluginSdkGenerator {
 			case "array":
 				var itemsSchema = obj.field("items");
 				var itemType = itemsSchema != null
-					? parseSchema(itemsSchema, '${typeHint}Item', typeDecls, declaredNames)
+					? parseSchema(itemsSchema, '${typeHint}Item', decls)
 					: TRaw;
 				TArray(itemType);
 			case "object":
@@ -281,29 +291,32 @@ class PluginSdkGenerator {
 				if (props == null)
 					return TRaw;
 				var reqSet = readRequiredSet(obj);
+				var fieldPrefix = preferredName ?? typeHint;
 				var fields:Array<{name:String, type:SchemaType, required:Bool}> = [];
 				for (field in props) {
-					var fieldType = parseSchema(field.value, '${typeHint}${toPascalCase(field.name)}', typeDecls,
-						declaredNames);
+					var fieldType = parseSchema(field.value, '${fieldPrefix}${toPascalCase(field.name)}', decls);
 					var isReq = reqSet.exists(field.name) && !isNullable(fieldType);
 					fields.push({name: field.name, type: fieldType, required: isReq});
 				}
 				if (fields.length == 0)
 					return TRaw;
-				var uniqueName = claimTypeName(typeHint, declaredNames);
 				var fieldDecls:Array<String> = [];
 				for (f in fields) {
 					var fType = f.required ? haxeTypeOf(f.type) : 'Null<${haxeTypeOf(unwrapNullable(f.type))}>';
 					fieldDecls.push('  final ${f.name}:$fType;');
 				}
-				typeDecls.push('typedef $uniqueName = {\n${fieldDecls.join("\n")}\n}');
-				TObject(uniqueName, fields);
+				var body = fieldDecls.join("\n");
+				var canonicalSig = 'typedef {\n$body\n}';
+				var claimed = claimOrReuseTypeName(preferredName, typeHint, canonicalSig, decls);
+				if (claimed.isNew)
+					decls.typeDecls.push('typedef ${claimed.name} = {\n$body\n}');
+				TObject(claimed.name, fields);
 			default: TRaw;
 		};
 	}
 
-	static function tryParseStringEnum(values:Array<JsonValue>, typeHint:String, typeDecls:Array<String>,
-			declaredNames:Map<String, Bool>):Null<SchemaType> {
+	static function tryParseStringEnum(values:Array<JsonValue>, preferredName:Null<String>, typeHint:String,
+			decls:DeclState):Null<SchemaType> {
 		var wireNames:Array<String> = [];
 		var seenWire = Map<String, Bool>();
 		for (item in values) {
@@ -315,7 +328,6 @@ class PluginSdkGenerator {
 		}
 		if (wireNames.length == 0)
 			return null;
-		var uniqueName = claimTypeName(typeHint, declaredNames);
 		var usedCtors = Map<String, Bool>();
 		var cases:Array<EnumCaseSpec> = [];
 		for (wireName in wireNames) {
@@ -325,12 +337,15 @@ class PluginSdkGenerator {
 				fields: []
 			});
 		}
-		emitEnumDeclaration(uniqueName, cases, typeDecls);
-		return TEnum(uniqueName, StringEnum, cases);
+		var canonicalSig = enumCanonicalSignature(StringEnum, cases);
+		var claimed = claimOrReuseTypeName(preferredName, typeHint, canonicalSig, decls);
+		if (claimed.isNew)
+			emitEnumDeclaration(claimed.name, cases, decls.typeDecls);
+		return TEnum(claimed.name, StringEnum, cases);
 	}
 
-	static function tryParseTaggedEnum(variants:Array<JsonValue>, typeHint:String, typeDecls:Array<String>,
-			declaredNames:Map<String, Bool>):Null<SchemaType> {
+	static function tryParseTaggedEnum(variants:Array<JsonValue>, preferredName:Null<String>, typeHint:String,
+			decls:DeclState):Null<SchemaType> {
 		var variantObjs:Array<{obj:JsonObject, props:JsonObject}> = [];
 		for (variant in variants) {
 			var vObj = variant.asObject();
@@ -346,11 +361,11 @@ class PluginSdkGenerator {
 
 		var internalTagField = detectInternalTagField(variantObjs);
 		if (internalTagField != null)
-			return parseInternalTagEnum(variantObjs, internalTagField, typeHint, typeDecls, declaredNames);
+			return parseInternalTagEnum(variantObjs, internalTagField, preferredName, typeHint, decls);
 
 		var externalCases = detectExternalTagCases(variantObjs);
 		if (externalCases != null)
-			return parseExternalTagEnum(externalCases, typeHint, typeDecls, declaredNames);
+			return parseExternalTagEnum(externalCases, preferredName, typeHint, decls);
 
 		return null;
 	}
@@ -386,8 +401,8 @@ class PluginSdkGenerator {
 	}
 
 	static function parseInternalTagEnum(variants:Array<{obj:JsonObject, props:JsonObject}>, tagField:String,
-			typeHint:String, typeDecls:Array<String>, declaredNames:Map<String, Bool>):SchemaType {
-		var uniqueName = claimTypeName(typeHint, declaredNames);
+			preferredName:Null<String>, typeHint:String, decls:DeclState):SchemaType {
+		var basePrefix = preferredName ?? typeHint;
 		var usedCtors = Map<String, Bool>();
 		var cases:Array<EnumCaseSpec> = [];
 		for (variant in variants) {
@@ -399,8 +414,8 @@ class PluginSdkGenerator {
 			for (prop in variant.props) {
 				if (prop.name == tagField)
 					continue;
-				var fieldHint = '${uniqueName}${ctorName}${toPascalCase(prop.name)}';
-				var fieldType = parseSchema(prop.value, fieldHint, typeDecls, declaredNames);
+				var fieldHint = '${basePrefix}${ctorName}${toPascalCase(prop.name)}';
+				var fieldType = parseSchema(prop.value, fieldHint, decls);
 				var isReq = reqSet.exists(prop.name) && !isNullable(fieldType);
 				var safeName = claimFieldName(sanitizeLocalIdentifier(prop.name), usedFieldNames);
 				fields.push({
@@ -412,8 +427,12 @@ class PluginSdkGenerator {
 			}
 			cases.push({ctorName: ctorName, wireName: wireName, fields: fields});
 		}
-		emitEnumDeclaration(uniqueName, cases, typeDecls);
-		return TEnum(uniqueName, InternalTag(tagField), cases);
+		var style = InternalTag(tagField);
+		var canonicalSig = enumCanonicalSignature(style, cases);
+		var claimed = claimOrReuseTypeName(preferredName, typeHint, canonicalSig, decls);
+		if (claimed.isNew)
+			emitEnumDeclaration(claimed.name, cases, decls.typeDecls);
+		return TEnum(claimed.name, style, cases);
 	}
 
 	static function detectExternalTagCases(variants:Array<{obj:JsonObject, props:JsonObject}>):Null<Array<{
@@ -442,9 +461,9 @@ class PluginSdkGenerator {
 		return out.length > 0 ? out : null;
 	}
 
-	static function parseExternalTagEnum(rawCases:Array<{wireName:String, payload:JsonObject}>, typeHint:String,
-			typeDecls:Array<String>, declaredNames:Map<String, Bool>):SchemaType {
-		var uniqueName = claimTypeName(typeHint, declaredNames);
+	static function parseExternalTagEnum(rawCases:Array<{wireName:String, payload:JsonObject}>,
+			preferredName:Null<String>, typeHint:String, decls:DeclState):SchemaType {
+		var basePrefix = preferredName ?? typeHint;
 		var usedCtors = Map<String, Bool>();
 		var cases:Array<EnumCaseSpec> = [];
 		for (entry in rawCases) {
@@ -453,7 +472,7 @@ class PluginSdkGenerator {
 			var prefixItems = entry.payload.array("prefixItems");
 			if (prefixItems != null) {
 				for (i => itemSchema in prefixItems) {
-					var paramType = parseSchema(itemSchema, '${uniqueName}${ctorName}Arg$i', typeDecls, declaredNames);
+					var paramType = parseSchema(itemSchema, '${basePrefix}${ctorName}Arg$i', decls);
 					fields.push({
 						name: 'v$i',
 						wireName: '$i',
@@ -464,8 +483,34 @@ class PluginSdkGenerator {
 			}
 			cases.push({ctorName: ctorName, wireName: entry.wireName, fields: fields});
 		}
-		emitEnumDeclaration(uniqueName, cases, typeDecls);
-		return TEnum(uniqueName, ExternalTag, cases);
+		var canonicalSig = enumCanonicalSignature(ExternalTag, cases);
+		var claimed = claimOrReuseTypeName(preferredName, typeHint, canonicalSig, decls);
+		if (claimed.isNew)
+			emitEnumDeclaration(claimed.name, cases, decls.typeDecls);
+		return TEnum(claimed.name, ExternalTag, cases);
+	}
+
+	static function enumCanonicalSignature(style:EnumWireStyle, cases:Array<EnumCaseSpec>):String {
+		var styleTag = switch style {
+			case StringEnum: "string";
+			case ExternalTag: "external";
+			case InternalTag(tagField): 'internal:${escapeStringLiteral(tagField)}';
+		};
+		var parts:Array<String> = [];
+		for (c in cases) {
+			var wire = escapeStringLiteral(c.wireName);
+			if (c.fields.length == 0) {
+				parts.push('  ${c.ctorName}="$wire";');
+			} else {
+				var params:Array<String> = [];
+				for (f in c.fields) {
+					var fType = f.required ? haxeTypeOf(f.type) : 'Null<${haxeTypeOf(unwrapNullable(f.type))}>';
+					params.push('${f.name}="${escapeStringLiteral(f.wireName)}":$fType');
+				}
+				parts.push('  ${c.ctorName}="$wire"(${params.join(", ")});');
+			}
+		}
+		return 'enum:$styleTag {\n${parts.join("\n")}\n}';
 	}
 
 	static function emitEnumDeclaration(typeName:String, cases:Array<EnumCaseSpec>, typeDecls:Array<String>):Void {
@@ -709,18 +754,80 @@ class PluginSdkGenerator {
 		return set;
 	}
 
-	static function claimTypeName(hint:String, used:Map<String, Bool>):String {
-		var base = hint.isEmpty() ? "PluginRecord" : hint;
-		if (!used.exists(base)) {
-			used.set(base, true);
-			return base;
+	static function reservedTypeNames(className:String):Map<String, Bool> {
+		var used = Map<String, Bool>();
+		for (name in [
+			className,
+			"PluginRpc",
+			"Json",
+			"JsonField",
+			"JsonObject",
+			"JsonValue",
+			"String",
+			"Int",
+			"Float",
+			"Bool",
+			"Void",
+			"Array",
+			"Null",
+			"Dynamic",
+			"Exception",
+			"Math"
+		]) {
+			if (!name.isEmpty())
+				used.set(name, true);
+		}
+		return used;
+	}
+
+	static function titleToTypeName(raw:Null<String>):Null<String> {
+		if (raw == null)
+			return null;
+		var trimmed = raw.trim();
+		if (trimmed.isEmpty())
+			return null;
+		var afterDot = trimmed.splitOnceLast(".")?.after ?? trimmed;
+		var hasAlphaNum = false;
+		for (cp in afterDot.codePoints()) {
+			if ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57)) {
+				hasAlphaNum = true;
+				break;
+			}
+		}
+		if (!hasAlphaNum)
+			return null;
+		var candidate = isValidConstructorIdent(afterDot) ? afterDot : toPascalCase(afterDot);
+		var firstCode = firstCodePoint(candidate);
+		if (firstCode == null || !isAsciiUpper(firstCode))
+			candidate = 'Type$candidate';
+		return candidate;
+	}
+
+	static function claimOrReuseTypeName(preferredName:Null<String>, typeHint:String, canonicalSig:String,
+			decls:DeclState):{
+				name:String,
+				isNew:Bool
+			} {
+		var base = preferredName ?? (typeHint.isEmpty() ? "PluginRecord" : typeHint);
+		if (decls.declaredSchemas.get(base) == canonicalSig)
+			return {name: base, isNew: false};
+		if (!decls.declaredNames.exists(base)) {
+			decls.declaredNames.set(base, true);
+			decls.declaredSchemas.set(base, canonicalSig);
+			return {name: base, isNew: true};
 		}
 		var idx = 2;
-		while (used.exists('$base$idx'))
+		while (true) {
+			var candidate = '$base$idx';
+			if (decls.declaredSchemas.get(candidate) == canonicalSig)
+				return {name: candidate, isNew: false};
+			if (!decls.declaredNames.exists(candidate)) {
+				decls.declaredNames.set(candidate, true);
+				decls.declaredSchemas.set(candidate, canonicalSig);
+				return {name: candidate, isNew: true};
+			}
 			idx++;
-		var chosen = '$base$idx';
-		used.set(chosen, true);
-		return chosen;
+		}
 	}
 
 	static function claimFieldName(base:String, used:Map<String, Bool>):String {

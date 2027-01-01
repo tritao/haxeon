@@ -8,7 +8,10 @@ import haxeon.plugins.PluginUiSchema.PluginUiScrollAxis;
 import haxeon.plugins.PluginUiSchema.PluginUiStatusTone;
 import haxeon.plugins.PluginUiSchema.PluginUiTabsSelectionMode;
 import std.fs.Files;
+import std.json.Json;
+import std.json.JsonValue;
 import std.rpc.ServiceDispatch;
+import std.rpc.ServiceDispatch.ServiceMethodInfo;
 import std.test.Expect;
 
 struct CoreItemInfo {
@@ -157,6 +160,12 @@ class CoreEnumServiceImpl implements CoreEnumService {
 	Expect.equal(headlessOnly.any(m -> m.id == "ext.editor"), false);
 }
 
+function countOccurrences(text:String, needle:String):Int {
+	if (needle.isEmpty())
+		return 0;
+	return text.split(needle).length - 1;
+}
+
 @:test function sdkGeneratorEmitsTypedArraysNullablesAndRecords():Void {
 	var methods = ServiceDispatch.of<CoreTypedService>(CoreTypedServiceImpl());
 	var source = PluginSdkGenerator.generate({
@@ -166,10 +175,10 @@ class CoreEnumServiceImpl implements CoreEnumService {
 		includeGenericCall: false
 	}, methods);
 
-	Expect.equal(source.contains("typedef LookupResult = {"), true);
+	Expect.equal(countOccurrences(source, "typedef CoreItemInfo = {"), 1);
 	Expect.equal(source.contains("public static function listNames(prefix:String):Array<String>"), true);
-	Expect.equal(source.contains("public static function lookup(id:String):Null<LookupResult>"), true);
-	Expect.equal(source.contains("public static function submit(items:Array<SubmitItemsInputItem>):Int"), true);
+	Expect.equal(source.contains("public static function lookup(id:String):Null<CoreItemInfo>"), true);
+	Expect.equal(source.contains("public static function submit(items:Array<CoreItemInfo>):Int"), true);
 }
 
 @:test function manifestRetainsRawTableAndResolvesAcrossMultiplePaths():Void {
@@ -351,33 +360,96 @@ function manifest(id:String, deps:Array<String>):PluginManifest
 		includeGenericCall: false
 	}, methods);
 
-	// 1. @:wire(string) enum (parameter, nullable parameter, return value, and Array<Enum>)
-	Expect.equal(source.contains("enum SetModeModeInput {\n  Draft;\n  InReview;\n  Published;\n}"), true);
-	Expect.equal(source.contains("enum SetModeResult {\n  Draft;\n  InReview;\n  Published;\n}"), true);
+	// 1. @:wire(string) enum preserves original name and is emitted once across all methods/params/returns
+	Expect.equal(countOccurrences(source, "enum CoreWorkMode {"), 1);
+	Expect.equal(source.contains("enum CoreWorkMode {\n  Draft;\n  InReview;\n  Published;\n}"), true);
+	Expect.equal(countOccurrences(source, "static function __encode_CoreWorkMode("), 1);
+	Expect.equal(countOccurrences(source, "static function __decode_CoreWorkMode("), 1);
 	Expect.equal(source.contains('case InReview: JsonValue.Text("in-review");'), true);
-	Expect.equal(source.contains('case "in-review": SetModeResult.InReview;'), true);
-	Expect.equal(source.contains("public static function setMode(mode:SetModeModeInput, ?fallback:SetModeFallbackInput):SetModeResult"),
+	Expect.equal(source.contains('case "in-review": CoreWorkMode.InReview;'), true);
+	Expect.equal(source.contains("public static function setMode(mode:CoreWorkMode, ?fallback:CoreWorkMode):CoreWorkMode"),
 		true);
-	Expect.equal(source.contains("public static function batchModes(modes:Array<BatchModesModesInputItem>):Array<BatchModesResultItem>"),
+	Expect.equal(source.contains("public static function batchModes(modes:Array<CoreWorkMode>):Array<CoreWorkMode>"),
 		true);
 
-	// 2. Default external-tag enum (0-arg, multi-arg, nullable payload, Null<Enum> return)
-	Expect.equal(source.contains("enum ApplyActionActionInput {"), true);
+	// 2. Default external-tag enum preserves original name and is emitted once
+	Expect.equal(countOccurrences(source, "enum CoreExternalAction {"), 1);
 	Expect.equal(source.contains("  Reset;\n  Move(v0:Int, v1:Int);\n  Label(v0:Null<String>);"), true);
 	Expect.equal(source.contains('case Reset: JsonValue.Object(JsonObject.of([JsonField("Reset", JsonValue.List([]))]));'),
 		true);
-	Expect.equal(source.contains("public static function applyAction(action:ApplyActionActionInput):Null<ApplyActionResult>"),
+	Expect.equal(source.contains("public static function applyAction(action:CoreExternalAction):Null<CoreExternalAction>"),
 		true);
 
-	// 3. @:wire(tag = "kind") internal-tag enum (nested structs, nullable fields, 0-arg case, Array<Enum>, Null<Enum>)
-	Expect.equal(source.contains("enum SubmitOverlayPrimitivesInputItem {"), true);
-	Expect.equal(source.contains("enum LastOverlayResult {"), true);
+	// 3. @:wire(tag = "kind") internal-tag enum and shared nested struct CoreOverlayPoint are each emitted once
+	Expect.equal(countOccurrences(source, "typedef CoreOverlayPoint = {"), 1);
+	Expect.equal(countOccurrences(source, "enum CoreOverlayPrimitive {"), 1);
+	Expect.equal(countOccurrences(source, "static function __encode_CoreOverlayPrimitive("), 1);
+	Expect.equal(countOccurrences(source, "static function __decode_CoreOverlayPrimitive("), 1);
+	Expect.equal(source.contains("Line(start:CoreOverlayPoint, end:CoreOverlayPoint, color:Null<String>);"), true);
 	Expect.equal(source.contains('JsonField("kind", JsonValue.Text("line"))'), true);
 	Expect.equal(source.contains('JsonField("kind", JsonValue.Text("clear"))'), true);
-	Expect.equal(source.contains('case "clear": LastOverlayResult.Clear;'), true);
-	Expect.equal(source.contains("public static function submitOverlay(primitives:Array<SubmitOverlayPrimitivesInputItem>):Array<SubmitOverlayResultItem>"),
+	Expect.equal(source.contains('case "clear": CoreOverlayPrimitive.Clear;'), true);
+	Expect.equal(source.contains("public static function submitOverlay(primitives:Array<CoreOverlayPrimitive>):Array<CoreOverlayPrimitive>"),
 		true);
-	Expect.equal(source.contains("public static function lastOverlay():Null<LastOverlayResult>"), true);
+	Expect.equal(source.contains("public static function lastOverlay():Null<CoreOverlayPrimitive>"), true);
+}
+
+@:test function sdkGeneratorDisambiguatesCollidingTitlesAndFallsBackWhenUntitled():Void {
+	function method(name:String, inputJson:String, outputJson:String):ServiceMethodInfo {
+		return {
+			name: name,
+			doc: "",
+			readOnly: true,
+			inputSchema: Json.parse(inputJson).unwrap(),
+			outputSchema: Json.parse(outputJson).unwrap(),
+			errorSchema: null,
+			invokeJson: _ -> Ok(JsonValue.Null),
+			invokeWithProgress: (_, _) -> Ok(JsonValue.Null)
+		};
+	}
+
+	var emptyInput = '{"type":"object","properties":{},"additionalProperties":false}';
+	var itemA = '{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"title":"Item"}';
+	var itemB = '{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"],"title":"Item"}';
+	var untitled = '{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}';
+	var reservedTitle =
+		'{"type":"object","properties":{"flag":{"type":"boolean"}},"required":["flag"],"title":"CollisionApi"}';
+	var stringMode = '{"type":"string","enum":["Fast","Slow"],"title":"Mode"}';
+	var extMode =
+		'{"oneOf":[{"type":"object","properties":{"Fast":{"type":"array","maxItems":0}},"required":["Fast"]},{"type":"object","properties":{"Slow":{"type":"array","maxItems":0}},"required":["Slow"]}],"title":"Mode"}';
+
+	var source = PluginSdkGenerator.generate({
+		packageName: "demo",
+		className: "CollisionApi",
+		includeGenericCall: false
+	}, [
+		method("getA", emptyInput, itemA),
+		method("echoB", '{"type":"object","properties":{"b":$itemB},"required":["b"]}', itemB),
+		method("untitled", emptyInput, untitled),
+		method("reserved", emptyInput, reservedTitle),
+		method("modeA", emptyInput, stringMode),
+		method("modeB", emptyInput, extMode)
+	]);
+
+	// Different bodies sharing title "Item" disambiguate to Item and Item2, and Item2 is reused across input & output.
+	Expect.equal(countOccurrences(source, "typedef Item = {"), 1);
+	Expect.equal(countOccurrences(source, "typedef Item2 = {"), 1);
+	Expect.equal(source.contains("public static function getA():Item"), true);
+	Expect.equal(source.contains("public static function echoB(b:Item2):Item2"), true);
+
+	// Untitled object falls back to synthesized positional name.
+	Expect.equal(source.contains("typedef UntitledResult = {"), true);
+	Expect.equal(source.contains("public static function untitled():UntitledResult"), true);
+
+	// Title matching options.className disambiguates so the generated class name does not collide.
+	Expect.equal(source.contains("typedef CollisionApi2 = {"), true);
+	Expect.equal(source.contains("public static function reserved():CollisionApi2"), true);
+
+	// Same enum title with different wire styles disambiguates so encoders/decoders do not collide.
+	Expect.equal(countOccurrences(source, "enum Mode {"), 1);
+	Expect.equal(countOccurrences(source, "enum Mode2 {"), 1);
+	Expect.equal(source.contains("public static function modeA():Mode"), true);
+	Expect.equal(source.contains("public static function modeB():Mode2"), true);
 }
 
 @:test function pluginUiSchemaDelegatesVirtualSourcesToGuestSdk():Void {

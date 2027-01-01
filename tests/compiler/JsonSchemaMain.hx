@@ -236,24 +236,27 @@ function main():Int {
 			return '{"type":"object","properties":{$properties},"required":[$required],"additionalProperties":false$description}';
 		var service = "/** Runs it. */ interface Service { /** One. */ function run(name:String):Int; }";
 		check("first build", "/** Old. */ typedef Config = { /** Size. */ var size:Int; }", service,
-			object('"size":{"type":"integer","description":"Size."}', '"size"', ',"description":"Old."'),
+			object('"size":{"type":"integer","description":"Size."}', '"size"',
+			',"title":"Config","description":"Old."'),
 			"run/One./false");
 		// The declaration keeps its place and its text: only the comment before it changes.
 		check("a comment of the same length", "/** New. */ typedef Config = { /** Size. */ var size:Int; }", service,
-			object('"size":{"type":"integer","description":"Size."}', '"size"', ',"description":"New."'),
+			object('"size":{"type":"integer","description":"Size."}', '"size"',
+			',"title":"Config","description":"New."'),
 			"run/One./false");
 		// Every declaration moves, and none changes.
 		check("a longer comment", "/** New, and longer. */ typedef Config = { /** Size, in units. */ var size:Int; }",
 			"/** Runs it for longer. */ interface Service { /** Once more. */ function run(name:String):Int; }",
 			object('"size":{"type":"integer","description":"Size, in units."}', '"size"',
-			',"description":"New, and longer."'),
+			',"title":"Config","description":"New, and longer."'),
 			"run/Once more./false");
 		check("a field's comment", "/** New. */ typedef Config = { /** Area. */ var size:Int; }", service,
-			object('"size":{"type":"integer","description":"Area."}', '"size"', ',"description":"New."'),
+			object('"size":{"type":"integer","description":"Area."}', '"size"',
+			',"title":"Config","description":"New."'),
 			"run/One./false");
 		check("a field", "/** New. */ typedef Config = { var size:Null<Float>; var name:String; }", service,
 			object('"size":{"anyOf":[{"type":"number"},{"type":"null"}]},"name":{"type":"string"}', '"name"',
-			',"description":"New."'),
+			',"title":"Config","description":"New."'),
 			"run/One./false");
 		// Two typedefs of one structure: nothing says whose comments are meant.
 		check("a second typedef",
@@ -261,13 +264,14 @@ function main():Int {
 			service, object('"name":{"type":"string"}', '"name"', ""), "run/One./false");
 		check("an annotated typedef",
 			"/** New. */ @:wire typedef Config = { var name:String; } /** Other. */ typedef Other = { var name:String; }",
-			service, object('"name":{"type":"string"}', '"name"', ',"description":"New."'), "run/One./false");
+			service, object('"name":{"type":"string"}', '"name"', ',"title":"Config","description":"New."'),
+			"run/One./false");
 		check("a method's comment", "typedef Config = { var name:String; }",
 			"/** Runs it. */ interface Service { /** Two. */ function run(name:String):Int; }",
-			object('"name":{"type":"string"}', '"name"', ""), "run/Two./false");
+			object('"name":{"type":"string"}', '"name"', ',"title":"Config"'), "run/Two./false");
 		check("a method's annotations", "typedef Config = { var name:String; }",
 			'interface Service { /** Two. */ @:readOnly @:name("a.b") function run(name:String):Int; }',
-			object('"name":{"type":"string"}', '"name"', ""), "a.b/Two./true");
+			object('"name":{"type":"string"}', '"name"', ',"title":"Config"'), "a.b/Two./true");
 	}
 
 	/** Edits of annotations alone, and of what decides whether an error has a schema, with the code that asks left as it is. */

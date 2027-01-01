@@ -151,7 +151,7 @@ function fits(schema:JsonValue, value:JsonValue):Bool {
 					case "object": value.asObject() != null;
 					case _: false;
 				}
-			case "description" | "contentEncoding" | "default": true;
+			case "title" | "description" | "contentEncoding" | "default": true;
 			case "anyOf": [for (option in wanted.asList() ?? []) if (fits(option, value)) 1].length > 0;
 			case "oneOf": [for (option in wanted.asList() ?? []) if (fits(option, value)) 1].length == 1;
 			case "enum": [for (option in wanted.asList() ?? []) if (option.toString() == value.toString()) 1].length
@@ -229,27 +229,28 @@ function main():Int {
 	expect("Unit", JsonSchema.toJson<Unit>(), '{"type":"string","enum":["m","ft"]}');
 	expect("Access", JsonSchema.toJson<Access>(), '{"type":"integer"}');
 	final position =
-		'{"type":"object","properties":{"x":{"type":"number","description":"Metres east."},"y":{"type":"number","description":"Metres north,\\nmeasured from the door."},"floor":{"type":"integer","default":0}},"required":["x","y"],"additionalProperties":false,"description":"Where a robot stands."}';
+		'{"type":"object","properties":{"x":{"type":"number","description":"Metres east."},"y":{"type":"number","description":"Metres north,\\nmeasured from the door."},"floor":{"type":"integer","default":0}},"required":["x","y"],"additionalProperties":false,"title":"Position","description":"Where a robot stands."}';
 	expect("Position", JsonSchema.toJson<Position>(), position);
 	expect("of", JsonSchema.of<Position>().toString(), position);
 	expect("generic", schemaOf<Array<Position>>(), '{"type":"array","items":$position}');
 	expect("Mode", JsonSchema.toJson<Mode>(),
-		'{"oneOf":[{"type":"object","properties":{"Idle":{"type":"array","maxItems":0}},"required":["Idle"],"additionalProperties":false,"description":"Does nothing."},{"type":"object","properties":{"run":{"type":"array","maxItems":0}},"required":["run"],"additionalProperties":false}]}');
+		'{"oneOf":[{"type":"object","properties":{"Idle":{"type":"array","maxItems":0}},"required":["Idle"],"additionalProperties":false,"description":"Does nothing."},{"type":"object","properties":{"run":{"type":"array","maxItems":0}},"required":["run"],"additionalProperties":false}],"title":"Mode"}');
 	expect("Order", JsonSchema.toJson<Order>(),
-		'{"oneOf":[{"type":"object","properties":{"Stop":{"type":"array","maxItems":0}},"required":["Stop"],"additionalProperties":false},{"type":"object","properties":{"Go":{"type":"array","prefixItems":[$position,{"anyOf":[{"type":"number"},{"type":"null"}]}],"minItems":2,"maxItems":2}},"required":["Go"],"additionalProperties":false,"description":"Goes somewhere."}]}');
+		'{"oneOf":[{"type":"object","properties":{"Stop":{"type":"array","maxItems":0}},"required":["Stop"],"additionalProperties":false},{"type":"object","properties":{"Go":{"type":"array","prefixItems":[$position,{"anyOf":[{"type":"number"},{"type":"null"}]}],"minItems":2,"maxItems":2}},"required":["Go"],"additionalProperties":false,"description":"Goes somewhere."}],"title":"Order"}');
 	expect("Event", JsonSchema.toJson<Event>(),
-		'{"oneOf":[{"type":"object","properties":{"kind":{"const":"Started"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"said"},"text":{"type":"string"},"volume":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["kind","text"],"additionalProperties":false,"description":"Someone spoke."}]}');
+		'{"oneOf":[{"type":"object","properties":{"kind":{"const":"Started"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"said"},"text":{"type":"string"},"volume":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["kind","text"],"additionalProperties":false,"description":"Someone spoke."}],"title":"Event"}');
 	expect("Search", JsonSchema.toJson<Search>(),
-		'{"type":"object","properties":{"words":{"type":"array","items":{"type":"string"},"description":"The words."},"limit":{"anyOf":[{"type":"integer"},{"type":"null"}],"description":"At most this many."},"after":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["words"],"additionalProperties":false,"description":"What to search for."}');
+		'{"type":"object","properties":{"words":{"type":"array","items":{"type":"string"},"description":"The words."},"limit":{"anyOf":[{"type":"integer"},{"type":"null"}],"description":"At most this many."},"after":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["words"],"additionalProperties":false,"title":"Search","description":"What to search for."}');
 
 	expect("Defaults", JsonSchema.toJson<Defaults>(),
-		'{"type":"object","properties":{"segments":{"type":"integer","default":32},"label":{"type":"string","default":"a \\"box\\"","description":"Shown on it."},"enabled":{"type":"boolean","default":false},"scale":{"type":"number","default":1},"off_set":{"anyOf":[{"type":"number","minimum":-2},{"type":"null"}],"default":-0.5},"mask":{"type":"integer","default":-1},"wide":{"type":"integer","default":4294967295},"low":{"type":"integer","default":-5000000000},"parent":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"length":{"type":"number","default":2.5},"colour":{"type":"string","enum":["red","green"],"description":"The colours it can show."},"tags":{"type":"array","items":{"type":"string"}},"price":{"type":"integer","description":"Its literals are converted, so none is the value."}},"additionalProperties":false}');
+		'{"type":"object","properties":{"segments":{"type":"integer","default":32},"label":{"type":"string","default":"a \\"box\\"","description":"Shown on it."},"enabled":{"type":"boolean","default":false},"scale":{"type":"number","default":1},"off_set":{"anyOf":[{"type":"number","minimum":-2},{"type":"null"}],"default":-0.5},"mask":{"type":"integer","default":-1},"wide":{"type":"integer","default":4294967295},"low":{"type":"integer","default":-5000000000},"parent":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"length":{"type":"number","default":2.5},"colour":{"type":"string","enum":["red","green"],"description":"The colours it can show."},"tags":{"type":"array","items":{"type":"string"}},"price":{"type":"integer","description":"Its literals are converted, so none is the value."}},"additionalProperties":false,"title":"Defaults"}');
 	// Each default is what the decoder gives for a missing field.
 	expect("Defaults decoded", Json.encode(Json.decode<Defaults>("{}").unwrap()), Json.encode(Defaults()));
 
 	final robotSchema = JsonSchema.of<Robot>();
 	expect("Robot required", robotSchema.field("required")?.toString() ?? "",
 		'["display_name","position","serial","key","colours","counts","names","modes","extra"]');
+	expect("Robot title", robotSchema.field("title")?.asText() ?? "", "Robot");
 	expect("Robot description", robotSchema.field("description")?.asText() ?? "", "A robot's settings.");
 	expect("Robot field", propertyOf(robotSchema, "display_name"),
 		'{"type":"string","description":"Shown on its screen."}');

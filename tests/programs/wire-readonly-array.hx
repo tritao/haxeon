@@ -142,7 +142,8 @@ function checkSchemas():Void {
 	expect(40, JsonSchema.toJson<ReadonlyArray<Int>>() == '{"type":"array","items":{"type":"integer"}}');
 	expect(41, JsonSchema.toJson<Null<ReadonlyArray<ReadonlyArray<String>>>>()
 		== JsonSchema.toJson<Null<Array<Array<String>>>>());
-	expect(42, JsonSchema.toJson<Frozen>() == JsonSchema.toJson<Mutable>());
+	expect(42, JsonSchema.toJson<Frozen>().replace('"title":"Frozen"', '"title":"Mutable"')
+		== JsonSchema.toJson<Mutable>());
 	expect(43, JsonSchema.of<Frozen>().field("properties")?.field("numbers")?.toString()
 		== '{"type":"array","items":{"type":"integer"},"minItems":1,"maxItems":3}');
 }

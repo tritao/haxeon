@@ -84,7 +84,7 @@ function main():Int {
 		}
 
 	final point =
-		'{"type":"object","properties":{"x":{"type":"number","minimum":-1.5,"maximum":1.5},"up":{"type":"integer","maximum":9007199254740993}},"required":["x","up"],"additionalProperties":false}';
+		'{"type":"object","properties":{"x":{"type":"number","minimum":-1.5,"maximum":1.5},"up":{"type":"integer","maximum":9007199254740993}},"required":["x","up"],"additionalProperties":false,"title":"Point"}';
 	expect(1, JsonSchema.toJson<Point>() == point);
 	final search = JsonSchema.of<Search>().field("properties");
 	expect(2,
@@ -94,7 +94,7 @@ function main():Int {
 	expect(4, search?.field("limit")?.toString() == '{"anyOf":[{"type":"integer","minimum":1},{"type":"null"}]}');
 	expect(5, search?.field("height")?.toString() == '{"type":"number","maximum":100,"default":1}');
 	expect(6, JsonSchema.toJson<Window>()
-		== '{"type":"object","properties":{"from":{"type":"integer","minimum":0},"label":{"anyOf":[{"type":"string","maxLength":3},{"type":"null"}]}},"required":["from"],"additionalProperties":false}');
+		== '{"type":"object","properties":{"from":{"type":"integer","minimum":0},"label":{"anyOf":[{"type":"string","maxLength":3},{"type":"null"}]}},"required":["from"],"additionalProperties":false,"title":"Window"}');
 	expect(7,
 		methods[1].inputSchema.toString()
 		== '{"type":"object","properties":{"size":{"anyOf":[{"type":"integer","minimum":1,"maximum":50},{"type":"null"}],"default":10},"after":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"tags":{"type":"array","items":{"type":"string"},"maxItems":2}},"required":["tags"],"additionalProperties":false}');

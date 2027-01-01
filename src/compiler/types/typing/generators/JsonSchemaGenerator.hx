@@ -42,6 +42,7 @@ private typedef JsonMembers = Array<{name:String, json:String}>;
 @:access(compiler.types.typing.generators.WireCodecGenerator)
 class JsonSchemaGenerator {
 	static inline final NULL_SCHEMA = '{"type":"null"}';
+	static inline final TITLE = "title";
 	static inline final DESCRIPTION = "description";
 
 	final session:TypingSession;
@@ -173,10 +174,12 @@ class JsonSchemaGenerator {
 			case TAnonymous(_, _):
 				var alias = documentedAlias(type),
 					members = record(type, span, alias == null ? null : alias.name);
-				alias == null ? members : describedType(members, alias.name, alias.span, alias.metadata);
+				alias == null ? members : describedType(titled(members, alias.name), alias.name, alias.span,
+					alias.metadata);
 			case TInstance(NominalKind.Class, name, _):
 				var declaration = session.classDecls.getById(name.symbol);
-				describedType(record(type, span, name.name), declaration.name, declaration.span, declaration.metadata);
+				describedType(titled(record(type, span, name.name), declaration.name), declaration.name,
+					declaration.span, declaration.metadata);
 			case TInstance(NominalKind.Enum, name, _):
 				WireCodecGenerator.isJsonValue(type) ? [] : enumSchema(type, name.name, span);
 			default: throw new InternalError('No JSON schema for "$type"');
@@ -281,7 +284,7 @@ class JsonSchemaGenerator {
 		if (style == Text) {
 			var members = typed("string");
 			members.push({name: "enum", json: array([for (entry in wireCases) text(entry.wireName)])});
-			return describedType(members, name, source.span, source.metadata);
+			return describedType(titled(members, name), name, source.span, source.metadata);
 		}
 		for (entry in wireCases) {
 			var properties:JsonMembers = [], required:Array<String> = [], items:Array<String> = [];
@@ -316,7 +319,7 @@ class JsonSchemaGenerator {
 			cases.push(object(describedMember(objectSchema(properties, required), name, entry.caseDecl.name,
 				entry.caseDecl.span, entry.caseDecl.metadata)));
 		}
-		return describedType([{name: "oneOf", json: array(cases)}], name, source.span, source.metadata);
+		return describedType(titled([{name: "oneOf", json: array(cases)}], name), name, source.span, source.metadata);
 	}
 
 	/**
@@ -339,6 +342,20 @@ class JsonSchemaGenerator {
 					return null;
 			}
 		return chosen;
+	}
+
+	static function titled(members:JsonMembers, name:String):JsonMembers {
+		var shortName = simpleTypeName(name);
+		if (shortName.isEmpty())
+			return members;
+		var result = members.filter(member -> member.name != TITLE);
+		result.push({name: TITLE, json: text(shortName)});
+		return result;
+	}
+
+	static function simpleTypeName(name:String):String {
+		var split = name.splitOnceLast(".");
+		return split == null ? name : split.after;
 	}
 
 	function describedType(members:JsonMembers, name:String, span:SourceSpan,

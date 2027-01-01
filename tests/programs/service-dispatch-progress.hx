@@ -187,7 +187,7 @@ function checkSync():Void {
 
 	// The reporter is no argument: a record beside it is still the whole input.
 	expect(10, cut.inputSchema.toString()
-		== '{"type":"object","properties":{"panels":{"type":"integer"},"kerf":{"type":"number","default":0.5}},"required":["panels"],"additionalProperties":false}');
+		== '{"type":"object","properties":{"panels":{"type":"integer"},"kerf":{"type":"number","default":0.5}},"required":["panels"],"additionalProperties":false,"title":"CutRequest"}');
 	expect(11,
 		method("sweep").inputSchema.toString() == '{"type":"object","properties":{},"additionalProperties":false}');
 	expect(12, method("export").inputSchema.field("properties")?.asObject()?.has("progress") == false);

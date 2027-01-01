@@ -211,7 +211,7 @@ function checkOthers():Void {
 
 function checkSchemas():Void {
 	final copied = JsonSchema.of<Copied>(), shared = JsonSchema.of<Shared>();
-	expect(80, copied.toString() == shared.toString());
+	expect(80, copied.toString().replace('"title":"Copied"', '"title":"Shared"') == shared.toString());
 	expect(81, copied.field("required") == null || copied.field("required")?.toString() == "[]");
 	final properties = copied.field("properties");
 	expect(82, properties?.field("negative")?.field("default")?.toString() == "-3");
@@ -234,10 +234,12 @@ function checkService():Void {
 	expect(93, call(2, "{}") == call(3, "{}"));
 	expect(94, call(3, "{}") == Json.encode(new Copied()));
 	expect(95, call(1, '{"numbers":[]}') == "[9]");
-	expect(96, methods[2].inputSchema.toString() == methods[3].inputSchema.toString());
+	expect(96, methods[2].inputSchema.toString().replace('"title":"Shared"', '"title":"Copied"')
+		== methods[3].inputSchema.toString());
 	// An error with such defaults has a codec, so its caller sees it.
-	expect(97,
-		methods[4].errorSchema != null && methods[4].errorSchema?.toString() == methods[5].errorSchema?.toString());
+	expect(97, methods[4].errorSchema != null
+		&& methods[4].errorSchema?.toString()?.replace('"title":"Copied"', '"title":"Shared"')
+		== methods[5].errorSchema?.toString());
 	expect(98, call(4, "{}") == "error " + Json.encode(new Copied()));
 	expect(99, call(5, "{}") == call(4, "{}"));
 }
