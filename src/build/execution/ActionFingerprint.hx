@@ -76,6 +76,9 @@ class ActionFingerprint {
 			}
 		for (content in action.contentInputs)
 			fields.add('content:$content');
+		var deferred = action.deferredContent;
+		if (deferred != null)
+			fields.add('content:${deferred()}');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
 		std.Comparison.sort(orderedDependencies);
 		for (dependency in orderedDependencies)
@@ -312,6 +315,9 @@ class ActionFingerprint {
 		}
 		for (content in action.contentInputs)
 			fields.push('content:$content');
+		var deferred = action.deferredContent;
+		if (deferred != null)
+			fields.push('content:${deferred()}');
 		var orderedDependencies = action.fingerprintDependencies ? dependencies.copy() : [];
 		std.Comparison.sort(orderedDependencies);
 		for (dependency in orderedDependencies)

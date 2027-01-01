@@ -81,6 +81,10 @@ class DigestStore {
 		this.path = path;
 	}
 
+	/** The file `name` beside the store's, which shares its directory and its override (`HAXEON_DIGEST_STORE`). */
+	public function beside(name:String):String
+		return path + "." + name;
+
 	/**
 	 * This user's store, made on first use and shared by the whole process. `HAXEON_DIGEST_STORE` names another file, for a
 	 * measurement (scripts/perf-guard.py) that must not depend on, or change, what the user's builds have stored.

@@ -5,9 +5,13 @@ import compiler.core.Paths;
 import compiler.core.TextDigest;
 import platform.BuildOutput;
 import platform.HostFiles;
+import platform.HostSystem;
 import project.Sdk;
 import std.fs.Files;
 import std.text.StringBuilder;
+import std.thread.Mutex;
+import std.thread.Semaphore;
+import std.thread.Thread;
 
 /**
  * Haxeon built ahead of time to C (`--target=hlc`, docs/design/AOT_BACKEND.md): the executable `haxeon-aot` beside the VM,
@@ -196,32 +200,44 @@ class AotCompiler {
 	 * path relative to its root and content, so it does not depend on where a checkout or a release is unpacked.
 	 *
 	 * Every command asks, through the executable's stamp. A file unchanged since a process hashed it is not read again: its digest
-	 * comes from the user's `DigestStore`, behind every `ContentDigestCache`, so the check costs a walk of the trees.
+	 * comes from the user's `DigestStore`, behind every `ContentDigestCache`. Neither are the trees listed again while they are
+	 * unchanged: the last listing is kept (`SourceTreeSnapshot`), and the check costs a `stat()` of each directory and file.
 	 */
 	public static function sourcesDigest(home:String, compilerSource:String, ?digests:ContentDigestCache):String {
 		if (digests == null)
 			digests = new ContentDigestCache();
-		// Each line names a root or a file, which is followed by its digest; the files are listed first, so their digests are
-		// taken side by side, or the whole taken as it was when none changed (`ContentDigestCache.derived`).
-		var lines:Array<String> = [],
+		var roots = CompilerSources.roots(compilerSource)
+			.concat(CompilerSources.packageRoots(compilerSource))
+			.concat([Sdk.stdlib(home)]),
+			// Windows lets a writer put a directory's times back unnoticed, so there the trees are always listed.
+			snapshot = HostSystem.isWindows() ? null : new SourceTreeSnapshot(digests,
+				'compiler tree of $home\n$compilerSource', 'format $FORMAT\n' + roots.join("\n"));
+		if (snapshot != null) {
+			var known = snapshot.recall();
+			if (known != null)
+				return known;
+		}
+		// Read before any directory is listed, for the snapshot to be of what the digest is.
+		var listedAt = digests.clock(),
+			// Each line names a root or a file, which is followed by its digest; the files are listed first, so their digests are
+			// taken side by side, or the whole taken as it was when none changed (`ContentDigestCache.derived`).
+			lines:Array<String> = [],
 			paths:Array<Null<String>> = [],
-			roots = CompilerSources.roots(compilerSource)
-				.concat(CompilerSources.packageRoots(compilerSource))
-				.concat([Sdk.stdlib(home)]),
+			directories:Array<String> = [],
 			// The lines but for the digests follow from the paths, once the roots and where each one's files start are known.
 			inputs = 'format $FORMAT';
 		for (index in 0...roots.length) {
 			inputs += '\n${lines.length} ${roots[index]}';
 			lines.push('root $index');
 			paths.push(null);
-			listTree(roots[index], "", lines, paths);
+			listTree(roots[index], "", lines, paths, directories);
 		}
 		var filePaths:Array<String> = [];
 		for (path in paths)
 			if (path != null)
 				filePaths.push(path);
 		var cache = digests;
-		return digests.derived('compiler sources of $home\n$compilerSource', inputs, filePaths, resolved -> {
+		var digest = digests.derived('compiler sources of $home\n$compilerSource', inputs, filePaths, resolved -> {
 			var fileIndex = 0, text = new StringBuilder();
 			text.append('format $FORMAT\n');
 			for (index in 0...lines.length) {
@@ -235,16 +251,22 @@ class AotCompiler {
 			}
 			return TextDigest.sha256(text.toString());
 		});
+		if (snapshot != null)
+			snapshot.keep(directories.concat(filePaths), digest, listedAt);
+		return digest;
 	}
 
-	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>):Void {
-		var entries = Files.list(relative == "" ? root : root + "/" + relative).unwrap();
+	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>,
+			directories:Array<String>):Void {
+		var directory = relative == "" ? root : root + "/" + relative;
+		directories.push(directory);
+		var entries = Files.list(directory).unwrap();
 		entries.sort((left, right) -> left.name < right.name ? -1 : (left.name > right.name ? 1 : 0));
 		for (entry in entries) {
 			var child = relative == "" ? entry.name : relative + "/" + entry.name, path = root + "/" + child;
 			// A link to a directory counts as one: the kind of any other entry came with its name, without asking for each file's.
 			if (entry.kind == Directory || (entry.kind == SymbolicLink && HostFiles.isDirectory(path)))
-				listTree(root, child, lines, paths);
+				listTree(root, child, lines, paths, directories);
 			else {
 				lines.push(child);
 				paths.push(path);
@@ -268,25 +290,88 @@ class SourcesDigest {
 	var digest:Null<String> = null;
 	var taken = false;
 
+	/** The digests `begin` started a thread for, which `joinStarted` waits for. */
+	static final started:Array<SourcesDigest> = [];
+
+	/** Signalled when the thread `begin` started ends, with its digest in `computed` or its failure in `failure`. */
+	var pending:Null<Semaphore> = null;
+
+	var computed:Null<String> = null;
+	var failure:Null<Exception> = null;
+	final mutex = new Mutex();
+
 	public function new(home:String, compilerSource:Null<String>, digests:Null<ContentDigestCache>) {
 		this.home = home;
 		this.compilerSource = compilerSource == null ? AotCompiler.sources(home) : compilerSource;
 		this.digests = digests;
 	}
 
+	/**
+	 * Starts taking the digest of a checkout's sources on a thread of its own, so that the caller's work goes on until it asks
+	 * for the `value`. A release reads its manifest then, and no thread is started for it.
+	 */
+	public function begin():Void {
+		var sources = compilerSource;
+		if (sources == null || taken || pending != null)
+			return;
+		var done = new Semaphore();
+		try {
+			Thread.spawn("sys.thread", () -> {
+				Thread.nameCurrent("haxeon.sources");
+				try
+					computed = take(sources)
+				catch (error:Exception)
+					failure = error;
+				done.release();
+			});
+			pending = done;
+			started.push(this);
+		} catch (_:Exception) {}
+	}
+
+	/**
+	 * Waits for the threads `begin` started whose digest nothing asked for, as after a failed or planned build, so that the
+	 * process does not end under one that is writing what it found.
+	 */
+	public static function joinStarted():Void {
+		for (digest in started)
+			try
+				digest.value()
+			catch (_:Exception) {}
+		started.truncate(0);
+	}
+
 	/** The digest, or null in a release whose manifest records none. */
 	public function value():Null<String> {
-		if (!taken) {
-			taken = true;
-			var sources = compilerSource;
-			if (sources == null)
-				digest = Sdk.field(home, Sdk.COMPILER_SOURCES);
-			else {
-				var verified = AotCompiler.consumeVerified(home, sources);
-				digest = verified != null ? verified : AotCompiler.sourcesDigest(home, sources, digests);
+		mutex.acquire();
+		try {
+			if (!taken) {
+				var sources = compilerSource, thread = pending;
+				if (sources == null)
+					digest = Sdk.field(home, Sdk.COMPILER_SOURCES);
+				else if (thread != null) {
+					thread.acquire();
+					pending = null;
+					var error = failure;
+					failure = null;
+					if (error != null)
+						throw error;
+					digest = computed;
+				} else
+					digest = take(sources);
+				taken = true;
 			}
+		} catch (error:Exception) {
+			mutex.release();
+			throw error;
 		}
+		mutex.release();
 		return digest;
+	}
+
+	function take(sources:String):String {
+		var verified = AotCompiler.consumeVerified(home, sources);
+		return verified != null ? verified : AotCompiler.sourcesDigest(home, sources, digests);
 	}
 
 	/** The digest when the program `path` exists and its stamp matches it. */

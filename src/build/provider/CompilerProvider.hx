@@ -52,8 +52,7 @@ class CompilerProvider {
 			compilerSourcePath = (compilerSource == null
 				|| compilerSource == "") ? AotCompiler.sources(home) : compilerSource,
 			// Which compiler runs, taken once for this build: the compile action's identity and the client's choice of program.
-			compilerDigest = new SourcesDigest(home, compilerSourcePath,
-				context.session == null ? null : context.session.digests),
+			compilerDigest = sourcesDigest(context, home, compilerSourcePath),
 			compilerInputs = CompilerInputs.of(project, context.layout),
 			sourcePaths = compilerInputs.sources,
 			// An Android module runs in the debug host, which patches it: it is always built live, with the baseline the patches
@@ -68,7 +67,7 @@ class CompilerProvider {
 				"--output=" + output
 			].concat(entry == null ? [] : ["--entry=" + entry]),
 			inputs:Array<String> = [],
-			contentInputs:Array<String> = [];
+			deferredContent:Null<() -> String> = null;
 		// Release host programs use the collector's thread-local allocation buffers (`gc_inline.h`: static TLS on Linux,
 		// `hl_gc_sole_tlab` with hoisted TLS fallback on macOS and Windows).
 		if (aheadOfTime && !live && !context.developmentMetadata
@@ -251,10 +250,8 @@ class CompilerProvider {
 			// program built ahead of time against, and what builds the worker from them; a release's is the VM and the
 			// standard library it ships.
 			if (compilerSourcePath != null) {
-				contentInputs.push("compiler-sources:" + compilerDigest.value());
-				// When `haxeon-aot` or shipped bytecode is current, the self-hosted bootstrap builder is not used.
-				if (AotCompiler.programOf(compilerDigest) == null)
-					inputs.push(build.CompilerSources.builder(compilerSourcePath));
+				deferredContent = sourcesContent(compilerDigest);
+				inputs.push(build.CompilerSources.builder(compilerSourcePath));
 			} else
 				inputs.push(stdlib);
 			environment = new Map();
@@ -322,7 +319,7 @@ class CompilerProvider {
 		return ExecutionAction.create(actionId, dependencies, inputs, outputs,
 			'Compile Haxe package "${project.rootPackage.name}" -> $output',
 			Compiler(command, argumentsWithLauncher, directory, environment, invoke),
-			new ActionFlags().orderOnly().content(contentInputs));
+			new ActionFlags().orderOnly().deferred(deferredContent));
 	}
 
 	/**
@@ -374,8 +371,7 @@ class CompilerProvider {
 			compilerSource = Environment.variable("HAXEON_COMPILER_SOURCE"),
 			compilerSourcePath = (compilerSource == null
 				|| compilerSource == "") ? AotCompiler.sources(home) : compilerSource,
-			compilerDigest = new SourcesDigest(home, compilerSourcePath,
-				context.session == null ? null : context.session.digests),
+			compilerDigest = sourcesDigest(context, home, compilerSourcePath),
 			unitPackages = transitiveUnitPackages(resolvedPackage, project),
 			target = aheadOfTime ? "hlc" : CompilerInputs.compilerTarget(context.environment.target),
 			stampPath = context.layout.compilationUnitStampPath(resolvedPackage.name),
@@ -389,7 +385,7 @@ class CompilerProvider {
 				"--build-mode=" + (context.developmentMetadata ? "development" : "release")
 			],
 			inputs:Array<String> = [],
-			contentInputs:Array<String> = [],
+			deferredContent:Null<() -> String> = null,
 			sourcePaths:Array<String> = [];
 
 		if (aheadOfTime && !context.developmentMetadata && supportsInlineAllocation(context.environment.target.os))
@@ -489,9 +485,8 @@ class CompilerProvider {
 			directory = home;
 		inputs.push(command);
 		if (compilerSourcePath != null) {
-			contentInputs.push("compiler-sources:" + compilerDigest.value());
-			if (AotCompiler.programOf(compilerDigest) == null)
-				inputs.push(build.CompilerSources.builder(compilerSourcePath));
+			deferredContent = sourcesContent(compilerDigest);
+			inputs.push(build.CompilerSources.builder(compilerSourcePath));
 		} else
 			inputs.push(stdlib);
 
@@ -510,7 +505,29 @@ class CompilerProvider {
 		return ExecutionAction.create(actionId, dependencies, inputs, [stampPath],
 			'Compile Haxe unit "${resolvedPackage.name}"',
 			Compiler(command, arguments, directory, environment, invoke),
-			new ActionFlags().orderOnly().content(contentInputs));
+			new ActionFlags().orderOnly().deferred(deferredContent));
+	}
+
+	static function sourcesDigest(context:LoweringContext, home:String, compilerSource:Null<String>):SourcesDigest {
+		var shared = context.sourcesDigest;
+		if (shared == null) {
+			shared = new SourcesDigest(home, compilerSource,
+				context.session == null ? null : context.session.digests);
+			context.sourcesDigest = shared;
+		}
+		return shared;
+	}
+
+	/**
+	 * A checkout's compiler as a fingerprint takes it: the digest of its sources, which is taken on a thread while the rest of the
+	 * build goes on, and said to be stale once (`AotCompiler.programOf`). What builds it from them is a file input.
+	 */
+	static function sourcesContent(digest:SourcesDigest):() -> String {
+		digest.begin();
+		return () -> {
+			AotCompiler.programOf(digest);
+			return "compiler-sources:" + digest.value();
+		};
 	}
 
 	/**

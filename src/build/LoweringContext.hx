@@ -156,6 +156,9 @@ class LoweringContext {
 	/** A wasm-gc module counts its allocations and exports the count (`haxeon build --wasm-gc-allocation-count`). */
 	public final wasmGcAllocationCount:Bool;
 
+	/** The digest of the compiler's sources this lowering's compile actions share, so the trees are checked once for them. */
+	public var sourcesDigest:Null<build.AotCompiler.SourcesDigest> = null;
+
 	public function new(environment:BuildEnvironment, ?options:LoweringOptions) {
 		var given:LoweringOptions = options == null ? {} : options;
 		this.environment = environment;

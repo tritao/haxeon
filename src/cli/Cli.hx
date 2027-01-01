@@ -139,10 +139,12 @@ class Cli {
 					unknownCommand(command);
 					2;
 			};
+			build.AotCompiler.SourcesDigest.joinStarted();
 			// Digests a command made outside a build (`doctor`, `lsp`, `dev aot-compiler`) are kept for the next.
 			DigestStore.saveShared();
 			Environment.exit(status);
 		} catch (error:Exception) {
+			build.AotCompiler.SourcesDigest.joinStarted();
 			Console.writeError("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + '$error'
 				+ "\n");
 			Environment.exit(exitStatus(error));

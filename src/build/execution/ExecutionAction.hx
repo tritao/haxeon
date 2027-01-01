@@ -44,6 +44,12 @@ class ExecutionAction {
 	 */
 	public final contentInputs:Array<String>;
 
+	/**
+	 * One more content input, `name:digest`, asked when the fingerprint takes it: whoever made the action can still be working it
+	 * out while the fingerprint looks at the files.
+	 */
+	public final deferredContent:Null<() -> String>;
+
 	public final outputs:Array<String>;
 
 	/** Explicit directory outputs; all other declared outputs must be files. */
@@ -90,7 +96,8 @@ class ExecutionAction {
 			description:String, action:ActionKind,
 			fingerprintDependencies:Bool = true, alwaysRun:Bool = false, jobserverClient:Bool = false,
 			?directoryOutputs:Array<String>, shareable:Bool = true, sharedLock:Bool = false,
-			?contentInputs:Array<String>, ?lockFile:String) {
+			?contentInputs:Array<String>, ?lockFile:String, ?deferredContent:() -> String) {
+		this.deferredContent = deferredContent;
 		this.jobserverClient = jobserverClient;
 		this.shareable = shareable;
 		this.sharedLock = sharedLock;
@@ -122,7 +129,7 @@ class ExecutionAction {
 		return new ExecutionAction(id, dependencies, inputs, outputs, description, action,
 			flags.fingerprintDependencies,
 			flags.alwaysRun, flags.jobserverClient, flags.directoryOutputs, flags.shareable, flags.sharedLock,
-			flags.contentInputs, flags.lockFile);
+			flags.contentInputs, flags.lockFile, flags.deferredContent);
 
 	/** A copy of this action with the fields `changes` names replaced and every other field kept. */
 	public function with(changes:ActionChanges):ExecutionAction
@@ -131,7 +138,7 @@ class ExecutionAction {
 			changes.fingerprintDependencies ?? fingerprintDependencies, changes.alwaysRun ?? alwaysRun,
 			changes.jobserverClient ?? jobserverClient, changes.directoryOutputs ?? directoryOutputs,
 			changes.shareable ?? shareable, changes.sharedLock ?? sharedLock, changes.contentInputs ?? contentInputs,
-			changes.lockFile ?? lockFile);
+			changes.lockFile ?? lockFile, deferredContent);
 
 	public function outputExists(output:String):Bool
 		return HostFiles.exists(output)
@@ -151,6 +158,7 @@ class ActionFlags {
 	public var shareable(default, null) = true;
 	public var directoryOutputs(default, null):Null<Array<String>> = null;
 	public var contentInputs(default, null):Null<Array<String>> = null;
+	public var deferredContent(default, null):Null<() -> String> = null;
 
 	public function new() {}
 
@@ -193,6 +201,12 @@ class ActionFlags {
 	/** Inputs identified by content already, as `name:digest` (`contentInputs`). */
 	public function content(inputs:Array<String>):ActionFlags {
 		contentInputs = inputs;
+		return this;
+	}
+
+	/** A content input asked only when the fingerprint takes it (`deferredContent`). */
+	public function deferred(content:Null<() -> String>):ActionFlags {
+		deferredContent = content;
 		return this;
 	}
 
