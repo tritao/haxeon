@@ -21,7 +21,8 @@ development build keeps everything: `haxeon build --aot` (a console program, int
 `haxeon build --aot` compiles the Haxe without inlining; with the other two, pass the compiler `--no-inline` to keep every
 function a frame. The variables are C locals and parameters, named as the generated C names them (`v0`, `v1`, ...).
 
-The VS Code extension does all of this, and loads these scripts: a launch configuration with `"backend": "aot"`.
+The VS Code extension does all of this, and loads these scripts: a launch configuration with `"backend": "aot"`. On
+Windows it gives the Visual Studio debugger (`cppvsdbg`) `haxeon.natvis`, so nothing below needs setting up by hand.
 
 The generated `#line` directives name a source relative to its source root, so a debugger started by hand is told the roots:
 `directory PATH` in gdb, `settings append target.source-map BUILD_DIRECTORY PATH` in lldb.

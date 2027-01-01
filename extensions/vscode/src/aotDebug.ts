@@ -9,7 +9,8 @@ import * as path from "node:path";
 import {promisify} from "node:util";
 import {ResolvedCli, resolveCli} from "./cli";
 
-export type NativeDebugger = "auto" | "lldb" | "gdb" | "vsdbg";
+/** "cppvsdbg", the C/C++ extension's name for the Visual Studio debugger, is "vsdbg". */
+export type NativeDebugger = "auto" | "lldb" | "gdb" | "vsdbg" | "cppvsdbg";
 
 export interface DebuggerChoice {
   kind: "lldb" | "gdb" | "vsdbg";
@@ -73,6 +74,16 @@ async function probeGdb(probes: DebuggerProbes, command: string): Promise<Debugg
   return {kind: "gdb", command, gdbMajor: Number(major)};
 }
 
+/** `platform`'s path rules, whatever system this runs on. */
+function pathOf(platform: NodeJS.Platform): path.PlatformPath {
+  return platform === "win32" ? path.win32 : path.posix;
+}
+
+/** gdb and lldb read a backslash in a command as an escape, and take "/" on Windows. */
+function commandPath(file: string, platform: NodeJS.Platform): string {
+  return platform === "win32" ? file.replace(/\\/g, "/") : file;
+}
+
 const INSTALL_HINT = "Install lldb-dap (LLVM; Ubuntu: apt install lldb) or gdb 14 or newer, put it on PATH, "
   + "or set \"debuggerPath\" in the launch configuration.";
 
@@ -83,7 +94,7 @@ export async function selectDebugger(requested: NativeDebugger, debuggerPath: st
     if (probes.platform !== "win32") throw new Error("\"nativeDebugger\": \"vsdbg\" is the Visual Studio debugger, which runs on Windows only.");
     if (!probes.hasCppTools) {
       throw new Error("Debugging an AOT build with the Visual Studio debugger needs the C/C++ extension (ms-vscode.cpptools). "
-        + "Install it, or set \"nativeDebugger\" to \"lldb\".");
+        + "Install it, or set \"nativeDebugger\" to \"lldb\" or \"gdb\".");
     }
     return {kind: "vsdbg"};
   };
@@ -98,6 +109,7 @@ export async function selectDebugger(requested: NativeDebugger, debuggerPath: st
 
   switch (requested) {
     case "vsdbg":
+    case "cppvsdbg":
       return vsdbg();
     case "lldb": {
       const found = await lldb();
@@ -114,7 +126,8 @@ export async function selectDebugger(requested: NativeDebugger, debuggerPath: st
       // The Windows build's PDB is the Visual Studio debugger's; gdb reads no PDB.
       if (probes.platform === "win32" && probes.hasCppTools && !debuggerPath) return vsdbg();
       if (debuggerPath) {
-        const isGdb = /^gdb([-.]|$)/i.test(path.basename(debuggerPath));
+        // "gdb", "gdb.exe", "gdb-16" or a cross build's "x86_64-w64-mingw32-gdb.exe".
+        const isGdb = /(^|-)gdb([-.]|$)/i.test(pathOf(probes.platform).basename(debuggerPath));
         return selectDebugger(isGdb ? "gdb" : "lldb", debuggerPath, probes);
       }
       const found = await lldb();
@@ -122,12 +135,13 @@ export async function selectDebugger(requested: NativeDebugger, debuggerPath: st
       const fallback = await gdb();
       if (typeof fallback === "object") return fallback;
       if (probes.platform === "win32") {
-        throw new Error("No native debugger found. Install the C/C++ extension (ms-vscode.cpptools), or LLVM's lldb-dap on PATH.");
+        throw new Error("No native debugger found. Install the C/C++ extension (ms-vscode.cpptools), or put LLVM's lldb-dap "
+          + `or gdb 14 or newer on PATH${fallback ? ` (${fallback})` : ""}.`);
       }
       throw new Error(`No native debugger found on PATH${fallback ? ` (${fallback})` : ""}. ${INSTALL_HINT}`);
     }
     default:
-      throw new Error(`Unknown "nativeDebugger" "${requested}": use "auto", "lldb", "gdb" or "vsdbg".`);
+      throw new Error(`Unknown "nativeDebugger" "${requested}": use "auto", "lldb", "gdb", "vsdbg" or "cppvsdbg".`);
   }
 }
 
@@ -137,12 +151,22 @@ export interface DebugScripts {
   natvis: string;
 }
 
-export function debugScriptsIn(directory: string): DebugScripts {
+export function debugScriptsIn(directory: string, platform?: NodeJS.Platform): DebugScripts {
+  const {join} = platform ? pathOf(platform) : path;
   return {
-    gdb: path.join(directory, "haxeon_gdb.py"),
-    lldb: path.join(directory, "haxeon_lldb.py"),
-    natvis: path.join(directory, "haxeon.natvis")
+    gdb: join(directory, "haxeon_gdb.py"),
+    lldb: join(directory, "haxeon_lldb.py"),
+    natvis: join(directory, "haxeon.natvis")
   };
+}
+
+/** Throws unless the SDK has the script the chosen debugger prints Haxe values with. */
+export function requireDebugScript(kind: DebuggerChoice["kind"], scripts: DebugScripts): void {
+  const script = kind === "vsdbg" ? scripts.natvis : scripts[kind];
+  if (!existsSync(script)) {
+    throw new Error(`The SDK's debugger script is missing: ${script}. Rebuild or reinstall the Haxeon SDK, `
+      + "or set HAXEON_SDK to one that has share/debug.");
+  }
 }
 
 /**
@@ -216,7 +240,27 @@ export function builtExecutable(cwd: string, platform: NodeJS.Platform = process
   return path.join(directory, found[0]);
 }
 
+/** The program a launch configuration names: on Windows its ".exe" may be left off. */
+export function resolveProgram(program: string, platform: NodeJS.Platform = process.platform): string {
+  const isFile = (file: string) => statSync(file, {throwIfNoEntry: false})?.isFile() === true;
+  return platform === "win32" && !isFile(program) && isFile(`${program}.exe`) ? `${program}.exe` : program;
+}
+
+/** The environments over one another, the later winning. Windows reads "Path" and "PATH" as one variable. */
+export function mergeEnvironment(platform: NodeJS.Platform,
+    ...sources: Array<Record<string, unknown> | undefined>): Record<string, string> {
+  const merged = new Map<string, [string, string]>();
+  for (const source of sources) {
+    for (const [name, value] of Object.entries(source ?? {})) {
+      if (value !== undefined) merged.set(platform === "win32" ? name.toUpperCase() : name, [name, String(value)]);
+    }
+  }
+  return Object.fromEntries(merged.values());
+}
+
 export interface AotTarget {
+  /** Whose path rules `program` and the rest follow; this system's by default. */
+  platform?: NodeJS.Platform;
   name: string;
   program: string;
   cwd: string;
@@ -230,17 +274,18 @@ export interface AotTarget {
 }
 
 /** The directory the C compiler ran in, which its line tables put before a source's name. */
-function buildTree(program: string): string {
-  return path.dirname(path.dirname(program));
+function buildTree(target: AotTarget): string {
+  const {dirname} = pathOf(target.platform ?? process.platform);
+  return dirname(dirname(target.program));
 }
 
 /** The command line of `gdb` as a debug adapter. */
 export function gdbArguments(target: AotTarget): string[] {
-  const args = ["-q", "-i=dap", "-iex", `source ${target.scripts.gdb}`];
+  const platform = target.platform ?? process.platform;
+  const args = ["-q", "-i=dap", "-iex", `source ${commandPath(target.scripts.gdb, platform)}`];
   // Each `directory` goes before the ones before it.
-  // gdb reads a backslash in it as an escape, and takes "/" on Windows.
   for (const root of [...target.sourceRoots].reverse()) {
-    args.push("-iex", `directory "${path.sep === "\\" ? root.replace(/\\/g, "/") : root}"`);
+    args.push("-iex", `directory "${commandPath(root, platform)}"`);
   }
   for (const command of target.initCommands) args.push("-iex", command);
   return args;
@@ -248,20 +293,23 @@ export function gdbArguments(target: AotTarget): string[] {
 
 /** The launch request's arguments for lldb-dap or gdb. */
 export function adapterLaunchArguments(kind: "lldb" | "gdb", target: AotTarget, gdbMajor = 0): Record<string, unknown> {
+  const platform = target.platform ?? process.platform;
   const common = {program: target.program, cwd: target.cwd, args: target.args};
   if (kind === "gdb") {
+    // gdb's launch puts the program and the directory into its "file" and "cd" commands.
+    const file = commandPath(target.program, platform);
     // gdb before 16 puts the program, unquoted, in its "file" command, which splits it at a space.
-    const program = gdbMajor < 16 && /[\s"']/.test(target.program)
-      ? `"${target.program.replace(/["\\]/g, "\\$&")}"` : target.program;
-    return {...common, program, env: target.env, stopAtBeginningOfMainSubprogram: target.stopOnEntry};
+    const program = gdbMajor < 16 && /[\s"']/.test(file) ? `"${file.replace(/["\\]/g, "\\$&")}"` : file;
+    return {...common, program, cwd: commandPath(target.cwd, platform), env: target.env, stopAtBeginningOfMainSubprogram: target.stopOnEntry};
   }
   return {
     ...common,
     env: Object.entries(target.env).map(([key, value]) => `${key}=${value}`),
     stopOnEntry: target.stopOnEntry,
     initCommands: [
-      `command script import "${target.scripts.lldb}"`,
-      ...target.sourceRoots.map(root => `settings append target.source-map "${buildTree(target.program)}" "${root}"`),
+      `command script import "${commandPath(target.scripts.lldb, platform)}"`,
+      ...target.sourceRoots.map(root =>
+        `settings append target.source-map "${commandPath(buildTree(target), platform)}" "${commandPath(root, platform)}"`),
       ...target.initCommands
     ]
   };
@@ -280,7 +328,7 @@ export function vsdbgConfiguration(target: AotTarget) {
     stopAtEntry: target.stopOnEntry,
     visualizerFile: target.scripts.natvis,
     // One prefix maps to one directory: the project's own sources.
-    ...(target.sourceRoots.length > 0 ? {sourceFileMap: {[buildTree(target.program)]: target.sourceRoots[0]}} : {})
+    ...(target.sourceRoots.length > 0 ? {sourceFileMap: {[buildTree(target)]: target.sourceRoots[0]}} : {})
   };
 }
 

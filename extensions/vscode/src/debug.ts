@@ -11,7 +11,10 @@ import {
   debugScriptsIn,
   findDebugScriptsDirectory,
   gdbArguments,
+  mergeEnvironment,
   pathProbes,
+  requireDebugScript,
+  resolveProgram,
   selectDebugger,
   vsdbgConfiguration
 } from "./aotDebug";
@@ -107,18 +110,17 @@ async function resolveAot(folder: vscode.WorkspaceFolder | undefined, configurat
     planEnvironment = plan.environment ?? {};
     sourceRoots ??= [...plan.classPaths, ...(plan.stdlib ? [plan.stdlib] : [])];
   }
-  program ??= builtExecutable(cwd);
+  program = program ? resolveProgram(program) : builtExecutable(cwd);
   if (!await isFile(program)) throw new Error(`The program to debug is missing: ${program}`);
   scripts ??= findDebugScriptsDirectory(cli.resolved.found ? cli.resolved.command : undefined, cli.folders);
   if (!scripts) {
     throw new Error("Could not find the SDK's debugger scripts (share/debug). Set \"haxeon.server.path\" to an installed haxeon, "
       + "or HAXEON_SDK to its SDK.");
   }
+  const debugScripts = debugScriptsIn(scripts);
+  requireDebugScript(choice.kind, debugScripts);
   sourceRoots ??= [resolve(cwd, "src")];
-  const environment: Record<string, string> = {};
-  for (const [key, value] of Object.entries({...process.env, ...planEnvironment, ...configuration.env})) {
-    if (value !== undefined) environment[key] = String(value);
-  }
+  const environment = mergeEnvironment(process.platform, process.env, planEnvironment, configuration.env);
   const target: AotTarget = {
     name: configuration.name,
     program,
@@ -126,13 +128,16 @@ async function resolveAot(folder: vscode.WorkspaceFolder | undefined, configurat
     args: configuration.args ?? [],
     env: environment,
     stopOnEntry: configuration.stopOnEntry === true,
-    scripts: debugScriptsIn(scripts),
+    scripts: debugScripts,
     sourceRoots,
     initCommands: configuration.initCommands ?? []
   };
   if (choice.kind === "vsdbg") {
     const {preLaunchTask, type: _type, backend: _backend, ...rest} = configuration;
-    await vscode.debug.startDebugging(folder, {...rest, ...vsdbgConfiguration(target)});
+    const vsdbg = vsdbgConfiguration(target);
+    // The configuration's own "sourceFileMap" adds to the build's, and wins over it.
+    const sourceFileMap = {...vsdbg.sourceFileMap, ...configuration.sourceFileMap};
+    await vscode.debug.startDebugging(folder, {...rest, ...vsdbg, sourceFileMap});
     return undefined;
   }
   const adapter: AotAdapter = {choice, args: choice.kind === "gdb" ? gdbArguments(target) : []};

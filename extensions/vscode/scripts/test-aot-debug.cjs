@@ -173,7 +173,7 @@ test("noBuild takes the one executable of the debug build", () => temporary(root
 // ---- the debug providers ---------------------------------------------------------------------------------------------
 
 /** Loads dist/debug.js against a `vscode` that records what the providers do, and returns them. */
-function providers({cli = "haxeon"} = {}) {
+function providers({cli = "haxeon", cppTools = false} = {}) {
   const seen = {errors: [], started: []};
   class Executable { constructor(command, args) { Object.assign(this, {command, args}); } }
   class Inline { constructor(implementation) { this.implementation = implementation; } }
@@ -186,7 +186,7 @@ function providers({cli = "haxeon"} = {}) {
       withProgress: (_options, task) => Promise.resolve(task({}, {onCancellationRequested() {}}))
     },
     workspace: {workspaceFolders: [], getConfiguration: () => ({get: () => cli})},
-    extensions: {getExtension: () => undefined},
+    extensions: {getExtension: () => cppTools ? {} : undefined},
     debug: {
       registerDebugConfigurationProvider: (_type, provider, trigger) => { if (!trigger) seen.provider = provider; },
       registerDebugAdapterDescriptorFactory: (_type, factory) => { seen.factory = factory; },
@@ -280,6 +280,137 @@ test("an AOT launch reports why it cannot start, and an unknown backend is refus
   assert.equal(await resolve({backend: "aot", request: "attach"}), undefined);
   assert.match(seen.errors.pop(), /does not attach/);
 }));
+
+// ---- Windows ---------------------------------------------------------------------------------------------------------
+
+const windowsTarget = {
+  ...target,
+  platform: "win32",
+  program: "C:\\work\\my app\\build\\windows-debug\\bin\\app.exe",
+  cwd: "C:\\work\\my app",
+  scripts: aot.debugScriptsIn("C:\\sdk\\share\\debug", "win32"),
+  sourceRoots: ["C:\\work\\my app\\src", "C:\\sdk\\stdlib"]
+};
+
+test("the Visual Studio debugger is configured with Windows paths as they are", () => {
+  const configuration = aot.vsdbgConfiguration(windowsTarget);
+  assert.equal(configuration.visualizerFile, "C:\\sdk\\share\\debug\\haxeon.natvis");
+  assert.equal(configuration.program, windowsTarget.program);
+  assert.deepEqual(configuration.sourceFileMap, {"C:\\work\\my app\\build\\windows-debug": "C:\\work\\my app\\src"});
+  // cppdbg's, not in cppvsdbg's schema.
+  assert.ok(!("showDisplayString" in configuration));
+});
+
+test("gdb on Windows is given no backslash to read as an escape", () => {
+  assert.deepEqual(aot.gdbArguments(windowsTarget), [
+    "-q", "-i=dap",
+    "-iex", "source C:/sdk/share/debug/haxeon_gdb.py",
+    "-iex", "directory \"C:/sdk/stdlib\"",
+    "-iex", "directory \"C:/work/my app/src\""
+  ]);
+  const old = aot.adapterLaunchArguments("gdb", windowsTarget, 15);
+  assert.equal(old.program, "\"C:/work/my app/build/windows-debug/bin/app.exe\"");
+  assert.equal(old.cwd, "C:/work/my app");
+  // "file" drops the backslashes of an unquoted path too.
+  const plain = {...windowsTarget, program: "C:\\work\\app\\app.exe"};
+  assert.equal(aot.adapterLaunchArguments("gdb", plain, 15).program, "C:/work/app/app.exe");
+  assert.equal(aot.adapterLaunchArguments("gdb", windowsTarget, 16).program,
+    "C:/work/my app/build/windows-debug/bin/app.exe");
+});
+
+test("lldb-dap on Windows is given \"/\" in its commands", () => {
+  const launch = aot.adapterLaunchArguments("lldb", windowsTarget);
+  assert.equal(launch.program, windowsTarget.program);
+  assert.deepEqual(launch.initCommands, [
+    "command script import \"C:/sdk/share/debug/haxeon_lldb.py\"",
+    "settings append target.source-map \"C:/work/my app/build/windows-debug\" \"C:/work/my app/src\"",
+    "settings append target.source-map \"C:/work/my app/build/windows-debug\" \"C:/sdk/stdlib\""
+  ]);
+});
+
+test("Windows takes the debugger asked for, and falls back when there is no C/C++ extension", async () => {
+  const programs = {"lldb-dap": "C:\\LLVM\\bin\\lldb-dap.exe", gdb: "C:\\mingw\\bin\\gdb.exe"};
+  const windows = options => probes({platform: "win32", programs, ...options});
+  assert.deepEqual(await aot.selectDebugger("cppvsdbg", undefined, windows({cppTools: true})), {kind: "vsdbg"});
+  assert.equal((await aot.selectDebugger("lldb", undefined, windows({cppTools: true}))).command, programs["lldb-dap"]);
+  assert.equal((await aot.selectDebugger("gdb", undefined, windows({cppTools: true}))).command, programs.gdb);
+  assert.equal((await aot.selectDebugger("auto", undefined, windows())).kind, "lldb");
+  assert.equal((await aot.selectDebugger("auto", undefined, windows({programs: {gdb: programs.gdb}}))).kind, "gdb");
+  for (const gdb of ["C:\\mingw\\bin\\gdb.exe", "C:\\cross\\x86_64-w64-mingw32-gdb.exe"]) {
+    assert.equal((await aot.selectDebugger("auto", gdb, windows({cppTools: true}))).kind, "gdb");
+  }
+  await assert.rejects(aot.selectDebugger("cppvsdbg", undefined, windows()), /ms-vscode\.cpptools.*lldb.*gdb/s);
+  await assert.rejects(aot.selectDebugger("auto", undefined, windows({programs: {gdb: programs.gdb}, gdbVersion: "12.1"})),
+    /No native debugger found.*ms-vscode\.cpptools.*gdb 14 or newer/s);
+});
+
+test("Windows may leave off a program's .exe", () => temporary(root => {
+  write(path.join(root, "app.exe"));
+  const bare = path.join(root, "app");
+  assert.equal(aot.resolveProgram(bare, "win32"), `${bare}.exe`);
+  assert.equal(aot.resolveProgram(`${bare}.exe`, "win32"), `${bare}.exe`);
+  assert.equal(aot.resolveProgram(bare, "linux"), bare);
+  assert.equal(aot.resolveProgram(path.join(root, "none"), "win32"), path.join(root, "none"));
+}));
+
+test("Windows merges environment names whatever their case", () => {
+  assert.deepEqual(aot.mergeEnvironment("win32", {Path: "a", B: "1"}, {PATH: "b", C: undefined}), {PATH: "b", B: "1"});
+  assert.deepEqual(aot.mergeEnvironment("linux", {Path: "a"}, {PATH: "b"}), {Path: "a", PATH: "b"});
+});
+
+test("a missing script is named", () => temporary(root => {
+  const scripts = aot.debugScriptsIn(root);
+  for (const [kind, file] of [["vsdbg", "haxeon.natvis"], ["lldb", "haxeon_lldb.py"], ["gdb", "haxeon_gdb.py"]]) {
+    assert.throws(() => aot.requireDebugScript(kind, scripts), error => error.message.includes(path.join(root, file)));
+    write(path.join(root, file));
+    aot.requireDebugScript(kind, scripts);
+  }
+}));
+
+/** Runs `fn` with the extension believing it is on Windows; paths stay this system's, which Windows' rules also read. */
+async function asWindows(fn) {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  const sdk = process.env.HAXEON_SDK;
+  Object.defineProperty(process, "platform", {...platform, value: "win32"});
+  try {
+    await fn();
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    if (sdk === undefined) delete process.env.HAXEON_SDK;
+    else process.env.HAXEON_SDK = sdk;
+  }
+}
+
+test("a Windows AOT launch starts a cppvsdbg session with the SDK's natvis", () => temporary(root => asWindows(async () => {
+  project(root);
+  const debug = path.join(root, "sdk", "share", "debug");
+  write(path.join(debug, "haxeon_gdb.py"));
+  write(path.join(root, "build", "windows-debug", "bin", "app.exe"));
+  process.env.HAXEON_SDK = path.join(root, "sdk");
+  const {provider, seen} = providers({cppTools: true});
+  const launch = extra => provider.resolveDebugConfigurationWithSubstitutedVariables(undefined,
+    {type: "haxeon", request: "launch", name: "x", cwd: root, backend: "aot", ...extra});
+
+  assert.equal(await launch({noBuild: true}), undefined);
+  assert.match(seen.errors.pop(), /debugger script is missing.*haxeon\.natvis/);
+  assert.deepEqual(seen.started, []);
+
+  write(path.join(debug, "haxeon.natvis"));
+  for (const extra of [{noBuild: true},
+    {program: "build/windows-debug/bin/app", preLaunchTask: "t", sourceFileMap: {"D:\\ci": "C:\\src"}}]) {
+    // The session is the C/C++ extension's own, so the "haxeon" one is dropped.
+    assert.equal(await launch(extra), undefined);
+    assert.deepEqual(seen.errors, []);
+    const started = seen.started.pop();
+    assert.equal(started.type, "cppvsdbg");
+    assert.equal(started.program, path.join(root, "build", "windows-debug", "bin", "app.exe"));
+    assert.equal(started.visualizerFile, path.join(debug, "haxeon.natvis"));
+    assert.equal(started.preLaunchTask, undefined);
+    assert.equal(started.backend, undefined);
+    assert.equal(Object.values(started.sourceFileMap)[0], path.join(root, "src"));
+    assert.equal(started.sourceFileMap["D:\\ci"], extra.sourceFileMap && "C:\\src");
+  }
+})));
 
 (async () => {
   for (const {name, fn} of tests) {

@@ -52,11 +52,22 @@ boxes show as Haxe values. It needs a C compiler, and one of:
 |---|---|---|
 | `lldb` | `lldb-dap` on `PATH` (macOS: or Xcode's) | first on Linux and macOS |
 | `gdb` | gdb 14 or newer, with Python | when there is no lldb-dap |
-| `vsdbg` | the C/C++ extension (Windows) | on Windows |
+| `vsdbg` or `cppvsdbg` | the C/C++ extension (Windows) | first on Windows |
 
 Locals are named as the generated C names them (`v0`, `v1`, ...). Other settings: `debuggerPath`, `program` (debug an
 executable built already), `noBuild`, `sourceRoots`, `env`, `stopOnEntry` and `initCommands`. `attach` and apps (a manifest
 with `[app]`) are not supported.
+
+### Windows
+
+With the C/C++ extension installed, `"auto"` starts a `cppvsdbg` session with the SDK's `share/debug/haxeon.natvis` as its
+`visualizerFile`; `sourceFileMap` entries of the launch configuration are added to the build's, and `initCommands` do not
+apply. Natvis shows less than the Python printers do: objects have their C fields (see
+[the debugger scripts](../../tools/debug/README.md)).
+
+Without the extension, or when `nativeDebugger` or `debuggerPath` says so, lldb-dap or gdb is used with the SDK's Python
+printers. gdb reads no PDB, so it only debugs a program built by a compiler that writes DWARF (MinGW). The `.exe` of
+`program` may be left off.
 
 ## Build the extension from source
 
