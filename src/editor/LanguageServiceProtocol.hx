@@ -10,17 +10,23 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.DynamicJson;
 import compiler.core.InternalError;
+import compiler.core.JsonText;
 import compiler.service.BuildingLanguageService;
 import compiler.service.BuildingLanguageService.DocumentSymbol;
 import compiler.service.BuildingLanguageService.SymbolLocation;
 import runtime.DynamicAccess;
 import std.encoding.Base64;
+import std.json.JsonWriter;
 import std.thread.Mutex;
 
 /** JSON-lines adapter for the persistent compiler service.
 
 	The compiler remains the owner of parsing, typing, diagnostics, and symbols;
 	this class only translates editor messages to the existing service API.
+
+	Editors depend on the bytes of a response, the order of its fields included. Responses are written field by field
+	with `JsonText.writer`; requests, ids and the records passed on whole (metrics, completion items) are `DynamicJson`'s,
+	which takes a repeated field name and leaves out an unset optional field.
  */
 class LanguageServiceProtocol {
 	final service:BuildingLanguageService;
@@ -55,8 +61,8 @@ class LanguageServiceProtocol {
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, "Request method is required");
 		if (method == "cancel") {
 			var target = DynamicAccess.field(request, "requestId"),
-				cancelled = cancel(target);
-			return DynamicJson.stringify({id: id, ok: true, result: {cancelled: cancelled}});
+				cancelled = JsonText.writer().beginObject().name("cancelled").bool(cancel(target)).endObject();
+			return success(id, cancelled);
 		}
 		var requestKey = key(id);
 		activeRequestsMutex.acquire();
@@ -67,98 +73,118 @@ class LanguageServiceProtocol {
 		activeRequests.set(requestKey, token);
 		activeRequestsMutex.release();
 		serviceMutex.acquire();
-		var result:Dynamic = null;
+		var result = JsonText.writer();
 		try {
 			token.check();
 			switch method {
 				case "update":
 					service.update(requiredString(request, "path"), requiredString(request, "source"));
-					result = cast {
-						updated: true
-					};
+					result.beginObject().name("updated").bool(true).endObject();
 				case "compile":
 					var build = service.compile(requiredString(request, "entry"), token),
 						hashLink = BackendArtifacts.hashLink(build.artifact),
 						patch = hashLink.patchBytes;
 					var initialLoad = build.revision == 1 && !build.requiresReload && patch == null,
-						artifactKind = patch != null ? "patch" : (build.requiresReload
-							|| initialLoad) ? "module" : "none";
-					result = cast {
-						compatibility: {
-							schemaVersion: AbiChangeSchema.VERSION,
-							decision: build.requiresReload ? "reload_domain" : initialLoad ? "initial_load" : "patch",
-							baseRevision: artifactKind == "patch" ? build.baseRevision : 0,
-							targetRevision: build.revision,
-							domainIdentity: Base64.encode(hashLink.runtimeIdentity.sub(4, 16)),
-							artifactKind: artifactKind,
-							reasons: [for (reason in build.reloadReasons) AbiChangeSchema.encode(reason)]
-						},
-						revision: build.revision,
-						retyped: build.retyped,
-						regenerated: build.regenerated,
-						changedFunctions: build.changedFunctions,
-						requiresReload: build.requiresReload,
-						patchAvailable: patch != null,
-						moduleBase64: Base64.encode(BackendArtifacts.hashLinkBytes(hashLink).toBytes()),
-						patchBase64: patch == null ? null : Base64.encode(patch),
-						runtimeIdentityBase64: Base64.encode(hashLink.runtimeIdentity),
-						metrics: build.metrics
-					};
+						artifactKind = patch != null ? "patch" : (build.requiresReload || initialLoad)
+							? "module" : "none";
+					result.beginObject();
+					result.name("changedFunctions").strings(build.changedFunctions);
+					result.name("compatibility").beginObject();
+					result.name("artifactKind").string(artifactKind);
+					result.name("baseRevision").int(artifactKind == "patch" ? build.baseRevision : 0);
+					result.name("decision").string(build.requiresReload ? "reload_domain" : initialLoad
+						? "initial_load" : "patch");
+					result.name("domainIdentity").string(Base64.encode(hashLink.runtimeIdentity.sub(4, 16)));
+					result.name("reasons").beginArray();
+					for (reason in build.reloadReasons) {
+						var record = AbiChangeSchema.encode(reason);
+						result.beginObject();
+						result.name("code").string(record.code);
+						result.name("entityId").string(record.entityId);
+						result.name("entityKind").string(record.entityKind);
+						result.endObject();
+					}
+					result.endArray();
+					result.name("schemaVersion").int(AbiChangeSchema.VERSION);
+					result.name("targetRevision").int(build.revision);
+					result.endObject();
+					result.name("metrics");
+					DynamicJson.write(result, build.metrics);
+					result.name("moduleBase64")
+						.string(Base64.encode(BackendArtifacts.hashLinkBytes(hashLink).toBytes()));
+					result.name("patchAvailable").bool(patch != null);
+					result.name("patchBase64").string(patch == null ? null : Base64.encode(patch));
+					result.name("regenerated").strings(build.regenerated);
+					result.name("requiresReload").bool(build.requiresReload);
+					result.name("retyped").strings(build.retyped);
+					result.name("revision").int(build.revision);
+					result.name("runtimeIdentityBase64").string(Base64.encode(hashLink.runtimeIdentity));
+					result.endObject();
 				case "acknowledge":
 					service.compiler.acknowledgePublication(requiredInt(request, "revision"));
-					result = cast publicationJson();
+					writePublication(result);
 				case "reject":
 					service.compiler.rejectPublication(requiredInt(request, "revision"));
-					result = cast publicationJson();
+					writePublication(result);
 				case "reconnect":
 					var identity = std.encoding.Base64.decode(requiredString(request, "domainIdentity")).unwrap();
-					result = cast reconnectJson(service.compiler.reconcileRuntime(identity,
-						requiredInt(request, "revision")));
+					writeReconnect(result,
+						service.compiler.reconcileRuntime(identity, requiredInt(request, "revision")));
 				case "validate":
 					var validation = service.validate(requiredString(request, "path"),
 						requiredString(request, "source"), requiredString(request, "entry"),
-						token);
-					result = cast {
-						valid: validation.valid,
-						diagnostic: validation.diagnostic == null ? null : diagnosticJson(validation.diagnostic)
-					};
+						token),
+						diagnostic = validation.diagnostic;
+					result.beginObject().name("diagnostic");
+					if (diagnostic == null)
+						result.nil();
+					else
+						writeDiagnostic(result, diagnostic);
+					result.name("valid").bool(validation.valid).endObject();
 				case "diagnostics":
-					var diagnostics:Array<Dynamic> = [
-						for (diagnostic in service.diagnostics(requiredString(request, "path")))
-							diagnosticJson(diagnostic)
-					];
-					result = diagnostics;
+					var diagnostics = service.diagnostics(requiredString(request, "path"));
+					result.beginArray();
+					for (diagnostic in diagnostics)
+						writeDiagnostic(result, diagnostic);
+					result.endArray();
 				case "symbols":
-					result = cast[
-						for (symbol in service.documentSymbols(requiredString(request, "path")))
-							cast symbolJson(symbol)
-					];
+					var symbols = service.documentSymbols(requiredString(request, "path"));
+					result.beginArray();
+					for (symbol in symbols)
+						writeSymbol(result, symbol);
+					result.endArray();
 				case "complete":
-					result = cast[
-						for (item in service.complete(requiredString(request, "path"), requiredInt(request, "position"),
-							token))
-							cast item
-					];
+					var items = service.complete(requiredString(request, "path"), requiredInt(request, "position"),
+						token);
+					result.beginArray();
+					for (item in items)
+						DynamicJson.write(result, item);
+					result.endArray();
 				case "hover":
-					result = service.hover(requiredString(request, "path"), requiredInt(request, "position"));
+					result.string(service.hover(requiredString(request, "path"), requiredInt(request, "position")));
 				case "definition":
-					result = cast locationJson(service.definition(requiredString(request, "path"),
-						requiredInt(request, "position")));
+					writeLocation(result,
+						service.definition(requiredString(request, "path"), requiredInt(request, "position")));
 				case "references":
-					result = cast[
-						for (location in service.references(requiredString(request, "path"),
-							requiredInt(request, "position"), token))
-							cast locationJson(location)
-					];
+					var locations = service.references(requiredString(request, "path"),
+						requiredInt(request, "position"), token);
+					result.beginArray();
+					for (location in locations)
+						writeLocation(result, location);
+					result.endArray();
 				case "rename":
-					result = cast[for (edit in service.rename(requiredString(request, "path"),
-						requiredInt(request, "position"), requiredString(request, "replacement")))
-						cast {
-							text: edit.path,
-							start: edit.span.start,
-							end: edit.span.end,
-							replacement: edit.replacement
-						}];
+					var edits = service.rename(requiredString(request, "path"), requiredInt(request, "position"),
+						requiredString(request, "replacement"));
+					result.beginArray();
+					for (edit in edits) {
+						result.beginObject();
+						result.name("end").int(edit.span.end);
+						result.name("replacement").string(edit.replacement);
+						result.name("start").int(edit.span.start);
+						result.name("text").string(edit.path);
+						result.endObject();
+					}
+					result.endArray();
 				default:
 					throw new InternalError('Unknown language-service method "$method"');
 			}
@@ -174,7 +200,7 @@ class LanguageServiceProtocol {
 			return failure(id, DiagnosticCode.EDITOR_REQUEST, '$error');
 		}
 		finishRequest(requestKey);
-		return DynamicJson.stringify({id: id, ok: true, result: result});
+		return success(id, result);
 	}
 
 	function finishRequest(requestKey:String):Void {
@@ -197,9 +223,15 @@ class LanguageServiceProtocol {
 		return true;
 	}
 
-	static function key(value:Dynamic):String
-		return value == null ? "null" : (value is String) ? "string:" + cast(value,
-			String) : "value:" + DynamicJson.stringify(value);
+	static function key(value:Dynamic):String {
+		if (value == null)
+			return "null";
+		if (value is String)
+			return "string:" + cast(value, String);
+		var out = JsonText.writer();
+		DynamicJson.write(out, value);
+		return "value:" + out.toString();
+	}
 
 	static function requiredString(request:Dynamic, name:String):String {
 		var value:Dynamic = DynamicAccess.field(request, name);
@@ -215,60 +247,104 @@ class LanguageServiceProtocol {
 		return cast value;
 	}
 
-	static function diagnosticJson(diagnostic:compiler.core.Diagnostic):Dynamic
-		return {
-			code: diagnostic.code,
-			message: diagnostic.message,
-			severity: '${diagnostic.severity}',
-			path: diagnostic.span.file.path,
-			start: diagnostic.span.start,
-			end: diagnostic.span.end
-		};
-
-	static function symbolJson(symbol:DocumentSymbol):Dynamic
-		return {
-			name: symbol.name,
-			kind: symbol.kind,
-			detail: symbol.detail,
-			path: symbol.span.file.path,
-			start: symbol.span.start,
-			end: symbol.span.end
-		};
-
-	static function locationJson(location:Null<SymbolLocation>):Dynamic
-		return location == null ? null : {path: location.path, start: location.span.start, end: location.span.end};
-
-	function publicationJson():Dynamic {
-		var status = service.compiler.publicationStatus();
-		return {
-			acknowledgedRevision: status.acknowledgedRevision,
-			hasPendingRevision: status.hasPendingRevision,
-			pendingRevision: status.pendingRevision
-		};
+	static function writeDiagnostic(out:JsonWriter, diagnostic:compiler.core.Diagnostic):Void {
+		out.beginObject();
+		out.name("code").string(diagnostic.code);
+		out.name("message").string(diagnostic.message);
+		out.name("severity").string('${diagnostic.severity}');
+		out.name("path").string(diagnostic.span.file.path);
+		out.name("start").int(diagnostic.span.start);
+		out.name("end").int(diagnostic.span.end);
+		out.endObject();
 	}
 
-	static function reconnectJson(decision:ReconnectDecision):Dynamic
-		return switch decision {
-			case ContinuePatching: {decision: "continue_patching", reason: null};
-			case ReloadDomain(reason): {decision: "reload_domain", reason: reconnectReasonJson(reason)};
-		};
+	static function writeSymbol(out:JsonWriter, symbol:DocumentSymbol):Void {
+		out.beginObject();
+		out.name("name").string(symbol.name);
+		out.name("kind").string(symbol.kind);
+		out.name("detail").string(symbol.detail);
+		out.name("path").string(symbol.span.file.path);
+		out.name("start").int(symbol.span.start);
+		out.name("end").int(symbol.span.end);
+		out.endObject();
+	}
 
-	static function reconnectReasonJson(reason:ReconnectReason):Dynamic
-		return switch reason {
-			case PublicationTrackingDisabled: {code: "publication_tracking_disabled"};
-			case PublicationPending(revision): {code: "publication_pending", revision: revision};
-			case RuntimeRevisionMismatch(runtimeRevision, acknowledgedRevision): {
-				code: "runtime_revision_mismatch",
-				runtimeRevision: runtimeRevision,
-				acknowledgedRevision: acknowledgedRevision
-			};
-			case BackendBaselineUnavailable: {code: "backend_baseline_unavailable"};
-			case ModuleIdentityMismatch: {code: "module_identity_mismatch"};
-		};
+	static function writeLocation(out:JsonWriter, location:Null<SymbolLocation>):Void {
+		if (location == null) {
+			out.nil();
+			return;
+		}
+		out.beginObject();
+		out.name("path").string(location.path);
+		out.name("start").int(location.span.start);
+		out.name("end").int(location.span.end);
+		out.endObject();
+	}
 
-	static function failureDiagnostic(id:Dynamic, diagnostic:compiler.core.Diagnostic):String
-		return DynamicJson.stringify({id: id, ok: false, error: diagnosticJson(diagnostic)});
+	function writePublication(out:JsonWriter):Void {
+		var status = service.compiler.publicationStatus();
+		out.beginObject();
+		out.name("acknowledgedRevision").int(status.acknowledgedRevision);
+		out.name("hasPendingRevision").bool(status.hasPendingRevision);
+		out.name("pendingRevision").int(status.pendingRevision);
+		out.endObject();
+	}
 
-	static function failure(id:Dynamic, code:String, message:String):String
-		return DynamicJson.stringify({id: id, ok: false, error: {code: code, message: message}});
+	static function writeReconnect(out:JsonWriter, decision:ReconnectDecision):Void {
+		out.beginObject().name("decision");
+		switch decision {
+			case ContinuePatching:
+				out.string("continue_patching").name("reason").nil();
+			case ReloadDomain(reason):
+				out.string("reload_domain").name("reason");
+				writeReconnectReason(out, reason);
+		}
+		out.endObject();
+	}
+
+	static function writeReconnectReason(out:JsonWriter, reason:ReconnectReason):Void {
+		out.beginObject().name("code");
+		switch reason {
+			case PublicationTrackingDisabled:
+				out.string("publication_tracking_disabled");
+			case PublicationPending(revision):
+				out.string("publication_pending").name("revision").int(revision);
+			case RuntimeRevisionMismatch(runtimeRevision, acknowledgedRevision):
+				out.string("runtime_revision_mismatch");
+				out.name("runtimeRevision").int(runtimeRevision);
+				out.name("acknowledgedRevision").int(acknowledgedRevision);
+			case BackendBaselineUnavailable:
+				out.string("backend_baseline_unavailable");
+			case ModuleIdentityMismatch:
+				out.string("module_identity_mismatch");
+		}
+		out.endObject();
+	}
+
+	/** The envelope of a response that succeeded; `result` holds its one value. */
+	static function success(id:Dynamic, result:JsonWriter):String {
+		var out = envelope(id, true);
+		out.name("result").raw(result.toString());
+		return out.endObject().toString();
+	}
+
+	static function failureDiagnostic(id:Dynamic, diagnostic:compiler.core.Diagnostic):String {
+		var out = envelope(id, false);
+		out.name("error");
+		writeDiagnostic(out, diagnostic);
+		return out.endObject().toString();
+	}
+
+	static function failure(id:Dynamic, code:String, message:String):String {
+		var out = envelope(id, false);
+		out.name("error").beginObject().name("code").string(code).name("message").string(message).endObject();
+		return out.endObject().toString();
+	}
+
+	/** A response opened past its `id` and `ok`, for the caller to end. The id is echoed as the request gave it. */
+	static function envelope(id:Dynamic, ok:Bool):JsonWriter {
+		var out = JsonText.writer().beginObject().name("id");
+		DynamicJson.write(out, id);
+		return out.name("ok").bool(ok);
+	}
 }
