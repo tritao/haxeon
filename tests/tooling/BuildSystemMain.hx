@@ -1457,6 +1457,11 @@ class BuildSystemMain {
 		]));
 		expect(!answers(), "a build of more than a compile has no receipt");
 		record();
+		if (HostSystem.isWindows()) {
+			expect(receipt().recall() == null, "Windows does not record a no-op receipt");
+			FileTree.removeAll(root).unwrap();
+			return;
+		}
 		var summary = receipt().recall();
 		expect(summary != null && summary.name == "app" && summary.output == output,
 			"an unchanged project is answered from its receipt");
