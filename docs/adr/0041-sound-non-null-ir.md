@@ -72,7 +72,9 @@ would drop. Before inlining, `IrUncheckedNulls` follows possibly-null values thr
 declaration of each place one can arrive, so its checks stay and the program throws there instead of faulting. Nothing
 else changes: no check is added at a call, and the `null` still arrives to be tested.
 
-A body that is not checked (`@:nullSafety(Off)` or `warn`) carries `IrBody.UNCHECKED`. In such a body these may be null:
+A body that is not checked (`@:nullSafety(Off)` or `warn`) carries `IrBody.UNCHECKED`. A specialization of a generic is
+checked, and marked, as its declaration states, whichever module specializes it, whether the elaboration pass makes its
+body or the typer types it again for its arguments ([GENERIC_TYPING_ONCE](../design/GENERIC_TYPING_ONCE.md)). In such a body these may be null:
 a `null`, a parameter other than a method's receiver, a nullable field or static, an array, enum or structure element, a
 native's result, and the result of any function that does not declare it non-null. From there values are followed through
 direct, method and closure calls, results, fields and statics, in strict bodies too. A value proven non-null where it is
@@ -84,8 +86,6 @@ unchecked body is not analysed and keeps every declaration.
 - Values stored in arrays, maps and enums are not followed: a strict `Array<T>` that takes an unchecked result still has its
   reads trusted.
 - `@:nullSafety(Off)` on an expression or statement inside a strict body does not mark the body.
-- Specializations of generics are not marked, so an unchecked generic's own `null` is not followed. The typer types a
-  specialization of a strict generic of another module as unchecked, which would otherwise make strict code a source.
 
 ### 2. Carry non-nullability into IR declarations
 

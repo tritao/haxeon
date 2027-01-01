@@ -515,11 +515,10 @@ class IrGenerator {
 	}
 
 	/**
-	 * Whether `fn`'s body is not null-checked (`IrBody.UNCHECKED`). A specialization of a generic is not counted: one of a
-	 * strict generic of another module is typed unchecked too, and would say nothing of where a null can come from.
+	 * Whether `fn`'s body is not null-checked (`IrBody.UNCHECKED`). A specialization of a generic has its declaration's mode.
 	 */
 	static function isUnchecked(fn:TypedFunction):Bool
-		return fn.isNullSafe == false && !fn.name.contains("$generic:");
+		return fn.isNullSafe == false;
 
 	public function generateFunction(fn:TypedFunction):IrFunction {
 		try {

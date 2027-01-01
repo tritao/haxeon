@@ -2283,8 +2283,10 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	function enter(name:String, typeSubstitutions:Null<Map<String, CompilerType>>, ownerOverride:Null<String>,
 			sourceFunctionName:Null<String>, unit:Bool):TypingContext {
 		var isLambda = LambdaName.is(name),
+			// A specialization's `name` is generated (`$generic:...`); its declaration is `sourceFunctionName`, whose owner it
+			// takes: its access rights and null-safety mode are the declaration's, whichever module asked for it.
 			owner = codeOwner(ownerOverride != null ? ownerOverride : isLambda
-				? currentContext.lexicalOwner : parentPath(name)),
+				? currentContext.lexicalOwner : parentPath(sourceFunctionName ?? name)),
 			source = sourceFunctionName != null ? sourceFunctionName : isLambda
 				? currentContext.sourceFunctionName : null,
 			body = new TypingContext(name, typeSubstitutions, owner, source,
