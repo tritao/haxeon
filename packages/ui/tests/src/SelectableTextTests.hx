@@ -22,6 +22,7 @@ import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.Keyed;
@@ -199,6 +200,9 @@ function caretYFor(fonts:FontCollection, node:RenderNode, offset:Int):Float {
 	Expect.that(sem != null && sem.value == "Hello selectable café world" && sem.selectionStart == 6
 		&& sem.selectionEnd == 16,
 		'expected value + selection 6..16, got value=${sem?.value} sel=${sem?.selectionStart}..${sem?.selectionEnd}');
+	Expect.that(AccessibilityAudit.isValid(root),
+		'invalid accessibility tree after SelectableText drag: '
+		+ [for (issue in AccessibilityAudit.inspect(root)) issue.code + ":" + issue.message].join("; "));
 	var runs = selectNode.textRuns;
 	Expect.that(runs != null && runs.paint.length == 1
 		&& runs.paint[0].start == 6 && runs.paint[0].end == 16
@@ -557,6 +561,9 @@ private class SelectionAreaPage implements View {
 		'expected p1 full selection 0..25, got ${s1?.selectionStart}..${s1?.selectionEnd}');
 	Expect.that(s2 != null && s2.selectionStart == 0 && s2.selectionEnd == 11,
 		'expected p2 selection 0..11, got ${s2?.selectionStart}..${s2?.selectionEnd}');
+	Expect.that(AccessibilityAudit.isValid(root),
+		'invalid accessibility tree after SelectionArea drag: '
+		+ [for (issue in AccessibilityAudit.inspect(root)) issue.code + ":" + issue.message].join("; "));
 	Expect.that(p0.textRuns != null && p1.textRuns != null && p2.textRuns != null,
 		"all three spanned nodes must paint selection highlight runs");
 	Expect.that(ui.verifyRetention(frame) == null, "retention mismatch after forward SelectionArea drag");
