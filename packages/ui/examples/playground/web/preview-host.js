@@ -265,19 +265,6 @@ export function createPreview({ deliver, emscripten, copyText }) {
       }
       if (text) input({ input: "text", text });
     });
-    el.addEventListener("blur", (event) => {
-      if (!focused || !inCanvas || !visible || (!worker && !pendingWorker)) return;
-      const next = event.relatedTarget;
-      // The host canvas's accessibility bridge focuses the preview surface's projected node
-      // after each frame; keep DOM focus on the preview IME input while the preview owns focus.
-      if (next && typeof next.closest === "function" && next.closest('[id^="__nativekit_accessibility_"]')) {
-        queueMicrotask(() => {
-          if (focused && inCanvas && visible && (worker || pendingWorker) && document.activeElement !== el) {
-            el.focus({ preventScroll: true });
-          }
-        });
-      }
-    });
 
     document.body.appendChild(el);
     imeInput = el;

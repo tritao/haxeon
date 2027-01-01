@@ -11,6 +11,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.NodeId;
+import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.TextInput;
 import std.test.Expect;
@@ -51,9 +52,16 @@ import std.test.Expect;
 	render();
 
 	ui.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
+	var selectedRoot = render();
+	Expect.that(AccessibilityAudit.isValid(selectedRoot),
+		'invalid TextInput accessibility tree with selection: '
+		+ [for (issue in AccessibilityAudit.inspect(selectedRoot)) issue.code + ":" + issue.message].join("; "));
 	ui.text(UiEventKind.TextInput, "ok\n!");
 	Expect.equal(current, "ok!");
-	render();
+	var finalRoot = render();
+	Expect.that(AccessibilityAudit.isValid(finalRoot),
+		'invalid TextInput accessibility tree after edit: '
+		+ [for (issue in AccessibilityAudit.inspect(finalRoot)) issue.code + ":" + issue.message].join("; "));
 
 	ui.key(UiEventKind.KeyDown, UiKey.Enter);
 	Expect.equal(submitted, "ok!");

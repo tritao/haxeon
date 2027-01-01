@@ -63,9 +63,13 @@ if [ "$status" -ne 0 ]; then
 	echo "pre-push: fix with scripts/haxeon dev format --changed (or haxeon fmt / haxeon lint --fix FILES)" >&2
 fi
 if [ "$bindings" = 1 ]; then
-	for check in "$root"/packages/*/tools/update-haxeon-*hxi.sh "$root"/packages/*/native/tools/update-haxeon-*hxi.sh; do
-		"$check" --check >/dev/null || status=1
-	done
+	if [ -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
+		for check in "$root"/packages/*/tools/update-haxeon-*hxi.sh "$root"/packages/*/native/tools/update-haxeon-*hxi.sh; do
+			"$check" --check >/dev/null || status=1
+		done
+	else
+		echo "pre-push: no native build in this tree, so generated bindings are not checked" >&2
+	fi
 fi
 if [ "$docs" = 1 ] && [ -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
 	"$root/scripts/haxeon" "$root/tests/integration/test-docs-guides.hx" --no-build || status=1

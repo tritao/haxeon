@@ -72,6 +72,8 @@ struct SelectionArea implements Stateful<SelectionAreaState> implements Equatabl
 		var id = context.rootId("selection-area");
 		var node = context.styledLocal(id, LayoutVisualKind.Box, StyleIdentity(Kind), style);
 		node.focusable = true;
+		var areaStates = state.focused ? AccessibilityState.Focused : AccessibilityState.empty();
+		node.semantics = Semantics(AccessibilityRole.Group, states: areaStates);
 
 		var childNode = context.withStyleParent(node.computedStyle,
 			() -> context.withSelectionScope(state.scope, () -> context.buildKeyed(ContentKey, child.view)));
