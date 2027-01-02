@@ -663,7 +663,10 @@ class Suite {
 		assert(status.code !== 0 && status.signal === null, `haxeon run exited ${status.code ?? status.signal}\n${run.tail()}`);
 		if (!WINDOWS) assert(status.code === 128 + 9, `haxeon run did not exit as its program did: ${status.code}\n${run.tail()}`);
 		assert(/profiler capture is truncated/.test(run.output), `haxeon run did not warn of truncation\n${run.tail()}`);
-		assert(run.output.includes(capture), `haxeon run did not say where the capture is\n${run.tail()}`);
+		assert(
+			run.output.replaceAll("\\", "/").includes(capture.replaceAll("\\", "/")),
+			`haxeon run did not say where the capture is\n${run.tail()}`,
+		);
 		const manifest = JSON.parse(fs.readFileSync(path.join(path.dirname(capture), "capture.json"), "utf8"));
 		assert(manifest.artifacts.perfetto === "profile.pftrace", "the partial capture was not exported");
 		const samples = await this.report(capture);

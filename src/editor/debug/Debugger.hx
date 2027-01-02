@@ -161,6 +161,8 @@ class Debugger {
 	var pendingRebinds:Null<Array<InstalledBreakpoint>>;
 
 	final breakPoints:Array<InstalledBreakpoint> = [];
+	/** Trap addresses recently uninstalled: a queued OS breakpoint arriving after removal rewinds EIP and resumes. **/
+	final removedBreakPoints:Map<String, Bool> = new Map();
 	final sourceBreakpoints:Array<RequestedBreakpoint> = [];
 	/** By module, its `patchCount` when its source breakpoints were last placed. **/
 	final placedPatches = new runtime.ObjectMap<Module, Int>();
@@ -534,7 +536,12 @@ class Debugger {
 
 	function writeRebind(bp:InstalledBreakpoint):Void {
 		var byte = rebindByte(bp);
-		if (bp.restore != true) bp.saved = getAsm(bp.codePos);
+		if (bp.restore != true) {
+			bp.saved = getAsm(bp.codePos);
+			removedBreakPoints.remove(bp.codePos.toString());
+		} else {
+			removedBreakPoints.set(bp.codePos.toString(), true);
+		}
 		setAsm(bp.codePos, byte);
 	}
 
@@ -894,11 +901,13 @@ class Debugger {
 					DebugTrace.write("debugger", "trap_received", new JsonRecord().int("thread", tid)
 						.text("address", codePos.toString())
 						.bool("known", breakPoints.any(function(b) return b.codePos == codePos)));
+					var matched = false;
 					for (b in breakPoints) {
 						var saved = b.saved;
 						if (b.codePos == codePos && saved != null) {
 							condition = b.condition;
 							hit = b;
+							matched = true;
 							// restore code
 							setAsm(codePos, saved);
 							// move backward
@@ -907,6 +916,14 @@ class Debugger {
 							nextStep = codePos;
 							break;
 						}
+					}
+					if (!matched && removedBreakPoints.exists(codePos.toString())) {
+						// A thread hit the trap just before this breakpoint was cleared and its original instruction restored;
+						// rewind past the trap size so execution continues at the restored instruction rather than mid-opcode.
+						setReg(tid, Eip, codePos);
+						stoppedThread = tid;
+						resume();
+						continue;
 					}
 					break;
 				case SingleStep:
@@ -2168,6 +2185,7 @@ class Debugger {
 	// Writes a breakpoint at `codePos`; where the stopped thread resumes, it is written once that instruction has run, as on
 	// a breakpoint hit: breakpoints set again while stopped on one would otherwise stop there a second time.
 	function insertBreak(codePos:Pointer) {
+		removedBreakPoints.remove(codePos.toString());
 		var stoppedThread = this.stoppedThread;
 		if (stoppedThread != null && getCodePos(stoppedThread) == codePos) {
 			singleStep(stoppedThread);
@@ -2225,8 +2243,10 @@ class Debugger {
 	function removeBP(bp:InstalledBreakpoint):Void {
 		breakPoints.remove(bp);
 		var saved = bp.saved;
-		if (saved != null)
+		if (saved != null) {
+			removedBreakPoints.set(bp.codePos.toString(), true);
 			setAsm(bp.codePos, saved);
+		}
 		if (nextStep == bp.codePos) {
 			if (steppingThread != null) singleStep(steppingThread, false);
 			nextStep = Pointer.make(0, 0);
