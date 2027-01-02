@@ -18,6 +18,18 @@ class IrStrengthReduction {
 	 * 3. Exact two's-complement `I32` algebraic identities (`x + 0`, `0 + x`, `x - 0`, `(x + c) - c`, `(x - c) + c`,
 	 *    `x * 1`, `1 * x`, `x | 0`, `x ^ 0`, `x << 0`, `x >> 0`, `x >>> 0`) simplify directly to `x`.
 	 */
+	public static function mayHaveBodyCandidates(body:IrBody):Bool {
+		var hasDiv = body.mayContain(IrOpcode.Div);
+		var hasHalfMul = body.mayContain(IrOpcode.Mul) && body.mayContain(IrOpcode.IntToFloat)
+			&& body.mayContain(IrOpcode.ConstFloat);
+		var hasIntIdentity = body.mayContain(IrOpcode.ConstInt)
+			&& (body.mayContain(IrOpcode.Add) || body.mayContain(IrOpcode.Sub) || body.mayContain(IrOpcode.Mul)
+			|| body.mayContain(IrOpcode.BitOr) || body.mayContain(IrOpcode.BitXor)
+			|| body.mayContain(IrOpcode.ShiftLeft) || body.mayContain(IrOpcode.ShiftRight)
+			|| body.mayContain(IrOpcode.UnsignedShiftRight));
+		return hasDiv || hasHalfMul || hasIntIdentity;
+	}
+
 	public static function runBody(body:IrBody):Bool {
 		var hasDiv = body.mayContain(IrOpcode.Div);
 		var hasHalfMul = body.mayContain(IrOpcode.Mul) && body.mayContain(IrOpcode.IntToFloat)

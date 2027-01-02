@@ -1,8 +1,12 @@
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
+import compiler.ir.IrValueId;
 import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.passes.cleanup.IrIntFieldRanges;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
 
 class StrengthReductionMain {
@@ -71,6 +75,103 @@ class StrengthReductionMain {
 		expect(reduce(left) == left, "constant numerator");
 		verifyIntIdentities();
 		verifyEvenHalf();
+		verifyIntFieldRanges();
+	}
+
+	static function makeProgram(objects:Array<IrObject>, functions:Array<IrFunction>):IrProgram {
+		var program = new IrProgram("");
+		program.objects = objects;
+		program.functions = functions;
+		return program;
+	}
+
+	static function lcgProgram(mult:Int, inc:Int, modulus:Int, initVal:Int, reflectWrite:Bool = false):IrProgram {
+		var obj:IrObject = {
+			name: "Rng",
+			isValue: false,
+			base: null,
+			interfaces: [],
+			fields: [{name: "rnd", type: I32}],
+			methods: []
+		};
+		var bInit = new IrBuilder(), selfInit = bInit.argument("self", Obj(SymbolTable.intern("Rng")));
+		bInit.fieldSet(selfInit, "rnd", bInit.constInt(initVal));
+		bInit.returnVoid();
+		var fInit = bInit.finish("Rng.new", Void, Ordinary);
+
+		var bGen = new IrBuilder(), selfGen = bGen.argument("self", Obj(SymbolTable.intern("Rng")));
+		var cur = bGen.fieldGet(selfGen, "rnd", I32);
+		var next = bGen.mod(bGen.add(bGen.mul(cur, bGen.constInt(mult)), bGen.constInt(inc)), bGen.constInt(modulus));
+		bGen.fieldSet(selfGen, "rnd", next);
+		bGen.returnValue(next);
+		var fGen = bGen.finish("Rng.gen", I32, Ordinary);
+
+		var fns = [fInit, fGen];
+		if (reflectWrite) {
+			var bRef = new IrBuilder(), d = bRef.argument("d", Dyn);
+			bRef.call("__reflect_set_field", [d, bRef.constString("rnd"), bRef.constInt(-5)], Void);
+			bRef.returnVoid();
+			fns.push(bRef.finish("mutate", Void, Ordinary));
+		}
+		return makeProgram([obj], fns);
+	}
+
+	static function verifyIntFieldRanges():Void {
+		// Positive: fasta LCG (rnd = 42; rnd = (rnd * 3877 + 29573) % 139968).
+		var lcg = lcgProgram(3877, 29573, 139968, 42);
+		expect(IrIntFieldRanges.run(lcg) == 1, "fasta LCG mod must rewrite to UnsignedMod");
+		expect(IrRows.count(lcg.functions[1], IrOpcode.UnsignedMod) == 1
+			&& IrRows.count(lcg.functions[1], IrOpcode.Mod) == 0,
+			"LCG gen has UnsignedMod and no signed Mod");
+		expect(IrIntFieldRanges.run(lcg) == 0, "IrIntFieldRanges must be idempotent");
+
+		// Positive: BitAnd(x, 0xff) % 17.
+		var bMask = new IrBuilder(), x = bMask.argument("x", I32);
+		bMask.returnValue(bMask.mod(bMask.bitAnd(x, bMask.constInt(0xff)), bMask.constInt(17)));
+		var pMask = makeProgram([], [bMask.finish("mask_mod", I32, Ordinary)]);
+		expect(IrIntFieldRanges.run(pMask) == 1, "masked non-negative mod rewrites to UnsignedMod");
+
+		// Positive: loop-carried phi `i = (i + 1) % 10`.
+		var bLoop = new IrBuilder();
+		var entry = bLoop.currentBlock();
+		var header = bLoop.createBlock(), body = bLoop.createBlock(), exit = bLoop.createBlock();
+		var zero = bLoop.constInt(0);
+		var cond = bLoop.argument("cond", Bool);
+		bLoop.jump(header);
+		bLoop.select(header);
+		var phi = bLoop.phi(I32, []);
+		var step = bLoop.mod(bLoop.add(phi, bLoop.constInt(1)), bLoop.constInt(10));
+		bLoop.branch(cond, body, exit);
+		bLoop.select(body);
+		bLoop.jump(header);
+		bLoop.select(exit);
+		bLoop.returnValue(step);
+		// Populate phi inputs directly.
+		var bodyEd = bLoop.finish("phi_mod", I32, Ordinary);
+		var thawed = bodyEd.body.thaw();
+		var phiRow = thawed.firstRow(header.id);
+		thawed.addPhiInput(phiRow, entry.id, IrValueId.of(zero.id));
+		thawed.addPhiInput(phiRow, body.id, IrValueId.of(step.id));
+		var pLoop = makeProgram([], [IrFunction.ofOwnedBody(thawed.freeze(true), bodyEd)]);
+		expect(IrIntFieldRanges.run(pLoop) == 1, "loop-carried bounded phi mod rewrites to UnsignedMod");
+
+		// Negative: field initialized with negative value large enough to make operand negative (-10 * 3877 + 29573 = -9197 < 0).
+		var neg = lcgProgram(3877, 29573, 139968, -10);
+		expect(IrIntFieldRanges.run(neg) == 0, "negative-initialized field must keep signed Mod");
+
+		// Negative: field arithmetic overflows int32_t (139967 * 100000 > INT32_MAX).
+		var ovf = lcgProgram(100000, 1, 139968, 42);
+		expect(IrIntFieldRanges.run(ovf) == 0, "overflowing LCG must keep signed Mod");
+
+		// Negative: reflective write escapes field.
+		var refl = lcgProgram(3877, 29573, 139968, 42, true);
+		expect(IrIntFieldRanges.run(refl) == 0, "reflectively written field must keep signed Mod");
+
+		// Negative: divisor <= 0.
+		var negDiv = lcgProgram(3877, 29573, -139968, 42);
+		expect(IrIntFieldRanges.run(negDiv) == 0, "negative divisor must keep signed Mod");
+		var zeroDiv = lcgProgram(3877, 29573, 0, 42);
+		expect(IrIntFieldRanges.run(zeroDiv) == 0, "zero divisor must keep signed Mod");
 	}
 
 	static function verifyEvenHalf():Void {

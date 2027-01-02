@@ -174,6 +174,7 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage).inRelease(),
+		new IrStage("post-inline-int-ranges", postInlineIntRanges).inRelease(),
 		// The two stages above decide whether an allocation is left, so a development build runs them on what is audited.
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.NO_GC_STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.noGcStage).when(cleansNoGcAlone),
@@ -1620,6 +1621,11 @@ class IrPipeline {
 		else
 			compiler.ir.passes.cleanup.IrWholeProgramNullFold.pruneOnly(program, roots,
 				context.stageMemos, changes);
+		return program;
+	}
+
+	static function postInlineIntRanges(program:IrProgram, context:IrPipelineContext):IrProgram {
+		compiler.ir.passes.cleanup.IrIntFieldRanges.run(program, context.passScratch);
 		return program;
 	}
 

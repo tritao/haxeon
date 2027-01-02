@@ -638,6 +638,13 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			}
 		}
 
+		// 4.95. Post-GVN/LICM strength reduction (folds even_i32 * 0.5 -> >> 1 and I32 identities
+		//       newly exposed after GVN deduplicates expressions such as `i + j` in `eval_A`).
+		if (edited != null && IrStrengthReduction.mayHaveBodyCandidates(edited)) {
+			if (IrStrengthReduction.runBody(edited))
+				mutated = true;
+		}
+
 		// 5. Dead pure value sweep on already-mutated bodies (cleans up pure rows exposed by SRoA/LICM/GVN).
 		if (mutated && edited != null) {
 			var s:IrPassScratch = localScratch != null
