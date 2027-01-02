@@ -19,6 +19,8 @@ import std.bytes.Bytes;
 class DspEngine implements Disposable {
 	final value:DspEngineHandle;
 	final instruments:Array<DspInstrument> = [];
+	// Reused across synchronous render/schedule calls so block submission allocates nothing in steady state.
+	final eventScratch = NativeDspEventBuffer();
 	var disposed:Bool = false;
 	var deviceAttached:Bool = false;
 
@@ -261,22 +263,10 @@ class DspEngine implements Disposable {
 	/** Queues block-local events against an absolute playback-device frame. */
 	public function schedule(startFrame:Int64, ?events:Array<DspEvent>):Void {
 		ensureLive();
-		var nativeEvents:Array<NativeDspEvent> = [];
-		if (events != null) {
-			var previousFrame = 0;
-			for (event in events) {
-				if (event == null)
-					throw BindingError.invalidArgument("DspEngine.schedule", "DSP scheduled event must not be null");
-				if (event.frameOffset < previousFrame) {
-					throw BindingError.invalidArgument("DspEngine.schedule",
-						"DSP scheduled events must be sorted by frame offset");
-				}
-				previousFrame = event.frameOffset;
-				nativeEvents.push(event.nativeValue());
-			}
-		}
-		AudioResult.check(NativeKitAudio.nk_audio_dsp_engine_schedule(value, startFrame,
-			nativeEvents), "audio.dsp.engine.schedule");
+		defer eventScratch.clear();
+		packEvents(events, "DspEngine.schedule", "scheduled");
+		AudioResult.check(NativeKitAudio.nk_audio_dsp_engine_schedule_packed(value, startFrame,
+			eventScratch), "audio.dsp.engine.schedule");
 	}
 
 	/** Drops queued events and resets active voices at the next audio block. */
@@ -299,24 +289,31 @@ class DspEngine implements Disposable {
 		ensureLive();
 		if (target == null)
 			throw BindingError.invalidArgument("DspEngine.render", "DSP render target must not be null");
-		var nativeEvents:Array<NativeDspEvent> = [];
-		if (events != null) {
-			var previousFrame = 0;
-			for (event in events) {
-				if (event == null)
-					throw BindingError.invalidArgument("DspEngine.render", "DSP render event must not be null");
-				if (event.frameOffset < previousFrame) {
-					throw BindingError.invalidArgument("DspEngine.render",
-						"DSP render events must be sorted by frame offset");
-				}
-				previousFrame = event.frameOffset;
-				nativeEvents.push(event.nativeValue());
-			}
-		}
-		var status = NativeKitAudio.nk_audio_dsp_engine_render_buffer(value, target.samples,
-			target.frameCount, target.channels, nativeEvents);
+		defer eventScratch.clear();
+		packEvents(events, "DspEngine.render", "render");
+		var status = NativeKitAudio.nk_audio_dsp_engine_render_buffer_packed(value, target.samples,
+			target.frameCount, target.channels, eventScratch);
 		AudioResult.check(status, "audio.dsp.engine.render");
 		return target.samples;
+	}
+
+	function packEvents(events:Null<Array<DspEvent>>, operation:String, label:String):Void {
+		if (events == null || events.length == 0)
+			return;
+		var count = events.length;
+		eventScratch.resize(count);
+		var previousFrame = 0;
+		for (index in 0...count) {
+			var event = events[index];
+			if (event == null)
+				throw BindingError.invalidArgument(operation, 'DSP $label event must not be null');
+			if (event.frameOffset < previousFrame) {
+				throw BindingError.invalidArgument(operation,
+					'DSP $label events must be sorted by frame offset');
+			}
+			previousFrame = event.frameOffset;
+			event.writeInto(eventScratch, index);
+		}
 	}
 
 	public function dispose():Void {

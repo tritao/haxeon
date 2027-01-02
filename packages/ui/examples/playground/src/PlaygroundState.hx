@@ -216,12 +216,13 @@ class PlaygroundState implements Observable {
 	}
 
 	public function setNullSafety(mode:String):Void {
-		if (nullSafety == mode)
+		final normalized = mode == "off" || mode == "strict-threaded" ? mode : "strict";
+		if (nullSafety == normalized)
 			return;
-		nullSafety = mode;
+		nullSafety = normalized;
 		lspStatus = "Updating nullSafety…";
 		sendBridge(PlaygroundBridge.configMessage(nullSafety, warningsAsErrors, workspace.encodeFilesList()));
-		popups.toastText = 'Null safety: $mode';
+		popups.toastText = 'Null safety: $normalized';
 		requestFrame();
 	}
 

@@ -3,7 +3,7 @@ package haxeon.http;
 import nativekit.ffi.NativeKitNet;
 import nativekit.ffi.NativeKitNetTypes.HttpServerRequestHandle;
 import nativekit.ffi.NativeKitNetTypes.HttpServerResponse;
-import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
+import nativekit.ffi.NativeKitNetTypes.NativeHttpHeaderBuffer;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import std.bytes.Bytes;
 import std.thread.ThreadLocal;
@@ -16,8 +16,10 @@ import std.thread.ThreadLocal;
 internal class HttpTextReply {
 	static final perThread = ThreadLocal<HttpTextReply>();
 	static final EMPTY = Bytes.alloc(0);
+	static final CONTENT_TYPE = Bytes.ofString("Content-Type");
 
 	final response = HttpServerResponse();
+	final header = NativeHttpHeaderBuffer(1);
 
 	/** The content type `response` has a header for. */
 	var contentType:Null<String> = null;
@@ -36,10 +38,9 @@ internal class HttpTextReply {
 
 	function respond(request:HttpServerRequestHandle, statusCode:Int, text:String, type:String):NativeResult {
 		if (contentType != type) {
-			var header = NativeHttpHeader();
-			header.set_name_bytes(Bytes.ofString("Content-Type"));
-			header.set_value_bytes(Bytes.ofString(type));
-			response.set_headers([header]);
+			header.set_name_bytes(0, CONTENT_TYPE);
+			header.set_value_bytes(0, Bytes.ofString(type));
+			response.set_headers_packed(header);
 			contentType = type;
 		}
 		response.set_status_code(statusCode);

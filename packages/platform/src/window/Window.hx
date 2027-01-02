@@ -17,12 +17,15 @@ import nativekit.ffi.NativeKitWindowTypes.OwnedWindowHandle;
 import nativekit.ffi.NativeKitWindowTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitWindowTypes.WebviewOptions as NativeWebViewOptions;
 import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionBuffer as NativeWindowDecorationRegionBuffer;
 import nativekit.ffi.NativeKitWindowTypes.WindowHandle;
 
 /** Owns one NativeKit top-level window and resources created inside it. */
 class Window implements Disposable {
 	final value:WindowHandle;
 	final children = DisposalRegistry();
+	// Reused across synchronous decoration updates; active length is cleared immediately after.
+	final decorationRegions = NativeWindowDecorationRegionBuffer();
 	var owner:Null<DisposalRegistration>;
 	var disposed:Bool = false;
 	var disposing:Bool = false;
@@ -77,8 +80,21 @@ class Window implements Disposable {
 	}
 
 	/** Replaces the logical hit-test regions used by custom native window chrome. */
-	public function setDecorationRegions(regions:Array<WindowDecorationRegion>):Void
-		setDecorationRegionsNative([for (region in regions) region.nativeValue()]);
+	public function setDecorationRegions(regions:Array<WindowDecorationRegion>):Void {
+		ensureLive();
+		var count = regions.length;
+		decorationRegions.resize(count);
+		defer decorationRegions.clear();
+		for (index in 0...count) {
+			var region = regions[index];
+			decorationRegions.set_x(index, region.x);
+			decorationRegions.set_y(index, region.y);
+			decorationRegions.set_width(index, region.width);
+			decorationRegions.set_height(index, region.height);
+			decorationRegions.set_kind(index, region.kind);
+		}
+		NativeKitWindow.nk_window_set_decoration_regions_packed_checked(value, decorationRegions);
+	}
 
 	/** Raw ABI entrypoint for native window chrome integrations. */
 	public function setDecorationRegionsNative(regions:Array<NativeWindowDecorationRegion>):Void {

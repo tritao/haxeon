@@ -116,25 +116,22 @@ class DspEvent {
 	}
 
 	@:allow(haxeon.audio.dsp.DspEngine)
-	private function nativeValue():NativeDspEvent {
-		var result = NativeDspEvent {
-			struct_size = NativeDspEvent.byteSize(),
-			kind,
-			frame_offset = frameOffset,
-			instrument = instrument == null ? DspInstrumentHandle.invalid() : instrument.nativeHandle(),
-			voice_id = voiceId,
-			note,
-			velocity
-		};
+	private function writeInto(target:NativeDspEventBuffer, index:Int):Void {
+		target.set_struct_size(index, NativeDspEvent.byteSize());
+		target.set_kind(index, kind);
+		target.set_frame_offset(index, frameOffset);
+		target.set_instrument(index, instrument == null ? DspInstrumentHandle.invalid() : instrument.nativeHandle());
+		target.set_voice_id(index, voiceId);
+		target.set_note(index, note);
+		target.set_velocity(index, velocity);
 		// Each kind reads only its own parameter field; the other stays zero.
 		if (parameterValue != null)
-			result.parameter = parameterValue;
+			target.set_parameter(index, parameterValue);
 		if (oscillatorParameterValue != null)
-			result.oscillator_parameter = oscillatorParameterValue;
-		result.oscillator_index = oscillatorIndex;
-		result.value = value;
-		result.end_value = endValue;
-		result.duration_frames = durationFrames;
-		return result;
+			target.set_oscillator_parameter(index, oscillatorParameterValue);
+		target.set_oscillator_index(index, oscillatorIndex);
+		target.set_value(index, value);
+		target.set_end_value(index, endValue);
+		target.set_duration_frames(index, durationFrames);
 	}
 }

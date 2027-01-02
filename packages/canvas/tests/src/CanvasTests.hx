@@ -17,9 +17,12 @@ import haxeon.canvas.Renderer;
 import haxeon.canvas.TextLayout;
 import haxeon.canvas.TextStyle;
 import haxeon.canvas.TextStyle.ParagraphStyle;
+import haxeon.canvas.TextStyle.TextPaint;
+import haxeon.canvas.TextStyle.TextPaintRun;
 import haxeon.canvas.TextStyle.TextShapingRun;
 import haxeon.canvas.VisualEffect.BlurEffect;
 import std.bytes.Bytes;
+import std.memory.Collector;
 
 final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf";
 
@@ -106,6 +109,56 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 	runs.dispose();
 	plain.dispose();
 	fonts.dispose();
+}
+
+@:test function packedTextRunsSteadyStateZeroAlloc():Void {
+	var fonts = FontCollection.create();
+	fonts.add(TEST_FONT_PATH, FontFamily.Default);
+	var small = TextStyle(16.0, FontFamily.Default);
+	var large = small.withFontSize(22.0);
+	var paragraph = ParagraphStyle();
+	var text = "0123456789abcdefghij";
+	var twoRuns = [TextShapingRun(0, 10, small), TextShapingRun(10, 20, large)];
+	var twentyRuns = [for (i in 0...20) TextShapingRun(i, i + 1, i % 2 == 0 ? small : large)];
+	var paintRuns = [
+		TextPaintRun(0, 10, TextPaint(Color.rgba(1.0, 0.2, 0.2, 1.0))),
+		TextPaintRun(10, 20, TextPaint(Color.rgba(0.2, 0.6, 1.0, 1.0)))
+	];
+	var colorRuns = [
+		0,
+		10,
+		Color.rgba(1.0, 0.2, 0.2, 1.0).toRgbaInt(),
+		10,
+		20,
+		Color.rgba(0.2, 0.6, 1.0, 1.0).toRgbaInt()
+	];
+	var layout = TextLayout.createRuns(fonts, text, 400.0, twentyRuns, paragraph);
+	// Warm the packed scratch buffers once to the largest run count.
+	layout.updateRuns(text, 400.0, twentyRuns, paragraph);
+	layout.updateRuns(text, 400.0, twoRuns, paragraph);
+	layout.setPaintRuns(paintRuns);
+	layout.setColorRunsPacked(colorRuns);
+	var beforePaint = Collector.allocatedBytes();
+	for (_ in 0...200) {
+		layout.setPaintRuns(paintRuns);
+		layout.setColorRunsPacked(colorRuns);
+	}
+	var paintDelta = Collector.allocatedBytes() - beforePaint;
+	var beforeTwo = Collector.allocatedBytes();
+	for (_ in 0...200)
+		layout.updateRuns(text, 400.0, twoRuns, paragraph);
+	var twoDelta = Collector.allocatedBytes() - beforeTwo;
+	var beforeTwenty = Collector.allocatedBytes();
+	for (_ in 0...200)
+		layout.updateRuns(text, 400.0, twentyRuns, paragraph);
+	var twentyDelta = Collector.allocatedBytes() - beforeTwenty;
+	layout.dispose();
+	fonts.dispose();
+	if (paintDelta > 1024)
+		throw Exception('Packed paint run updates should allocate nothing in steady state, allocated ${paintDelta} bytes');
+	if (twentyDelta > twoDelta + 1024) {
+		throw Exception('Packed shaping run updates should not scale allocations with run count, got ${twentyDelta} vs ${twoDelta} bytes');
+	}
 }
 
 @:test function imageCreationAndDisposal():Void {

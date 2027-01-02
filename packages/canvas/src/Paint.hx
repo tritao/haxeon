@@ -24,6 +24,10 @@ class SolidPaint extends Paint {
 
 /** Immutable linear gradient paint with up to eight color stops. */
 class LinearGradientPaint extends Paint {
+	// Single-threaded FFI scratch reused across gradient creation calls; cleared before return.
+	static final stopScratch = new nkcanvas_gradient_stopBuffer();
+	static final colorScratch = new nkcanvas_color();
+
 	@:allow(haxeon.canvas.LinearGradientPaint)
 	private function new(value:nkcanvas_resource)
 		super(value);
@@ -33,14 +37,22 @@ class LinearGradientPaint extends Paint {
 			stops:Array<GradientStop>):LinearGradientPaint {
 		if (stops == null || stops.length < 2 || stops.length > NativeKitCanvasConstants.NKCANVAS_GRADIENT_MAX_STOPS)
 			throw Exception("Linear gradients require between two and eight stops");
-		var nativeStops:Array<nkcanvas_gradient_stop> = [];
-		for (stop in stops) {
+		var count = stops.length;
+		stopScratch.resize(count);
+		defer stopScratch.clear();
+		for (index in 0...count) {
+			var stop = stops[index];
 			if (stop == null)
 				throw Exception("Linear gradient stops cannot be null");
-			nativeStops.push(stop.nativeValue());
+			stopScratch.set_offset(index, stop.offset);
+			colorScratch.set_red(stop.color.red);
+			colorScratch.set_green(stop.color.green);
+			colorScratch.set_blue(stop.color.blue);
+			colorScratch.set_alpha(stop.color.alpha);
+			stopScratch.set_color(index, colorScratch);
 		}
-		var made = NativeKitCanvas.nkcanvas_paint_create_linear_gradient(startX, startY, endX, endY,
-			nativeStops);
+		var made = NativeKitCanvas.nkcanvas_paint_create_linear_gradient_packed(startX, startY, endX, endY,
+			stopScratch);
 		CanvasResult.check(made.status, "paint.createLinearGradient");
 		return LinearGradientPaint(made.out_paint);
 	}
@@ -59,13 +71,5 @@ class GradientStop {
 			throw Exception("Gradient stop offset must be in the range 0..1");
 		this.offset = offset;
 		this.color = color;
-	}
-
-	@:allow(haxeon.canvas.LinearGradientPaint)
-	private function nativeValue():nkcanvas_gradient_stop {
-		var result = new nkcanvas_gradient_stop();
-		result.set_offset(offset);
-		result.set_color(color.nativeValue());
-		return result;
 	}
 }

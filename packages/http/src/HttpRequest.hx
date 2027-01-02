@@ -3,7 +3,6 @@ package haxeon.http;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import nativekit.ffi.NativeKitNetTypes.HttpRequestMode;
 import nativekit.ffi.NativeKitNetTypes.HttpRequestOptions;
-import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
 import std.bytes.Bytes;
 
 /** An HTTP request to send with `HttpClient.send` or `HttpClient.exchange`. */
@@ -48,12 +47,8 @@ class HttpRequest {
 		var options = HttpRequestOptions();
 		options.set_method(method);
 		options.set_url(url);
-		options.set_headers([for (field in headers) {
-			var header = NativeHttpHeader();
-			header.set_name_bytes(Bytes.ofString(field.name));
-			header.set_value_bytes(Bytes.ofString(field.value));
-			header;
-		}]);
+		if (headers.length > 0)
+			options.set_headers_packed(HttpServerRequest.encodeHeaders(headers));
 		if (body != null)
 			options.set_body_bytes(body);
 		options.set_mode(streaming ? HttpRequestMode.Streaming : HttpRequestMode.Buffered);

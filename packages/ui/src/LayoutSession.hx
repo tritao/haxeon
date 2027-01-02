@@ -92,7 +92,7 @@ class LayoutSession implements Disposable {
 	final measureStyle = new nkcanvas_text_style();
 	final measureParagraph = new nkcanvas_paragraph_style();
 
-	static final noShapingRuns:Array<nkcanvas_text_run> = [];
+	static final noShapingRuns = new nkcanvas_text_runBuffer(0);
 
 	/**
 	 * Measures `text` with this session's fonts into `out`: unwrapped when `width` is zero, else laid out at `width`.
@@ -104,8 +104,14 @@ class LayoutSession implements Disposable {
 		textMeasurements++;
 		TextLayout.writeTextStyle(measureStyle, textStyle);
 		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
-		var runs = shaping == null || shaping.length == 0 ? noShapingRuns : TextLayout.nativeShapingRuns(shaping);
-		var result = NativeKitUI.nkui_layout_session_measure_text(value, text ?? "", width,
+		var runs = noShapingRuns;
+		var usedScratch = false;
+		defer if (usedScratch) TextLayout.clearShapingRuns();
+		if (shaping != null && shaping.length > 0) {
+			usedScratch = true;
+			runs = TextLayout.nativeShapingRuns(shaping);
+		}
+		var result = NativeKitUI.nkui_layout_session_measure_text_packed(value, text ?? "", width,
 			measureStyle, runs, measureParagraph);
 		UiResult.check(result.status, "layoutSession.measureText");
 		var measured = result.out_measure;
@@ -126,8 +132,14 @@ class LayoutSession implements Disposable {
 		out.truncate(0);
 		TextLayout.writeTextStyle(measureStyle, textStyle);
 		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
-		var runs = shaping == null || shaping.length == 0 ? noShapingRuns : TextLayout.nativeShapingRuns(shaping);
-		var result = NativeKitUI.nkui_layout_session_text_range_rects(value, text ?? "", width,
+		var runs = noShapingRuns;
+		var usedScratch = false;
+		defer if (usedScratch) TextLayout.clearShapingRuns();
+		if (shaping != null && shaping.length > 0) {
+			usedScratch = true;
+			runs = TextLayout.nativeShapingRuns(shaping);
+		}
+		var result = NativeKitUI.nkui_layout_session_text_range_rects_packed(value, text ?? "", width,
 			measureStyle, runs, measureParagraph, start, end);
 		UiResult.check(result.status, "layoutSession.textRangeRects");
 		var bytes:Bytes = result.out_buffer;

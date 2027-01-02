@@ -112,7 +112,8 @@ function removeVirtualFile(filePath) {
 }
 
 function buildManifestToml(nullSafety) {
-  const safeMode = nullSafety === "off" || nullSafety === "warn" ? nullSafety : "strict";
+  const safeMode =
+    nullSafety === "off" || nullSafety === "strict-threaded" ? nullSafety : "strict";
   return [
     "version = 1",
     'entry = "Main"',

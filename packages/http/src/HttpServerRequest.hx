@@ -13,10 +13,11 @@ import nativekit.ffi.NativeKitNetTypes.HttpServerRequestHandle;
 import nativekit.ffi.NativeKitNetTypes.HttpServerResponse;
 import nativekit.ffi.NativeKitNetTypes.HttpServerStreamFlags;
 import nativekit.ffi.NativeKitNetTypes.HttpServerStreamOptions;
-import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
+import nativekit.ffi.NativeKitNetTypes.NativeHttpHeaderBuffer;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import std.bytes.Bytes;
 import std.bytes.BytesView;
+import std.thread.ThreadLocal;
 
 /**
  * One incoming HTTP/1.1 request received by `HttpServer`. Inspect metadata, pull request body chunks with backpressure,
@@ -257,8 +258,12 @@ class HttpServerRequest {
 			?responseHeaders:Array<HttpHeader>):Result<Void, NativeKitError> {
 		var response = HttpServerResponse();
 		response.set_status_code(statusCode);
-		if (responseHeaders != null && responseHeaders.length > 0)
-			response.set_headers(encodeHeaders(responseHeaders));
+		var packedHeaders:Null<NativeHttpHeaderBuffer> = null;
+		defer packedHeaders?.clear();
+		if (responseHeaders != null && responseHeaders.length > 0) {
+			packedHeaders = packThreadHeaders(responseHeaders);
+			response.set_headers_packed(packedHeaders);
+		}
 		if (body != null && body.length > 0)
 			response.set_body_bytes(body);
 		var status = NativeKitNet.nk_http_server_respond(handle, response);
@@ -279,8 +284,12 @@ class HttpServerRequest {
 		options.set_file_path(filePath);
 		if (contentType != null)
 			options.set_content_type(contentType);
-		if (responseHeaders != null && responseHeaders.length > 0)
-			options.set_headers(encodeHeaders(responseHeaders));
+		var packedHeaders:Null<NativeHttpHeaderBuffer> = null;
+		defer packedHeaders?.clear();
+		if (responseHeaders != null && responseHeaders.length > 0) {
+			packedHeaders = packThreadHeaders(responseHeaders);
+			options.set_headers_packed(packedHeaders);
+		}
 		options.set_length(Int64.fromHalves(-1, -1));
 		var status = NativeKitNet.nk_http_server_respond_file(handle, options);
 		return answer(status, "HttpServerRequest.respondFile");
@@ -293,8 +302,12 @@ class HttpServerRequest {
 		options.set_status_code(statusCode);
 		options.set_flags(sse ? HttpServerStreamFlags.Sse : HttpServerStreamFlags.Chunked);
 		options.set_content_length(Int64.fromHalves(-1, -1));
-		if (responseHeaders != null && responseHeaders.length > 0)
-			options.set_headers(encodeHeaders(responseHeaders));
+		var packedHeaders:Null<NativeHttpHeaderBuffer> = null;
+		defer packedHeaders?.clear();
+		if (responseHeaders != null && responseHeaders.length > 0) {
+			packedHeaders = packThreadHeaders(responseHeaders);
+			options.set_headers_packed(packedHeaders);
+		}
 		var status = NativeKitNet.nk_http_server_stream_begin(handle, options);
 		if (status == NativeResult.Ok)
 			streaming = true;
@@ -446,11 +459,31 @@ class HttpServerRequest {
 			closeHandler(result);
 	}
 
-	internal static function encodeHeaders(list:Array<HttpHeader>):Array<NativeHttpHeader>
-		return [for (field in list) {
-			var header = NativeHttpHeader();
-			header.set_name_bytes(Bytes.ofString(field.name));
-			header.set_value_bytes(Bytes.ofString(field.value));
-			header;
-		}];
+	// Per-thread packed header scratch reused across synchronous responses; cleared before return so no roots stay alive.
+	static final perThreadHeaders = ThreadLocal<NativeHttpHeaderBuffer>();
+
+	static function packThreadHeaders(list:Array<HttpHeader>):NativeHttpHeaderBuffer {
+		var buffer = perThreadHeaders.value;
+		if (buffer == null) {
+			buffer = NativeHttpHeaderBuffer();
+			perThreadHeaders.value = buffer;
+		}
+		writeHeaders(buffer, list);
+		return buffer;
+	}
+
+	internal static function encodeHeaders(list:Array<HttpHeader>):NativeHttpHeaderBuffer {
+		var buffer = NativeHttpHeaderBuffer(list.length);
+		writeHeaders(buffer, list);
+		return buffer;
+	}
+
+	static function writeHeaders(buffer:NativeHttpHeaderBuffer, list:Array<HttpHeader>):Void {
+		buffer.resize(list.length);
+		for (index in 0...list.length) {
+			var field = list[index];
+			buffer.set_name_bytes(index, Bytes.overString(field.name));
+			buffer.set_value_bytes(index, Bytes.overString(field.value));
+		}
+	}
 }

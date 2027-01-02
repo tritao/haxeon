@@ -21,6 +21,7 @@ import haxeon.audio.dsp.DspWavetable;
 import haxeon.platform.core.Runtime;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
+import std.memory.Collector;
 
 /** Public DSP names expose the projected native enum types and raw values. */
 @:test function enumRawValues():Void {
@@ -104,6 +105,17 @@ import nativekit.ffi.NativeKitAudioTypes;
 		engine.render(target, [DspEvent.parameterRamp(instrument, DspParameter.Gain, 0.0, 0.5, 64)]);
 		if (instrument.parameter(DspParameter.Gain) != 0.5)
 			throw new Exception("Haxe DSP parameter ramp did not reach its end value");
+		var steadyEvents = [
+			DspEvent.parameter(instrument, DspParameter.Gain, 0.5, 0),
+			DspEvent.oscillatorParameter(instrument, 1, DspOscillatorParameter.Phase, 0.25, 16)
+		];
+		engine.render(target, steadyEvents);
+		var beforeRender = Collector.allocatedBytes();
+		for (_ in 0...200)
+			engine.render(target, steadyEvents);
+		var renderDelta = Collector.allocatedBytes() - beforeRender;
+		if (renderDelta > 1024)
+			throw new Exception('Packed DSP render should allocate nothing in steady state, allocated ${renderDelta} bytes');
 		engine.render(target, [DspEvent.noteOff(7)]);
 		var capabilities = engine.capabilities();
 		if (!capabilities.contains(DspCapabilities.Wavetable)

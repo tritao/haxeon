@@ -26,8 +26,7 @@ class TextLayout extends CanvasResource {
 	// for standalone long-line layouts as well as editor paragraph chunks.
 	static inline final maximumCachedGraphemes = 8192;
 	// Single-threaded FFI scratch buffers reused across calls so paint run updates allocate nothing in steady state.
-	static final paintRunPool:Array<nkcanvas_text_paint_run> = [];
-	static final paintRunScratch:Array<nkcanvas_text_paint_run> = [];
+	static final paintRunScratch = new nkcanvas_text_paint_runBuffer();
 	static final colorScratch:nkcanvas_color = new nkcanvas_color();
 	var graphemeGeometry:Null<Map<Int, TextRangeRect>> = null;
 	var cachedGraphemes = 0;
@@ -60,8 +59,10 @@ class TextLayout extends CanvasResource {
 		var actualText = text ?? "";
 		var actualTextStyle = textStyle ?? TextStyle();
 		var actualParagraphStyle = paragraphStyle ?? ParagraphStyle();
+		writeTextStyle(shapingStyleScratch, actualTextStyle);
+		writeParagraphStyle(paragraphStyleScratch, actualParagraphStyle);
 		var made = NativeKitCanvas.nkcanvas_text_layout_create_styled(fonts.nativeHandle(), actualText, width,
-			nativeTextStyle(actualTextStyle), nativeParagraphStyle(actualParagraphStyle));
+			shapingStyleScratch, paragraphStyleScratch);
 		CanvasResult.check(made.status, "textLayout.create");
 		return TextLayout(made.out_layout, actualText, width, actualTextStyle, actualParagraphStyle);
 	}
@@ -77,8 +78,10 @@ class TextLayout extends CanvasResource {
 			throw Exception("Text layout arguments are invalid");
 		var actualText = text ?? "";
 		var actualParagraphStyle = paragraphStyle ?? ParagraphStyle();
-		var made = NativeKitCanvas.nkcanvas_text_layout_create_runs(fonts.nativeHandle(), actualText, width,
-			nativeShapingRuns(runs), nativeParagraphStyle(actualParagraphStyle));
+		defer clearShapingRuns();
+		writeParagraphStyle(paragraphStyleScratch, actualParagraphStyle);
+		var made = NativeKitCanvas.nkcanvas_text_layout_create_runs_packed(fonts.nativeHandle(), actualText, width,
+			nativeShapingRuns(runs), paragraphStyleScratch);
 		CanvasResult.check(made.status, "textLayout.createRuns");
 		return TextLayout(made.out_layout, actualText, width, runs[0].style, actualParagraphStyle);
 	}
@@ -89,8 +92,10 @@ class TextLayout extends CanvasResource {
 		if (newWidth <= 0.0 || runs == null || runs.length == 0 || paragraph == null)
 			throw Exception("Text layout update arguments are invalid");
 		var actualText = value ?? "";
-		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_update_runs(nativeHandle(), actualText, newWidth,
-			nativeShapingRuns(runs), nativeParagraphStyle(paragraph)), "textLayout.updateRuns");
+		defer clearShapingRuns();
+		writeParagraphStyle(paragraphStyleScratch, paragraph);
+		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_update_runs_packed(nativeHandle(), actualText,
+			newWidth, nativeShapingRuns(runs), paragraphStyleScratch), "textLayout.updateRuns");
 		clearGraphemeGeometry();
 		text = actualText;
 		width = newWidth;
@@ -99,29 +104,31 @@ class TextLayout extends CanvasResource {
 	}
 
 	// Single-threaded FFI scratch for shaping runs, as for paint runs: native reads them only during the call.
-	static final shapingRunPool:Array<nkcanvas_text_run> = [];
-	static final shapingRunScratch:Array<nkcanvas_text_run> = [];
+	static final shapingRunScratch = new nkcanvas_text_runBuffer();
 	static final shapingStyleScratch:nkcanvas_text_style = new nkcanvas_text_style();
+	static final paragraphStyleScratch:nkcanvas_paragraph_style = new nkcanvas_paragraph_style();
 
-	/** `runs` as native runs, in a scratch array valid until the next call. */
+	/** `runs` as packed native runs, in a scratch buffer valid until `clearShapingRuns` or the next call. */
 	@:allow(haxeon.ui.LayoutSession)
-	static function nativeShapingRuns(runs:Array<TextShapingRun>):Array<nkcanvas_text_run> {
-		shapingRunScratch.truncate(0);
+	static function nativeShapingRuns(runs:Array<TextShapingRun>):nkcanvas_text_runBuffer {
+		shapingRunScratch.clear();
+		shapingRunScratch.resize(runs.length);
 		for (index in 0...runs.length) {
 			var run = runs[index];
-			if (index == shapingRunPool.length)
-				shapingRunPool.push(new nkcanvas_text_run());
-			var nativeRun = shapingRunPool[index];
-			nativeRun.set_start(run.start);
-			nativeRun.set_end(run.end);
+			shapingRunScratch.set_start(index, run.start);
+			shapingRunScratch.set_end(index, run.end);
 			writeTextStyle(shapingStyleScratch, run.style);
-			nativeRun.set_style(shapingStyleScratch);
-			nativeRun.set_object_width(run.objectWidth);
-			nativeRun.set_object_height(run.objectHeight);
-			shapingRunScratch.push(nativeRun);
+			shapingRunScratch.set_style(index, shapingStyleScratch);
+			shapingRunScratch.set_object_width(index, run.objectWidth);
+			shapingRunScratch.set_object_height(index, run.objectHeight);
 		}
 		return shapingRunScratch;
 	}
+
+	/** Clears the shared shaping-run scratch buffer after a synchronous native call returns. */
+	@:allow(haxeon.ui.LayoutSession)
+	static inline function clearShapingRuns():Void
+		shapingRunScratch.clear();
 
 	/** Re-shapes this layout without replacing its native resource handle. */
 	public function setText(value:String):Void {
@@ -145,43 +152,40 @@ class TextLayout extends CanvasResource {
 	public function setPaintRuns(runs:Array<TextPaintRun>):Void {
 		if (runs == null)
 			throw Exception("Text paint runs cannot be null");
-		paintRunScratch.truncate(0);
+		var count = runs.length;
+		paintRunScratch.resize(count);
+		defer paintRunScratch.clear();
 		var previousEnd = 0;
-		for (index in 0...runs.length) {
+		for (index in 0...count) {
 			var run = runs[index];
-			if (run == null || run.start < previousEnd) {
-				paintRunScratch.truncate(0);
+			if (run == null || run.start < previousEnd)
 				throw Exception("Text paint runs must be sorted and disjoint");
-			}
-			var nativeRun = pooledPaintRun(index);
-			nativeRun.set_start(run.start);
-			nativeRun.set_end(run.end);
+			paintRunScratch.set_start(index, run.start);
+			paintRunScratch.set_end(index, run.end);
 			var paint = run.paint;
 			var flags = paint.decoration.bits;
 			var color = paint.color;
 			if (color != null) {
 				flags |= NativeKitCanvas.CanvasTextPaintFlag.Color.rawValue;
 				writeColor(colorScratch, color);
-				nativeRun.set_color(colorScratch);
+				paintRunScratch.set_color(index, colorScratch);
 			}
 			var decorationColor = paint.decorationColor;
 			if (decorationColor != null) {
 				flags |= NativeKitCanvas.CanvasTextPaintFlag.DecorationColor.rawValue;
 				writeColor(colorScratch, decorationColor);
-				nativeRun.set_decoration_color(colorScratch);
+				paintRunScratch.set_decoration_color(index, colorScratch);
 			}
 			var mark = paint.mark;
 			if (mark != null) {
 				flags |= NativeKitCanvas.CanvasTextPaintFlag.Mark.rawValue;
 				writeColor(colorScratch, mark);
-				nativeRun.set_mark_color(colorScratch);
+				paintRunScratch.set_mark_color(index, colorScratch);
 			}
-			nativeRun.set_flags(flags);
-			paintRunScratch.push(nativeRun);
+			paintRunScratch.set_flags(index, flags);
 			previousEnd = run.end;
 		}
-		var status = NativeKitCanvas.nkcanvas_text_layout_set_paint_runs(nativeHandle(), paintRunScratch);
-		paintRunScratch.truncate(0);
+		var status = NativeKitCanvas.nkcanvas_text_layout_set_paint_runs_packed(nativeHandle(), paintRunScratch);
 		CanvasResult.check(status, "textLayout.setPaintRuns");
 	}
 
@@ -194,7 +198,9 @@ class TextLayout extends CanvasResource {
 			throw Exception("Text color runs cannot be null");
 		if (packed.length % 3 != 0)
 			throw Exception("Packed text color runs must contain (start, end, rgba32) triplets");
-		paintRunScratch.truncate(0);
+		var count = Math.trunc(packed.length / 3);
+		paintRunScratch.resize(count);
+		defer paintRunScratch.clear();
 		var previousEnd = 0;
 		var runIndex = 0;
 		var offset = 0;
@@ -203,33 +209,19 @@ class TextLayout extends CanvasResource {
 			var start = packed[offset];
 			var end = packed[offset + 1];
 			var rgba32 = packed[offset + 2];
-			if (start < previousEnd || end <= start) {
-				paintRunScratch.truncate(0);
+			if (start < previousEnd || end <= start)
 				throw Exception("Text color runs must be sorted and disjoint");
-			}
-			var nativeRun = pooledPaintRun(runIndex);
-			nativeRun.set_start(start);
-			nativeRun.set_end(end);
-			nativeRun.set_flags(NativeKitCanvas.CanvasTextPaintFlag.Color.rawValue);
+			paintRunScratch.set_start(runIndex, start);
+			paintRunScratch.set_end(runIndex, end);
+			paintRunScratch.set_flags(runIndex, NativeKitCanvas.CanvasTextPaintFlag.Color.rawValue);
 			writePackedColor(colorScratch, rgba32);
-			nativeRun.set_color(colorScratch);
-			paintRunScratch.push(nativeRun);
+			paintRunScratch.set_color(runIndex, colorScratch);
 			previousEnd = end;
 			runIndex++;
 			offset += 3;
 		}
-		var status = NativeKitCanvas.nkcanvas_text_layout_set_paint_runs(nativeHandle(), paintRunScratch);
-		paintRunScratch.truncate(0);
+		var status = NativeKitCanvas.nkcanvas_text_layout_set_paint_runs_packed(nativeHandle(), paintRunScratch);
 		CanvasResult.check(status, "textLayout.setColorRunsPacked");
-	}
-
-	// A pooled native run, its flags cleared, so a run reused from an earlier call carries no stale bits.
-	static function pooledPaintRun(index:Int):nkcanvas_text_paint_run {
-		if (index == paintRunPool.length)
-			paintRunPool.push(new nkcanvas_text_paint_run());
-		var run = paintRunPool[index];
-		run.set_flags(0);
-		return run;
 	}
 
 	static inline function writeColor(target:nkcanvas_color, value:Color):Void {
@@ -266,8 +258,10 @@ class TextLayout extends CanvasResource {
 		var actualText = value ?? "";
 		var ownedTextStyle = style;
 		var ownedParagraphStyle = paragraph;
+		writeTextStyle(shapingStyleScratch, ownedTextStyle);
+		writeParagraphStyle(paragraphStyleScratch, ownedParagraphStyle);
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_update(nativeHandle(), actualText, newWidth,
-			nativeTextStyle(ownedTextStyle), nativeParagraphStyle(ownedParagraphStyle)), "textLayout.update");
+			shapingStyleScratch, paragraphStyleScratch), "textLayout.update");
 		clearGraphemeGeometry();
 		text = actualText;
 		width = newWidth;
@@ -286,26 +280,12 @@ class TextLayout extends CanvasResource {
 	}
 
 	@:allow(haxeon.ui.LayoutSession)
-	static function nativeTextStyle(style:TextStyle):nkcanvas_text_style {
-		var result = new nkcanvas_text_style();
-		writeTextStyle(result, style);
-		return result;
-	}
-
-	@:allow(haxeon.ui.LayoutSession)
 	static function writeTextStyle(result:nkcanvas_text_style, style:TextStyle):Void {
 		result.set_family(style.font);
 		result.set_font_size(style.fontSize);
 		result.set_letter_spacing(style.letterSpacing);
 		result.set_font_weight(style.fontWeight.value);
 		result.set_font_style(style.fontStyle);
-	}
-
-	@:allow(haxeon.ui.LayoutSession)
-	static function nativeParagraphStyle(style:ParagraphStyle):nkcanvas_paragraph_style {
-		var result = new nkcanvas_paragraph_style();
-		writeParagraphStyle(result, style);
-		return result;
 	}
 
 	@:allow(haxeon.ui.LayoutSession)

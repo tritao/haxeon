@@ -34,7 +34,7 @@ class HttpWebSocketOptions {
 		if (protocol != null && !protocol.isEmpty())
 			native.set_protocol(protocol);
 		if (headers.length > 0)
-			native.set_headers(HttpServerRequest.encodeHeaders(headers));
+			native.set_headers_packed(HttpServerRequest.encodeHeaders(headers));
 		if (maxMessageBytes > 0)
 			native.set_max_message_bytes(maxMessageBytes);
 		if (writeHighWaterBytes > 0)
