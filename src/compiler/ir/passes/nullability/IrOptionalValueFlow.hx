@@ -6,7 +6,6 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
-import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -23,9 +22,6 @@ class IrOptionalValueFlow {
 
 	public static function copyName(valueName:String):String
 		return COPY_PREFIX + valueName;
-
-	public static function isCopyName(name:String):Bool
-		return name.startsWith(COPY_PREFIX);
 
 	public static function boxName(valueName:String):String
 		return BOX_PREFIX + valueName;
@@ -45,28 +41,11 @@ class IrOptionalValueFlow {
 		return true;
 	}
 
-	/**
-	 * `functions` followed by the copy, box and unbox helpers their calls name, built as functions. The calls are read from the
-	 * functions' bodies, encoding a function that has none.
-	 */
-	public static function addHelpers(functions:Array<IrFunction>, objects:Array<IrObject>,
-			?builder:IrBodyBuilder):Array<IrFunction> {
-		var helpers = new IrOptionalHelpers();
-		for (fn in functions)
-			helpers.scan(fn.encodedBody(), null);
-		return helpers.append(functions, objects);
-	}
-
 	/** The kind of the optional value helper `name` (`IrOptionalHelpers`), or -1 when it is not one. */
 	public static function helperKind(name:String):Int
 		return name.startsWith(COPY_PREFIX) ? IrOptionalHelpers.COPY : name.startsWith(BOX_PREFIX)
 			? IrOptionalHelpers.BOX : name.startsWith(UNBOX_PREFIX)
 			? IrOptionalHelpers.UNBOX : -1;
-
-	/** The value class an optional value helper of kind `kind` named `name` is for. */
-	public static function helperValue(kind:Int, name:String):String
-		return name.removePrefix(kind == IrOptionalHelpers.COPY ? COPY_PREFIX : kind == IrOptionalHelpers.BOX
-			? BOX_PREFIX : UNBOX_PREFIX);
 
 	/**
 	 * `functions` followed by the helpers of `needed`, `boxes` and `unboxes` (value class names), in name order of each. With

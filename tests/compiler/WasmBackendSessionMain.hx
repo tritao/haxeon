@@ -131,5 +131,33 @@ class WasmBackendSessionMain {
 				'$target: a warm session build differs from a cold one');
 			println('PASS: a compile session rebuilds $target after an edit');
 		}
+		nonNullArgumentWarmEdit();
+	}
+
+	/**
+	 * An edit that turns a callee's previously non-null argument nullable invalidates cached Wasm units for that callee
+	 * (`WasmUnitCache` digests `IrNonNullFields`), keeping `--check-reuse` identical to a cold build.
+	 */
+	static function nonNullArgumentWarmEdit():Void {
+		var before = 'class Box { public var n:Int; public function new(n:Int) this.n = n; }\n'
+			+ 'function read(b:Null<Box>):Int return b == null ? 0 : b.n;\n'
+			+ 'function use(b:Null<Box>):Int { var x = b != null ? b.n : 0; return x + read(b); }\n'
+			+ 'function main():Int return use(new Box(21));';
+		var after = 'class Box { public var n:Int; public function new(n:Int) this.n = n; }\n'
+			+ 'function read(b:Null<Box>):Int return b == null ? 0 : b.n;\n'
+			+ 'function use(b:Null<Box>):Int { var x = b != null ? b.n : 0; return x + read(b); }\n'
+			+ 'function main():Int return use(null) + use(new Box(21));';
+		for (target in ["wasm32", "wasm-gc"]) {
+			var checked = compiler(target, true);
+			checked.update("Main.hx", before);
+			checked.compile("Main");
+			checked.update("Main.hx", after);
+			var warmBytes = checked.compile("Main").artifact.wasm().bytes;
+			var cold = compiler(target);
+			cold.update("Main.hx", after);
+			expect(cold.compile("Main").artifact.wasm().bytes.compare(warmBytes) == 0,
+				'$target: warm edit flipping non-null argument differed from cold build');
+		}
+		println("PASS: Wasm unit cache invalidates when inferred non-null arguments change");
 	}
 }

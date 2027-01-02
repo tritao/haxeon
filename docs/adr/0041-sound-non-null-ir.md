@@ -4,7 +4,9 @@ Date: 2026-12-12
 
 ## Status
 
-Accepted (Stages 1–3 landed; Stage 4 gated on [ADR 0006](0006-haxeon-only-compiler-source.md)).
+Accepted. Stages 1–3 landed. Stage 4 (removing the `nullSafety` toggle) is not done: its gate,
+[ADR 0006](0006-haxeon-only-compiler-source.md), is met, but it is a change to the typer and the manifests, not to the IR
+(see [Stage 4 audit](#stage-4-audit-2027-01-02)).
 
 ## Context
 
@@ -117,6 +119,59 @@ from the compiler itself, sound non-nullability becomes unconditional in Haxeon 
    and zero regressions on self-compile and package builds.
 3. **Stage 3:** add `nonNull` metadata to IR declarations + `IrVerifier` checks and wire it into `IrNonNullFacts`.
 4. **Stage 4 (post-ADR 0006):** delete the `nullSafety` toggle and `@:nullSafety(...)` boilerplate.
+
+## Stage 4 audit (2027-01-02)
+
+Stage 4 deletes the toggle and its annotations. It does not retire an IR pass, and the audit below found none that the
+declarations make redundant.
+
+**What each source of non-nullness removes.** The compiler compiling itself (HL, release, `--ir-census`; one frozen
+source tree at `1a0116179`, one compiler with parts of `IrNonNullFields` switched off):
+
+| `IrNonNullFields` | `NullCheck` | HL bytes |
+|---|---:|---:|
+| As built: declarations and whole-program inference | 27,083 | 12,154,196 |
+| Declarations only, no inference | 43,139 | 12,185,631 |
+| Inference only, declarations ignored | 49,043 | 12,192,559 |
+| Neither (`IrNonNullFacts` flow facts only) | 99,378 | 12,258,188 |
+
+`ToDyn` (964) and `SafeCast` (4,383) are the same in all four.
+
+Inference switched off for one kind of place at a time:
+
+| Inference off for | `NullCheck` | Added |
+|---|---:|---:|
+| Fields | 33,946 | 6,863 |
+| Arguments | 30,842 | 3,759 |
+| Returns | 33,362 | 6,279 |
+| Statics | 27,083 | 0 |
+
+So the declared types do not replace the analysis: 16,056 checks, 37% of what declarations alone leave, fall only to
+inference, mostly on `Null<T>` places that never hold `null` in the closed program. Static inference adds nothing to a
+strict program (the same 441 of 532 statics are proven either way), but it is kept: with declarations ignored, which is
+what unchecked code gets, it still proves 436 of them.
+
+The other passes have their own jobs, which no declaration does: `IrNonNullFacts` is the flow analysis every backend
+reads the declarations through; `IrUncheckedNulls` withdraws declarations unchecked code can break; `IrStaticNullChecks`
+traps a static read before initialization has set it, which a declared type does not prevent; and
+`IrWholeProgramNullFold` folds reads of places that are only ever `null`, the opposite fact. All are kept unchanged.
+
+**Two propagation gaps fixed during the audit.**
+
+- `IrNullableScalarFlow` (in-place rewrites, forwarding adapters, and split specializations) and
+  `IrOptionalFieldStorage.specializeMethod` previously masked `nonNullMask` down to `IrBody.FUNCTION_MARKS`, dropping
+  declared `NON_NULL_RETURN` and `NON_NULL_ARGUMENTS` bits on every rewritten function. Preserving (and remapping across
+  split arguments) `nonNullMask` on the same self-compile sources cut emitted HL `NullCheck`s by 649 (`27,085` →
+  `26,436`, -2.4%) and HL size by 2,284 bytes (`12,156,253` → `12,153,969`), raising proven non-null places to `10,639`
+  fields (+92), `8,059` returns (+206), and `12,653` arguments (+739 across +184 functions).
+- `WasmFunctionLower` previously passed only `IrNonNullFields.fieldsOfId` to `IrNonNullFacts.analyzeBody`, omitting
+  `argumentsOf`, `returnsNonNullId`, and `isNonNullGlobalId`. Wiring all four (and digesting `IrNonNullFields` in
+  `WasmUnitCache` so warm edits stay sound under `--check-reuse`) cuts `perf-guard --only=codegen` Wasm-GC total bytes
+  by 176 bytes (`29,139` → `28,963`, -2.0% vs baseline).
+
+**What Stage 4 still needs.** The `"nullSafety"` manifest setting and `Loose` mode still exist, `src/haxeon.toml` (which
+`haxeon lint` and the language server type the compiler's sources by) still says `"off"`, and the one legacy-compat mode
+for Haxelib packages is not designed.
 
 ## Consequences
 

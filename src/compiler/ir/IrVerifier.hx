@@ -55,7 +55,7 @@ class IrVerifier {
 	 * its unboxed number texts, `$hl:` and `$wasm` helpers), no empty array's singleton, which the array factory picks for
 	 * its element's storage (`IrArrayFactory.EMPTY_PREFIX`), and nothing of the value array's storage, which the value array
 	 * rewrite chooses (`IrValueArrayElementRewrite.isValueArrayName`), nor of an optional field's: its slots and helpers
-	 * (`IrOptionalFieldStorage.isSlotName`, `isHelperName`), which it names as places (`IrOptionalFieldPlaces`), though it does
+	 * (`IrOptionalFieldStorage.isSlotName`, `IrSymbol.FLAG_OPTIONAL_FIELD`), which it names as places (`IrOptionalFieldPlaces`), though it does
 	 * name the slots the declarations hold (a nullable scalar's, ADR 0023), and an optional
 	 * value's boxes, which the optional scalar flow makes (`IrOptionalValueFlow.isBoundaryHelper`); an `ArraySet`'s auxiliary field says only whether it
 	 * stores into its function's own new array, on an array that may be a view of other storage (`IrBody.OWN_STORAGE`).

@@ -4,8 +4,9 @@ Date: 2026-12-04
 
 ## Status
 
-Proposed. Steps 1 (fields), 2 (results on HashLink and HL/C), 3 (results on Wasm) and 4 (captured variables) are
-implemented. Arguments of direct calls (decision 5) came with step 2 on HashLink and HL/C and step 3 on Wasm.
+Implemented: steps 1 (fields), 2 (results on HashLink and HL/C), 3 (results on Wasm) and 4 (captured variables).
+Arguments of direct calls (decision 5) came with step 2 on HashLink and HL/C and step 3 on Wasm. See
+[As built](#as-built).
 
 ## Context
 
@@ -139,6 +140,28 @@ a closure value's arguments and result among them.
   generic container and a virtual call, asserting the values survive the boxes.
 - `nativekit_ui_host_idle` loses `AppLoop`'s two allocations.
 - The self-compile, the FFI suites and Wasm parity pass; the perf guard's metrics move only by what the commit records.
+
+## As built
+
+Checked 2027-01-02 against the implementation.
+
+- **Every scalar width.** `IrNullableScalarFlow.inner` splits by compute type (`I32`, `I64`, `F32`, `F64`, `Bool`), and a
+  field's layout is decided on the compute type of what it declares, so the sized scalars of
+  [ADR 0024](0024-sized-scalars-complete-types.md) split too. Measured on HashLink, 1,000 iterations each, 0 allocations: stores into
+  `Null<Int8>`, `Null<UInt8>`, `Null<Int16>`, `Null<UInt16>`, `Null<UInt32>`, `Null<Float32>` and `Null<Int>` fields, and
+  tested results of `Null<Int16>`, `Null<UInt32>` and `Null<Float32>`.
+  `tests/programs/nullable-scalar-fields.hx` holds the sized fields.
+- **`IrNullableScalarFields` is not a leftover of the boxed form.** Reference classes split
+  `Null<Int8/UInt8/Int16/UInt16/UInt32>` at layout time (`IrObjectLayout`), so their payload fields narrow as ordinary
+  scalar fields; `IrNullableScalarFields` remains required for unsplit narrow nullable scalar fields on value classes
+  (`struct`) and native layouts (decision 1's boundaries), narrowing the stored boxed payload to the declared width.
+- **Dead helper cleanup.** Removed unreferenced helpers left over from earlier revisions: `IrOptionalValueFlow.isCopyName`,
+  `IrOptionalValueFlow.addHelpers`, `IrOptionalValueFlow.helperValue`, and `IrOptionalFieldStorage.isHelperName`.
+- **The idle UI frame.** Step 1 removed `AppLoop`'s two allocations and lowered `nativekit_ui_host_idle`'s budget from
+  11 to 9.
+- **The boxed result that remains** is the function itself, which stays for the calls decision 1 calls boundaries.
+  `NullableScalarResults.Boxed` (no result split) is chosen by no pipeline target; it is `IrNullableScalarFlow.rewrite`'s
+  default, which tests call.
 
 ## Consequences
 

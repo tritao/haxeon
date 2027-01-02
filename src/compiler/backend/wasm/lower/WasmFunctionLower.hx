@@ -152,11 +152,13 @@ class WasmFunctionLower {
 			receiverClass = compiler.ir.analysis.IrNonNullFacts.receiverClass(ir),
 			graph = new IrBodyGraph().reset(ir);
 		objectNamed = resolution.object;
+		var nonNullFields = compiler.ir.analysis.IrNonNullFields.of(context.program);
 		nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(ir, graph,
 			new compiler.ir.IrPassScratch.IrNonNullScratch(),
 			receiverClass != null
 			&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(ir, resolution.object(receiverClass)),
-			compiler.ir.analysis.IrNonNullFields.of(context.program).fieldsOfId);
+			nonNullFields.fieldsOfId, nonNullFields.argumentsOf(ir.name),
+			nonNullFields.returnsNonNullId, nonNullFields.isNonNullGlobalId);
 		exactTypes = new compiler.ir.analysis.IrExactTypeFacts().reset(ir, graph);
 		for (block in 0...ir.blockCount()) {
 			var row = ir.firstRow(block);

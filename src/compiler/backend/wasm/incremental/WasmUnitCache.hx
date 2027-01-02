@@ -162,6 +162,30 @@ class WasmUnitCache {
 		digest.bool(options.wasmGcAllocationCount == true);
 		digest.bool(options.wasmHostStacks == true);
 		digest.bytes(CanonicalIrCodec.encodeTables(program));
+		var nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
+		digest.int(program.objects.length);
+		for (obj in program.objects) {
+			var names = nonNullFields.namesOf(obj.name);
+			digest.int(names.length);
+			for (name in names)
+				digest.string(name);
+		}
+		for (fn in program.functions) {
+			var symId = fn.symbol.symbolId();
+			var proven = nonNullFields.argumentsOfId(symId);
+			var nonNullReturn = nonNullFields.returnsNonNullId(symId);
+			if (proven.length > 0 || nonNullReturn) {
+				digest.string(fn.name);
+				digest.bool(nonNullReturn);
+				digest.int(proven.length);
+				for (index in proven)
+					digest.int(index);
+			}
+		}
+		digest.int(-1);
+		digest.int(program.staticFields.length);
+		for (sf in program.staticFields)
+			digest.bool(nonNullFields.isNonNullGlobalId(compiler.core.Symbol.SymbolTable.intern(sf.name)));
 		var tables = new std.bytes.BytesBuffer();
 		WasmEncoder.writeTypeGroups(tables, module.types);
 		digest.byteRange(tables.rawBytes(), 0, tables.length);

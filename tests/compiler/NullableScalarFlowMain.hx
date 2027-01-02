@@ -126,7 +126,31 @@ class NullableScalarFlowMain {
 		if (after.run(Frontend.functionName("exercise"), [true]) != 63
 			|| after.run(Frontend.functionName("exercise"), [false]) != 6)
 			throw "Nullable guards changed the result";
+		checkPreservesNonNullMask();
 		println("PASS: nullable scalar joins stay unboxed and dynamic escapes retain their box");
+	}
+
+	static function checkPreservesNonNullMask():Void {
+		var program = Frontend.compile('function pick(n:Null<Int>, text:String):String return n == null ? text : text; '
+			+ 'function useLocal(flag:Bool, text:String):String { var n:Null<Int> = flag ? 1 : null; return pick(n, text); } '
+			+ 'function main():Int return useLocal(true, "ok").byteLength();');
+		var useLocalName = Frontend.functionName("useLocal"),
+			pickName = Frontend.functionName("pick");
+		var useLocalBefore = find(program, useLocalName),
+			pickBefore = find(program, pickName);
+		if (!useLocalBefore.hasNonNullReturn() || !useLocalBefore.hasNonNullArgument(1))
+			throw "Expected strict non-null declarations on useLocal before rewrite";
+		if (!pickBefore.hasNonNullReturn() || !pickBefore.hasNonNullArgument(1))
+			throw "Expected strict non-null declarations on pick before rewrite";
+		IrNullableScalarFlow.rewrite(program);
+		IrVerifier.verify(program);
+		var useLocalAfter = find(program, useLocalName);
+		if (!useLocalAfter.hasNonNullReturn() || !useLocalAfter.hasNonNullArgument(1))
+			throw "In-place nullable scalar rewrite dropped nonNullMask declarations";
+		var pickSplit = find(program, IrNullableScalarFlow.SPLIT_PREFIX + pickName);
+		// Arg 0 (Null<Int>) split into (present:Bool, payload:Int), shifting `text:String` from index 1 to index 2.
+		if (!pickSplit.hasNonNullReturn() || pickSplit.hasNonNullArgument(1) || !pickSplit.hasNonNullArgument(2))
+			throw 'Split nullable scalar specialization lost or mis-shifted nonNullMask (${pickSplit.nonNullMask})';
 	}
 
 	static function find(program:IrProgram, name:String):compiler.ir.IrFunction {

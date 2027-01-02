@@ -1370,8 +1370,7 @@ class IrBodyNullableScalars {
 			builder.operandId(boxed);
 			builder.row(IrOpcode.Return, -1, 0, where);
 		}
-		return builder.finishAs(body.name, body.kind, body.result, false, body.retention,
-			body.nonNullMask & IrBody.FUNCTION_MARKS);
+		return builder.finishAs(body.name, body.kind, body.result, false, body.retention, body.nonNullMask);
 	}
 
 	/**
@@ -1476,9 +1475,26 @@ class IrBodyNullableScalars {
 				ScalarClosure(_, RestoredCall): NullableScalarArguments(true);
 			default: NullableScalarArguments(areaResult);
 		}) : body.kind;
+		var nonNullMask = body.nonNullMask;
+		if (clone) {
+			nonNullMask = body.nonNullMask & IrBody.FUNCTION_MARKS;
+			if (!IrNullableScalarFlow.splitsResult(own) && (body.nonNullMask & IrBody.NON_NULL_RETURN) != 0)
+				nonNullMask |= IrBody.NON_NULL_RETURN;
+			var outIndex = 0;
+			for (index in 0...body.argumentCount()) {
+				if (IrNullableScalarFlow.splitsArgument(own, index)) {
+					outIndex += 2;
+				} else {
+					if (index < IrBody.MASKED_ARGUMENTS && outIndex < IrBody.MASKED_ARGUMENTS
+						&& (body.nonNullMask & (1 << (index + 1))) != 0)
+						nonNullMask |= 1 << (outIndex + 1);
+					outIndex++;
+				}
+			}
+		}
 		return builder.finishAs(clone ? pass.specializationOf(body.name) : body.name, kind,
 			IrNullableScalarFlow.splitsResult(own) ? body.typeId(splitResultType(body)) : body.result, body.inlineHint,
-			clone ? IrRetention.Reachable : body.retention, body.nonNullMask & IrBody.FUNCTION_MARKS);
+			clone ? IrRetention.Reachable : body.retention, nonNullMask);
 	}
 
 	/** Appends `row` rewritten, or as it is; the next new value's id after it. */

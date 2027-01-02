@@ -48,6 +48,46 @@ class Sample extends Reading {
 	}
 }
 
+class Sized {
+	public var small:Null<Int8> = null;
+	public var byte:Null<UInt8> = null;
+	public var short:Null<Int16> = null;
+	public var word:Null<UInt16> = null;
+	public var big:Null<UInt32> = null;
+	public var single:Null<Float32> = null;
+
+	public function new() {}
+}
+
+/** Sized scalars split as the scalars they are computed in: storing them allocates nothing either. */
+function sized():Bool {
+	var target = new Sized();
+	var small:Int8 = 0, byte:UInt8 = 0, short:Int16 = 0, word:UInt16 = 0, big:UInt32 = 0, single:Float32 = 0;
+	#if hl
+	var before = Collector.allocations();
+	#end
+	for (_ in 0...1000) {
+		small += 1;
+		byte += 1;
+		short += 1;
+		word += 1;
+		big += 1;
+		single += 1;
+		target.small = small;
+		target.byte = byte;
+		target.short = short;
+		target.word = word;
+		target.big = big;
+		target.single = single;
+	}
+	#if hl
+	if (Collector.allocations() != before)
+		return false;
+	#end
+	return target.small == -24 && target.byte == 232 && target.short == 1000 && target.word == 1000
+		&& target.big == 1000 && target.single == 1000;
+}
+
 function fieldNames(object:Dynamic):String {
 	var names = DynamicAccess.fields(object);
 	std.Comparison.sort(names);
@@ -175,6 +215,8 @@ function main():Int {
 	#end
 	if (reading.time != 499.5 || reading.count != 999 || reading.ready != false || reading.token != (999:Int64))
 		return 13;
+	if (!sized())
+		return 19;
 	return 42;
 }
 

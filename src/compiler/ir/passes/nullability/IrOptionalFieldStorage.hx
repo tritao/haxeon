@@ -577,7 +577,7 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		return IrFunction.ofOwnedBody(rows.finishAs(name,
 			OptionalField(Obj(SymbolTable.intern(request.owner)), request.field, request.path,
 			IrOptionalFieldRole.PlaceMethod(request.method)), source.result,
-			fn.inlineHint, Reachable, source.nonNullMask & IrBody.FUNCTION_MARKS));
+			fn.inlineHint, Reachable, source.nonNullMask));
 	}
 
 	function getterFor(plan:OptionalFieldPlan, path:Array<String>, requested:IrType):String {
@@ -935,10 +935,6 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 
 	static function key(owner:String, field:String):String
 		return owner.byteLength() + ":" + owner + ":" + field;
-
-	/** Whether `name` is one of this stage's helpers (accessors, place getters and setters, specialized methods). */
-	public static function isHelperName(name:String):Bool
-		return name.startsWith("$optional-field:");
 
 	/** Whether `name` is a slot of a value stored inline (`IrInlineValueLayout.slotName`), as this stage and the scalar flows name them. */
 	public static function isSlotName(name:String):Bool

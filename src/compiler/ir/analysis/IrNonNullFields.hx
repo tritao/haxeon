@@ -162,7 +162,7 @@ class IrFieldStores {
 
 	/**
 	 * Triples of a callee, a receiver class and a field name for its calls that pass a dynamic first argument with another after
-	 * it, which a reflective write (`IrNonNullFields.REFLECTIVE_WRITES`) is: the class the argument was converted from, `()`
+	 * it, which a reflective write (`IrNonNullFields.isReflectiveWrite`) is: the class the argument was converted from, `()`
 	 * and the callee when a call returned it (no class's when that makes a dynamic object), or `*` when it cannot be told; the
 	 * name when it is a constant string, else `*`.
 	 */
@@ -592,14 +592,16 @@ private class IrFunctionStoresReader {
 }
 
 /**
- * The fields of classes that are never null once the object is constructed, and the arguments of functions that are never null
- * on entry, proven over the whole final program; the backends drop the null check of a dereference of a value read from such a
- * field or of such an argument (`IrNonNullFacts`). Neither trusts a declared type, null-safe or not: a `Null<T>` reaches a `T`
- * through `Dynamic`, a cast, a type parameter, an array read or an unchecked caller, so only what the program does counts.
+ * The fields of classes that are never null once the object is constructed, and the arguments, returns and static fields never
+ * null, combining ADR 0041 Stage 3 declared non-nullability (on strict-checked IR, after `IrUncheckedNulls` clears any place
+ * unchecked code can reach) with whole-program greatest-fixed-point inference over the final program; the backends drop the
+ * null check of a dereference of a value read from such a place (`IrNonNullFacts`). Whole-program inference remains essential
+ * alongside declarations for unchecked (`@:nullSafety(Off)`) code and for `Null<T>` places that never hold `null` in the closed
+ * program.
  *
- * A field `C.f` holding a reference qualifies when:
+ * A field `C.f` holding a reference qualifies when declared non-null or when:
  * - every object of `C` or a subclass is made in the program (`NewObject`), and no native makes one: none returns one, and
- *   none makes an object of any class without its constructor (`INSTANCE_ALLOCATIONS`);
+ *   none makes an object of any class without its constructor (`isInstanceAllocation`);
  * - each of them is given a non-null `f` before anything but its initialization sees it (`IrObjectInit`): the block that makes
  *   it, or the constructors it runs, set `f` before the object is read, passed on or stored; so `f` is never read null, not even
  *   from the constructor (a read in a constructor stops what counts as set before it);
