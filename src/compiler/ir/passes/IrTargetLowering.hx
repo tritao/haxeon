@@ -688,8 +688,9 @@ private class IrTargetBodyLowering {
 	}
 
 	/**
-	 * The cast `row` of a Dynamic to an array of other elements checks them: the value cast, boxed and viewed as an array of
-	 * Dynamic is checked against the element type, and the checked array boxed is what `row` casts.
+	 * The cast `row` of a Dynamic to an array of other elements checks them: viewed as an array of Dynamic (or through the
+	 * target type first for a value-class element so the value-array rewrite installs lanes before `__array_check_cast`), it is
+	 * checked against the element type, and the checked array boxed is what `row` casts.
 	 */
 	function checkArrayCast(block:Int, row:Int):Void {
 		var type = body.valueType(body.output(row)), where = body.position(row);
@@ -697,11 +698,16 @@ private class IrTargetBodyLowering {
 			case Array(element): element;
 			default: throw new InternalError('IR array check of a cast to $type');
 		};
-		var typed = emit(block, row, IrOpcode.SafeCast, type, 0, [body.operand(row, 0)], where),
-			view = emit(block, row, IrOpcode.SafeCast, Array(Dyn), 0,
+		var source = body.operand(row, 0);
+		var view = if (IrTargetLowering.valueClassOf(element, reader) != null) {
+			var typed = emit(block, row, IrOpcode.SafeCast, type, 0, [source], where);
+			emit(block, row, IrOpcode.SafeCast, Array(Dyn), 0,
 				[emit(block, row, IrOpcode.ToDyn, Dyn, 0, [typed], where)],
-				where),
-			elementType = emit(block, row, IrOpcode.TypeValue, TypeRef, body.typeId(element), [], where),
+				where);
+		} else {
+			emit(block, row, IrOpcode.SafeCast, Array(Dyn), 0, [source], where);
+		};
+		var elementType = emit(block, row, IrOpcode.TypeValue, TypeRef, body.typeId(element), [], where),
 			checked = emit(block, row, IrOpcode.Call, Array(Dyn), symbol("__array_check_cast"), [view, elementType],
 				where);
 		body.setOperand(row, 0, emit(block, row, IrOpcode.ToDyn, Dyn, 0, [checked], where));
