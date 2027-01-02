@@ -330,6 +330,16 @@ for inline in 0 1; do
 			--export=KeyPathCensus.escapedStruct --export=KeyPathCensus.escapedStructValue --export=KeyPathCensus.escapedStaticStruct --export=KeyPathCensus.escapedComposition \
 			--output="$parity_output_dir/wasm-parity-$target-key-path-census-inline-$inline.wasm" \
 			--entry=key-paths --root=tests/programs tests/programs/key-paths.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=NullableKeyPath.prepare --export=NullableKeyPath.perform --export=NullableKeyPath.performStructRoot \
+			--export=NullableKeyPath.performComposed --export=NullableKeyPath.performScalars \
+			--output="$parity_output_dir/wasm-parity-$target-key-path-nullable-census-inline-$inline.wasm" \
+			--entry=key-path-nullable --root=tests/programs tests/programs/key-path-nullable.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=NullableCallableCensus.prepare --export=NullableCallableCensus.performStructs \
+			--export=NullableCallableCensus.performScalars --export=NullableCallableCensus.performMixed \
+			--output="$parity_output_dir/wasm-parity-$target-nullable-callable-census-inline-$inline.wasm" \
+			--entry=nullable-callable-abi --root=tests/programs tests/programs/nullable-callable-abi.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" \
 			--export=SpecPointers.foreign --export=SpecNullReads.prepare --export=SpecNullReads.direct --export=SpecNullReads.known --export=SpecNullReads.escaped \
 			--output="$parity_output_dir/wasm-parity-$target-key-path-semantics-inline-$inline.wasm" \
@@ -1317,6 +1327,26 @@ async function run(name, target, program = name) {
 	    if (result !== expected || allocations !== 0)
 	      failures.push(`key path ${mode} census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	    else console.log(`PASS: key path ${mode} census on ${target}, inline=${inline}, n=${n}`);
+	  }
+	  const nullablePathBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-key-path-nullable-census-inline-${inline}.wasm`));
+	  const nullablePaths = (await WebAssembly.instantiate(nullablePathBytes, {haxeon_runtime: runtime, std})).instance.exports;
+	  nullablePaths["NullableKeyPath.prepare"]();
+	  const nullablePathCount = target === "wasm32" ? nullablePaths["haxeon.memory.allocation_count"] : nullablePaths.__allocation_count;
+	  for (const [mode, factor] of [["perform", 0.5], ["performStructRoot", 0.5], ["performComposed", 0.5], ["performScalars", 2.5]]) for (const n of [8, 1024]) {
+	    const before = nullablePathCount(), result = nullablePaths[`NullableKeyPath.${mode}`](n), allocations = nullablePathCount() - before;
+	    if (result !== n * factor || allocations !== 0)
+	      failures.push(`nullable key path ${mode} census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
+	    else console.log(`PASS: nullable key path ${mode} census on ${target}, inline=${inline}, n=${n}`);
+	  }
+	  const nullableCallableBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-nullable-callable-census-inline-${inline}.wasm`));
+	  const nullableCallables = (await WebAssembly.instantiate(nullableCallableBytes, {haxeon_runtime: runtime, std})).instance.exports;
+	  nullableCallables["NullableCallableCensus.prepare"]();
+	  const nullableCallableCount = target === "wasm32" ? nullableCallables["haxeon.memory.allocation_count"] : nullableCallables.__allocation_count;
+	  for (const [mode, factor] of [["performStructs", 5.5], ["performScalars", 7.5], ["performMixed", 3]]) for (const n of [8, 1024]) {
+	    const before = nullableCallableCount(), result = nullableCallables[`NullableCallableCensus.${mode}`](n), allocations = nullableCallableCount() - before;
+	    if (result !== n * factor || allocations !== 0)
+	      failures.push(`nullable callable ${mode} census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
+	    else console.log(`PASS: nullable callable ${mode} census on ${target}, inline=${inline}, n=${n}`);
 	  }
 	  const semanticsBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-key-path-semantics-inline-${inline}.wasm`));
 	  const semantics = (await WebAssembly.instantiate(semanticsBytes, {haxeon_runtime: runtime, std})).instance.exports;

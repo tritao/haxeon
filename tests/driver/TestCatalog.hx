@@ -110,6 +110,7 @@ class TestCatalog {
 		"StructLeafWarmEditMain",
 		"NullableScalarFlowWarmEditMain",
 		"OptionalScalarFlowWarmEditMain",
+		"NullableClosureAbiMain",
 		"StructureOpeningsMain",
 		"PostInlineStructureFoldMain",
 		"EnumTextWarmEditMain",

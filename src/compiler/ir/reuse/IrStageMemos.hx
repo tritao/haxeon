@@ -434,6 +434,9 @@ class IrStageMemos {
 		livenessPublished = new IrWarmCache<IrLiveness.IrLivenessPublished>(warmCaches, "ir-warm liveness");
 		inlineEnumSetup = new IrWarmCache<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup>(warmCaches,
 			"ir-warm inline-enum-setup");
+		nullableClosureTables =
+			new IrWarmCache<compiler.ir.passes.scalars.IrScalarClosures.IrScalarClosureTables>(warmCaches,
+			"ir-warm nullable-closure-tables");
 		scalarClosureTables =
 			new IrWarmCache<compiler.ir.passes.scalars.IrScalarClosures.IrScalarClosureTables>(warmCaches,
 			"ir-warm scalar-closure-tables");
@@ -658,6 +661,9 @@ class IrStageMemos {
 	 * the eligibility's selection are the same.
 	 */
 	public final inlineEnumSetup:IrWarmCache<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup>;
+
+	/** The last build's declarations as `IrNullableClosureAbi` maps them. */
+	public final nullableClosureTables:IrWarmCache<compiler.ir.passes.scalars.IrScalarClosures.IrScalarClosureTables>;
 
 	/** The last build's declarations as the scalar closures map them (`IrScalarClosures.mapTables`). */
 	public final scalarClosureTables:IrWarmCache<compiler.ir.passes.scalars.IrScalarClosures.IrScalarClosureTables>;

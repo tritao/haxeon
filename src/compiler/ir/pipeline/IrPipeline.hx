@@ -21,6 +21,7 @@ import compiler.ir.passes.enums.IrInlineEnumLowering;
 import compiler.ir.passes.enums.IrInlineEnumPayloads;
 import compiler.ir.passes.IrInliner;
 import compiler.ir.gen.IrMethodReferences;
+import compiler.ir.passes.nullability.IrNullableClosureAbi;
 import compiler.ir.passes.nullability.IrNullableScalarFields;
 import compiler.ir.passes.nullability.IrNullableScalarFields.IrNullableScalarFieldsPass;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
@@ -156,6 +157,7 @@ class IrPipeline {
 		IrFunctionStages.programStage("inline-enum-payloads", inlineEnumPayloads,
 			inlineEnumPayloadsProgram).when(inlinesEnumPayloads).inRelease(),
 		IrFunctionStages.programStage(IrValueConstructorJoins.STAGE, valueConstructorJoins),
+		IrFunctionStages.programStage(IrNullableClosureAbi.STAGE, nullableClosureAbi).when(usesScalarArguments),
 		IrFunctionStages.programStage("scalar-arguments", scalarArguments).when(usesScalarArguments),
 		IrFunctionStages.programStage("scalar-closures", scalarClosures).when(usesScalarClosures),
 		new IrStage("scalar-replacement-objects", scalarReplacementObjects).keepsPlaces().readsFunctions(),
@@ -217,6 +219,7 @@ class IrPipeline {
 			IrClosedEnumTagAbi.REACH,
 			IrClosedEnumTagAbi.CHOICE,
 			IrInliner.COMPONENTS,
+			IrNullableClosureAbi.CHOICE,
 			IrNullableScalarFlow.CHOICE,
 			compiler.ir.passes.nullability.IrOptionalScalarFlow.CHOICE,
 			IrScalarArguments.CHOICE,
@@ -242,6 +245,7 @@ class IrPipeline {
 			compiler.ir.passes.enums.IrInlineEnumEligibility.USES,
 			compiler.ir.passes.enums.IrInlineEnumPayloads.ESCAPES,
 			IrInliner.CALL_EDGES,
+			IrNullableClosureAbi.USES,
 			IrScalarArguments.CLOSURE_NAMES,
 			IrScalarClosures.USES,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.READS,
@@ -1544,6 +1548,9 @@ class IrPipeline {
 	static function valueConstructorJoins(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrValueConstructorJoins(program, context.passScratch, context.stageMemos,
 			usesScalarArguments(program, context));
+
+	static function nullableClosureAbi(program:IrProgram, context:IrPipelineContext):IrFunctionPass
+		return new IrNullableClosureAbi(program, context.passScratch, context.stageMemos);
 
 	/** Target scalar argument ABI (Wasm keeps arguments-only with value lanes; HashLink/C also lowers result areas). */
 	static function scalarArguments(program:IrProgram, context:IrPipelineContext):IrFunctionPass

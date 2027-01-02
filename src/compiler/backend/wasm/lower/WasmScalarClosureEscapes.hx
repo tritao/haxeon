@@ -17,6 +17,8 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 
@@ -27,6 +29,11 @@ class WasmScalarClosureEscapes {
 	final program:IrProgram;
 	final scalar:SymbolMap<Bool>;
 	final inlineEnums:Map<String, String> = [];
+	final optionalComponents:Map<String, String> = [];
+	final nullableResults:Map<String, IrType> = [];
+	final existingFunctions:Map<String, Bool> = [];
+	final requestedOptionalBoxes:Map<String, Bool> = [];
+	final requestedOptionalUnboxes:Map<String, Bool> = [];
 	final adapters:Map<String, String> = [];
 	final restorations:Map<String, String> = [];
 	final signatureChecks:Map<String, String> = [];
@@ -75,6 +82,8 @@ class WasmScalarClosureEscapes {
 					result.functions.push(pass.rewriteFunction(fn));
 			}
 			if (generatedCount < pass.generatedFunctions.length)
+				continue;
+			if (pass.emitMissingOptionalHelpers(result))
 				continue;
 			var missing = WasmDynamicCalls.missingVarargsAdapters(result.functions, program.enums);
 			if (missing.length == 0)
@@ -145,6 +154,41 @@ class WasmScalarClosureEscapes {
 		for (declaration in program.enums)
 			if (declaration.inlineStorage != null)
 				inlineEnums.set(declaration.inlineStorage, declaration.name);
+		for (object in program.objects) {
+			if (object.optionalComponents != null)
+				optionalComponents.set(object.name, object.optionalComponents);
+			if (object.nullableResult != null)
+				nullableResults.set(object.name, object.nullableResult);
+		}
+		for (fn in program.functions)
+			existingFunctions.set(fn.name, true);
+	}
+
+	function emitMissingOptionalHelpers(result:IrProgram):Bool {
+		var missingBoxes:Map<String, Bool> = [], missingUnboxes:Map<String, Bool> = [];
+		for (name in requestedOptionalBoxes.keys()) {
+			var fnName = IrOptionalValueFlow.boxName(name);
+			if (!existingFunctions.exists(fnName)) {
+				existingFunctions.set(fnName, true);
+				missingBoxes.set(name, true);
+			}
+		}
+		for (name in requestedOptionalUnboxes.keys()) {
+			var fnName = IrOptionalValueFlow.unboxName(name);
+			if (!existingFunctions.exists(fnName)) {
+				existingFunctions.set(fnName, true);
+				missingUnboxes.set(name, true);
+			}
+		}
+		if (compiler.core.Maps.isEmpty(missingBoxes) && compiler.core.Maps.isEmpty(missingUnboxes))
+			return false;
+		var temp = new IrProgram(result.entryPoint);
+		temp.objects = result.objects;
+		temp.functions = IrOptionalValueFlow.appendHelpers([], result.objects, [], missingBoxes, missingUnboxes);
+		temp = IrDynamicErasure.run(temp);
+		for (fn in temp.functions)
+			generatedFunctions.push(fn);
+		return true;
 	}
 
 	static function functionType(type:IrType):Null<IrType>
@@ -162,8 +206,25 @@ class WasmScalarClosureEscapes {
 		return signature != null
 			&& (isScalar(type)
 			|| isScalar(signature)
-			|| hasInlineEnumSignature(signature));
+			|| hasInlineEnumSignature(signature)
+			|| hasNullableCarrierSignature(signature));
 	}
+
+	function hasNullableCarrierSignature(type:IrType):Bool
+		return switch type {
+			case Function(arguments, result): arguments.any(isNullableCarrierType)
+				|| isNullableCarrierType(result);
+			default: false;
+		};
+
+	function isNullableCarrierType(type:IrType):Bool
+		return switch type {
+			case Obj(nameSym):
+				var name = nameSym.name();
+				optionalComponents.exists(name) || nullableResults.exists(name);
+			case Function(_, _): hasNullableCarrierSignature(type);
+			default: false;
+		};
 
 	/** Reflection can synthesize a Dynamic closure escape after the language-level enum pass. */
 	function hasInlineEnumSignature(type:IrType):Bool
@@ -185,6 +246,34 @@ class WasmScalarClosureEscapes {
 	var boxesSized = false;
 
 	function toDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
+		switch type {
+			case Obj(nameSym):
+				var name = nameSym.name();
+				var optValue = optionalComponents.get(name);
+				if (optValue != null) {
+					requestedOptionalBoxes.set(optValue, true);
+					return builder.call(IrOptionalValueFlow.boxName(optValue), [value], Dyn);
+				}
+				var nullScalar = nullableResults.get(name);
+				if (nullScalar != null) {
+					var present = builder.fieldGet(value, IrNullableScalarFlow.RESULT_PRESENT, Bool),
+						payload = builder.fieldGet(value, IrNullableScalarFlow.RESULT_PAYLOAD, nullScalar),
+						yes = builder.createBlock(),
+						no = builder.createBlock(),
+						done = builder.createBlock();
+					builder.branch(present, yes, no);
+					builder.select(no);
+					var nil = builder.constNull(Dyn), noBlock = builder.currentBlock().id;
+					builder.jump(done);
+					builder.select(yes);
+					var boxed = IrInstructions.toDynSized(builder, payload, nullScalar),
+						yesBlock = builder.currentBlock().id;
+					builder.jump(done);
+					builder.select(done);
+					return builder.phi(Dyn, [{block: noBlock, value: nil}, {block: yesBlock, value: boxed}]);
+				}
+			default:
+		}
 		if (IrTypeTools.isIntegerStorage(type))
 			boxesSized = true;
 		switch type {
@@ -202,6 +291,46 @@ class WasmScalarClosureEscapes {
 	}
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
+		switch type {
+			case Obj(nameSym):
+				var name = nameSym.name();
+				var optValue = optionalComponents.get(name);
+				if (optValue != null) {
+					requestedOptionalUnboxes.set(optValue, true);
+					var absent = builder.createBlock(),
+						present = builder.createBlock(),
+						done = builder.createBlock();
+					builder.branch(builder.equal(value, builder.constNull(Dyn)), absent, present);
+					builder.select(absent);
+					var nil = builder.constNull(Dyn), absentBlock = builder.currentBlock().id;
+					builder.jump(done);
+					builder.select(present);
+					var checked = builder.toDyn(builder.safeCast(value, Obj(SymbolTable.intern(optValue))), Dyn),
+						presentBlock = builder.currentBlock().id;
+					builder.jump(done);
+					builder.select(done);
+					var validated = builder.phi(Dyn, [
+						{block: absentBlock, value: nil},
+						{block: presentBlock, value: checked}
+					]);
+					return builder.call(IrOptionalValueFlow.unboxName(optValue), [validated], type);
+				}
+				var nullScalar = nullableResults.get(name);
+				if (nullScalar != null) {
+					var pair = builder.valueInit(IrNullableScalarFlow.resultObjectName(nullScalar)),
+						present = builder.createBlock(),
+						done = builder.createBlock();
+					builder.branch(builder.equal(value, builder.constNull(Dyn)), done, present);
+					builder.select(present);
+					var unboxed = builder.safeCast(value, nullScalar);
+					builder.fieldSet(pair, IrNullableScalarFlow.RESULT_PRESENT, builder.constBool(true));
+					builder.fieldSet(pair, IrNullableScalarFlow.RESULT_PAYLOAD, unboxed);
+					builder.jump(done);
+					builder.select(done);
+					return pair;
+				}
+			default:
+		}
 		switch type {
 			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);

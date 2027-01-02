@@ -22,6 +22,8 @@ import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrScratchArena;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
+import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
@@ -72,6 +74,15 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The fact of an object name: the inline enum stored as that object, interned; 0 for none. */
 	static inline final INLINE_ENUM = 1;
 
+	/** The fact of an object name: the optional value class wrapped by `$optional-components:V`, interned; 0 for none. */
+	static inline final OPTIONAL_COMPONENTS = 2;
+
+	/** The fact of an object name: the scalar held by `$nullable-scalar:result:S`, interned; 0 for none. */
+	static inline final NULLABLE_RESULT = 3;
+
+	/** The fact of a value object name: its flattened layout text, interned. */
+	static inline final VALUE_LAYOUT = 4;
+
 	// Summary bits: the function does something with closures; it is not only reachable, so its signature is seen outside.
 	static inline final USES_CLOSURES = 1;
 
@@ -88,6 +99,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	final program:IrProgram;
 	var objectsCache:Null<IrObjectTable> = null;
 	var inlineEnumsCache:Null<Map<String, String>> = null;
+	var optionalComponentsCache:Null<Map<String, String>> = null;
+	var nullableResultsCache:Null<Map<String, IrType>> = null;
 	var layoutsCache:Null<IrInlineValueLayout> = null;
 	final candidates:Map<String, IrType> = [];
 	var keptChoice = false;
@@ -162,6 +175,33 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		return built;
 	}
 
+	function optionalComponentsMap():Map<String, String> {
+		var known = optionalComponentsCache;
+		if (known != null)
+			return known;
+		var built:Map<String, String> = [];
+		for (object in program.objects)
+			if (object.optionalComponents != null)
+				built.set(object.name, object.optionalComponents);
+		optionalComponentsCache = built;
+		return built;
+	}
+
+	function nullableResultMap():Map<String, IrType> {
+		var known = nullableResultsCache;
+		if (known != null)
+			return known;
+		var built:Map<String, IrType> = [];
+		for (object in program.objects)
+			if (object.nullableResult != null)
+				built.set(object.name, object.nullableResult);
+		nullableResultsCache = built;
+		return built;
+	}
+
+	function hasLogicalBoundaryCarriers():Bool
+		return !Maps.isEmpty(optionalComponentsMap()) || !Maps.isEmpty(nullableResultMap());
+
 	function layoutsTable():IrInlineValueLayout {
 		var known = layoutsCache;
 		if (known != null)
@@ -172,9 +212,11 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	override public function prepareParallel():Void {
-		if (!Maps.isEmpty(candidates)) {
+		if (!Maps.isEmpty(candidates) || hasLogicalBoundaryCarriers()) {
 			objectsMap();
 			inlineEnumMap();
+			optionalComponentsMap();
+			nullableResultMap();
 			layoutsTable();
 		}
 		var total = IrTypeIds.given();
@@ -366,6 +408,16 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			var name = inlineEnumMap().get(key);
 			return name == null ? 0 : intern(name);
 		}
+		if (kind == OPTIONAL_COMPONENTS) {
+			var name = optionalComponentsMap().get(key);
+			return name == null ? 0 : intern(name);
+		}
+		if (kind == NULLABLE_RESULT) {
+			var scalar = nullableResultMap().get(key);
+			return scalar == null ? 0 : intern(IrTypeIdentity.text(scalar));
+		}
+		if (kind == VALUE_LAYOUT)
+			return intern(layoutsTable().layoutText(key));
 		var type = candidates.get(key);
 		return type == null ? 0 : intern(abi(type));
 	}
@@ -475,7 +527,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				}
 			}
 		}
-		return !Maps.isEmpty(candidates) ? rewriteFunction(fn, body, reader) : fn;
+		return !Maps.isEmpty(candidates) || hasLogicalBoundaryCarriers() ? rewriteFunction(fn, body, reader) : fn;
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
@@ -563,7 +615,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The adapters made for the candidates' mapped types (`finishAppends`). */
 	override public function finishAppended(rewritten:std.collections.ReadonlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
-		if (Maps.isEmpty(candidates))
+		if (Maps.isEmpty(candidates) && !hasLogicalBoundaryCarriers())
 			return [];
 		var generated:Array<IrFunction> = [],
 			generatedIndex = 0;
@@ -573,6 +625,48 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		mapTables();
 		if (generated.length == 0 && generatedMakers.length == 0)
 			return [];
+		var missingBoxes:Map<String, Bool> = [], missingUnboxes:Map<String, Bool> = [];
+		if (!Maps.isEmpty(optionalComponentsMap())) {
+			var existing:Map<String, Bool> = [for (fn in preparedFunctions) fn.name => true];
+			var optMap = optionalComponentsMap();
+			for (type in erasedCalls)
+				switch type {
+					case Function(arguments, result):
+						for (arg in arguments)
+							switch arg {
+								case Obj(nameSym):
+									var v = optMap.get(nameSym.name());
+									if (v != null) {
+										if (!existing.exists(IrOptionalValueFlow.boxName(v)))
+											missingBoxes.set(v, true);
+										if (!existing.exists(IrOptionalValueFlow.unboxName(v)))
+											missingUnboxes.set(v, true);
+									}
+								default:
+							}
+						switch result {
+							case Obj(nameSym):
+								var v = optMap.get(nameSym.name());
+								if (v != null) {
+									if (!existing.exists(IrOptionalValueFlow.boxName(v)))
+										missingBoxes.set(v, true);
+									if (!existing.exists(IrOptionalValueFlow.unboxName(v)))
+										missingUnboxes.set(v, true);
+								}
+							default:
+						}
+					default:
+				}
+		}
+		if (!Maps.isEmpty(missingBoxes) || !Maps.isEmpty(missingUnboxes)) {
+			var helpers = IrOptionalValueFlow.appendHelpers([], program.objects, [], missingBoxes, missingUnboxes,
+				(name, valueName, make) -> helper(name, reader -> {
+					reader.read(VALUE_LAYOUT, valueName);
+					make();
+				}));
+			for (fn in helpers)
+				generated.push(fn);
+		}
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
 			IrProgramIndex.of(program), preparedFunctions, stageMemos, scratch.bodyBuilder, program.createdClasses,
@@ -700,10 +794,19 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			type: mapType(IrTypeTools.valueType(field.type))
 		};
 
-	/** An ordinary function can still need a boundary bridge for scalar callback arguments/results. */
+	function isLogicalBoundaryCarrier(type:IrType):Bool
+		return switch type {
+			case Obj(nameSym):
+				var name = nameSym.name();
+				optionalComponentsMap().exists(name) || nullableResultMap().exists(name);
+			default: false;
+		};
+
+	/** An ordinary function can still need a boundary bridge for scalar or nullable-carrier callback arguments/results. */
 	function needsBoundaryAdapter(type:IrType):Bool
 		return switch type {
 			case Function(arguments, result): candidates.exists(key(type))
+				|| arguments.any(isLogicalBoundaryCarrier) || isLogicalBoundaryCarrier(result)
 				|| arguments.any(needsBoundaryAdapter) || needsBoundaryAdapter(result);
 			case Nullable(inner): needsBoundaryAdapter(inner);
 			default: false;
@@ -716,7 +819,44 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			default: null;
 		};
 
+	function optionalComponents(type:IrType, reader:compiler.ir.reuse.IrFactReader):Null<String>
+		return switch type {
+			case Obj(nameSym): var name = nameSym.name();
+				reader.read(OPTIONAL_COMPONENTS, name) == 0 ? null : optionalComponentsMap().get(name);
+			default: null;
+		};
+
+	function nullableResultScalar(type:IrType, reader:compiler.ir.reuse.IrFactReader):Null<IrType>
+		return switch type {
+			case Obj(nameSym): var name = nameSym.name();
+				reader.read(NULLABLE_RESULT, name) == 0 ? null : nullableResultMap().get(name);
+			default: null;
+		};
+
 	function toDynamic(builder:IrBuilder, value:IrValue, type:IrType, reader:compiler.ir.reuse.IrFactReader):IrValue {
+		var optValue = optionalComponents(type, reader);
+		if (optValue != null) {
+			var nullableType:IrType = Nullable(Obj(SymbolTable.intern(optValue)));
+			var boxed = builder.call(IrOptionalValueFlow.boxName(optValue), [value], nullableType);
+			return builder.toDyn(boxed, Dyn);
+		}
+		var nullScalar = nullableResultScalar(type, reader);
+		if (nullScalar != null) {
+			var present = builder.fieldGet(value, IrNullableScalarFlow.RESULT_PRESENT, Bool),
+				payload = builder.fieldGet(value, IrNullableScalarFlow.RESULT_PAYLOAD, nullScalar),
+				yes = builder.createBlock(),
+				no = builder.createBlock(),
+				done = builder.createBlock();
+			builder.branch(present, yes, no);
+			builder.select(no);
+			var nil = builder.constNull(Dyn), noBlock = builder.currentBlock().id;
+			builder.jump(done);
+			builder.select(yes);
+			var boxed = IrInstructions.toDynSized(builder, payload, nullScalar), yesBlock = builder.currentBlock().id;
+			builder.jump(done);
+			builder.select(done);
+			return builder.phi(Dyn, [{block: noBlock, value: nil}, {block: yesBlock, value: boxed}]);
+		}
 		switch type {
 			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
@@ -728,6 +868,26 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType, reader:compiler.ir.reuse.IrFactReader):IrValue {
+		var optValue = optionalComponents(type, reader);
+		if (optValue != null) {
+			var nullableType:IrType = Nullable(Obj(SymbolTable.intern(optValue)));
+			var checked = builder.safeCast(value, nullableType);
+			return builder.call(IrOptionalValueFlow.unboxName(optValue), [checked], type);
+		}
+		var nullScalar = nullableResultScalar(type, reader);
+		if (nullScalar != null) {
+			var pair = builder.valueInit(IrNullableScalarFlow.resultObjectName(nullScalar)),
+				present = builder.createBlock(),
+				done = builder.createBlock();
+			builder.branch(builder.equal(value, builder.constNull(Dyn)), done, present);
+			builder.select(present);
+			var unboxed = builder.safeCast(value, nullScalar);
+			builder.fieldSet(pair, IrNullableScalarFlow.RESULT_PRESENT, builder.constBool(true));
+			builder.fieldSet(pair, IrNullableScalarFlow.RESULT_PAYLOAD, unboxed);
+			builder.jump(done);
+			builder.select(done);
+			return pair;
+		}
 		switch type {
 			case EnumTag(nameSym): var name = nameSym.name();
 				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
@@ -777,18 +937,26 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		return false;
 	}
 
-	/** Whether a type `body` holds changes: a value's (an argument's, a row's, a binding's), the result, a `TypeValue`'s. */
+	/** Whether a type `body` holds changes or needs a boundary adapter at Dynamic/cast sites. */
 	function needsRewrite(body:IrBody):Bool {
 		if (changesType(IrTypeIds.type(body.result)))
 			return true;
-		for (value in 0...body.valueLimit())
-			if (body.valueTypeId(IrValueId.of(value)) >= 0 && changesType(body.valueType(IrValueId.of(value))))
-				return true;
+		for (value in 0...body.valueLimit()) {
+			var id = IrValueId.of(value);
+			if (body.valueTypeId(id) >= 0) {
+				var type = body.valueType(id);
+				if (changesType(type) || needsBoundaryAdapter(type))
+					return true;
+			}
+		}
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.TypeValue && changesType(body.typeOperand(row)))
-					return true;
+				if (body.opcode(row) == IrOpcode.TypeValue) {
+					var type = body.typeOperand(row);
+					if (changesType(type) || needsBoundaryAdapter(type))
+						return true;
+				}
 				row = body.nextRow(row);
 			}
 		}

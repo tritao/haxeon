@@ -40,7 +40,7 @@ class WasmClosureDynamicBoundary {
 	public function new(program:IrProgram) {
 		inlineEnums = WasmClosureAdapterSupport.inlineEnumMap(program.enums);
 		for (object in program.objects)
-			if (object.inlineEnum != null)
+			if (object.inlineEnum != null || object.optionalComponents != null || object.nullableResult != null)
 				packetHolders.set(object.name, true);
 		var changed = true;
 		while (changed) {

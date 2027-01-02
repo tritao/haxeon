@@ -129,9 +129,9 @@ immutable concatenation descriptor once at composition, with equality and
 hashing based on the flattened declaration sequence. All dispatch functions
 and their environments are created with the descriptor. Neither `get` nor
 `set` allocates a descriptor, closure, prepared writer, box or other temporary
-object for supported value types on HashLink, Wasm32 and Wasm GC, including when the path
-escapes and inlining is disabled. Not yet implemented: an escaped path whose final value
-type is `Null<S>` still allocates on each call. Final nullable fields work; nullable intermediate fields are rejected.
+object for supported value types — including `Null<Struct>` and `Null<Scalar>`
+final fields — on HashLink, C/AOT, Wasm32 and Wasm GC, including when the path
+escapes and inlining is disabled. Final nullable fields work; nullable intermediate fields are rejected.
 Target-specific typed access functions handle references, struct copies and
 tracking; no runtime name lookup or portable byte offsets are used.
 
@@ -166,5 +166,4 @@ The previous field-name form has been removed and its callers ported.
 
 ## Current limits
 
-Escaped key paths to nullable values do not yet support allocation-free calls.
 Nested mutation of tracked Observable structs reports `E1027`.

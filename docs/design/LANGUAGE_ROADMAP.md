@@ -33,7 +33,7 @@ The rules for every entry:
 | Raw-value enums | `enum X:Int` and `enum X:String` give each case a code, with inline `rawValue` and checked `fromRaw()`; implicit conversions are rejected. Replaces `RawRepresentable` enum abstracts. Implemented. | [ENUM_MEMBERS.md](ENUM_MEMBERS.md#raw-value-enums) |
 | `Flags` | Closed integer flags synthesize checked bit sets, immutable operations and readable formatting with no implicit conversions. Implemented. | [STRUCTS.md](STRUCTS.md#closed-flags) |
 | `Diffable` | Explicit conformance for field masks (`Diff.mask/apply/bit/all`); writes only to writable fields. | [STRUCTS.md](STRUCTS.md) |
-| Key paths | Typed field references, readable/writable capabilities, composition and `Diff.bit` paths. Escaped nullable-struct values await scalar callable ABI support. | [KEY_PATHS.md](../reference/KEY_PATHS.md) |
+| Key paths | Typed field references, readable/writable capabilities, composition and `Diff.bit` paths. Escaped scalar, struct and nullable-value paths pass zero-allocation censuses across all targets. | [KEY_PATHS.md](../reference/KEY_PATHS.md) |
 | Signals core | `Signal<T>`, `Derived<T>` and `Effect`, with push invalidation, pull recomputation and per-frame batching. | [ADR 0002](../adr/0002-reactive-ui-model.md) |
 | `Observable` | Classes whose fields are tracked individually by the compiler; replaces per-field signals and revision counters. | [ADR 0002](../adr/0002-reactive-ui-model.md) |
 | Result builders | Conditional proposal: a library-declared builder lowers `if`, `switch` and `for`; stage 3 did not require it. | [UI_LANGUAGE_FEATURES.md](UI_LANGUAGE_FEATURES.md) |
@@ -62,14 +62,14 @@ form is removed. Known paths and generic constant path arguments lower to field
 operations independently of inlining. Escaped scalar-valued paths pass zero-object
 censuses on HashLink, Wasm32 and Wasm GC, including composed nested-struct roots.
 
-Escaped `Null<Struct>` values still box across typed callable boundaries. This
-general closure/generic-call ABI gap is assigned to queue item **a2: inline
-`Null<T>` through the callable ABI**.
-The recorded failing allocation expectation stays in KEY_PATHS.md until a2
-passes it.
+Escaped `Null<Struct>` and `Null<Scalar>` values now cross typed callable
+boundaries unboxed via `IrNullableClosureAbi` (queue item **a2: inline `Null<T>`
+through the callable ABI**), carrying presence and payload through closures,
+generic calls, and escaped key paths with zero allocations on HashLink, C/AOT,
+Wasm32 and Wasm GC (`key-path-nullable.hx`, `nullable-callable-abi.hx`).
 Nested tracked-struct writes remain explicit `E1027` errors. Bindings, optional
 traversal, reflection by name and general `inout` are excluded.
-See [KEY_PATHS.md](../reference/KEY_PATHS.md) for the specification and measured blocker.
+See [KEY_PATHS.md](../reference/KEY_PATHS.md) for the specification.
 
 ## Considered
 
@@ -359,8 +359,9 @@ Check each against what Haxeon already supports before designing it.
    [GENERIC_SPECIALIZATION.md](../internals/GENERIC_SPECIALIZATION.md) for the layouts and measurements.
 6. Key paths are implemented before UI bindings: typed stored-field references, checked writes, composition,
    equality/hash and the `Diff.bit` port.
-7. Inline `Null<T>` through the callable ABI (queue **a2**): carry presence and payload through closures and generic
-   calls, including escaped key paths, and make their recorded nullable-struct census zero.
+7. Inline `Null<T>` through the callable ABI (queue **a2**): implemented (`IrNullableClosureAbi`). Presence and payload
+   travel unboxed through typed closures, generic calls, and escaped key paths across HashLink, C/AOT, Wasm32 and Wasm
+   GC, with zero-allocation censuses (`key-path-nullable.hx`, `nullable-callable-abi.hx`).
 8. Typed storage for the standard maps, scalar specialization and native `Int64` operations are implemented.
    Nullable scalar storage is specialized in some contexts, not across every collection boundary.
 9. Scoped cleanup (`defer`, `Disposable` scoped bindings) is implemented.
