@@ -295,7 +295,8 @@ class ModuleFunctionEdges {
 		var record = unit.typed == null
 			? null : facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));
 		if (record != null)
-			for (fact in record.reads)
+			for (i in 0...record.readCount) {
+				var fact = record.readAt(i);
 				if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit) {
 					var helper = facts.name(fact);
 					if (UnitKind.sharedHelper(helper) && (uses == null || uses.indexOf(helper) < 0)) {
@@ -304,6 +305,7 @@ class ModuleFunctionEdges {
 						uses.push(helper);
 					}
 				}
+			}
 		return uses;
 	}
 

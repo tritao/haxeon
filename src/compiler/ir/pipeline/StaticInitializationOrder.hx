@@ -1,7 +1,9 @@
 package compiler.ir.pipeline;
 
+import compiler.core.ColdIntPool;
 import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
+import compiler.core.IntColumn;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -202,9 +204,9 @@ class StaticInitializationOrder {
 
 	function walk(fn:IrFunction):Void {
 		var references = referencesOf(fn);
-		for (index in 0...references.kinds.length) {
-			var name = references.names[index];
-			switch references.kinds[index] {
+		for (index in 0...references.length()) {
+			var name = references.nameAt(index);
+			switch references.kindAt(index) {
 				case IrStaticReferences.GLOBAL, IrStaticReferences.WRITTEN:
 					var owner = staticOwners.get(name);
 					if (owner != null) {
@@ -261,8 +263,12 @@ class IrStaticReferences {
 	/** A global written, which tells what a boot function initializes (`written`). */
 	public static inline final WRITTEN = 4;
 
-	public final kinds:Array<Int> = [];
-	public final names:Array<String> = [];
+	static inline final KIND_SHIFT = 28;
+	static inline final SYMBOL_MASK = (1 << KIND_SHIFT) - 1;
+
+	var data:Null<IntColumn> = null;
+	var dataStart = 0;
+	var count = 0;
 
 	/** The references of a function that makes none, shared. */
 	@:processWide("an empty record, only ever read")
@@ -270,71 +276,132 @@ class IrStaticReferences {
 
 	function new() {}
 
+	public inline function length():Int
+		return count;
+
+	inline function entryAt(index:Int):Int {
+		var col = data;
+		return col == null ? 0 : col[(dataStart < 0 ? 0 : dataStart) + index];
+	}
+
+	public inline function kindAt(index:Int):Int
+		return entryAt(index) >>> KIND_SHIFT;
+
+	public inline function symbolIdAt(index:Int):SymbolId
+		return SymbolId.fromInt(entryAt(index) & SYMBOL_MASK);
+
+	public inline function nameAt(index:Int):String
+		return symbolIdAt(index).name();
+
+	/** Moves unpacked entry storage into `pool` so it leaves the GC heap for `ColdArena` at idle. */
+	public function packCold(pool:ColdIntPool):Void {
+		var col = data;
+		if (col == null || count == 0 || dataStart >= 0)
+			return;
+		pool.appendSlice(col, 0, count);
+		col.release();
+		data = pool.lastChunk;
+		dataStart = pool.lastStart;
+	}
+
 	public static function of(fn:IrFunction):IrStaticReferences {
-		var references = new IrStaticReferences(), body = fn.encodedBody();
+		var body = fn.encodedBody(),
+			arena = compiler.ir.analysis.IrScratchArena.worker(),
+			mark = arena.save(),
+			buf = arena.alloc<Int>(body.rowLimit()),
+			n = 0;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.GlobalGet:
-						references.add(GLOBAL, body.symbol(row).name);
-					case IrOpcode.GlobalSet:
-						references.add(WRITTEN, body.symbol(row).name);
-					case IrOpcode.NewObject:
-						references.add(CREATED, body.symbol(row).name);
-					case IrOpcode.Call, IrOpcode.StaticClosure:
-						references.add(CALLED, body.symbol(row).name);
-					case IrOpcode.TypeDescriptor:
-						references.add(DESCRIBED, body.symbol(row).name);
-					default:
-				}
+				var kind = switch body.opcode(row) {
+					case IrOpcode.GlobalGet: GLOBAL;
+					case IrOpcode.GlobalSet: WRITTEN;
+					case IrOpcode.NewObject: CREATED;
+					case IrOpcode.Call, IrOpcode.StaticClosure: CALLED;
+					case IrOpcode.TypeDescriptor: DESCRIBED;
+					default: -1;
+				};
+				if (kind >= 0)
+					buf.set(n++, (kind << KIND_SHIFT) | body.symbol(row).symbolId().toInt());
 				row = body.nextRow(row);
 			}
 		}
-		return references.kinds.length == 0 ? NONE : references;
+		if (n == 0) {
+			compiler.ir.analysis.IrScratchArena.release(arena, mark);
+			return NONE;
+		}
+		var col = new IntColumn();
+		col.reserve(n);
+		col.resize(n);
+		for (i in 0...n)
+			col[i] = buf.get(i);
+		compiler.ir.analysis.IrScratchArena.release(arena, mark);
+		var references = new IrStaticReferences();
+		references.data = col;
+		references.dataStart = -1;
+		references.count = n;
+		return references;
 	}
 
 	/** Whether two functions reference the same, in the same order. */
 	public static function same(left:IrStaticReferences, right:IrStaticReferences):Bool {
-		if (left.kinds.length != right.kinds.length)
+		if (left == right)
+			return true;
+		if (left.count != right.count)
 			return false;
-		for (index in 0...left.kinds.length)
-			if (left.kinds[index] != right.kinds[index] || left.names[index] != right.names[index])
+		if (left.count == 0)
+			return true;
+		var ld = left.data, rd = right.data;
+		if (ld == null || rd == null)
+			return ld == rd;
+		var lb = left.dataStart < 0 ? 0 : left.dataStart, rb = right.dataStart < 0 ? 0 : right.dataStart;
+		for (index in 0...left.count)
+			if (ld[lb + index] != rd[rb + index])
 				return false;
 		return true;
 	}
 
 	/** Adds to `into` the name of each global the function writes, in order. */
 	public function written(into:Array<String>):Void {
-		for (index in 0...kinds.length)
-			if (kinds[index] == WRITTEN)
-				into.push(names[index]);
-	}
-
-	inline function add(kind:Int, name:String):Void {
-		kinds.push(kind);
-		names.push(name);
+		var col = data;
+		if (col == null || count == 0)
+			return;
+		var base = dataStart < 0 ? 0 : dataStart;
+		for (index in 0...count) {
+			var entry = col[base + index];
+			if ((entry >>> KIND_SHIFT) == WRITTEN)
+				into.push(SymbolId.fromInt(entry & SYMBOL_MASK).name());
+		}
 	}
 
 	/** Writes `references` to a store (`static-references`, ADR 0025 decision 9), so a restart does not read the body again. */
 	public static function write(references:IrStaticReferences,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		output.int(references.kinds.length);
-		for (index in 0...references.kinds.length) {
-			output.int(references.kinds[index]);
-			output.text(references.names[index]);
+		output.int(references.count);
+		for (index in 0...references.count) {
+			output.int(references.kindAt(index));
+			output.text(references.nameAt(index));
 		}
 	}
 
 	public static function read(input:compiler.query.QueryStore.QueryStoreReader):IrStaticReferences {
-		var references = new IrStaticReferences();
-		for (_ in 0...input.count()) {
+		var n = input.count();
+		if (n == 0)
+			return NONE;
+		var col = new IntColumn();
+		col.reserve(n);
+		col.resize(n);
+		for (index in 0...n) {
 			var kind = input.int();
 			if (kind < GLOBAL || kind > WRITTEN)
 				throw new compiler.core.InternalError("invalid static reference in query store");
-			references.add(kind, input.text());
+			col[index] = (kind << KIND_SHIFT) | SymbolTable.intern(input.text()).toInt();
 		}
-		return references.kinds.length == 0 ? NONE : references;
+		var references = new IrStaticReferences();
+		references.data = col;
+		references.dataStart = -1;
+		references.count = n;
+		return references;
 	}
 }
 
@@ -478,17 +545,16 @@ class StaticInitializationKept {
 	}
 
 	static function sameWalkReferences(left:IrStaticReferences, right:IrStaticReferences):Bool {
-		var lKinds = left.kinds, rKinds = right.kinds;
-		var lLen = lKinds.length, rLen = rKinds.length;
+		var lLen = left.length(), rLen = right.length();
 		var li = 0, ri = 0;
 		while (true) {
-			while (li < lLen && lKinds[li] == IrStaticReferences.DESCRIBED)
+			while (li < lLen && left.kindAt(li) == IrStaticReferences.DESCRIBED)
 				li++;
-			while (ri < rLen && rKinds[ri] == IrStaticReferences.DESCRIBED)
+			while (ri < rLen && right.kindAt(ri) == IrStaticReferences.DESCRIBED)
 				ri++;
 			if (li >= lLen || ri >= rLen)
 				return li >= lLen && ri >= rLen;
-			if (lKinds[li] != rKinds[ri] || left.names[li] != right.names[ri])
+			if (left.kindAt(li) != right.kindAt(ri) || left.symbolIdAt(li) != right.symbolIdAt(ri))
 				return false;
 			li++;
 			ri++;

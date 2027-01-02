@@ -449,9 +449,9 @@ class IrTypeDescriptors {
 			for (owner in owners)
 				if (fn.name.startsWith(owner)) {
 					var made = references(fn);
-					for (index in 0...made.kinds.length)
-						if (made.kinds[index] == IrStaticReferences.CALLED)
-							called.set(SymbolTable.intern(made.names[index]), true);
+					for (index in 0...made.length())
+						if (made.kindAt(index) == IrStaticReferences.CALLED)
+							called.set(made.symbolIdAt(index), true);
 					break;
 				}
 		var dropped = false;
@@ -728,9 +728,9 @@ class IrTypeDescriptors {
 				add(declaration);
 		for (fn in functions) {
 			var made = referencesOf(fn);
-			for (index in 0...made.kinds.length)
-				if (made.kinds[index] == IrStaticReferences.DESCRIBED)
-					add(made.names[index]);
+			for (index in 0...made.length())
+				if (made.kindAt(index) == IrStaticReferences.DESCRIBED)
+					add(made.nameAt(index));
 		}
 		result.sort((left, right) -> std.Comparison.compare(left.name, right.name));
 		return result;
@@ -1299,9 +1299,9 @@ class IrTypeDescriptorsKept {
 
 	static function describedOf(made:IrStaticReferences):Null<Array<String>> {
 		var list:Null<Array<String>> = null;
-		for (index in 0...made.kinds.length)
-			if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
-				var name = made.names[index];
+		for (index in 0...made.length())
+			if (made.kindAt(index) == IrStaticReferences.DESCRIBED) {
+				var name = made.nameAt(index);
 				if (list == null)
 					list = [name];
 				else if (list.indexOf(name) < 0)
@@ -1312,8 +1312,8 @@ class IrTypeDescriptorsKept {
 
 	static function sameDescribedSet(previous:Null<Array<String>>, made:IrStaticReferences):Bool {
 		if (previous == null) {
-			for (index in 0...made.kinds.length)
-				if (made.kinds[index] == IrStaticReferences.DESCRIBED)
+			for (index in 0...made.length())
+				if (made.kindAt(index) == IrStaticReferences.DESCRIBED)
 					return false;
 			return true;
 		}
@@ -1363,9 +1363,9 @@ class IrTypeDescriptorsKept {
 		for (fnIndex in 0...functions.length) {
 			var made = references(functions[fnIndex]);
 			var fnList:Null<Array<String>> = null;
-			for (index in 0...made.kinds.length)
-				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
-					var name = made.names[index], nameId = SymbolTable.known(name);
+			for (index in 0...made.length())
+				if (made.kindAt(index) == IrStaticReferences.DESCRIBED) {
+					var nameId = made.symbolIdAt(index), name = nameId.name();
 					if (nameId.isNone() || !describedRoots.exists(nameId))
 						return false;
 					if (fnList == null)
@@ -1400,9 +1400,9 @@ class IrTypeDescriptorsKept {
 		for (fnIndex in 0...functions.length) {
 			var made = references(functions[fnIndex]);
 			var fnList:Null<Array<String>> = null;
-			for (index in 0...made.kinds.length)
-				if (made.kinds[index] == IrStaticReferences.DESCRIBED) {
-					var name = made.names[index], nameId = SymbolTable.intern(name);
+			for (index in 0...made.length())
+				if (made.kindAt(index) == IrStaticReferences.DESCRIBED) {
+					var nameId = made.symbolIdAt(index), name = nameId.name();
 					if (fnList == null)
 						fnList = [name];
 					else if (fnList.indexOf(name) < 0)

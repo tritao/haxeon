@@ -192,15 +192,20 @@ class IrStaticConstants {
 				program.objects.copy());
 		var writes = new SymbolMap<Int>(), zero = new SymbolMap<Bool>(), read = new SymbolMap<Bool>();
 		for (fact in facts) {
-			for (id in fact.globals)
+			for (i in 0...fact.globalsCount()) {
+				var id = fact.globalAt(i);
 				writes.set(id, (writes.get(id) ?? 0) + 1);
-			for (id in fact.zeroGlobals)
-				zero.set(id, true);
-			var reads = fact.reads, at = 0;
-			while (at < reads.length) {
-				if (reads[at + 1] == IrNullFoldFacts.GLOBAL)
-					read.set(SymbolId.fromInt(reads[at]), true);
-				at += IrNullFoldFacts.READ_STRIDE;
+			}
+			for (i in 0...fact.zeroGlobalsCount())
+				zero.set(fact.zeroGlobalAt(i), true);
+			var col = fact.rawData(), rLen = fact.readsCount();
+			if (col != null && rLen > 0) {
+				var off = fact.readsOffset(), at = 0;
+				while (at < rLen) {
+					if (col[off + at + 1] == IrNullFoldFacts.GLOBAL)
+						read.set(SymbolId.fromInt(col[off + at]), true);
+					at += IrNullFoldFacts.READ_STRIDE;
+				}
 			}
 		}
 		var candidates = new SymbolMap<IrType>();
@@ -522,11 +527,14 @@ private class IrStaticInitializationWalk {
 			if (place == null)
 				break;
 			giver = functions[place].symbol.symbolId();
-			var fact = facts[place], reads = fact.reads, at = 0;
-			while (at < reads.length) {
-				if (reads[at + 1] == IrNullFoldFacts.GLOBAL)
-					read.set(SymbolId.fromInt(reads[at]), true);
-				at += IrNullFoldFacts.READ_STRIDE;
+			var fact = facts[place], col = fact.rawData(), rLen = fact.readsCount();
+			if (col != null && rLen > 0) {
+				var off = fact.readsOffset(), at = 0;
+				while (at < rLen) {
+					if (col[off + at + 1] == IrNullFoldFacts.GLOBAL)
+						read.set(SymbolId.fromInt(col[off + at]), true);
+					at += IrNullFoldFacts.READ_STRIDE;
+				}
 			}
 			var edges = fact.edges();
 			for (index in 0...edges.length)

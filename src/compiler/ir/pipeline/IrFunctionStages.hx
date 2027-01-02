@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
@@ -902,6 +903,20 @@ class IrFunctionStages {
 			}
 			return buffer;
 		}
+		function copyFromList(source:IrFunctionList):Array<IrFunction> {
+			if (!shared || functions != memos.runChain) {
+				copies += count;
+				var out:Array<IrFunction> = [];
+				out.reserve(count);
+				source.copyInto(out, count);
+				return out;
+			}
+			copies += count;
+			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
+			memos.runChain = buffer;
+			source.copyInto(buffer, count);
+			return buffer;
+		}
 		// `owned`: `baseline` is the output this run wrote (`copyFrom`), which no one else holds, so what `finish` appends goes onto it.
 		// `borrowAppends`: `baseline` is this stage's own `prevBaseline` (already truncated to `count`), so `finishAppends` pushes onto it directly.
 		// `compared`: how many of the functions given were compared with last run's.
@@ -983,7 +998,7 @@ class IrFunctionStages {
 		var structuralPrevPos:Null<Array<Int>> = null;
 		var structuralAdded:Null<Array<Int>> = null;
 		var structuralRemoved = false;
-		var origPrevOutput:Null<Array<IrFunction>> = part == null && !checks ? prevBaseline : null,
+		var origPrevOutput:Null<IrFunctionList> = part == null && !checks ? prevBaseline : null,
 			origPrevInput:Null<IrFunctionList> = part == null && !checks && prevBaseline == null ? prevInput : null;
 		var splicedInsertAt = -1;
 		var splicedRemoveAt = -1;
@@ -1011,7 +1026,7 @@ class IrFunctionStages {
 					suffixLen++;
 				var midCur = count - prefixLen - suffixLen,
 					midPrev = prevLen - prefixLen - suffixLen;
-				if (midCur == 1 && midPrev == 0 && (prevBaseline == null || prevBaseline != functions)) {
+				if (midCur == 1 && midPrev == 0) {
 					// Fast zero-allocation single insertion: splice in place without allocating full-size shadow arrays.
 					var insertAt = prefixLen, fn = functions[insertAt];
 					splicedInsertAt = insertAt;
@@ -1029,7 +1044,7 @@ class IrFunctionStages {
 					runState.positions = null;
 					structuralPrevPos = [];
 					structuralAdded = [insertAt];
-				} else if (midCur == 0 && midPrev == 1 && (prevBaseline == null || prevBaseline != functions)) {
+				} else if (midCur == 0 && midPrev == 1) {
 					// Fast zero-allocation single removal: splice in place without allocating full-size shadow arrays.
 					var removeAt = prefixLen;
 					splicedRemoveAt = removeAt;
@@ -1040,7 +1055,7 @@ class IrFunctionStages {
 					if (prevSummaries != null)
 						prevSummaries.splice(removeAt, 1);
 					if (prevBaseline != null)
-						prevBaseline.splice(removeAt, 1);
+						prevBaseline.removeAt(removeAt);
 					if (prevReqIndices != null) {
 						var keptReq = 0;
 						for (k in 0...prevReqIndices.length) {
@@ -1133,12 +1148,10 @@ class IrFunctionStages {
 						var alignedInput = new IrFunctionList(),
 							alignedSlots = new NarrowColumn(),
 							alignedSummaries:Null<Array<Int>> = hasSummary ? [] : null,
-							alignedBaseline:Null<Array<IrFunction>> = prevBaseline != null ? [] : null;
+							alignedBaseline:Null<IrFunctionList> = prevBaseline != null ? new IrFunctionList() : null;
 						alignedSlots.resize(count);
 						if (alignedSummaries != null)
 							alignedSummaries.resize(count);
-						if (alignedBaseline != null)
-							alignedBaseline.reserve(count);
 						for (i in 0...count) {
 							var old = mapPos[i];
 							if (old >= 0) {
@@ -1159,7 +1172,7 @@ class IrFunctionStages {
 									alignedBaseline.push(fn);
 							}
 						}
-						var alignedReq:Null<Array<Int>> = null;
+						var alignedReq:Null<IntColumn> = null;
 						if (prevReqIndices != null && prevReqIndices.length > 0) {
 							var oldToNew:Array<Int> = [];
 							oldToNew.resize(prevLen);
@@ -1177,9 +1190,9 @@ class IrFunctionStages {
 									mapped.push(nextIdx);
 							}
 							mapped.sort((a, b) -> a - b);
-							alignedReq = mapped;
+							alignedReq = IntColumn.of(mapped);
 						} else if (prevReqIndices != null) {
-							alignedReq = [];
+							alignedReq = new IntColumn();
 						}
 						runState.lastInput = alignedInput;
 						runState.lastSlots = alignedSlots;
@@ -1317,7 +1330,7 @@ class IrFunctionStages {
 					// Every dirty position passed the function-key check. Keep one lazy index per whole-program
 					// stage, never a dense column per part. The functions themselves come from this run.
 					if (part == null && runState.positions == null)
-						runState.positions = [];
+						runState.positions = new IntColumn();
 					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null,
 						runState.positions);
 					pass.prepareRun(functions, prevSummaries ?? [], preparedNames,
@@ -1368,12 +1381,9 @@ class IrFunctionStages {
 				}
 				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
 					if (prevBaseline != null && prevBaseline.length > count)
-						prevBaseline.truncate(count);
+						prevBaseline.resize(count);
 					var reader:Null<IrFactReader> = null,
-						borrowPrev = prevBaseline != null && shared && functions == memos.runChain
-							&& pass.finishReadsOnly(),
-						output:Null<Array<IrFunction>> = prevBaseline == null
-							? null : (borrowPrev ? prevBaseline : copyFrom(prevBaseline)),
+						output:Null<Array<IrFunction>> = prevBaseline == null ? null : copyFromList(prevBaseline),
 						hasRequests = stage.hasRequests;
 					inline function processDirty(index:Int):Bool {
 						var fn = functions[index], slot = prevSlots[index];
@@ -1430,7 +1440,7 @@ class IrFunctionStages {
 					}
 					// Merge dirty functions with the previous requesters in program order. Keep the list itself
 					// until the first function that starts or stops asking for helpers.
-					var nextReq:Null<Array<Int>> = null, pos = 0;
+					var nextReq:Null<IntColumn> = null, pos = 0;
 					for (index in dirty) {
 						if (prevReqIndices != null)
 							while (pos < prevReqIndices.length && prevReqIndices[pos] < index) {
@@ -1441,8 +1451,11 @@ class IrFunctionStages {
 							}
 						var was = prevReqIndices != null && pos < prevReqIndices.length && prevReqIndices[pos] == index;
 						var asks = processDirty(index);
-						if (was != asks && nextReq == null)
-							nextReq = prevReqIndices == null ? [] : prevReqIndices.slice(0, pos);
+						if (was != asks && nextReq == null) {
+							nextReq = new IntColumn();
+							if (prevReqIndices != null && pos > 0)
+								nextReq.assignSlice(prevReqIndices, 0, pos);
+						}
 						if (was)
 							pos++;
 						if (asks && nextReq != null)
@@ -1468,12 +1481,11 @@ class IrFunctionStages {
 							kind.markSweepNeeded();
 					}
 					if (prevBaseline == null && output != null)
-						runState.lastBaseline = copyWithHeadroom(output);
+						runState.lastBaseline = IrFunctionList.of(output, prevInput);
 					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
-					var result = finishMemoized(output ?? functions, output != null && !borrowPrev,
-						borrowPrev && output == prevBaseline && pass.finishAppends(),
+					var result = finishMemoized(output ?? functions, output != null, false,
 						structuralPrevPos != null ? new IrStageRun(runNumber, 0, null)
 						: new IrStageRun(runNumber, prevRun, dirty),
 						structuralPrevPos != null ? (candidates != null && toldPrevPositions != null
@@ -1481,10 +1493,8 @@ class IrFunctionStages {
 						: (candidates == null ? count : candidates.length + count - scanFrom));
 					if (prevBaseline == null && output == null && part == null && pass.finishAppends()
 						&& result != functions)
-						runState.lastBaseline = copyWithHeadroom(result);
-					if (borrowPrev && result == prevBaseline)
-						memos.borrowedBaseline = prevBaseline;
-					else if (result != functions && result != memos.borrowedBaseline)
+						runState.lastBaseline = IrFunctionList.of(result, prevInput);
+					if (result != functions && result != memos.borrowedBaseline)
 						memos.borrowedBaseline = null;
 					runState.received = received;
 					if (changes != null) {
@@ -1830,7 +1840,7 @@ class IrFunctionStages {
 		}
 		if (origPrevOutput != null) {
 			if (splicedInsertAt >= 0 && splicedInsertAt < origPrevOutput.length)
-				origPrevOutput.splice(splicedInsertAt, 1);
+				origPrevOutput.removeAt(splicedInsertAt);
 			else if (splicedRemoveAt >= 0 && splicedRemovedFn != null && splicedRemoveAt <= origPrevOutput.length)
 				origPrevOutput.insert(splicedRemoveAt, splicedRemovedFn);
 		} else if (origPrevInput != null) {
@@ -1843,7 +1853,7 @@ class IrFunctionStages {
 			var cachedSlots = new NarrowColumn();
 			cachedSlots.reserve(count + 16);
 			cachedSlots.resize(count);
-			var reqIndices:Null<Array<Int>> = stage.hasRequests ? [] : null;
+			var reqIndices:Null<IntColumn> = stage.hasRequests ? new IntColumn() : null;
 			for (index in 0...count) {
 				var s = slots[index];
 				if (s == SKIPPED) {
@@ -1857,8 +1867,9 @@ class IrFunctionStages {
 					reqIndices.push(index);
 			}
 			copies += output == null ? count : 2 * count;
-			runState.lastInput = IrFunctionList.of(functions, prevInput);
-			runState.lastBaseline = output == null ? null : copyWithHeadroom(output);
+			var nextInput = IrFunctionList.of(functions, prevInput);
+			runState.lastInput = nextInput;
+			runState.lastBaseline = output == null ? null : IrFunctionList.of(output, nextInput);
 			runState.lastSlots = cachedSlots;
 			runState.lastSummaries = hasSummary ? sliceWithHeadroom(summaries, count) : null;
 			runState.lastRequestIndices = reqIndices;
@@ -1875,7 +1886,7 @@ class IrFunctionStages {
 		var result = finishMemoized(output ?? functions, output != null, false, new IrStageRun(runNumber, 0, null),
 			count);
 		if (part == null && !checks && pass.finishAppends() && runState.lastBaseline == null && result != functions)
-			runState.lastBaseline = copyWithHeadroom(result);
+			runState.lastBaseline = IrFunctionList.of(result, runState.lastInput);
 		if (result != functions && result != memos.borrowedBaseline)
 			memos.borrowedBaseline = null;
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
@@ -1883,7 +1894,7 @@ class IrFunctionStages {
 		if (changes != null && part == null) {
 			if (pass.keepsPlaces() && result.length >= count) {
 				if (!checks && previousOutput != 0 && origPrevOutput != null)
-					changes.diffOutputs(runNumber, previousOutput, origPrevOutput, result, count);
+					changes.diffOutputList(runNumber, previousOutput, origPrevOutput, result, count);
 				else if (!checks && previousOutput != 0 && origPrevInput != null)
 					changes.diffOutputList(runNumber, previousOutput, origPrevInput, result, count);
 				else

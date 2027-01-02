@@ -88,8 +88,10 @@ class DeclarationId {
 		lock.acquire();
 		var id = byName.get(name);
 		if (id == null) {
-			id = new DeclarationId(name, count++, SymbolTable.intern(name));
-			byName.set(name, id);
+			var sym = SymbolTable.intern(name);
+			var canonical = sym.name();
+			id = new DeclarationId(canonical, count++, sym);
+			byName.set(canonical, id);
 		}
 		lock.release();
 		return id;

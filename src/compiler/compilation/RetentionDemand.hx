@@ -155,10 +155,9 @@ class RetentionDemand {
 	}
 
 	public function requests(record:Null<UnitReads>):Void {
-		var asked = record?.specializations;
-		if (asked != null)
-			for (id in asked)
-				request(id);
+		if (record != null && record.hasSpecializations)
+			for (s in 0...record.specializationCount)
+				request(record.specializationAt(s));
 	}
 
 	function follow(id:Int, name:String):Void {
@@ -213,10 +212,10 @@ class RetentionDemand {
 		var types:Map<String, Bool> = [], enumTypes:Map<String, Bool> = [], calls:Map<Int, Bool> = [];
 		var queued = scan.requests.copy(), groups = [scan.roots];
 		function follow(id:Int):Void {
-			var asked = facts.unitRecord(id)?.specializations;
-			if (asked != null)
-				for (next in asked)
-					queued.push(next);
+			var record = facts.unitRecord(id);
+			if (record != null && record.hasSpecializations)
+				for (s in 0...record.specializationCount)
+					queued.push(record.specializationAt(s));
 		}
 		function visit(group:Null<Array<RetentionEntry>>):Void {
 			if (group != null)

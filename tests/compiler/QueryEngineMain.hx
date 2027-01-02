@@ -29,8 +29,14 @@ class TestRecorded extends RecordedQueryKind {
 	override function ownChange(key:Int):Int
 		return own[key];
 
-	override function readsOf(key:Int):Null<Array<Int>>
-		return reads[key];
+	override function pushReadsOf(key:Int, into:Array<Int>):Bool {
+		var list = reads[key];
+		if (list == null)
+			return false;
+		for (r in list)
+			into.push(r);
+		return true;
+	}
 }
 
 /** Results a test stage writes in the database's transactions (`RecordedQueryKind.write`), read through their reads. */
@@ -341,7 +347,7 @@ class QueryEngineMain {
 		written.write(2, new RecordedResult(database.revision, []));
 		written.write(2, new RecordedResult(database.revision, [QueryRead.of(written.index, 0)]));
 		var third = database.commit();
-		expect(written.result(1) == null && Needed.present(written.result(2), "written.result(2)").reads.length == 1,
+		expect(written.result(1) == null && Needed.present(written.result(2), "written.result(2)").readCount == 1,
 			"the last write of a key is the one kept");
 		database.rollBack(second);
 		expect(written.result(1) != null && written.result(2) == null,

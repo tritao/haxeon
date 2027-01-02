@@ -1,5 +1,7 @@
 package compiler.query;
 
+import compiler.core.ColdIntPool;
+import compiler.core.IntColumn;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
 
@@ -8,17 +10,145 @@ class RecordedResult {
 	/** It is current while nothing it read changed after this revision. */
 	public final revision:Int;
 
-	/** What it read (`QueryRead`), in order, each once. */
-	public final reads:Array<Int>;
+	/** Backing `IntColumn` chunk holding this result's reads (and optional trailing slices in subclasses); null when empty. */
+	var readsChunk:Null<IntColumn>;
 
-	public function new(revision:Int, reads:Array<Int>) {
+	var readsStart:Int;
+	var readsCount:Int;
+
+	public function new(revision:Int, reads:Array<Int>, ?pool:ColdIntPool) {
 		this.revision = revision;
-		this.reads = reads;
+		var count = reads.length;
+		this.readsCount = count;
+		if (count == 0) {
+			this.readsChunk = null;
+			this.readsStart = 0;
+		} else if (pool != null) {
+			pool.appendArray(reads);
+			this.readsChunk = pool.lastChunk;
+			this.readsStart = pool.lastStart;
+		} else {
+			this.readsChunk = IntColumn.of(reads);
+			this.readsStart = 0;
+		}
 	}
+
+	function initSlice(chunk:Null<IntColumn>, start:Int, count:Int):Void {
+		readsChunk = chunk;
+		readsStart = start;
+		readsCount = count;
+	}
+
+	/** Number of recorded reads. */
+	public var readCount(get, never):Int;
+
+	inline function get_readCount():Int
+		return readsCount;
+
+	/** Read `index` (`0 <= index < readCount`). */
+	public inline function readAt(index:Int):Int
+		return (cast readsChunk:IntColumn)[readsStart + index];
+
+	/** Whether `target` appears among the recorded reads. */
+	public function containsRead(target:Int):Bool {
+		var chunk = readsChunk;
+		if (chunk == null)
+			return false;
+		var start = readsStart, end = start + readsCount;
+		for (i in start...end)
+			if (chunk[i] == target)
+				return true;
+		return false;
+	}
+
+	/** Writes the recorded reads to `output`. */
+	public function writeReads(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var chunk = readsChunk;
+		if (chunk != null && readsCount > 0)
+			output.column(chunk, readsStart, readsCount);
+	}
+
+	/** Copies the recorded reads into a fresh `Array<Int>`. */
+	public function readsArray():Array<Int> {
+		var count = readsCount, chunk = readsChunk;
+		if (count == 0 || chunk == null)
+			return [];
+		var out:Array<Int> = [];
+		out.resize(count);
+		var start = readsStart;
+		for (i in 0...count)
+			out[i] = chunk[start + i];
+		return out;
+	}
+
+	/** Moves a standalone `IntColumn` backing into `pool`, releasing the temporary block immediately. */
+	@:allow(compiler.query.RecordedQueryKind)
+	function packInto(pool:ColdIntPool):Void {
+		var chunk = readsChunk, total = packedLength();
+		if (chunk == null || total == 0 || pool.owns(chunk))
+			return;
+		pool.appendSlice(chunk, readsStart, total);
+		readsChunk = pool.lastChunk;
+		readsStart = pool.lastStart;
+		chunk.release();
+	}
+
+	function packedLength():Int
+		return readsCount;
 
 	/** Whether `other` read the same, as sets: a process that numbers the keys otherwise lists them in another order. */
 	public inline function sameReadsAs(other:RecordedResult):Bool
-		return sameSet(reads, other.reads);
+		return sameSliceSet(readsChunk, readsStart, readsCount, other.readsChunk, other.readsStart, other.readsCount);
+
+	/** Whether `other` holds the exact same reads in the exact same order. */
+	public function sameReadsOrdered(other:RecordedResult):Bool {
+		if (readsCount != other.readsCount)
+			return false;
+		if (readsCount == 0)
+			return true;
+		var left = readsChunk, right = other.readsChunk;
+		if (left == null || right == null)
+			return left == right;
+		if (left == right && readsStart == other.readsStart)
+			return true;
+		var ls = readsStart, rs = other.readsStart;
+		for (i in 0...readsCount)
+			if (left[ls + i] != right[rs + i])
+				return false;
+		return true;
+	}
+
+	/** Whether two `IntColumn` slices hold the same numbers, each in any order. */
+	public static function sameSliceSet(left:Null<IntColumn>, leftStart:Int, leftCount:Int,
+			right:Null<IntColumn>, rightStart:Int, rightCount:Int):Bool {
+		if (leftCount != rightCount)
+			return false;
+		if (leftCount == 0)
+			return true;
+		if (left == null || right == null)
+			return false;
+		if (left == right && leftStart == rightStart)
+			return true;
+		var index = 0;
+		while (index < leftCount && left[leftStart + index] == right[rightStart + index])
+			index++;
+		if (index == leftCount)
+			return true;
+		var rem = leftCount - index;
+		var sortedLeft:Array<Int> = [], sortedRight:Array<Int> = [];
+		sortedLeft.resize(rem);
+		sortedRight.resize(rem);
+		for (i in 0...rem) {
+			sortedLeft[i] = left[leftStart + index + i];
+			sortedRight[i] = right[rightStart + index + i];
+		}
+		sortedLeft.sort(compareInts);
+		sortedRight.sort(compareInts);
+		for (at in 0...rem)
+			if (sortedLeft[at] != sortedRight[at])
+				return false;
+		return true;
+	}
 
 	/** Whether two lists hold the same numbers, each list's in any order. */
 	public static function sameSet(left:Array<Int>, right:Array<Int>):Bool {
@@ -81,6 +211,9 @@ class RecordedQueryKind extends QueryKindBase {
 	/** Each key's result as written so far (`write`), committed or not; null for none. */
 	var results:Array<Null<RecordedResult>> = [];
 
+	/** Shared chunked integer pool holding the packed reads of all results in this kind, moved to `ColdArena` at idle. */
+	final readPool = new ColdIntPool();
+
 	/**
 	 * By key, the revision its result was last written, dropped or undone at, 0 for none since the kind was made or loaded: what a
 	 * store's next segment writes (`storedSince`). A load restores what the store holds, so it writes nothing here.
@@ -130,6 +263,8 @@ class RecordedQueryKind extends QueryKindBase {
 
 	/** Sets `key`'s result as a store held it, outside any build's transaction: no rollback undoes what a load restored. */
 	function restoreResult(key:Int, result:Null<RecordedResult>):Void {
+		if (result != null)
+			result.packInto(readPool);
 		while (results.length <= key)
 			results.push(null);
 		indexReads(key, results[key], result);
@@ -139,6 +274,8 @@ class RecordedQueryKind extends QueryKindBase {
 	/** Sets `key`'s result, or removes it (null), in the transaction of the build in progress. */
 	public function write(key:Int, result:Null<RecordedResult>):Void {
 		ensureLoaded();
+		if (result != null)
+			result.packInto(readPool);
 		while (results.length <= key)
 			results.push(null);
 		var before = results[key];
@@ -178,7 +315,7 @@ class RecordedQueryKind extends QueryKindBase {
 	}
 
 	override function eachRead(visit:(Int) -> Void):Void
-		forEachResult((_, held) -> for (read in held.reads) visit(read));
+		forEachResult((_, held) -> for (i in 0...held.readCount) visit(held.readAt(i)));
 
 	/**
 	 * The keys a store's segment holds results of, in order: every key with a result for a whole store (`since` 0), else every key
@@ -295,10 +432,11 @@ class RecordedQueryKind extends QueryKindBase {
 			sameReads = before != null && before.sameReadsAs(after);
 		// A result written again to the same reads adds nothing the index does not hold.
 		if (!sameGroup || !sameReads)
-			readers.add(group, key, after.reads, sameGroup);
+			readers.add(group, key, after, sameGroup);
 		if (sameReads)
 			return;
-		for (read in after.reads)
+		for (i in 0...after.readCount) {
+			var read = after.readAt(i);
 			if (QueryRead.kind(read) == index && readsResult(QueryRead.key(read))) {
 				var target = QueryRead.key(read), list = resultReaders.get(target);
 				if (list == null)
@@ -306,6 +444,7 @@ class RecordedQueryKind extends QueryKindBase {
 				else if (list.indexOf(key) < 0)
 					list.push(key);
 			}
+		}
 	}
 
 	/**
@@ -331,7 +470,7 @@ class RecordedQueryKind extends QueryKindBase {
 			if (found.exists(key))
 				return;
 			var held = result(key);
-			if (held == null || !readsAny(held.reads, changed))
+			if (held == null || !readsAny(held, changed))
 				return;
 			found.set(key, true);
 			var read = QueryRead.of(index, key);
@@ -345,7 +484,7 @@ class RecordedQueryKind extends QueryKindBase {
 				readers.rebuild(keyLimit(), visit -> forEachResult((key, held) -> {
 					var group = readerGroup(held);
 					if (group >= 0)
-						visit(group, key, held.reads);
+						visit(group, key, held);
 				}));
 			for (group in 0...readers.groups) {
 				var hit = false;
@@ -381,26 +520,25 @@ class RecordedQueryKind extends QueryKindBase {
 		readers.rebuild(keyLimit(), visit -> forEachResult((key, held) -> {
 			var group = readerGroup(held);
 			if (group >= 0)
-				visit(group, key, held.reads);
+				visit(group, key, held);
 		}));
 	}
 
-	static function readsAny(reads:Array<Int>, keys:Map<Int, Bool>):Bool {
-		for (read in reads)
-			if (keys.exists(read))
+	static function readsAny(held:RecordedResult, keys:Map<Int, Bool>):Bool {
+		for (i in 0...held.readCount)
+			if (keys.exists(held.readAt(i)))
 				return true;
 		return false;
 	}
 
 	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
-		var live = 0, readInts = 0;
+		var live = 0;
 		for (held in results)
-			if (held != null) {
+			if (held != null)
 				live++;
-				readInts += held.reads.length;
-			}
 		var history = (undoCommits.length + undoKeys.length) * 4 + undoResults.length * 8;
-		var bytes = results.length * 8 + writtenAt.bytes() + (groupVersions.length + readInts) * 4 + live * 32;
+		var bytes = results.length * 8 + writtenAt.bytes() + (groupVersions.length + readPool.totalEntries()) * 4
+			+ live * 32;
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
@@ -415,9 +553,15 @@ class RecordedQueryKind extends QueryKindBase {
 		};
 	}
 
+	/** Moves the walk stacks (`order`, `lowest`, `latest`) to `ColdArena` at idle; writes on warm edits happen in place. */
 	override function releaseScratch():Void {
 		super.releaseScratch();
 		writtenAt.narrow();
+		readPool.keepCold();
+		readers.keepCold();
+		order.keepCold();
+		lowest.keepCold();
+		latest.keepCold();
 		if (effective.length > 0) {
 			effective = [];
 			effectiveIn = [];
@@ -431,10 +575,14 @@ class RecordedQueryKind extends QueryKindBase {
 	function ownChange(key:Int):Int
 		throw new compiler.core.InternalError("query kind " + kindName + " has no ownChange");
 
-	/** What `key` read (`QueryRead`), or null for nothing: its result's reads. */
-	function readsOf(key:Int):Null<Array<Int>> {
+	/** Pushes `key`'s reads (`QueryRead`) into `into`; returns whether any reads exist (true when `key` has a result/dependencies). */
+	function pushReadsOf(key:Int, into:Array<Int>):Bool {
 		var held = result(key);
-		return held == null ? null : held.reads;
+		if (held == null)
+			return false;
+		for (i in 0...held.readCount)
+			into.push(held.readAt(i));
+		return true;
 	}
 
 	override public function changedAt(database:QueryDatabase, key:Int):Int
@@ -444,6 +592,14 @@ class RecordedQueryKind extends QueryKindBase {
 	public function currentSince(reads:Array<Int>, since:Int):Bool {
 		for (read in reads)
 			if (readChange(read) > since)
+				return false;
+		return true;
+	}
+
+	/** Whether nothing `record` read changed after `since`. */
+	public function currentResultSince(record:RecordedResult, since:Int):Bool {
+		for (i in 0...record.readCount)
+			if (readChange(record.readAt(i)) > since)
 				return false;
 		return true;
 	}
@@ -462,13 +618,13 @@ class RecordedQueryKind extends QueryKindBase {
 		var memoized = lookupEffective(key, revision);
 		if (memoized >= 0)
 			return memoized;
-		var reads = readsOf(key);
-		if (reads == null) {
+		var startReads = walkReads.length;
+		if (!pushReadsOf(key, walkReads)) {
 			var change = ownChange(key);
 			remember(key, change, revision);
 			return change;
 		}
-		enter(key, reads);
+		enterPrepared(key, startReads);
 		while (path.length > 0) {
 			var top = path.length - 1, node = path[top], position = positions[top];
 			if (position < ends[top] && latest[node] < revision) {
@@ -485,9 +641,11 @@ class RecordedQueryKind extends QueryKindBase {
 				if (succChange >= 0) {
 					if (succChange > latest[node])
 						latest[node] = succChange;
-				} else if (successor >= order.length || order[successor] == 0)
-					enter(successor, readsOf(successor));
-				else if (order[successor] < lowest[node])
+				} else if (successor >= order.length || order[successor] == 0) {
+					var nextStart = walkReads.length;
+					pushReadsOf(successor, walkReads);
+					enterPrepared(successor, nextStart);
+				} else if (order[successor] < lowest[node])
 					lowest[node] = order[successor];
 				continue;
 			}
@@ -576,18 +734,15 @@ class RecordedQueryKind extends QueryKindBase {
 		sparse.set(key, change);
 	}
 
-	/** Puts `node` on the walk's path, with what it reads. */
-	function enter(node:Int, reads:Null<Array<Int>>):Void {
+	/** Puts `node` on the walk's path, with its reads already pushed onto `walkReads` starting at `readsStart`. */
+	function enterPrepared(node:Int, readsStart:Int):Void {
 		growWalk(node);
 		members.push(node);
 		order[node] = members.length;
 		lowest[node] = members.length;
 		latest[node] = ownChange(node);
 		path.push(node);
-		positions.push(walkReads.length);
-		if (reads != null)
-			for (read in reads)
-				walkReads.push(read);
+		positions.push(readsStart);
 		ends.push(walkReads.length);
 	}
 
@@ -595,6 +750,7 @@ class RecordedQueryKind extends QueryKindBase {
 	function clearKeys():Void {
 		clearRecorded();
 		readers.clear();
+		readPool.clear();
 		groupVersions.truncate(0);
 		resultReaders.clear();
 		results = [];
@@ -612,9 +768,9 @@ class RecordedQueryKind extends QueryKindBase {
 		positions = [];
 		ends = [];
 		walkReads = [];
-		order = [];
-		lowest = [];
-		latest = [];
+		order = new IntColumn();
+		lowest = new IntColumn();
+		latest = new IntColumn();
 	}
 
 	// The walk's stacks, kept between walks so that a walk allocates nothing once they have grown. What each node on the path reads
@@ -628,14 +784,15 @@ class RecordedQueryKind extends QueryKindBase {
 
 	// A positive order is the one-based position in members. A finished component frees a suffix,
 	// so positions still order all active nodes. Completed keys are memoized in effectiveIn.
-	var order:Array<Int> = [];
-	var lowest:Array<Int> = [];
-	var latest:Array<Int> = [];
+	var order = new IntColumn();
+	var lowest = new IntColumn();
+	var latest = new IntColumn();
 
 	function growWalk(key:Int):Void
-		while (order.length <= key) {
-			order.push(0);
-			lowest.push(0);
-			latest.push(0);
+		if (order.length <= key) {
+			var next = key + 1;
+			order.resize(next);
+			lowest.resize(next);
+			latest.resize(next);
 		}
 }

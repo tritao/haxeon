@@ -1,8 +1,11 @@
 package compiler.ir.passes.enums;
 
-import compiler.core.Symbol.SymbolTable;
+import compiler.core.ColdIntPool;
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -431,21 +434,22 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 					});
 			for (fn in functions) {
 				var record = memo.summary(fn);
-				for (id in record.kindTypes)
-					escape(IrTypeIds.type(id));
+				for (i in 0...record.kindTypesCount())
+					escape(IrTypeIds.type(record.kindTypeAt(i)));
 				if (fn.retention == Expose || fn.name == program.entryPoint) {
 					memo.signature(fn);
 					for (a in fn.arguments)
 						escape(a.type);
 					escape(fn.result);
 				}
-				for (id in record.escaped)
-					escapeId(id);
-				var callees = record.callees, arguments = record.arguments;
-				for (index in 0...callees.length) {
-					var name = callees[index], position = arguments[index * 2], type = arguments[index * 2 + 1];
+				for (i in 0...record.escapedCount())
+					escapeId(record.escapedAt(i));
+				var cCount = record.calleesCount();
+				for (index in 0...cCount) {
+					var type = record.calleeArgTypeAt(index);
 					if (rooted.length > type && rooted[type])
 						continue;
+					var name = record.calleeNameAt(index), position = record.calleeArgPosAt(index);
 					if (natives.exists(name))
 						escapeId(type);
 					else {
@@ -460,9 +464,9 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 								escapeId(type);
 					}
 				}
-				var closures = record.closures, index = 0;
-				while (index < closures.length) {
-					reach.closureEnvironment(closures[index], closures[index + 1]);
+				var clCount = record.closuresCount(), index = 0;
+				while (index < clCount) {
+					reach.closureEnvironment(record.closureAt(index), record.closureAt(index + 1));
 					index += 2;
 				}
 			}
@@ -781,106 +785,260 @@ class IrTagEscapeRecord {
 	@:processWide("an empty record, only ever read")
 	static final NONE = new IrTagEscapeRecord();
 
-	public var escaped(default, null):Array<Int> = [];
+	static inline final HEADER_SIZE = 4;
 
-	/** One per distinct call argument kept: the callee, with the argument's position and type id at twice its index in `arguments`. */
-	public var callees(default, null):Array<String> = [];
+	/**
+	 * Packed slice `[escapedLen, calleesLen, closuresLen, kindTypesLen, escaped..., (calleeSymbolId, pos, typeId)..., closures..., kindTypes...]`,
+	 * or null when empty (`NONE`).
+	 */
+	var data:Null<IntColumn> = null;
 
-	public var arguments(default, null):Array<Int> = [];
-
-	/** Pairs of a closure's type and its receiver's. */
-	public var closures(default, null):Array<Int> = [];
-
-	/** The types the function's kind lets escape, as `IrClosedEnumTagAbi.choose` roots them. */
-	public var kindTypes(default, null):Array<Int> = [];
+	/** Offset into `data` once packed into `ColdIntPool`, or -1 when `data` is a standalone unpacked `IntColumn`. */
+	var dataStart = 0;
 
 	function new() {}
 
+	inline function base():Int
+		return dataStart < 0 ? 0 : dataStart;
+
+	public inline function escapedCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base()];
+	}
+
+	public inline function escapedAt(index:Int):Int {
+		var col = data;
+		return col == null ? 0 : col[base() + HEADER_SIZE + index];
+	}
+
+	public inline function calleesCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 1];
+	}
+
+	public inline function calleeNameAt(index:Int):String {
+		var col = data, b = base();
+		return SymbolId.fromInt(col == null ? 0 : col[b + HEADER_SIZE + col[b] + index * 3]).name();
+	}
+
+	public inline function calleeArgPosAt(index:Int):Int {
+		var col = data, b = base();
+		return col == null ? 0 : col[b + HEADER_SIZE + col[b] + index * 3 + 1];
+	}
+
+	public inline function calleeArgTypeAt(index:Int):Int {
+		var col = data, b = base();
+		return col == null ? 0 : col[b + HEADER_SIZE + col[b] + index * 3 + 2];
+	}
+
+	public inline function closuresCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 2];
+	}
+
+	public inline function closureAt(index:Int):Int {
+		var col = data, b = base();
+		return col == null ? 0 : col[b + HEADER_SIZE + col[b] + col[b + 1] * 3 + index];
+	}
+
+	public inline function kindTypesCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 3];
+	}
+
+	public inline function kindTypeAt(index:Int):Int {
+		var col = data, b = base();
+		return col == null ? 0 : col[b + HEADER_SIZE + col[b] + col[b + 1] * 3 + col[b + 2] + index];
+	}
+
+	/** Moves unpacked `data` into `pool` so it leaves the GC heap for `ColdArena` at idle. */
+	public function packCold(pool:ColdIntPool):Void {
+		var col = data;
+		if (col == null || dataStart >= 0)
+			return;
+		pool.appendSlice(col, 0, col.length);
+		col.release();
+		data = pool.lastChunk;
+		dataStart = pool.lastStart;
+	}
+
 	/** Whether `record` gives `IrClosedEnumTagAbi.CHOICE` nothing (`IrWalkMemo.inertWhen`). */
-	public static function inert(record:IrTagEscapeRecord):Bool
-		return record == NONE || (record.escaped.length == 0 && record.callees.length == 0
-			&& record.closures.length == 0 && record.kindTypes.length == 0);
+	public static inline function inert(record:IrTagEscapeRecord):Bool
+		return record.data == null;
+
+	static function pack(escaped:Null<Array<Int>>, calls:Null<Array<Int>>, callCount:Int,
+			closures:Null<Array<Int>>, kindTypes:Null<Array<Int>>):IrTagEscapeRecord {
+		var eLen = escaped == null ? 0 : escaped.length,
+			cLen = calls == null ? 0 : calls.length,
+			clLen = closures == null ? 0 : closures.length,
+			kLen = kindTypes == null ? 0 : kindTypes.length;
+		if (eLen + cLen + clLen + kLen == 0)
+			return NONE;
+		var size = HEADER_SIZE + eLen + cLen + clLen + kLen;
+		var col = new IntColumn();
+		col.reserve(size);
+		col.resize(size);
+		col[0] = eLen;
+		col[1] = callCount;
+		col[2] = clLen;
+		col[3] = kLen;
+		var at = HEADER_SIZE;
+		if (escaped != null)
+			for (v in escaped)
+				col[at++] = v;
+		if (calls != null)
+			for (v in calls)
+				col[at++] = v;
+		if (closures != null)
+			for (v in closures)
+				col[at++] = v;
+		if (kindTypes != null)
+			for (v in kindTypes)
+				col[at++] = v;
+		var record = new IrTagEscapeRecord();
+		record.data = col;
+		record.dataStart = -1;
+		return record;
+	}
 
 	/** What `fn` lets escape, read from its body and its kind. */
 	public static function of(fn:IrFunction, builder:IrBodyBuilder):IrTagEscapeRecord {
-		var record = read(fn.encodedBody());
+		var body = fn.encodedBody(),
+			escaped:Null<Array<Int>> = null,
+			calls:Null<Array<Int>> = null,
+			closures:Null<Array<Int>> = null,
+			kindTypes:Null<Array<Int>> = null,
+			callCount = 0;
+		inline function addEsc(id:Int):Void {
+			if (leads(IrTypeIds.type(id))) {
+				if (escaped == null)
+					escaped = [id];
+				else if (escaped.indexOf(id) < 0)
+					escaped.push(id);
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				switch body.opcode(row) {
+					case IrOpcode.TypeValue:
+						addEsc(body.aux(row));
+					case IrOpcode.ToDyn | IrOpcode.ToVirtual | IrOpcode.EnumIndex | IrOpcode.Throw | IrOpcode.Rethrow:
+						addEsc(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.SafeCast:
+						addEsc(body.valueTypeId(body.output(row)));
+						addEsc(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.NullCheck if (checksTag(body, row)):
+						addEsc(body.valueTypeId(body.operand(row, 0)));
+					case IrOpcode.Call:
+						var calleeSymId = body.symbol(row).symbolId().toInt(), count = body.operandCount(row);
+						for (index in 0...count) {
+							var type = body.valueTypeId(body.operand(row, index));
+							if (!leads(IrTypeIds.type(type)))
+								continue;
+							if (calls == null || !hasArgument(calls, calleeSymId, index, type)) {
+								if (calls == null)
+									calls = [];
+								calls.push(calleeSymId);
+								calls.push(index);
+								calls.push(type);
+								callCount++;
+							}
+						}
+					case IrOpcode.CNativeCall:
+						for (index in 0...body.operandCount(row))
+							addEsc(body.valueTypeId(body.operand(row, index)));
+					case IrOpcode.CallClosure:
+						switch body.valueType(body.operand(row, 0)) {
+							case Dyn: for (index in 1...body.operandCount(row))
+								addEsc(body.valueTypeId(body.operand(row, index)));
+							default:
+						}
+					case IrOpcode.InstanceClosure:
+						if (closures == null)
+							closures = [];
+						closures.push(body.valueTypeId(body.output(row)));
+						closures.push(body.valueTypeId(body.operand(row, 0)));
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
 		switch fn.kind {
 			case ClosureAdapter(source, target):
-				record = ofKind(record, [IrTypeIds.id(source), IrTypeIds.id(target)]);
+				kindTypes = [IrTypeIds.id(source), IrTypeIds.id(target)];
 			case ClosureCast(target), ClosureVarargs(target):
-				record = ofKind(record, [IrTypeIds.id(target)]);
+				kindTypes = [IrTypeIds.id(target)];
 			case EnumTagAdapter(type, _):
-				record = ofKind(record, [IrTypeIds.id(type)]);
+				kindTypes = [IrTypeIds.id(type)];
 			default:
 		}
-		return record.sealed();
-	}
-
-	/** The record once read: `NONE` when nothing escapes, else with that one's empty lists in place of its own. */
-	function sealed():IrTagEscapeRecord {
-		if (inert(this))
-			return NONE;
-		if (escaped.length == 0)
-			escaped = NONE.escaped;
-		if (callees.length == 0) {
-			callees = NONE.callees;
-			arguments = NONE.arguments;
-		}
-		if (closures.length == 0)
-			closures = NONE.closures;
-		if (kindTypes.length == 0)
-			kindTypes = NONE.kindTypes;
-		return this;
-	}
-
-	static function ofKind(record:IrTagEscapeRecord, types:Array<Int>):IrTagEscapeRecord {
-		var own = record == NONE ? new IrTagEscapeRecord() : record;
-		for (type in types)
-			own.kindTypes.push(type);
-		return own;
+		return pack(escaped, calls, callCount, closures, kindTypes);
 	}
 
 	/** Writes `record` for the query store, each type through the segment's identities. */
 	public static function write(record:IrTagEscapeRecord, table:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {
-		IrSummaryItems.writeTypeIds(record.escaped, table, output);
-		output.count(record.callees.length);
-		for (entry in 0...record.callees.length) {
-			output.text(record.callees[entry]);
-			output.int(record.arguments[entry * 2]);
-			output.int(table.typeIndex(IrTypeIds.type(record.arguments[entry * 2 + 1])));
+		var eLen = record.escapedCount();
+		output.count(eLen);
+		for (i in 0...eLen)
+			output.int(table.typeIndex(IrTypeIds.type(record.escapedAt(i))));
+		var cLen = record.calleesCount();
+		output.count(cLen);
+		for (entry in 0...cLen) {
+			output.text(record.calleeNameAt(entry));
+			output.int(record.calleeArgPosAt(entry));
+			output.int(table.typeIndex(IrTypeIds.type(record.calleeArgTypeAt(entry))));
 		}
-		IrSummaryItems.writeTypeIds(record.closures, table, output);
-		IrSummaryItems.writeTypeIds(record.kindTypes, table, output);
+		var clLen = record.closuresCount();
+		output.count(clLen);
+		for (i in 0...clLen)
+			output.int(table.typeIndex(IrTypeIds.type(record.closureAt(i))));
+		var kLen = record.kindTypesCount();
+		output.count(kLen);
+		for (i in 0...kLen)
+			output.int(table.typeIndex(IrTypeIds.type(record.kindTypeAt(i))));
 	}
 
 	public static function readStored(table:compiler.ir.codec.IrFunctionTable,
 			input:compiler.query.QueryStore.QueryStoreReader):IrTagEscapeRecord {
-		var record = new IrTagEscapeRecord();
-		for (id in IrSummaryItems.readTypeIds(table, input))
-			record.escaped.push(id);
-		for (_ in 0...input.count()) {
-			record.callees.push(input.text());
-			record.arguments.push(input.int());
-			record.arguments.push(IrTypeIds.id(table.typeAt(input.int())));
+		var escaped = IrSummaryItems.readTypeIds(table, input);
+		var calls:Array<Int> = [], callCount = input.count();
+		for (_ in 0...callCount) {
+			calls.push(SymbolTable.intern(input.text()).toInt());
+			calls.push(input.int());
+			calls.push(IrTypeIds.id(table.typeAt(input.int())));
 		}
-		for (list in [record.closures, record.kindTypes])
-			for (id in IrSummaryItems.readTypeIds(table, input))
-				list.push(id);
-		return record.sealed();
+		var closures = IrSummaryItems.readTypeIds(table, input);
+		var kindTypes = IrSummaryItems.readTypeIds(table, input);
+		return pack(escaped, calls, callCount, closures, kindTypes);
 	}
 
-	public static function same(left:IrTagEscapeRecord, right:IrTagEscapeRecord):Bool
-		return left == right
-			|| (IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
-			&& IrTypeIds.sameList(left.arguments, right.arguments) && IrTypeIds.sameList(left.closures, right.closures)
-			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes));
+	public static function same(left:IrTagEscapeRecord, right:IrTagEscapeRecord):Bool {
+		if (left == right)
+			return true;
+		var ld = left.data, rd = right.data;
+		if (ld == null || rd == null)
+			return ld == rd;
+		var lb = left.base(), rb = right.base();
+		var eLen = ld[lb], cLen = ld[lb + 1], clLen = ld[lb + 2], kLen = ld[lb + 3];
+		if (eLen != rd[rb] || cLen != rd[rb + 1] || clLen != rd[rb + 2] || kLen != rd[rb + 3])
+			return false;
+		var total = eLen + cLen * 3 + clLen + kLen;
+		for (i in 0...total)
+			if (ld[lb + HEADER_SIZE + i] != rd[rb + HEADER_SIZE + i])
+				return false;
+		return true;
+	}
 
-	/** Whether the record has the argument at `index`, of type id `type`, of a call of `name`. */
-	function hasArgument(name:String, index:Int, type:Int):Bool {
-		for (entry in 0...callees.length)
-			if (arguments[entry * 2 + 1] == type && arguments[entry * 2] == index && callees[entry] == name)
+	/** Whether `calls` already has `(calleeSymId, index, type)`. */
+	static function hasArgument(calls:Array<Int>, calleeSymId:Int, index:Int, type:Int):Bool {
+		var at = 0;
+		while (at < calls.length) {
+			if (calls[at + 2] == type && calls[at + 1] == index && calls[at] == calleeSymId)
 				return true;
+			at += 3;
+		}
 		return false;
 	}
 
@@ -893,27 +1051,6 @@ class IrTagEscapeRecord {
 			default:
 				false;
 		};
-
-	function escape(body:IrBody, value:IrValueId):Void
-		escapeType(body.valueTypeId(value));
-
-	function escapeType(id:Int):Void
-		if (leads(IrTypeIds.type(id)) && escaped.indexOf(id) < 0)
-			escaped.push(id);
-
-	/**
-	 * Whether the call at `row` checks a tag that may be null for null access. A closed tag is an `I32`, which the check does not
-	 * take, so such a tag keeps its enum open; a constant case's tag is never null.
-	 */
-	static function checksTag(body:IrBody, row:Int):Bool {
-		if (body.opcode(row) != IrOpcode.NullCheck)
-			return false;
-		var value = body.operand(row, 0);
-		if (!body.valueType(value).match(EnumTag(_)))
-			return false;
-		var definition = body.definingRow(value);
-		return definition < 0 || body.opcode(definition) != IrOpcode.MakeEnum;
-	}
 
 	/** Direct zero-record scan for one-shot builds: checks `natives` and `dynParams` inline without storing call tables. */
 	public static function scanDirect(body:IrBody, natives:Map<String, IrNative>, dynParams:Map<String, Array<Bool>>,
@@ -972,53 +1109,18 @@ class IrTagEscapeRecord {
 		}
 	}
 
-	static function read(body:IrBody):IrTagEscapeRecord {
-		var record = new IrTagEscapeRecord();
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
-			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.TypeValue:
-						record.escapeType(body.aux(row));
-					case IrOpcode.ToDyn | IrOpcode.ToVirtual | IrOpcode.EnumIndex | IrOpcode.Throw | IrOpcode.Rethrow:
-						record.escape(body, body.operand(row, 0));
-					case IrOpcode.SafeCast:
-						record.escape(body, body.output(row));
-						record.escape(body, body.operand(row, 0));
-					case IrOpcode.NullCheck if (checksTag(body, row)):
-						record.escape(body, body.operand(row, 0));
-					case IrOpcode.Call:
-						var name = body.symbol(row).name, count = body.operandCount(row);
-						for (index in 0...count) {
-							var type = body.valueTypeId(body.operand(row, index));
-							if (!leads(IrTypeIds.type(type)))
-								continue;
-							if (!record.hasArgument(name, index, type)) {
-								record.callees.push(name);
-								record.arguments.push(index);
-								record.arguments.push(type);
-							}
-						}
-					case IrOpcode.CNativeCall:
-						for (index in 0...body.operandCount(row))
-							record.escape(body, body.operand(row, index));
-					case IrOpcode.CallClosure:
-						switch body.valueType(body.operand(row, 0)) {
-							case Dyn: for (index in 1...body.operandCount(row))
-								record.escape(body, body.operand(row, index));
-							default:
-						}
-					case IrOpcode.InstanceClosure:
-						record.closures.push(body.valueTypeId(body.output(row)));
-						record.closures.push(body.valueTypeId(body.operand(row, 0)));
-					default:
-				}
-				row = body.nextRow(row);
-			}
-		}
-		// The function's kind may let more escape (`of`), so only a record of none is shared yet.
-		return record.escaped.length + record.callees.length + record.closures.length == 0
-			? NONE : record;
+	/**
+	 * Whether the call at `row` checks a tag that may be null for null access. A closed tag is an `I32`, which the check does not
+	 * take, so such a tag keeps its enum open; a constant case's tag is never null.
+	 */
+	static function checksTag(body:IrBody, row:Int):Bool {
+		if (body.opcode(row) != IrOpcode.NullCheck)
+			return false;
+		var value = body.operand(row, 0);
+		if (!body.valueType(value).match(EnumTag(_)))
+			return false;
+		var definition = body.definingRow(value);
+		return definition < 0 || body.opcode(definition) != IrOpcode.MakeEnum;
 	}
 }
 

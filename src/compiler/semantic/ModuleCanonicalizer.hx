@@ -496,10 +496,11 @@ class ModuleCanonicalizer {
 	}
 
 	public static function canonicalName(module:String, local:String):String
-		return local.contains(".") ? local : module + "." + local;
+		return compiler.core.Symbol.SymbolTable.shared(local.contains(".") ? local : module + "." + local);
 
 	public static function qualifiedTypeName(packageName:Null<String>, name:String):String
-		return packageName == null || packageName.isEmpty() ? name : packageName + "." + name;
+		return compiler.core.Symbol.SymbolTable.shared(packageName == null || packageName.isEmpty() ? name : packageName
+			+ "." + name);
 
 	/**
 	 * The path of a type the module `moduleName` declares: its package and name, or for a private type the module's own path

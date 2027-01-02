@@ -254,6 +254,9 @@ class IrStageMemos {
 		return table.evict(segment, input,
 			evicted -> inlineQueries.forms.eachValue(form -> form.replaceSource(evicted)));
 
+	/** Pool holding packed per-function IR summaries (`IrNullFoldFacts`, `IrTagEscapeRecord`, `IrCallEdges`) in `ColdArena` at idle. */
+	final summaryPool = new compiler.core.ColdIntPool();
+
 	/** Releases build-local scratch buffers between requests so scratch retains 0 bytes. */
 	public function releaseScratch():Void {
 		releaseRunBuffers();
@@ -268,18 +271,60 @@ class IrStageMemos {
 		// The stages and the walks were given nearly the same functions, so their lists hold most pages in common.
 		var pages = new IrFunctionList.IrFunctionPagePool();
 		stageRuns.kind.eachValue(run -> {
-			var slots = run.lastSlots, input = run.lastInput, output = run.lastOutput;
+			var slots = run.lastSlots,
+				input = run.lastInput,
+				output = run.lastOutput,
+				baseline = run.lastBaseline,
+				pos = run.positions,
+				reqs = run.lastRequestIndices;
 			if (slots != null)
 				slots.narrow();
 			if (input != null)
 				input.share(pages);
 			if (output != null)
 				output.share(pages);
-			run.fitBaseline();
+			if (baseline != null)
+				baseline.share(pages);
+			if (pos != null)
+				pos.keepCold();
+			if (reqs != null)
+				reqs.keepCold();
 		});
 		for (walk in walks)
 			walk.shareFunctions(pages);
 		inlineQueries.releaseScratch();
+		if (compiler.core.ColdArena.active() != null) {
+			nullFoldCache.kind.eachValue(build -> {
+				for (fact in build.facts)
+					fact.packCold(summaryPool);
+				for (round in build.rounds)
+					for (fact in round.facts)
+						fact.packCold(summaryPool);
+			});
+			for (key in compiler.ir.passes.cleanup.IrWholeProgramNullFold.WALKS) {
+				var walk = walks.get(SymbolTable.intern(key.name()));
+				if (walk != null)
+					walk.eachSummary(s -> (cast s:compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldFacts)
+						.packCold(summaryPool));
+			}
+			var escapes = compiler.ir.passes.enums.IrClosedEnumTagAbi.ESCAPES.of(this);
+			escapes.eachValue(rec -> rec.packCold(summaryPool));
+			var choiceWalk = walks.get(SymbolTable.intern(compiler.ir.passes.enums.IrClosedEnumTagAbi.CHOICE.name()));
+			if (choiceWalk != null)
+				choiceWalk.eachSummary(s -> (cast s:compiler.ir.passes.enums.IrClosedEnumTagAbi.IrTagEscapeRecord)
+					.packCold(summaryPool));
+			var callEdges = compiler.ir.passes.IrInliner.CALL_EDGES.of(this);
+			callEdges.eachValue(e -> e.packCold(summaryPool));
+			var lastInline = inlineQueries.lastRun();
+			if (lastInline != null)
+				for (e in lastInline.edges)
+					if (e != null)
+						e.packCold(summaryPool);
+			var compWalk = walks.get(SymbolTable.intern(compiler.ir.passes.IrInliner.COMPONENTS.name()));
+			if (compWalk != null)
+				compWalk.eachSummary(s -> (cast s:compiler.ir.passes.IrInliner.IrCallEdges).packCold(summaryPool));
+			summaryPool.keepCold();
+		}
 	}
 
 	/** Estimated bytes retained by non-database auxiliary table caches (`SessionMemoryReport`). */
@@ -830,5 +875,6 @@ class IrStageMemos {
 		closedTagNames.truncate(0);
 		closedChangingFor = null;
 		closedChanging.truncate(0);
+		summaryPool.clear();
 	}
 }

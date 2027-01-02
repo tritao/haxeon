@@ -1,6 +1,7 @@
 package compiler.syntax;
 
 import compiler.core.QualifiedName;
+import compiler.core.Symbol.SymbolTable;
 import std.bytes.Bytes;
 
 /**
@@ -36,7 +37,7 @@ class NameTable {
 				return name;
 			slot = (slot + 1) & mask;
 		}
-		var name = source.getString(start, end - start);
+		var name = SymbolTable.shared(source.getString(start, end - start));
 		add(slot, name, hash);
 		return name;
 	}
@@ -61,7 +62,7 @@ class NameTable {
 				return name;
 			slot = (slot + 1) & mask;
 		}
-		var name = owner + "." + member;
+		var name = SymbolTable.shared(owner + "." + member);
 		add(slot, name, hash);
 		return name;
 	}

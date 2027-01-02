@@ -431,7 +431,8 @@ class ProgramOwnerSpecializer {
 				if (id >= 0)
 					methodBodies.set(id, true);
 			}
-		for (fact in ownerRecord.reads) {
+		for (i in 0...ownerRecord.readCount) {
+			var fact = ownerRecord.readAt(i);
 			if (methodUnits.exists(fact) || methodBodies.exists(fact))
 				continue;
 			if (facts.latestChange(fact) > ownerRecord.revision)

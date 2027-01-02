@@ -1511,7 +1511,7 @@ class FrontendLoweringPhase {
 			if (declared != null && !reads.typedDeclarations.exists(unit) && facts.unitRecord(id) != null)
 				continue;
 			facts.recordUnit(id,
-				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, facts.withoutCoveredFields(read),
+				facts.makeUnitReads(facts.revision, facts.withoutCoveredFields(read),
 				module, specializations,
 				reads.standalone.exists(unit), compiler.semantic.GeneratedNames.isSpecialization(unit)
 				? context.state.genericSpecializations.takeProduced(unit) : null));
@@ -1688,7 +1688,7 @@ class FrontendLoweringPhase {
 				continue;
 			for (id in 0...facts.resultLimit) {
 				var record = facts.unitRecord(id);
-				if (record == null || build.names.indexOf(record.module) < 0 || record.reads.indexOf(fact) < 0)
+				if (record == null || build.names.indexOf(record.module) < 0 || !record.containsRead(fact))
 					continue;
 				var reader = facts.name(id);
 				if (reads == null || !reads.units.exists(reader))
@@ -2149,7 +2149,8 @@ private class DemandBodyClosure {
 		var record = declarationFacts.unitRecord(declarationFacts.existing(FactAspect.Unit, unitName));
 		if (record == null)
 			return;
-		for (fact in record.reads) {
+		for (i in 0...record.readCount) {
+			var fact = record.readAt(i);
 			if (declarationFacts.aspect(fact) != FactAspect.Unit)
 				continue;
 			var dep = declarationFacts.name(fact);

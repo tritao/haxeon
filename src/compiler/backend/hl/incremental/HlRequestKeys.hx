@@ -1,6 +1,7 @@
 package compiler.backend.hl.incremental;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrTypeIds;
 import runtime.ValueText;
 
@@ -75,13 +76,16 @@ class HlRequestKeys {
 	public function typeKey(type:Int):String {
 		var known = type < typeKeys.length ? typeKeys[type] : null;
 		if (known == null) {
-			known = HlSymbolTable.typeKey(IrTypeIds.type(type));
+			known = internText(HlSymbolTable.typeKey(IrTypeIds.type(type)));
 			if (type >= typeKeys.length)
 				typeKeys.resize(type + 1);
 			typeKeys[type] = known;
 		}
 		return known;
 	}
+
+	static inline function internText(text:String):String
+		return SymbolTable.shared(text);
 
 	/** Calls `visit` with the number of every request about a field or a method of the object `name`. */
 	public function eachOfObject(name:String, visit:(Int) -> Void):Void
@@ -227,6 +231,24 @@ class HlRequestKeys {
 		if (known != null && known >= 0)
 			return known;
 		var key = requests.length;
+		request = switch request {
+			case ConstString(value, index): ConstString(internText(value), index);
+			case StringLiteral(value, index): StringLiteral(internText(value), index);
+			case GlobalByName(name, index): GlobalByName(SymbolTable.shared(name), index);
+			case FunctionRef(name, index): FunctionRef(SymbolTable.shared(name), index);
+			case InterfaceType(interfaceName, index): InterfaceType(SymbolTable.shared(interfaceName), index);
+			case FieldSlot(owner, name, index):
+				FieldSlot(SymbolTable.shared(owner), SymbolTable.shared(name), index);
+			case MethodSlot(typeName, name, slot):
+				MethodSlot(SymbolTable.shared(typeName), SymbolTable.shared(name), slot);
+			case MethodSlotKnown(typeName, name, answer):
+				MethodSlotKnown(SymbolTable.shared(typeName), SymbolTable.shared(name), answer);
+			case EnumValue(enumName, constructor, index):
+				EnumValue(SymbolTable.shared(enumName), constructor, index);
+			case GlobalSlot(name, type, index):
+				GlobalSlot(SymbolTable.shared(name), type, index);
+			default: request;
+		};
 		requests.push(request);
 		seen.push(0);
 		switch request {

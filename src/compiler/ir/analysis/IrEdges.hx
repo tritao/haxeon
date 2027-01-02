@@ -93,6 +93,17 @@ abstract IrEdges(Array<Int>) {
 	public static function scratch():IrEdgeReader
 		return new IrEdgeReader();
 
+	/** Materializes an `IrEdges` list from a packed `IntColumn` slice. */
+	public static function fromColumnSlice(source:IntColumn, start:Int, count:Int):IrEdges {
+		if (count <= 0)
+			return NONE;
+		var out:Array<Int> = [];
+		out.resize(count);
+		for (i in 0...count)
+			out[i] = source[start + i];
+		return new IrEdges(out);
+	}
+
 	public inline function at(index:Int):Int
 		return this[index];
 

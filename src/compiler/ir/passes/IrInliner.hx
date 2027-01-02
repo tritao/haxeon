@@ -1,7 +1,10 @@
 package compiler.ir.passes;
 
+import compiler.core.ColdIntPool;
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -13,7 +16,6 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
-import compiler.ir.IrVerifier;
 import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrScratchArena;
@@ -848,12 +850,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				head = 0;
 			function enqueueTargets(from:Int):Bool {
 				var record = edgesOf(from);
-				for (site in record.sites) {
+				for (i in 0...record.siteCount()) {
+					var site = record.siteAt(i);
 					var target = if (site >= 0) {
 						functionId(site);
 					} else {
 						var method = -site - 1,
-							callee = resolveMethod(record.receivers[method], record.methods[method]);
+							callee = resolveMethod(record.receiverAt(method), record.methodNameAt(method));
 						callee == null ? -1 : idOfName(callee);
 					};
 					if (target < 0)
@@ -901,18 +904,20 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var count = functions.length, targets:Array<Array<Int>> = [], memos = this.memos;
 		for (id in 0...count) {
 			var calls:Array<Int> = [], record = edgesOf(id);
-			for (site in record.sites)
+			for (i in 0...record.siteCount()) {
+				var site = record.siteAt(i);
 				if (site >= 0) {
 					var target = functionId(site);
 					if (target >= 0)
 						calls.push(target);
 				} else {
 					var method = -site - 1,
-						callee = resolveMethod(record.receivers[method], record.methods[method]),
+						callee = resolveMethod(record.receiverAt(method), record.methodNameAt(method)),
 						target = callee == null ? -1 : idOfName(callee);
 					if (target >= 0)
 						calls.push(target);
 				}
+			}
 			targets.push(calls);
 		}
 		var order:Array<Int> = [for (_ in 0...count) -1],
@@ -1313,7 +1318,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				resolution:Null<IrMethodResolution> = null;
 			function resolveTargets(record:IrCallEdges):Array<Int> {
 				var out:Array<Int> = [];
-				for (site in record.sites) {
+				for (i in 0...record.siteCount()) {
+					var site = record.siteAt(i);
 					if (site >= 0) {
 						var key = IrSymbol.at(site).givenFunctionKey();
 						var target = key >= 0 && key < idsByKey.length ? idsByKey[key] : -1;
@@ -1326,14 +1332,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							resolution = resolved;
 						}
 						var method = -site - 1,
-							receiver = record.receivers[method],
+							receiver = record.receiverAt(method),
 							typeName = switch receiver {
 								case Obj(nameSym): nameSym.name();
 								default: null;
 							},
 								callee = (typeName == null
 								|| resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk) ? null
-								: resolved.uniqueImplementationReadOnly(typeName, record.methods[method]);
+								: resolved.uniqueImplementationReadOnly(typeName, record.methodNameAt(method));
 						if (callee != null) {
 							var sym = IrSymbol.known(callee);
 							if (sym != null) {
@@ -1702,11 +1708,12 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (depth > IrCopyElision.MaxDepth)
 					continue;
 				var record = edgesOf(id);
-				for (site in record.sites) {
+				for (i in 0...record.siteCount()) {
+					var site = record.siteAt(i);
 					var target = if (site >= 0) functionId(site) else {
 						var method = -site - 1,
-							callee = IrInlineWave.resolveMethodReadOnly(resolved, record.receivers[method],
-								record.methods[method]);
+							callee = IrInlineWave.resolveMethodReadOnly(resolved, record.receiverAt(method),
+								record.methodNameAt(method));
 						callee == null ? -1 : idOfName(callee);
 					};
 					if (target >= 0 && !needed[target]) {
@@ -2362,77 +2369,130 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
  * `IrWalkMemo`).
  */
 class IrCallEdges {
-	static final EMPTY_INTS:std.collections.ReadonlyArray<Int> = [];
-	static final EMPTY_TYPES:std.collections.ReadonlyArray<IrType> = [];
-	static final EMPTY_STRINGS:std.collections.ReadonlyArray<String> = [];
-
-	public var sites(default, null):std.collections.ReadonlyArray<Int> = EMPTY_INTS;
-	public var receivers(default, null):std.collections.ReadonlyArray<IrType> = EMPTY_TYPES;
-	public var methods(default, null):std.collections.ReadonlyArray<String> = EMPTY_STRINGS;
-	public var size(default, null) = 0;
-	public var copies(default, null) = false;
+	static inline final HEADER_SIZE = 2;
+	static inline final FLAG_COPIES = 1;
+	static inline final FLAG_INLINABLE = 2;
+	static inline final FLAG_CANDIDATE = 4;
 
 	/**
-	 * Whether the function looks small enough to inline by its name and its source alone (`IrInliner.looksInlinable`), and may be
-	 * spliced at all, as no dispatch or adapter entry is, nor a struct's shared boxing helper (`IrInliner.isCandidate`); neither counts the program's entry point.
+	 * Packed slice `[sitesLen, methodsLen, sites..., (receiverTypeId, methodSymbolId)...]`, or null when no calls.
 	 */
-	public var inlinable(default, null) = false;
+	var data:Null<IntColumn> = null;
 
-	public var candidate(default, null) = false;
+	/** Offset into `data` once packed into `ColdIntPool`, or -1 when `data` is a standalone unpacked `IntColumn`. */
+	var dataStart = 0;
+
+	public var size(default, null) = 0;
+	var flags = 0;
+
+	public var copies(get, never):Bool;
+	public var inlinable(get, never):Bool;
+	public var candidate(get, never):Bool;
+
+	inline function get_copies():Bool
+		return (flags & FLAG_COPIES) != 0;
+
+	inline function get_inlinable():Bool
+		return (flags & FLAG_INLINABLE) != 0;
+
+	inline function get_candidate():Bool
+		return (flags & FLAG_CANDIDATE) != 0;
 
 	/** The function's parameter types (`IrInliner.parameterTypes`), worked out once; null until then. */
 	public var parameters:Null<Array<Int>> = null;
 
 	function new() {}
 
+	inline function base():Int
+		return dataStart < 0 ? 0 : dataStart;
+
+	public inline function siteCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base()];
+	}
+
+	public inline function siteAt(index:Int):Int {
+		var col = data;
+		return col == null ? 0 : col[base() + HEADER_SIZE + index];
+	}
+
+	public inline function methodCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 1];
+	}
+
+	public inline function receiverAt(index:Int):IrType {
+		var col = data, b = base();
+		return IrTypeIds.type(col == null ? 0 : col[b + HEADER_SIZE + col[b] + index * 2]);
+	}
+
+	public inline function methodNameAt(index:Int):String {
+		var col = data, b = base();
+		return SymbolId.fromInt(col == null ? 0 : col[b + HEADER_SIZE + col[b] + index * 2 + 1]).name();
+	}
+
+	/** Moves unpacked `data` into `pool` so it leaves the GC heap for `ColdArena` at idle. */
+	public function packCold(pool:ColdIntPool):Void {
+		var col = data;
+		if (col == null || dataStart >= 0)
+			return;
+		pool.appendSlice(col, 0, col.length);
+		col.release();
+		data = pool.lastChunk;
+		dataStart = pool.lastStart;
+	}
+
 	public static function read(body:IrBody):IrCallEdges {
 		var edges = new IrCallEdges(), name = body.name;
 		edges.size = body.instructionCount();
-		edges.inlinable = !name.startsWith("__") && (body.nonNullMask & IrBody.NO_INLINE) == 0
+		var inlinable = !name.startsWith("__") && (body.nonNullMask & IrBody.NO_INLINE) == 0
 			&& edges.size <= (IrInliner.hinted(body) ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
-		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind)
+		var candidate = inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind)
 			&& !compiler.ir.passes.values.IrValueInterfaceBoxes.isWrap(name);
+		var flags = (inlinable ? FLAG_INLINABLE : 0) | (candidate ? FLAG_CANDIDATE : 0);
 		// The sites, at most one a row, copied out at their number.
 		var arena = IrScratchArena.worker(),
 			mark = arena.save(),
 			sites = arena.alloc<Int>(body.rowLimit()),
 			siteCount = 0,
-			receivers:Null<Array<IrType>> = null,
-			methods:Null<Array<String>> = null;
+			methodPairs:Null<Array<Int>> = null;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				switch body.opcode(row) {
-					case IrOpcode.ValueInit if (!edges.copies && IrCopyElision.isValueCopyRow(body, row)):
-						edges.copies = true;
+					case IrOpcode.ValueInit if ((flags & FLAG_COPIES) == 0 && IrCopyElision.isValueCopyRow(body, row)):
+						flags |= FLAG_COPIES;
 					case IrOpcode.Call, IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
 						sites.set(siteCount++, body.aux(row));
 					case IrOpcode.MethodCall:
-						if (receivers == null) {
-							receivers = [];
-							methods = [];
-						}
-						sites.set(siteCount++, -receivers.length - 1);
-						receivers.push(body.valueType(body.operand(row, 0)));
-						if (methods != null)
-							methods.push(body.symbol(row).name);
+						if (methodPairs == null)
+							methodPairs = [];
+						sites.set(siteCount++, -(methodPairs.length >> 1) - 1);
+						methodPairs.push(body.valueTypeId(body.operand(row, 0)));
+						methodPairs.push(body.symbol(row).symbolId().toInt());
 					default:
 				}
 				row = body.nextRow(row);
 			}
 		}
-		if (siteCount > 0) {
-			var kept:Array<Int> = [];
-			kept.resize(siteCount);
+		edges.flags = flags;
+		var methodInts = methodPairs == null ? 0 : methodPairs.length;
+		if (siteCount > 0 || methodInts > 0) {
+			var size = HEADER_SIZE + siteCount + methodInts;
+			var col = new IntColumn();
+			col.reserve(size);
+			col.resize(size);
+			col[0] = siteCount;
+			col[1] = methodInts >> 1;
 			for (index in 0...siteCount)
-				kept[index] = sites.get(index);
-			edges.sites = kept;
+				col[HEADER_SIZE + index] = sites.get(index);
+			if (methodPairs != null)
+				for (index in 0...methodInts)
+					col[HEADER_SIZE + siteCount + index] = methodPairs[index];
+			edges.data = col;
+			edges.dataStart = -1;
 		}
 		IrScratchArena.release(arena, mark);
-		if (receivers != null)
-			edges.receivers = receivers;
-		if (methods != null)
-			edges.methods = methods;
 		return edges;
 	}
 
@@ -2443,18 +2503,21 @@ class IrCallEdges {
 		output.flag(edges.copies);
 		output.flag(edges.inlinable);
 		output.flag(edges.candidate);
-		output.count(edges.sites.length);
-		for (site in edges.sites) {
+		var sCount = edges.siteCount();
+		output.count(sCount);
+		for (index in 0...sCount) {
+			var site = edges.siteAt(index);
 			output.flag(site >= 0);
 			if (site >= 0)
 				output.text(IrSymbol.at(site).name);
 			else
 				output.int(-site - 1);
 		}
-		output.count(edges.methods.length);
-		for (index in 0...edges.methods.length) {
-			output.int(table.typeIndex(edges.receivers[index]));
-			output.text(edges.methods[index]);
+		var mCount = edges.methodCount();
+		output.count(mCount);
+		for (index in 0...mCount) {
+			output.int(table.typeIndex(edges.receiverAt(index)));
+			output.text(edges.methodNameAt(index));
 		}
 	}
 
@@ -2462,46 +2525,65 @@ class IrCallEdges {
 			input:compiler.query.QueryStore.QueryStoreReader):IrCallEdges {
 		var edges = new IrCallEdges();
 		edges.size = input.int();
-		edges.copies = input.flag();
-		edges.inlinable = input.flag();
-		edges.candidate = input.flag();
+		var flags = 0;
+		if (input.flag())
+			flags |= FLAG_COPIES;
+		if (input.flag())
+			flags |= FLAG_INLINABLE;
+		if (input.flag())
+			flags |= FLAG_CANDIDATE;
+		edges.flags = flags;
 		var siteCount = input.count();
-		if (siteCount > 0)
-			edges.sites = [for (_ in 0...siteCount) input.flag() ? IrSymbol.of(input.text()).id : -input.int() - 1];
+		var sites:Null<Array<Int>> = siteCount > 0 ? [
+			for (_ in 0...siteCount)
+				input.flag() ? IrSymbol.of(input.text()).id : -input.int() - 1
+		] : null;
 		var methodCount = input.count();
-		if (methodCount > 0) {
-			var receivers:Array<IrType> = [], methods:Array<String> = [];
+		if (siteCount > 0 || methodCount > 0) {
+			var size = HEADER_SIZE + siteCount + methodCount * 2;
+			var col = new IntColumn();
+			col.reserve(size);
+			col.resize(size);
+			col[0] = siteCount;
+			col[1] = methodCount;
+			if (sites != null)
+				for (i in 0...siteCount)
+					col[HEADER_SIZE + i] = sites[i];
+			var at = HEADER_SIZE + siteCount;
 			for (_ in 0...methodCount) {
-				receivers.push(table.typeAt(input.int()));
-				methods.push(input.text());
+				col[at++] = IrTypeIds.id(table.typeAt(input.int()));
+				col[at++] = SymbolTable.intern(input.text()).toInt();
 			}
-			edges.receivers = receivers;
-			edges.methods = methods;
+			edges.data = col;
+			edges.dataStart = -1;
 		}
 		return edges;
 	}
 
 	/** Whether `edges` makes no calls, so the function is always a singleton SCC and inert to `IrInliner.COMPONENTS`. */
 	public static inline function inert(edges:IrCallEdges):Bool
-		return edges.sites.length == 0;
+		return edges.siteCount() == 0;
 
 	public static function same(left:IrCallEdges, right:IrCallEdges):Bool
-		return sameCalls(left, right) && left.size == right.size && left.copies == right.copies
-			&& left.inlinable == right.inlinable && left.candidate == right.candidate;
+		return sameCalls(left, right) && left.size == right.size && left.flags == right.flags;
 
 	/**
 	 * Whether `other` names the same calls, which is all the call graph's components are worked out from (the components' step
 	 * compares a function's summaries by it); the size and copies are read from the summary each build settles.
 	 */
 	public static function sameCalls(left:IrCallEdges, right:IrCallEdges):Bool {
-		if (left.sites.length != right.sites.length || left.methods.length != right.methods.length)
+		if (left == right)
+			return true;
+		var ld = left.data, rd = right.data;
+		if (ld == null || rd == null)
+			return ld == rd;
+		var lb = left.base(), rb = right.base();
+		var sCount = ld[lb], mCount = ld[lb + 1];
+		if (sCount != rd[rb] || mCount != rd[rb + 1])
 			return false;
-		for (index in 0...left.sites.length)
-			if (left.sites[index] != right.sites[index])
-				return false;
-		for (index in 0...left.methods.length)
-			if (left.methods[index] != right.methods[index]
-				|| !IrVerifier.sameType(left.receivers[index], right.receivers[index]))
+		var total = sCount + mCount * 2;
+		for (index in 0...total)
+			if (ld[lb + HEADER_SIZE + index] != rd[rb + HEADER_SIZE + index])
 				return false;
 		return true;
 	}

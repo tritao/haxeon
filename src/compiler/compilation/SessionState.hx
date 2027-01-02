@@ -252,6 +252,8 @@ class SessionState {
 	 */
 	public var staticReferences(default, null):ComputedQueryKind<IrStaticReferences>;
 
+	final staticRefsPool = new compiler.core.ColdIntPool();
+
 	/**
 	 * The declaration keys of each module's canonical declarations (`ModuleDeclarationKeys`), by module id (`BuildInputs.moduleId`):
 	 * put every build, the kept one while the module keeps its canonical declarations, so a build makes keys only for the modules
@@ -371,6 +373,7 @@ class SessionState {
 		irObjects.clear();
 		initializerInputs.clear();
 		staticReferences.clear();
+		staticRefsPool.clear();
 	}
 
 	/** Keeps the semantic program's lifetime groups, which the backend reads after the semantic program is gone. */
@@ -468,6 +471,10 @@ class SessionState {
 	public function keepCold():Void {
 		sessionScope.keepCold();
 		queries.releaseScratch();
+		if (compiler.core.ColdArena.active() != null) {
+			staticReferences.eachValue(refs -> refs.packCold(staticRefsPool));
+			staticRefsPool.keepCold();
+		}
 		storedFunctions.keepCold();
 		packBodies();
 	}

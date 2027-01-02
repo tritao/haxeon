@@ -646,12 +646,14 @@ class ProgramUnits {
 			// What gave each edge first tells whether a read it lost took anything out (`extended`).
 			if (last.givers != null)
 				return;
-			var reads:Map<Int, Bool> = [for (fact in now.reads) fact => true];
-			for (fact in was.reads)
+			var reads:Map<Int, Bool> = [for (i in 0...now.readCount) now.readAt(i) => true];
+			for (i in 0...was.readCount) {
+				var fact = was.readAt(i);
 				if (!reads.exists(fact) && facts.aspect(fact) == FactAspect.Unit) {
 					lostRead = true;
 					return;
 				}
+			}
 		});
 		if (lostRead)
 			return null;
@@ -740,15 +742,7 @@ class ProgramUnits {
 			now:compiler.semantic.DeclarationFacts.UnitReads):Bool {
 		if (was == null)
 			return false;
-		var before = was.reads, after = now.reads;
-		if (before == after)
-			return true;
-		if (before.length != after.length)
-			return false;
-		for (index in 0...after.length)
-			if (before[index] != after[index])
-				return false;
-		return true;
+		return was.sameReadsOrdered(now);
 	}
 
 	/** Whether record `now`, which reads otherwise than record `was`, reads a `Unit` fact `was` did not; any, when there was none. */
@@ -757,10 +751,12 @@ class ProgramUnits {
 			now:compiler.semantic.DeclarationFacts.UnitReads):Bool {
 		if (was == null)
 			return true;
-		var known:Map<Int, Bool> = [for (fact in was.reads) fact => true];
-		for (fact in now.reads)
+		var known:Map<Int, Bool> = [for (i in 0...was.readCount) was.readAt(i) => true];
+		for (i in 0...now.readCount) {
+			var fact = now.readAt(i);
 			if (!known.exists(fact) && facts.aspect(fact) == FactAspect.Unit)
 				return true;
+		}
 		return false;
 	}
 
@@ -1237,9 +1233,11 @@ class ProgramUnits {
 		}
 		var record = facts.unitRecord(id);
 		if (record != null)
-			for (fact in record.reads)
+			for (i in 0...record.readCount) {
+				var fact = record.readAt(i);
 				if (facts.aspect(fact) == FactAspect.Unit)
 					live(facts.name(fact), null);
+			}
 		var initOwner = UnitKind.initializedClass(name);
 		if (initOwner != null) {
 			var typedClass = typedClassOf(initOwner);
@@ -1463,9 +1461,11 @@ class RestoredReach {
 	function followBody(name:String):Void {
 		var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
 		if (record != null)
-			for (fact in record.reads)
+			for (i in 0...record.readCount) {
+				var fact = record.readAt(i);
 				if (facts.aspect(fact) == FactAspect.Unit)
 					live(facts.name(fact));
+			}
 		for (child in made.get(name) ?? [])
 			live(child);
 		var fn = holders.get(name)?.units?.typed(name);

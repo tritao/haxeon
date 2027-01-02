@@ -269,6 +269,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	override function finishLoad():Void
 		settled = true;
 
+	/** Calls `visit` with every non-null summary currently held by this walk. */
+	public function eachSummary(visit:(S) -> Void):Void {
+		for (summary in summaries)
+			if (summary != null)
+				visit(cast summary);
+	}
+
 	/** Holds the pages of `functions` in common with the lists `pool` has seen (`IrFunctionList.share`). */
 	public function shareFunctions(pool:IrFunctionList.IrFunctionPagePool):Void
 		functions.share(pool);

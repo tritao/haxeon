@@ -721,7 +721,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		}
 		for (id in 0...stored.resultLimit) {
 			var record = stored.nodeAt(id);
-			if (record != null && !facts.currentSince(record.reads, record.revision)
+			if (record != null && !facts.currentResultSince(record, record.revision)
 				&& !walk(stored.nameOf(id), record.module, record))
 				return false;
 		}
@@ -826,13 +826,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				throw new compiler.syntax.AstBody.BodyRequired(name, fn.span.file.path);
 			found = local.record(facts, ownReads(name, fn), () -> local.dependenciesOf(fn, name));
 		}
-		return new PurityNodeRecord(role, module, stored.groupOf(module), found.revision, found.reads,
+		return new PurityNodeRecord(role, module, stored.groupOf(module), found.revision, found.readsArray(),
 			found.dependencies);
 	}
 
 	/** Whether `record`'s walk found every function it looked for that is a node: one the loaded declarations miss leaves it unknown. */
 	function tellsDependencies(loaded:LoadedDeclarations, record:PurityNodeRecord):Bool {
-		for (read in record.reads) {
+		for (i in 0...record.readCount) {
+			var read = record.readAt(i);
 			var id = QueryRead.key(read);
 			if (QueryRead.kind(read) == facts.index && facts.aspect(id) == FactAspect.Signature) {
 				var name = facts.name(id);
@@ -1036,7 +1037,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 						continue;
 					var kept = stored.nodeByName(key);
 					if (kept != null && kept.role == role
-						&& facts.currentSince(kept.reads, kept.revision)) {
+						&& facts.currentResultSince(kept, kept.revision)) {
 						var module = owners.get(key) ?? "";
 						if (kept.module != module)
 							stored.setNode(key, role, module, kept);
@@ -1063,7 +1064,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					var ctorKey = PurityInference.constructorFact(name);
 					var kept = stored.nodeByName(ctorKey);
 					if (kept != null && kept.role == role
-						&& facts.currentSince(kept.reads, kept.revision)) {
+						&& facts.currentResultSince(kept, kept.revision)) {
 						var module = owners.get(name + ".new") ?? "";
 						if (kept.module != module)
 							stored.setNode(ctorKey, role, module, kept);
@@ -1461,7 +1462,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function walkedOver(key:String, body:String):Bool {
 		var id = ids.get(key), entry = id == null ? null : entries[id], fact = facts.existing(FactAspect.Body, body);
 		return entry != null && fact >= 0
-			&& entry.reads.indexOf(QueryRead.of(facts.index, fact)) >= 0;
+			&& entry.containsRead(QueryRead.of(facts.index, fact));
 	}
 
 	/** The interface's method (`Interface.method`) whose body `fn` is a copy of (`InterfaceDefaults`); null for one with its own. */
@@ -1534,12 +1535,16 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		if (id == null)
 			id = nodeOf(name);
 		var entry = entries[id];
-		if (!force && roles[id] == role && entry != null && facts.currentSince(entry.reads, entry.revision))
+		if (!force && roles[id] == role && entry != null && facts.currentResultSince(entry, entry.revision))
 			return;
 		workWalked++;
 		var found = requireInference().record(facts, own, compute);
-		if (recordInStore)
-			stored.setNode(name, role, module, found);
+		if (recordInStore) {
+			var storedId = stored.setNode(name, role, module, found);
+			var storedRecord = stored.nodeAt(storedId);
+			if (storedRecord != null)
+				found = storedRecord;
+		}
 		var same = roles[id] == role && entry != null && PurityDependencyEntry.sameDependencies(entry.dependencies,
 			found.dependencies);
 		if (!same)

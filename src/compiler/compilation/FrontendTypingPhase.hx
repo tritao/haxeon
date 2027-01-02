@@ -2458,8 +2458,8 @@ class FrontendTypingPhase {
 		for (module in modules)
 			inBuild.set(SymbolTable.intern(module), true);
 		for (id in 0...facts.resultLimit) {
-			var record = facts.unitRecord(id), requests = record == null ? null : record.specializations;
-			if (record == null || requests == null)
+			var record = facts.unitRecord(id);
+			if (record == null || !record.hasSpecializations)
 				continue;
 			var modSym = SymbolTable.known(record.module);
 			if (modSym.isNone() || !inBuild.exists(modSym))
@@ -2469,9 +2469,15 @@ class FrontendTypingPhase {
 				fn = holder == null ? null : holder.units.typed(unit);
 			if (selected.exists(unit) || invalidated.exists(unit) || !isDemandRoot(unit, fn, owners))
 				continue;
-			asked.set(unit, [for (fact in requests) fact]);
-			for (fact in requests)
+			var specCount = record.specializationCount;
+			var list:Array<Int> = [];
+			list.resize(specCount);
+			for (s in 0...specCount) {
+				var fact = record.specializationAt(s);
+				list[s] = fact;
 				scan.requests.push(fact);
+			}
+			asked.set(unit, list);
 		}
 		if (unitsReach != null) {
 			final from:ProgramUnits.RestoredReach = unitsReach,
@@ -2843,20 +2849,21 @@ class FrontendTypingPhase {
 				var seenId:Map<Int, Bool> = [];
 				for (id in facts.unitCandidates(module)) {
 					var record = facts.unitRecord(id);
-					var specs = record == null ? null : record.specializations;
-					if (record == null || specs == null || record.module != module || seenId.exists(id))
+					if (record == null || !record.hasSpecializations || record.module != module || seenId.exists(id))
 						continue;
 					var unit = facts.name(id), fn = state.units.typed(unit);
 					if (!isDemandRoot(unit, fn, owners))
 						continue;
 					seenId.set(id, true);
 					specUnitIds.push(id);
-					for (factId in specs)
+					for (s in 0...record.specializationCount) {
+						var factId = record.specializationAt(s);
 						if (!seenRootSpec.exists(factId)) {
 							seenRootSpec.set(factId, true);
 							rootSpecs.push(factId);
 							incInt(target.rootSpecCounts, factId);
 						}
+					}
 				}
 			}
 			target.moduleStates.set(moduleSym, {
@@ -3110,7 +3117,7 @@ class FrontendTypingPhase {
 			}
 			for (id in summary.specUnitIds) {
 				var record = facts.unitRecord(id);
-				if (record == null || record.specializations == null)
+				if (record == null || !record.hasSpecializations)
 					continue;
 				var unit = facts.name(id);
 				if (selected.exists(unit) || invalidated.exists(unit))
@@ -3217,7 +3224,8 @@ class FrontendTypingPhase {
 				var record = facts.unitRecord(id);
 				if (record == null)
 					continue;
-				for (fact in record.reads) {
+				for (i in 0...record.readCount) {
+					var fact = record.readAt(i);
 					if (facts.aspect(fact) != unitAspect || seen.exists(fact))
 						continue;
 					var calleeSym = SymbolTable.known(facts.name(fact));

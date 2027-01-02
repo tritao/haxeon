@@ -63,6 +63,10 @@ abstract IrFunctionList(IrFunctionPages) {
 	public inline function assign(functions:Array<IrFunction>, last:Null<IrFunctionList>):Void
 		this.assign(functions, cast last);
 
+	/** Copies the first `count` entries of this list into `target`, resizing or truncating `target` to `count`. */
+	public inline function copyInto(target:Array<IrFunction>, count:Int):Void
+		this.copyInto(target, count);
+
 	/** Takes the pages written since the last call from `pool` where it has an equal one, and gives it the others. */
 	public inline function share(pool:IrFunctionPagePool):Void
 		this.share(pool);
@@ -314,6 +318,34 @@ private class IrFunctionPages {
 		resize(count);
 		for (index in page << SHIFT...count)
 			set(index, functions[index]);
+	}
+
+	public function copyInto(target:Array<IrFunction>, count:Int):Void {
+		if (count > length)
+			throw outside(count - 1);
+		var existing = target.length;
+		if (existing > count)
+			target.truncate(count);
+		var page = 0, index = 0;
+		while (index < count) {
+			var held = pages[page++], len = held.length;
+			var take = count - index;
+			if (len < take)
+				take = len;
+			if (index + take <= existing) {
+				for (p in 0...take)
+					target[index + p] = cast held[p];
+			} else {
+				for (p in 0...take) {
+					var pos = index + p, fn:IrFunction = cast held[p];
+					if (pos < existing)
+						target[pos] = fn;
+					else
+						target.push(fn);
+				}
+			}
+			index += take;
+		}
 	}
 
 	public function share(pool:IrFunctionPagePool):Void {

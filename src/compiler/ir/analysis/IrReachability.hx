@@ -687,7 +687,7 @@ class IrReachabilityWalk {
 		this.session = session;
 		followed = session == null ? new IrEdgeGivers() : session.followed;
 		if (session == null) {
-			var named = new IrFunctionIndex("reachability", program.functions, null, []);
+			var named = new IrFunctionIndex("reachability", program.functions, null, new compiler.core.IntColumn());
 			named.materialize();
 			functions = named;
 		} else

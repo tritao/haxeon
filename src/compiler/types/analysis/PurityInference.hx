@@ -25,8 +25,9 @@ class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedRes
 	 */
 	public final dependencies:Null<Array<String>>;
 
-	public function new(revision:Int, reads:Array<Int>, dependencies:Null<Array<String>>) {
-		super(revision, reads);
+	public function new(revision:Int, reads:Array<Int>, dependencies:Null<Array<String>>,
+			?pool:compiler.core.ColdIntPool) {
+		super(revision, reads, pool);
 		this.dependencies = dependencies;
 	}
 

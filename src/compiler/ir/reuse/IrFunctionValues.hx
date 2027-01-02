@@ -402,6 +402,13 @@ class IrFunctionValues<V> extends QueryKindBase {
 		heads.narrow();
 	}
 
+	/** Calls `visit` with every currently decoded value held in this table (does not decode lazy entries). */
+	public function eachValue(visit:(V) -> Void):Void {
+		for (value in values)
+			if (value != null)
+				visit(cast value);
+	}
+
 	/** Drops every value, for a session that ends: the values would stay alive. */
 	public function clear():Void {
 		cancelPendingLoad();

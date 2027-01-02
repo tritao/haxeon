@@ -21,6 +21,7 @@ class SharedNames {
 		if (known != null)
 			return known;
 		seen.set(name, name);
+		ColdArena.keepText(name);
 		return name;
 	}
 

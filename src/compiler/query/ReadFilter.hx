@@ -1,6 +1,8 @@
 package compiler.query;
 
+import compiler.core.IntColumn;
 import compiler.query.QueryKind.QueryRead;
+import compiler.query.RecordedQueryKind.RecordedResult;
 
 /**
  * Which results may have read a key, by group: a stage that keeps results with their reads (`QueryRead`) finds those that read
@@ -14,9 +16,9 @@ import compiler.query.QueryKind.QueryRead;
 class ReadFilter {
 	// Each group's bits in `bits`, from `starts[group]`, `sizes[group]` of them; a group past `starts` has none yet and may hold
 	// any key.
-	var bits:Array<Int> = [];
-	var starts:Array<Int> = [];
-	var sizes:Array<Int> = [];
+	var bits = new IntColumn();
+	var starts = new IntColumn();
+	var sizes = new IntColumn();
 	var members:Array<Array<Int>> = [];
 	var added = 0;
 	var built = 0;
@@ -42,18 +44,21 @@ class ReadFilter {
 		return group < members.length ? members[group] : [];
 
 	/** Lists `member` in `group` when `listed` is false, and adds what it read to the group's filter. */
-	public function add(group:Int, member:Int, reads:Array<Int>, listed:Bool):Void {
+	public function add(group:Int, member:Int, reads:RecordedResult, listed:Bool):Void {
 		while (members.length <= group)
 			members.push([]);
 		if (!listed)
 			members[group].push(member);
-		added += reads.length;
+		var count = reads.readCount;
+		added += count;
 		if (group >= starts.length)
 			return;
 		var start = starts[group], size = sizes[group];
-		for (read in reads)
+		for (i in 0...count) {
+			var read = reads.readAt(i);
 			for (probe in 0...PROBES)
 				setBit(start + position(group, read, probe, size));
+		}
 	}
 
 	/** Whether some member of `group` may have read `read`. */
@@ -72,9 +77,10 @@ class ReadFilter {
 	 * once, with each result that is its own or that a rollback can restore; a negative member only keeps its group). `limit` is
 	 * above every read and every member.
 	 */
-	public function rebuild(limit:Int, each:(visit:(group:Int, member:Int, reads:Array<Int>) -> Void) -> Void):Void {
+	public function rebuild(limit:Int,
+			each:(visit:(group:Int, member:Int, reads:RecordedResult) -> Void) -> Void):Void {
 		// Each key is marked with the last group that listed it as a member (negative) and that read it (positive).
-		var byGroup:Array<Array<Array<Int>>> = [], listed:Array<Array<Int>> = [], marks:Array<Int> = [];
+		var byGroup:Array<Array<RecordedResult>> = [], listed:Array<Array<Int>> = [], marks:Array<Int> = [];
 		QueryRead.extend(marks, limit);
 		each((group, member, reads) -> {
 			while (byGroup.length <= group) {
@@ -88,33 +94,40 @@ class ReadFilter {
 			}
 		});
 		// A group's filter is sized by the keys its members read, each counted once.
-		starts = [];
-		sizes = [];
+		var nextStarts = new IntColumn(), nextSizes = new IntColumn();
+		nextStarts.reserve(byGroup.length);
+		nextSizes.reserve(byGroup.length);
 		var total = 0;
 		for (group in 0...byGroup.length) {
 			var distinct = 0;
 			for (reads in byGroup[group])
-				for (read in reads)
+				for (i in 0...reads.readCount) {
+					var read = reads.readAt(i);
 					if (read < limit && marks[read] != group + 1) {
 						marks[read] = group + 1;
 						distinct++;
 					}
-			starts.push(total);
+				}
+			nextStarts.push(total);
 			var size = distinct * BITS_PER_KEY + 32;
-			sizes.push(size);
+			nextSizes.push(size);
 			total += size;
 		}
-		bits = [];
-		QueryRead.extend(bits, (total >> 5) + 1);
+		starts = nextStarts;
+		sizes = nextSizes;
+		bits = new IntColumn();
+		bits.resize((total >> 5) + 1);
 		members = listed;
 		added = 0;
 		for (group in 0...byGroup.length) {
 			var start = starts[group], size = sizes[group];
 			for (reads in byGroup[group]) {
-				added += reads.length;
+				var count = reads.readCount;
+				added += count;
 				// Sizing left every in-range read marked positive. Reuse negative marks to hash it
 				// only once per group, even when many members or rollback versions share that read.
-				for (read in reads) {
+				for (i in 0...count) {
+					var read = reads.readAt(i);
 					if (read < limit) {
 						if (marks[read] == -group - 1)
 							continue;
@@ -128,11 +141,18 @@ class ReadFilter {
 		built = added;
 	}
 
+	/** Moves filter columns out of the heap into `ColdArena` at idle. */
+	public function keepCold():Void {
+		bits.keepCold();
+		starts.keepCold();
+		sizes.keepCold();
+	}
+
 	/** Forgets every group. */
 	public function clear():Void {
-		bits = [];
-		starts = [];
-		sizes = [];
+		bits = new IntColumn();
+		starts = new IntColumn();
+		sizes = new IntColumn();
 		members = [];
 		added = 0;
 		built = 0;

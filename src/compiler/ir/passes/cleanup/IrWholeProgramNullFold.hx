@@ -1,9 +1,11 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.core.ColdIntPool;
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
-import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
@@ -37,75 +39,223 @@ class IrNullFoldFacts {
 	/** The function these were read from (`IrFunction.version`), whose body was frozen when a session kept them. */
 	public final version:Int;
 
-	/** The edges a walk follows, read with the rest; null for facts only the folds ask for. */
-	final walk:Null<IrEdges>;
+	public final opaque:Bool;
 
-	@:processWide("shared immutable empty symbol list sentinel, never mutated")
-	static final NO_SYMBOLS:Array<SymbolId> = [];
-	@:processWide("shared immutable empty read list sentinel, never mutated")
-	static final NO_READS:Array<Int> = [];
+	/** Offset into `data` once packed into `ColdIntPool`, or -1 when `data` is a standalone unpacked `IntColumn`. */
+	var dataStart = 0;
+
+	/** The edges a walk follows, read with the rest; null when not read, or once moved into `data` by `packCold`. */
+	var walk:Null<IrEdges>;
+
+	/**
+	 * Packed slice `[globalsLen, zeroGlobalsLen, fieldsLen, readsLen, walkLen, globals..., zeroGlobals..., fields..., reads..., walk...]`,
+	 * or null when all lists are empty (and `walk` is null or empty).
+	 */
+	var data:Null<IntColumn> = null;
+
+	static inline final HEADER_SIZE = 5;
 
 	/** The integers of a read in `reads`: the symbol read, the type of the receiver (`GLOBAL` for a global), the type it gives. */
 	public static inline final READ_STRIDE = 3;
 
 	public static inline final GLOBAL = -1;
 
-	public final globals:ReadonlyArray<SymbolId>;
-
-	/** The globals the function stores a zero to, which `globals` leaves out. */
-	public final zeroGlobals:ReadonlyArray<SymbolId>;
-
-	public final fields:ReadonlyArray<SymbolId>;
-
-	/** The distinct reads of a global, or of a field through an object of a class, which some answers may fold (`READ_STRIDE`). */
-	public final reads:ReadonlyArray<Int>;
-
-	public final opaque:Bool;
-
-	/** The collector owns the mutable lists. Only completed summaries share empty lists. */
-	public function new(version:Int, walk:Null<IrEdges>, globals:Array<SymbolId>, fields:Array<SymbolId>,
-			reads:Array<Int>, opaque:Bool, zeroGlobals:Array<SymbolId>) {
+	/** Packs globals, zeroGlobals, fields, and reads into one exact-sized `IntColumn` slice (or null when all are empty). */
+	public function new(version:Int, walk:Null<IrEdges>, globals:Null<Array<SymbolId>>, fields:Null<Array<SymbolId>>,
+			reads:Null<ArenaSlice<Int>>, readsLen:Int, opaque:Bool, zeroGlobals:Null<Array<SymbolId>>) {
 		this.version = version;
 		this.walk = walk;
-		this.globals = globals.length == 0 ? NO_SYMBOLS : globals;
-		this.fields = fields.length == 0 ? NO_SYMBOLS : fields;
-		this.reads = reads.length == 0 ? NO_READS : reads;
 		this.opaque = opaque;
-		this.zeroGlobals = zeroGlobals.length == 0 ? NO_SYMBOLS : zeroGlobals;
+		var gLen = globals == null ? 0 : globals.length,
+			zLen = zeroGlobals == null ? 0 : zeroGlobals.length,
+			fLen = fields == null ? 0 : fields.length,
+			rLen = reads == null ? 0 : readsLen;
+		var total = gLen + zLen + fLen + rLen;
+		if (total > 0) {
+			var size = HEADER_SIZE + total;
+			var col = new IntColumn();
+			col.reserve(size);
+			col.resize(size);
+			col[0] = gLen;
+			col[1] = zLen;
+			col[2] = fLen;
+			col[3] = rLen;
+			col[4] = -1;
+			var at = HEADER_SIZE;
+			if (globals != null)
+				for (i in 0...gLen)
+					col[at++] = globals[i].toInt();
+			if (zeroGlobals != null)
+				for (i in 0...zLen)
+					col[at++] = zeroGlobals[i].toInt();
+			if (fields != null)
+				for (i in 0...fLen)
+					col[at++] = fields[i].toInt();
+			if (reads != null)
+				for (i in 0...rLen)
+					col[at++] = reads.get(i);
+			data = col;
+			dataStart = -1;
+		}
 	}
 
-	static function sameSymbols(a:ReadonlyArray<SymbolId>, b:ReadonlyArray<SymbolId>):Bool {
-		if (a.length != b.length)
+	inline function base():Int
+		return dataStart < 0 ? 0 : dataStart;
+
+	public inline function globalsCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base()];
+	}
+
+	public inline function globalAt(index:Int):SymbolId {
+		var col = data;
+		return SymbolId.fromInt(col == null ? 0 : col[base() + HEADER_SIZE + index]);
+	}
+
+	public inline function zeroGlobalsCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 1];
+	}
+
+	public inline function zeroGlobalAt(index:Int):SymbolId {
+		var col = data, b = base();
+		return SymbolId.fromInt(col == null ? 0 : col[b + HEADER_SIZE + col[b] + index]);
+	}
+
+	public inline function fieldsCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 2];
+	}
+
+	public inline function fieldAt(index:Int):SymbolId {
+		var col = data, b = base();
+		return SymbolId.fromInt(col == null ? 0 : col[b + HEADER_SIZE + col[b] + col[b + 1] + index]);
+	}
+
+	public inline function readsCount():Int {
+		var col = data;
+		return col == null ? 0 : col[base() + 3];
+	}
+
+	public inline function readsOffset():Int {
+		var col = data, b = base();
+		return col == null ? 0 : b + HEADER_SIZE + col[b] + col[b + 1] + col[b + 2];
+	}
+
+	public inline function rawData():Null<IntColumn>
+		return data;
+
+	/** Moves unpacked `data` and non-empty `walk` edges into `pool` so they leave the GC heap for `ColdArena` at idle. */
+	public function packCold(pool:ColdIntPool):Void {
+		var col = data, w = walk;
+		if (col != null && dataStart >= 0)
+			return;
+		var wLen = w == null ? 0 : w.length;
+		if (col == null) {
+			if (w == null || wLen == 0)
+				return;
+			var chunk = pool.allocate(HEADER_SIZE + wLen), start = pool.lastStart;
+			chunk[start] = 0;
+			chunk[start + 1] = 0;
+			chunk[start + 2] = 0;
+			chunk[start + 3] = 0;
+			chunk[start + 4] = wLen;
+			for (i in 0...wLen)
+				chunk[start + HEADER_SIZE + i] = w.at(i);
+			data = chunk;
+			dataStart = start;
+			walk = null;
+			return;
+		}
+		var colLen = col.length;
+		var chunk = pool.allocate(colLen + wLen), start = pool.lastStart;
+		for (i in 0...colLen)
+			chunk[start + i] = col[i];
+		chunk[start + 4] = w == null ? -1 : wLen;
+		if (w != null)
+			for (i in 0...wLen)
+				chunk[start + colLen + i] = w.at(i);
+		col.release();
+		data = chunk;
+		dataStart = start;
+		if (wLen > 0)
+			walk = null;
+	}
+
+	/** Whether both give a walk the same edges, without materializing packed edges from `ColdArena`. */
+	public static function sameWalked(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool {
+		if (a == b)
+			return true;
+		var wa = a.walk, wb = b.walk;
+		if (wa != null && wb != null)
+			return IrEdges.same(wa, wb);
+		var ca = a.data, cb = b.data;
+		var aLen = wa != null ? wa.length : (ca == null ? -1 : ca[a.base() + 4]);
+		var bLen = wb != null ? wb.length : (cb == null ? -1 : cb[b.base() + 4]);
+		if (aLen < 0 || bLen < 0)
+			return IrEdges.same(a.edges(), b.edges());
+		if (aLen != bLen)
 			return false;
-		for (i in 0...a.length)
-			if (a[i] != b[i])
+		var aStart = wa == null && ca != null ? {
+			var ba = a.base();
+			ba + HEADER_SIZE + ca[ba] + ca[ba + 1] + ca[ba + 2] + ca[ba + 3];
+		} : 0;
+		var bStart = wb == null && cb != null ? {
+			var bb = b.base();
+			bb + HEADER_SIZE + cb[bb] + cb[bb + 1] + cb[bb + 2] + cb[bb + 3];
+		} : 0;
+		for (i in 0...aLen) {
+			var va = wa != null ? wa.at(i) : (ca == null ? 0 : ca[aStart + i]);
+			var vb = wb != null ? wb.at(i) : (cb == null ? 0 : cb[bStart + i]);
+			if (va != vb)
 				return false;
+		}
 		return true;
 	}
 
-	/** Whether both give a walk the same edges. */
-	public static function sameWalked(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
-		return a == b || IrEdges.same(a.edges(), b.edges());
-
 	/** Whether both write values to the same globals and fields. */
-	public static function sameWrites(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
-		return a == b || (a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields)
-			&& sameSymbols(a.zeroGlobals, b.zeroGlobals));
+	public static function sameWrites(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool {
+		if (a == b)
+			return true;
+		if (a.opaque != b.opaque)
+			return false;
+		var ca = a.data, cb = b.data;
+		var ga = ca == null ? 0 : ca[a.base()], gb = cb == null ? 0 : cb[b.base()];
+		var za = ca == null ? 0 : ca[a.base() + 1], zb = cb == null ? 0 : cb[b.base() + 1];
+		var fa = ca == null ? 0 : ca[a.base() + 2], fb = cb == null ? 0 : cb[b.base() + 2];
+		if (ga != gb || za != zb || fa != fb)
+			return false;
+		var total = ga + za + fa;
+		if (total == 0)
+			return true;
+		if (ca == null || cb == null)
+			return false;
+		var aOff = a.base() + HEADER_SIZE, bOff = b.base() + HEADER_SIZE;
+		for (i in 0...total)
+			if (ca[aOff + i] != cb[bOff + i])
+				return false;
+		return true;
+	}
 
 	/** Whether both read the same static globals (ignoring field reads, which do not affect `IrStaticConstants`). */
 	public static function sameGlobalReads(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool {
 		if (a == b)
 			return true;
-		var ra = a.reads, rb = b.reads, ia = 0, ib = 0;
+		var ca = a.data, cb = b.data;
+		var aLen = a.readsCount(), bLen = b.readsCount();
+		if (aLen == 0 && bLen == 0)
+			return true;
+		var aOff = aLen > 0 ? a.readsOffset() : 0, bOff = bLen > 0 ? b.readsOffset() : 0;
+		var ia = 0, ib = 0;
 		while (true) {
-			while (ia < ra.length && ra[ia + 1] != GLOBAL)
+			while (ia < aLen && ca != null && ca[aOff + ia + 1] != GLOBAL)
 				ia += READ_STRIDE;
-			while (ib < rb.length && rb[ib + 1] != GLOBAL)
+			while (ib < bLen && cb != null && cb[bOff + ib + 1] != GLOBAL)
 				ib += READ_STRIDE;
-			var doneA = ia >= ra.length, doneB = ib >= rb.length;
+			var doneA = ia >= aLen, doneB = ib >= bLen;
 			if (doneA || doneB)
 				return doneA && doneB;
-			if (ra[ia] != rb[ib])
+			if (ca == null || cb == null || ca[aOff + ia] != cb[bOff + ib])
 				return false;
 			ia += READ_STRIDE;
 			ib += READ_STRIDE;
@@ -122,9 +272,17 @@ class IrNullFoldFacts {
 	/** The edges a session's walk follows. */
 	public function edges():IrEdges {
 		var result = walk;
-		if (result == null)
-			throw new InternalError("These facts of the null folds were read without the edges a walk follows");
-		return result;
+		if (result != null)
+			return result;
+		var col = data;
+		if (col != null) {
+			var b = base(), wLen = col[b + 4];
+			if (wLen >= 0) {
+				var wStart = b + HEADER_SIZE + col[b] + col[b + 1] + col[b + 2] + col[b + 3];
+				return IrEdges.fromColumnSlice(col, wStart, wLen);
+			}
+		}
+		throw new InternalError("These facts of the null folds were read without the edges a walk follows");
 	}
 }
 
@@ -166,10 +324,10 @@ class IrNullFoldAnswers {
 		this.knownGlobals = knownGlobals;
 		this.excludedObjects = excludedObjects;
 		for (fact in facts) {
-			for (id in fact.globals)
-				writtenGlobals.set(id, true);
-			for (id in fact.fields)
-				writtenFields.set(id, true);
+			for (i in 0...fact.globalsCount())
+				writtenGlobals.set(fact.globalAt(i), true);
+			for (i in 0...fact.fieldsCount())
+				writtenFields.set(fact.fieldAt(i), true);
 			if (fact.opaque)
 				opaque = true;
 		}
@@ -285,13 +443,16 @@ class IrNullFoldAnswers {
 	public function folds(fn:IrFunction, facts:IrNullFoldFacts):Bool {
 		if (excludedFunctions.exists(fn.name))
 			return false;
-		var reads = facts.reads, at = 0;
-		while (at < reads.length) {
-			var receiver = reads[at + 1],
+		var col = facts.rawData(), rLen = facts.readsCount();
+		if (col == null || rLen == 0)
+			return false;
+		var off = facts.readsOffset(), at = 0;
+		while (at < rLen) {
+			var receiver = col[off + at + 1],
 				owner = receiver == IrNullFoldFacts.GLOBAL ? null : IrNullFoldFacts.classOf(IrTypeIds.type(receiver));
 			if ((owner != null || receiver == IrNullFoldFacts.GLOBAL)
-				&& kindOfRead(compiler.core.Symbol.SymbolId.fromInt(reads[at]), owner,
-				IrTypeIds.type(reads[at + 2])) != IrWholeProgramNullFold.FOLD_NONE)
+				&& kindOfRead(compiler.core.Symbol.SymbolId.fromInt(col[off + at]), owner,
+				IrTypeIds.type(col[off + at + 2])) != IrWholeProgramNullFold.FOLD_NONE)
 				return true;
 			at += IrNullFoldFacts.READ_STRIDE;
 		}
@@ -802,7 +963,8 @@ class IrWholeProgramNullFold {
 	static function reachReading(program:IrProgram, exportedFunctions:Null<Array<String>>,
 			held:IrNullFoldReads):IrFoldReach {
 		held.read(program.functions);
-		var named = new compiler.ir.pipeline.IrFunctionIndex("reachability", program.functions, null, []);
+		var named = new compiler.ir.pipeline.IrFunctionIndex("reachability", program.functions, null,
+			new compiler.core.IntColumn());
 		named.materialize();
 		return keeps(program, walk(program, exportedFunctions, {
 			edges: fn -> held.of(fn).edges(),
@@ -954,8 +1116,8 @@ class IrWholeProgramNullFold {
 	/** What the body of `fn` gives the folds, `walked` with the edges a walk follows, read through `scratch` where many are read. */
 	public static function collect(fn:IrFunction, walked:Bool,
 			?scratch:compiler.ir.analysis.IrEdges.IrEdgeReader):IrNullFoldFacts {
-		var body = fn.encodedBody(), globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
-		var zeroGlobals:Array<SymbolId> = [],
+		var body = fn.encodedBody(), globals:Null<Array<SymbolId>> = null, fields:Null<Array<SymbolId>> = null;
+		var zeroGlobals:Null<Array<SymbolId>> = null,
 			opaque = false,
 			arena = IrScratchArena.worker(),
 			mark = arena.save();
@@ -1008,15 +1170,25 @@ class IrWholeProgramNullFold {
 						}
 					case IrOpcode.GlobalSet:
 						var val:Int = body.operand(row, 0);
-						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0)
+						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0) {
+							if (globals == null)
+								globals = [];
 							globals.push(body.symbol(row).symbolId());
-						else
+						} else {
+							if (zeroGlobals == null)
+								zeroGlobals = [];
 							zeroGlobals.push(body.symbol(row).symbolId());
+						}
 					case IrOpcode.FieldSet:
 						var val:Int = body.operand(row, 1);
-						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0)
+						if (val < 0 || val >= constZeros.length || constZeros.get(val) == 0) {
+							if (fields == null)
+								fields = [];
 							fields.push(body.symbol(row).symbolId());
+						}
 					case IrOpcode.StructureSet:
+						if (fields == null)
+							fields = [];
 						fields.push(body.symbol(row).symbolId());
 					case IrOpcode.Call:
 						if (body.symbol(row).name == "__reflect_copy")
@@ -1026,15 +1198,11 @@ class IrWholeProgramNullFold {
 				row = body.nextRow(row);
 			}
 		}
-		var reads:Array<Int> = [];
-		if (count > 0) {
-			reads.resize(count * IrNullFoldFacts.READ_STRIDE);
-			for (index in 0...reads.length)
-				reads[index] = noted.get(index);
-		}
-		IrScratchArena.release(arena, mark);
 		var edges = !walked ? null : scratch == null ? IrEdges.ofDispatch(body) : IrEdges.copyOfDispatch(body, scratch);
-		return new IrNullFoldFacts(fn.version, edges, globals, fields, reads, opaque, zeroGlobals);
+		var result = new IrNullFoldFacts(fn.version, edges, globals, fields, count > 0 ? noted : null,
+			count * IrNullFoldFacts.READ_STRIDE, opaque, zeroGlobals);
+		IrScratchArena.release(arena, mark);
+		return result;
 	}
 
 	/** Marks in `result`, a byte per value of `body`, the values that are the zero of their type: null, false, 0 or 0.0. */

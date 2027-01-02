@@ -278,34 +278,58 @@ final class AstSpanSlab {
 	@:processWide("one span slab is unpacked at a time, by whichever thread reads it first")
 	static final unpacking = new std.thread.Mutex();
 
+	static inline final PACK_NONE = 0;
+	static inline final PACK_POOR = 1;
+	static inline final PACK_COLD_RAW = 2;
+
 	var raw:AtomicSlab;
 	var packed:Null<std.bytes.Bytes>;
 	final count:Int;
-	var packsPoorly:Bool;
+	var packState:Int;
 
 	public function new(raw:AtomicSlab, count:Int) {
 		this.raw = raw;
 		this.packed = null;
 		this.count = count;
-		this.packsPoorly = false;
+		this.packState = PACK_NONE;
 	}
 
 	/** Holds the span slab packed (8-byte plane transpose + LZ4) and frees the raw slab; returns bytes freed. */
 	public function pack(scratch:compiler.core.Lz4Scratch):Int {
 		var freed = packSlab(scratch);
-		compiler.core.ColdArena.keep(packed);
+		if (packState == PACK_COLD_RAW)
+			return freed;
+		if (packed != null)
+			compiler.core.ColdArena.keep(packed);
+		else
+			keepRawCold();
 		return freed;
 	}
 
+	function keepRawCold():Void {
+		var arena = compiler.core.ColdArena.active();
+		if (arena == null || packState == PACK_COLD_RAW || raw.isNull())
+			return;
+		var size = count << 3, at = arena.place(size), chunk = arena.chunk;
+		if (at < 0 || chunk == null)
+			return;
+		var to = AtomicSlab.ofBytesAt(chunk, at), old = raw;
+		to.copyFrom(0, old, 0, size);
+		raw = to;
+		old.free();
+		packed = chunk;
+		packState = PACK_COLD_RAW;
+	}
+
 	function packSlab(scratch:compiler.core.Lz4Scratch):Int {
-		if (!compiler.core.HostCompression.available)
+		if (!compiler.core.HostCompression.available || packState == PACK_COLD_RAW)
 			return 0;
 		var at = raw;
 		if (at.isNull())
 			return 0;
 		var size = count << 3;
 		if (packed == null) {
-			if (size < PACK_MIN || packsPoorly)
+			if (size < PACK_MIN || packState == PACK_POOR)
 				return 0;
 			var rawBytes = scratch.raw(size);
 			at.copyToBytes(rawBytes, 0, 0, size);
@@ -315,7 +339,7 @@ final class AstSpanSlab {
 				made = compiler.core.HostCompression.compressInto(transposed, size, target,
 					compiler.core.HostCompression.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
-				packsPoorly = true;
+				packState = PACK_POOR;
 				return 0;
 			}
 			packed = target.sub(0, made);
@@ -410,17 +434,21 @@ final class AstBody {
 	@:processWide("one body is unpacked at a time, by whichever thread reads it first")
 	static final unpacking = new std.thread.Mutex();
 
+	static inline final BODY_PACK_NONE = 0;
+	static inline final BODY_PACK_POOR = 1;
+	static inline final BODY_PACK_COLD_RAW = 2;
+
 	/** Null while the body is held packed (`pack`): read it through `columns`. */
 	var slab:AtomicSlab;
 
 	/**
-	 * The slab as `pack` wrote it, LZ4-compressed. Kept once the body is read again, so that packing it once more frees the
-	 * slab and writes nothing.
+	 * The slab as `pack` wrote it, LZ4-compressed (or the `ColdArena` chunk holding `slab` when `packState == BODY_PACK_COLD_RAW`).
+	 * Kept once the body is read again, so that packing it once more frees the slab and writes nothing.
 	 */
 	var packed:Null<std.bytes.Bytes>;
 
-	/** Whether `pack` found the slab packs to little less than it is, and leaves it. */
-	var packsPoorly:Bool;
+	/** Whether `pack` found the slab packs poorly (`BODY_PACK_POOR`) or moved the raw slab to `ColdArena` (`BODY_PACK_COLD_RAW`). */
+	var packState:Int;
 
 	@:allow(compiler.semantic)
 	var spans:Null<AstSpanSlab>;
@@ -450,7 +478,7 @@ final class AstBody {
 		this.released = false;
 		this.slab = AtomicSlab.nullSlab();
 		this.packed = null;
-		this.packsPoorly = false;
+		this.packState = BODY_PACK_NONE;
 		this.spans = null;
 		this.intsBase = 0;
 		this.slabIntsEnd = 0;
@@ -527,7 +555,11 @@ final class AstBody {
 	public function release():Void {
 		var wasReleased = released;
 		released = true;
-		slab = wasReleased ? AtomicSlab.nullSlab() : slab.freeIfNonNull();
+		if (packState == BODY_PACK_COLD_RAW) {
+			packState = BODY_PACK_NONE;
+			slab = AtomicSlab.nullSlab();
+		} else
+			slab = wasReleased ? AtomicSlab.nullSlab() : slab.freeIfNonNull();
 		packed = null;
 		spans = null;
 		intsBase = 0;
@@ -551,8 +583,31 @@ final class AstBody {
 	 */
 	public function pack(scratch:compiler.core.Lz4Scratch, ?names:compiler.core.SharedNames):Int {
 		var freed = packColumns(scratch, names);
-		compiler.core.ColdArena.keep(packed);
+		if (packState != BODY_PACK_COLD_RAW) {
+			if (packed != null)
+				compiler.core.ColdArena.keep(packed);
+			else
+				keepSlabCold();
+		}
+		if (compiler.core.ColdArena.active() != null)
+			for (text in strings)
+				compiler.core.ColdArena.keepText(text);
 		return freed;
+	}
+
+	function keepSlabCold():Void {
+		var arena = compiler.core.ColdArena.active();
+		if (arena == null || packState == BODY_PACK_COLD_RAW || slab.isNull())
+			return;
+		var size = slabIntsEnd * 4, at = arena.place(size), chunk = arena.chunk;
+		if (at < 0 || chunk == null)
+			return;
+		var to = AtomicSlab.ofBytesAt(chunk, at), old = slab;
+		to.copyFrom(0, old, 0, size);
+		slab = to;
+		old.free();
+		packed = chunk;
+		packState = BODY_PACK_COLD_RAW;
 	}
 
 	function packColumns(scratch:compiler.core.Lz4Scratch, names:Null<compiler.core.SharedNames>):Int {
@@ -565,11 +620,11 @@ final class AstBody {
 		if (spanBlock != null)
 			freed += spanBlock.pack(scratch);
 		var at = slab;
-		if (at.isNull() || !compiler.core.HostCompression.available)
+		if (at.isNull() || packState == BODY_PACK_COLD_RAW || !compiler.core.HostCompression.available)
 			return freed;
 		var size = slabIntsEnd * 4;
 		if (packed == null) {
-			if (size < PACK_MIN || packsPoorly)
+			if (size < PACK_MIN || packState == BODY_PACK_POOR)
 				return freed;
 			var raw = scratch.raw(size);
 			at.copyToBytes(raw, 0, 0, size);
@@ -586,7 +641,7 @@ final class AstBody {
 				made = compiler.core.HostCompression.compressInto(source, size, target,
 					compiler.core.HostCompression.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
-				packsPoorly = true;
+				packState = BODY_PACK_POOR;
 				return freed;
 			}
 			packed = target.sub(0, made);

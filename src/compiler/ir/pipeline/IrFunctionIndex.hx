@@ -1,5 +1,6 @@
 package compiler.ir.pipeline;
 
+import compiler.core.IntColumn;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
 import compiler.ir.analysis.IrEntryPrune;
@@ -16,7 +17,7 @@ class IrFunctionIndex {
 	final column:IrFunctionColumn;
 
 	/** One-based positions for a stage whose input names have stayed in order. Never includes this view's additions. */
-	var positions:Null<Array<Int>>;
+	var positions:Null<IntColumn>;
 	final inputCount:Int;
 
 	/** The functions this view indexes on its first lookup. */
@@ -35,7 +36,7 @@ class IrFunctionIndex {
 	 * A view backed by the session's column or a private one. Supply `positions` only for a stage that has proved
 	 * the same input names in the same order. An empty array starts a new index on the first lookup.
 	 */
-	public function new(pass:String, functions:Array<IrFunction>, ?column:IrFunctionColumn, ?positions:Array<Int>) {
+	public function new(pass:String, functions:Array<IrFunction>, ?column:IrFunctionColumn, ?positions:IntColumn) {
 		this.positions = positions;
 		this.inputCount = functions.length;
 		this.pass = pass;
@@ -90,7 +91,7 @@ class IrFunctionIndex {
 			write();
 	}
 
-	function indexPositions(index:Array<Int>):Void {
+	function indexPositions(index:IntColumn):Void {
 		// Asked for first, so that every number is given before the column is sized.
 		for (i in 0...inputCount)
 			functions[i].symbol.functionKey();

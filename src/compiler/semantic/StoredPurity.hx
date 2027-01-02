@@ -1,5 +1,7 @@
 package compiler.semantic;
 
+import compiler.core.ColdIntPool;
+import compiler.core.Symbol.SymbolTable;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryRead;
 import compiler.query.QueryStore.QueryKeyIdentity;
@@ -20,11 +22,32 @@ class PurityNodeRecord extends PurityDependencyEntry {
 	public final group:Int;
 
 	public function new(role:Int, module:String, group:Int, revision:Int, reads:Array<Int>,
-			dependencies:Null<Array<String>>) {
-		super(revision, reads, dependencies);
+			dependencies:Null<Array<String>>, ?pool:ColdIntPool) {
+		super(revision, reads, dependencies, pool);
 		this.role = role;
 		this.module = module;
 		this.group = group;
+	}
+
+	/** Creates a `PurityNodeRecord` copying `entry`'s reads into `pool` without intermediate array allocation. */
+	public static function fromEntry(role:Int, module:String, group:Int, entry:PurityDependencyEntry,
+			dependencies:Null<Array<String>>, pool:ColdIntPool):PurityNodeRecord {
+		var record = new PurityNodeRecord(role, module, group, entry.revision, [], dependencies, null);
+		var count = entry.readCount;
+		if (count > 0) {
+			@:privateAccess {
+				var src = entry.readsChunk;
+				if (src != null) {
+					if (pool.owns(src))
+						record.initSlice(src, entry.readsStart, count);
+					else {
+						pool.appendSlice(src, entry.readsStart, count);
+						record.initSlice(pool.lastChunk, pool.lastStart, count);
+					}
+				}
+			}
+		}
+		return record;
 	}
 }
 
@@ -85,16 +108,17 @@ class StoredPurity extends RecordedQueryKind {
 			return true;
 		var a:PurityNodeRecord = cast before, b:PurityNodeRecord = cast after;
 		return a.role == b.role && a.module == b.module && a.revision == b.revision
-			&& sameInts(a.reads, b.reads) && PurityDependencyEntry.sameDependencies(a.dependencies, b.dependencies);
+			&& a.sameReadsOrdered(b) && PurityDependencyEntry.sameDependencies(a.dependencies, b.dependencies);
 	}
 
 	/** Interns node `name` to a dense key id. */
 	public function idOf(name:String):Int {
 		var id = ids.get(name);
 		if (id == null) {
+			var canonical = SymbolTable.shared(name);
 			id = names.length;
-			ids.set(name, id);
-			names.push(name);
+			ids.set(canonical, id);
+			names.push(canonical);
 		}
 		return id;
 	}
@@ -107,9 +131,10 @@ class StoredPurity extends RecordedQueryKind {
 	public function groupOf(module:Null<String>):Int {
 		var key = module ?? "", known = groups.get(key);
 		if (known == null) {
+			var canonical = SymbolTable.shared(key);
 			known = groupNames.length;
-			groups.set(key, known);
-			groupNames.push(key);
+			groups.set(canonical, known);
+			groupNames.push(canonical);
 		}
 		return known;
 	}
@@ -145,12 +170,15 @@ class StoredPurity extends RecordedQueryKind {
 		var id = idOf(name);
 		var modName = module ?? "";
 		var before = nodeAt(id);
-		if (before != null && before.role == role && before.module == modName && sameInts(before.reads, entry.reads)
+		if (before != null && before.role == role && before.module == modName && before.sameReadsOrdered(entry)
 			&& PurityDependencyEntry.sameDependencies(before.dependencies,
-			entry.dependencies) && facts.currentSince(before.reads, before.revision))
+			entry.dependencies) && facts.currentResultSince(before, before.revision))
 			return id;
-		var record = new PurityNodeRecord(role, modName, groupOf(modName), entry.revision, entry.reads,
-			entry.dependencies);
+		var group = groupOf(modName);
+		var deps = entry.dependencies;
+		if (deps != null)
+			deps = [for (dep in deps) SymbolTable.shared(dep)];
+		var record = PurityNodeRecord.fromEntry(role, groupNames[group], group, entry, deps, readPool);
 		write(id, record);
 		return id;
 	}
@@ -175,7 +203,7 @@ class StoredPurity extends RecordedQueryKind {
 			readers.rebuild(keyLimit(), visit -> forEachResult((key, held) -> {
 				var group = readerGroup(held);
 				if (group >= 0)
-					visit(group, key, held.reads);
+					visit(group, key, held);
 			}));
 		var factKind = facts.index;
 		var readIds = factKind == 0 ? changes : [for (id in changes) QueryRead.of(factKind, id)];
@@ -195,7 +223,7 @@ class StoredPurity extends RecordedQueryKind {
 					continue;
 				found.set(id, true);
 				var rec = nodeAt(id);
-				if (rec != null && !facts.currentSince(rec.reads, rec.revision))
+				if (rec != null && !facts.currentResultSince(rec, rec.revision))
 					stale.push(id);
 			}
 		}
@@ -230,9 +258,11 @@ class StoredPurity extends RecordedQueryKind {
 		for (id in nodesOf(include)) {
 			var record = nodeAt(id);
 			if (record != null)
-				for (read in record.reads)
+				for (i in 0...record.readCount) {
+					var read = record.readAt(i);
 					if (QueryRead.kind(read) == facts.index)
 						visit(QueryRead.key(read));
+				}
 		}
 
 	function nodesOf(include:(String) -> Bool):Array<Int> {
@@ -255,8 +285,8 @@ class StoredPurity extends RecordedQueryKind {
 			output.text(rec.module);
 			output.int(rec.role);
 			output.int(rec.revision);
-			output.count(rec.reads.length);
-			output.ints(rec.reads, 0, rec.reads.length);
+			output.count(rec.readCount);
+			rec.writeReads(output);
 			var deps = rec.dependencies;
 			output.flag(deps != null);
 			if (deps != null) {
@@ -295,21 +325,24 @@ class StoredPurity extends RecordedQueryKind {
 			}
 			var deps:Null<Array<String>> = null;
 			if (input.flag()) {
-				deps = [for (_ in 0...input.count()) input.text()];
+				deps = [for (_ in 0...input.count()) SymbolTable.shared(input.text())];
 			}
-			if (known)
-				restoreResult(id, new PurityNodeRecord(role, module, groupOf(module), revision, reads, deps));
-			else
+			if (known) {
+				var group = groupOf(module);
+				restoreResult(id,
+					new PurityNodeRecord(role, groupNames[group], group, revision, reads, deps, readPool));
+			} else
 				restoreResult(id, null);
 		}
 	}
 
-	static function sameInts(left:Array<Int>, right:Array<Int>):Bool {
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
-		return true;
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		if (compiler.core.ColdArena.active() != null) {
+			for (name in names)
+				compiler.core.ColdArena.keepText(name);
+			for (group in groupNames)
+				compiler.core.ColdArena.keepText(group);
+		}
 	}
 }

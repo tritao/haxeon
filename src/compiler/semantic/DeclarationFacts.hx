@@ -1,5 +1,7 @@
 package compiler.semantic;
 
+import compiler.core.ColdIntPool;
+import compiler.core.IntColumn;
 import compiler.core.NameIndex;
 import compiler.core.QualifiedName;
 import compiler.query.NarrowColumn;
@@ -85,28 +87,83 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	public final module:String;
 
 	/**
-	 * Of the reads, the units of the generic specializations the unit asks for, or null for none: what keeps a specialization that
-	 * is not typed again, found without reading every fact of every unit. A unit typed for its errors alone asks for none.
+	 * Bit 0: `standalone`. Bits 1..31: `0` when `specializations` is null, else `specializationCount + 1`.
+	 * Specializations are stored immediately after `reads` in the same `readsChunk` slice (`[readsStart + readsCount ..]`).
 	 */
-	public final specializations:Null<Array<Int>>;
-
-	/**
-	 * Whether typing the unit made nothing besides its function and the helpers it asked for (no lambda, generic owner, enum
-	 * representation, key path or structure): a generated helper so made can be kept as it is while what it read holds.
-	 */
-	public final standalone:Bool;
+	var specsMeta:Int;
 
 	/** Replay input for a supported generic specialization, persisted with the reads that validate it. */
 	public final request:Null<GenericSpecializationRequest>;
 
 	public function new(revision:Int, reads:Array<Int>, module:String, ?specializations:Array<Int>,
-			standalone:Bool = false, ?request:GenericSpecializationRequest) {
-		super(revision, reads);
-		this.module = module;
-		this.specializations = specializations;
-		this.standalone = standalone;
+			standalone:Bool = false, ?request:GenericSpecializationRequest, ?pool:ColdIntPool) {
+		super(revision, [], null);
+		this.module = compiler.core.Symbol.SymbolTable.shared(module);
 		this.request = request;
+		var specCount = specializations == null ? -1 : specializations.length;
+		this.specsMeta = (standalone ? 1 : 0) | ((specCount + 1) << 1);
+		var readLen = reads.length, total = readLen + (specCount > 0 ? specCount : 0);
+		if (total > 0) {
+			if (pool != null) {
+				pool.appendPair(reads, specializations);
+				initSlice(pool.lastChunk, pool.lastStart, readLen);
+			} else {
+				var col = new IntColumn();
+				col.resize(total);
+				for (i in 0...readLen)
+					col[i] = reads[i];
+				if (specializations != null)
+					for (i in 0...specCount)
+						col[readLen + i] = specializations[i];
+				initSlice(col, 0, readLen);
+			}
+		}
 	}
+
+	/** Creates a `UnitReads` at `revision` sharing `source`'s packed reads and specializations with zero copying. */
+	public static function withRevision(revision:Int, source:UnitReads):UnitReads {
+		var copy = new UnitReads(revision, [], source.module, null, false, source.request);
+		copy.specsMeta = source.specsMeta;
+		copy.initSlice(source.readsChunk, source.readsStart, source.readsCount);
+		return copy;
+	}
+
+	/**
+	 * Whether typing the unit made nothing besides its function and the helpers it asked for (no lambda, generic owner, enum
+	 * representation, key path or structure): a generated helper so made can be kept as it is while what it read holds.
+	 */
+	public var standalone(get, never):Bool;
+
+	inline function get_standalone():Bool
+		return (specsMeta & 1) != 0;
+
+	/** Whether this unit has a non-null specializations list (possibly empty). */
+	public var hasSpecializations(get, never):Bool;
+
+	inline function get_hasSpecializations():Bool
+		return (specsMeta >>> 1) > 0;
+
+	/** Number of generic specializations this unit asks for (0 when `hasSpecializations` is false). */
+	public var specializationCount(get, never):Int;
+
+	inline function get_specializationCount():Int {
+		var encoded = specsMeta >>> 1;
+		return encoded > 0 ? encoded - 1 : 0;
+	}
+
+	/** Specialization fact id at `index` (`0 <= index < specializationCount`). */
+	public inline function specializationAt(index:Int):Int
+		return (cast readsChunk:IntColumn)[readsStart + readsCount + index];
+
+	/** Writes the specializations slice to `output`. */
+	public function writeSpecializations(output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		var count = specializationCount, chunk = readsChunk;
+		if (chunk != null && count > 0)
+			output.column(chunk, readsStart + readsCount, count);
+	}
+
+	override function packedLength():Int
+		return readsCount + specializationCount;
 
 	/**
 	 * Whether `other` records what this does but its revision: the same reads, module, specializations and kind. Reads and
@@ -114,8 +171,8 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 	 */
 	public function sameReads(other:UnitReads):Bool
 		return module == other.module && standalone == other.standalone && sameReadsAs(other)
-			&& compiler.query.RecordedQueryKind.RecordedResult.sameSet(specializations ?? [],
-			other.specializations ?? []);
+			&& compiler.query.RecordedQueryKind.RecordedResult.sameSliceSet(readsChunk, readsStart + readsCount,
+			specializationCount, other.readsChunk, other.readsStart + other.readsCount, other.specializationCount);
 }
 
 /** A specialization whose body went with a stored module the build skipped (`DeclarationFacts.invalidateMissingUnits`). */
@@ -222,7 +279,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function get_texts():Array<String>
 		return nameNumbers.texts;
 
-	var newest:Array<Int> = [];
+	var newest = new IntColumn();
 	var named = new NarrowColumn();
 	var older = new NarrowColumn();
 
@@ -242,10 +299,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	var aspects = new NarrowColumn();
 	var printChangedAt = new NarrowColumn();
 
-	/** By fact, the place of what it goes through in `throughs` plus 1, or 0 for the most that never went through any. */
+	/** By fact, the encoded handle in `throughPool` plus 1 (0 for none/empty), and length plus 1 (0 for null, 1 for empty). */
 	var throughAt = new NarrowColumn();
 
-	var throughs:Array<Null<Array<Int>>> = [];
+	var throughLen = new NarrowColumn();
+
+	final throughPool = new ColdIntPool();
 
 	/** By fact, the revision its print or dependencies last changed at: what a store's next segment writes. */
 	var stateChangedAt = new NarrowColumn();
@@ -294,7 +353,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		cancelPendingLoad();
 		storedKeys.forget();
 		nameNumbers = new FactNames();
-		newest = [];
+		newest = new IntColumn();
 		named = new NarrowColumn();
 		older = new NarrowColumn();
 		symbolRows = [];
@@ -307,7 +366,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		aspects = new NarrowColumn();
 		printChangedAt = new NarrowColumn();
 		throughAt = new NarrowColumn();
-		throughs = [];
+		throughLen = new NarrowColumn();
+		throughPool.clear();
 		stateChangedAt = new NarrowColumn();
 		prints.clear();
 		clearKeys();
@@ -420,6 +480,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	function rawId(aspect:FactAspect, name:String):Int {
 		var number = nameNumbers.find(name), made = aspects.length;
 		if (number < 0) {
+			name = compiler.core.Symbol.SymbolTable.shared(name);
 			number = texts.length;
 			texts.push(name);
 			nameNumbers.add(name, number);
@@ -435,6 +496,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		newest[number] = made;
 		printChangedAt.push(0);
 		throughAt.push(0);
+		throughLen.push(0);
 		stateChangedAt.push(0);
 		return made;
 	}
@@ -456,17 +518,58 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	inline function nameOf(id:Int):String
 		return texts[named[id]];
 
-	inline function throughOf(id:Int):Null<Array<Int>> {
-		var at = throughAt[id];
-		return at == 0 ? null : throughs[at - 1];
+	inline function hasThrough(id:Int):Bool
+		return throughLen[id] > 0;
+
+	inline function throughCount(id:Int):Int {
+		var len = throughLen[id];
+		return len > 0 ? len - 1 : 0;
+	}
+
+	function throughToArray(id:Int):Null<Array<Int>> {
+		var encoded = throughLen[id];
+		if (encoded == 0)
+			return null;
+		var count = encoded - 1;
+		if (count == 0)
+			return [];
+		var handle = throughAt[id] - 1, out:Array<Int> = [];
+		out.resize(count);
+		var chunk = throughPool.chunkOf(handle), offset = ColdIntPool.offsetOf(handle);
+		for (i in 0...count)
+			out[i] = chunk[offset + i];
+		return out;
+	}
+
+	function sameThrough(id:Int, through:Null<Array<Int>>):Bool {
+		var encoded = throughLen[id];
+		if (through == null)
+			return encoded == 0;
+		if (encoded == 0 || encoded - 1 != through.length)
+			return false;
+		var count = through.length;
+		if (count == 0)
+			return true;
+		var handle = throughAt[id] - 1, chunk = throughPool.chunkOf(handle), offset = ColdIntPool.offsetOf(handle);
+		for (i in 0...count)
+			if (chunk[offset + i] != through[i])
+				return false;
+		return true;
 	}
 
 	function goThrough(id:Int, through:Null<Array<Int>>):Void {
-		var at = throughAt[id];
-		if (at > 0)
-			throughs[at - 1] = through;
-		else if (through != null)
-			throughAt[id] = throughs.push(through);
+		if (through == null) {
+			throughAt[id] = 0;
+			throughLen[id] = 0;
+			return;
+		}
+		throughLen[id] = through.length + 1;
+		if (through.length == 0) {
+			throughAt[id] = 0;
+			return;
+		}
+		throughPool.appendArray(through);
+		throughAt[id] = throughPool.lastHandle + 1;
 	}
 
 	/**
@@ -485,8 +588,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	override function releaseScratch():Void {
 		super.releaseScratch();
-		for (column in [named, older, aspects, throughAt, printChangedAt, stateChangedAt])
+		for (column in [named, older, aspects, throughAt, throughLen, printChangedAt, stateChangedAt])
 			column.narrow();
+		newest.keepCold();
+		throughPool.keepCold();
 		nameNumbers.keepCold();
 		prints.keepCold();
 	}
@@ -703,10 +808,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (id in 0...throughAt.length) {
 			if (aspects[id] == (FactAspect.Unit:Int))
 				continue;
-			var targets = throughOf(id);
-			if (targets == null)
+			var count = throughCount(id);
+			if (count == 0)
 				continue;
-			for (target in targets) {
+			var handle = throughAt[id] - 1, chunk = throughPool.chunkOf(handle), offset = ColdIntPool.offsetOf(handle);
+			for (i in 0...count) {
+				var target = chunk[offset + i];
 				if (target < 0 || target >= reverse.length)
 					continue;
 				var readers = reverse[target];
@@ -747,26 +854,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public function setDependencies(id:Int, through:Null<Array<Int>>):Void {
 		ensureLoaded();
-		if (!sameIds(throughOf(id), through))
+		if (!sameThrough(id, through))
 			stateChangedAt[id] = revision;
 		goThrough(id, through);
-	}
-
-	static function sameIds(left:Null<Array<Int>>, right:Null<Array<Int>>):Bool {
-		if (left == null || right == null)
-			return left == right;
-		if (left.length != right.length)
-			return false;
-		for (index in 0...left.length)
-			if (left[index] != right[index])
-				return false;
-		return true;
 	}
 
 	/** The facts fact `id` goes through, as `setDependencies` gave them; null for none. */
 	public inline function dependenciesOf(id:Int):Null<Array<Int>> {
 		ensureLoaded();
-		return throughOf(id);
+		return throughToArray(id);
 	}
 
 	/** A whole member list already covers each field lookup, including misses. A restarted
@@ -801,6 +897,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		return kept ?? reads;
 	}
+
+	/** Constructs a `UnitReads` directly into this table's cold-movable integer pool (avoiding a temporary `IntColumn`). */
+	public function makeUnitReads(revision:Int, reads:Array<Int>, module:String, ?specializations:Array<Int>,
+			standalone:Bool = false, ?request:GenericSpecializationRequest):UnitReads
+		return new UnitReads(revision, reads, module, specializations, standalone, request, readPool);
 
 	/** Records what unit fact `id` read when this build typed it, in the build's transaction. */
 	public function recordUnit(id:Int, reads:UnitReads):Void {
@@ -943,8 +1044,22 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * A unit's reads are its record's; a unit without one (a generic body typed for its errors alone) gives its readers nothing: a
 	 * reader of a unit always reads the declaration it is typed from too, whose own facts change when it is edited or removed.
 	 */
-	override function readsOf(key:Int):Null<Array<Int>>
-		return aspects[key] != (FactAspect.Unit:Int) ? throughOf(key) : super.readsOf(key);
+	override function pushReadsOf(key:Int, into:Array<Int>):Bool {
+		if (aspects[key] != (FactAspect.Unit:Int)) {
+			if (!hasThrough(key))
+				return false;
+			var count = throughCount(key);
+			if (count > 0) {
+				var handle = throughAt[key] - 1,
+					chunk = throughPool.chunkOf(handle),
+					offset = ColdIntPool.offsetOf(handle);
+				for (i in 0...count)
+					into.push(chunk[offset + i]);
+			}
+			return true;
+		}
+		return super.pushReadsOf(key, into);
+	}
 
 	/**
 	 * A fact of `record` that changed after it was typed, for the invalidation report: one that changed itself when there is one,
@@ -955,7 +1070,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function firstChanged(record:UnitReads, ?changes:Array<Int>):Int {
 		ensureLoaded();
 		var direct = -1, through = -1;
-		for (fact in record.reads) {
+		for (i in 0...record.readCount) {
+			var fact = record.readAt(i);
 			if (printChangedAt[fact] > record.revision) {
 				if (changes == null)
 					return fact;
@@ -1000,17 +1116,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				return false;
 			var signature = existing(FactAspect.Signature, request.origin);
 			implementation = existing(FactAspect.Body, request.origin);
-			if (implementation < 0 || signature < 0 || !record.reads.contains(implementation)
-				|| !record.reads.contains(signature))
+			if (implementation < 0 || signature < 0 || !record.containsRead(implementation)
+				|| !record.containsRead(signature))
 				return false;
 			pending.push(request);
 		} else if (lost != null || UnitKind.declaredClass(name) != null)
 			// A declaration is typed again with its module's; a lost unit that is no specialization has nothing to make it again.
 			return false;
-		for (read in record.reads)
+		for (i in 0...record.readCount) {
+			var read = record.readAt(i);
 			if (read != implementation && latestChange(read) > since
 				&& !holdsThroughRebuilds(read, since, missing, seen, pending))
 				return false;
+		}
 		return true;
 	}
 
@@ -1027,8 +1145,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** The caller still observes the same inputs after validating each changed specialization. */
 	public function confirmUnit(id:Int, record:UnitReads):Void
-		write(id, new UnitReads(revision, record.reads, record.module, record.specializations, record.standalone,
-			record.request));
+		write(id, UnitReads.withRevision(revision, record));
 
 	override function changedSince(since:Int):Bool {
 		if (pendingDatabase != null)
@@ -1065,11 +1182,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 					declared.set(owner, true);
 			}
 		}
-		var next = 0;
+		var next = 0, scratch:Array<Int> = [];
 		while (next < pending.length) {
-			var reads = readsOf(pending[next++]);
-			if (reads != null)
-				for (read in reads)
+			scratch.truncate(0);
+			if (pushReadsOf(pending[next++], scratch))
+				for (read in scratch)
 					if (compiler.query.QueryKind.QueryRead.kind(read) == index)
 						visit(compiler.query.QueryKind.QueryRead.key(read));
 		}
@@ -1082,9 +1199,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		purity.visitReads(include, retain);
 		for (id in kept) {
 			var record = unitRecord(id);
-			if (record != null && record.specializations != null)
-				for (specialization in record.specializations)
-					retain(specialization);
+			if (record != null && record.hasSpecializations)
+				for (s in 0...record.specializationCount)
+					retain(record.specializationAt(s));
 		}
 		// Of the facts every module's declarations go through, those of the modules' own declarations and all they lead to: what
 		// another module's go through is in that module's unit, or found again with its prints. An implicit constructor has no print:
@@ -1092,7 +1209,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var ahead:Array<Int> = [];
 		prints.visitKeys(include, id -> if (aspects[id] == (FactAspect.Shape:Int)) declared.set(nameOf(id), true));
 		for (id in 0...throughAt.length)
-			if (throughOf(id) != null) {
+			if (hasThrough(id)) {
 				var name = nameOf(id), owner = QualifiedName.parentOrEmpty(name);
 				if (seen.get(id) != 0 || declared.exists(name) || (!owner.isEmpty() && declared.exists(owner))) {
 					retain(id);
@@ -1101,13 +1218,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			}
 		var led = 0;
 		while (led < ahead.length) {
-			var through = throughOf(ahead[led++]);
-			if (through != null)
-				for (target in through)
+			var cur = ahead[led++], count = throughCount(cur);
+			if (count > 0) {
+				var handle = throughAt[cur] - 1,
+					chunk = throughPool.chunkOf(handle),
+					offset = ColdIntPool.offsetOf(handle);
+				for (i in 0...count) {
+					var target = chunk[offset + i];
 					if (seen.get(target) == 0) {
 						retain(target);
 						ahead.push(target);
 					}
+				}
+			}
 		}
 		writeListed(output, seen);
 		writeMemos(output, 0, kept, seen);
@@ -1139,19 +1262,23 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		database.eachReadOf(this, visit);
 		forEachResult((id, held) -> {
 			visit(id);
-			var unit:UnitReads = cast held, specializations = unit.specializations;
-			if (specializations != null)
-				for (specialization in specializations)
-					visit(specialization);
+			var unit:UnitReads = cast held;
+			if (unit.hasSpecializations)
+				for (s in 0...unit.specializationCount)
+					visit(unit.specializationAt(s));
 		});
 		prints.visitAllKeys(visit);
 		while (pending.length > 0) {
 			var id = pending[pending.length - 1];
 			pending.truncate(pending.length - 1);
-			var through = throughOf(id);
-			if (through != null)
-				for (target in through)
-					visit(target);
+			var count = throughCount(id);
+			if (count > 0) {
+				var handle = throughAt[id] - 1,
+					chunk = throughPool.chunkOf(handle),
+					offset = ColdIntPool.offsetOf(handle);
+				for (i in 0...count)
+					visit(chunk[offset + i]);
+			}
 		}
 		return seen;
 	}
@@ -1220,7 +1347,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var written = [
 			for (id in 0...aspects.length)
 				if (stateChangedAt[id] > since
-				&& (selected == null || selected.get(id) == 1 || (selected.get(id) != 0 && throughOf(id) != null)))
+				&& (selected == null || selected.get(id) == 1 || (selected.get(id) != 0 && hasThrough(id))))
 				id
 		];
 		output.int(written.length);
@@ -1228,10 +1355,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			output.int(id);
 			output.int(printChangedAt[id]);
 			output.int(stateChangedAt[id]);
-			var through = throughOf(id);
-			output.int(through == null ? -1 : through.length);
-			if (through != null)
-				output.ints(through, 0, through.length);
+			var encoded = throughLen[id];
+			output.int(encoded == 0 ? -1 : encoded - 1);
+			if (encoded > 1) {
+				var handle = throughAt[id] - 1;
+				output.column(throughPool.chunkOf(handle), ColdIntPool.offsetOf(handle), encoded - 1);
+			}
 		}
 		var types = new compiler.types.CompilerTypeCodec.CompilerTypeWriter(output);
 		output.count(records.length);
@@ -1243,13 +1372,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				continue;
 			output.int(record.revision);
 			output.text(record.module);
-			output.count(record.reads.length);
-			output.ints(record.reads, 0, record.reads.length);
-			var specializations = record.specializations;
-			output.flag(specializations != null);
-			if (specializations != null) {
-				output.count(specializations.length);
-				output.ints(specializations, 0, specializations.length);
+			output.count(record.readCount);
+			record.writeReads(output);
+			var hasSpecs = record.hasSpecializations;
+			output.flag(hasSpecs);
+			if (hasSpecs) {
+				output.count(record.specializationCount);
+				record.writeSpecializations(output);
 			}
 			var request = record.request;
 			output.scalar((record.standalone ? STANDALONE : 0) | (request != null ? HAS_REQUEST : 0));
@@ -1316,6 +1445,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			older.reserve(count);
 			printChangedAt.reserve(count);
 			throughAt.reserve(count);
+			throughLen.reserve(count);
 			stateChangedAt.reserve(count);
 		}
 		var result:Array<Int> = [];
@@ -1400,7 +1530,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				dropLoadedRecord(id);
 				continue;
 			}
-			restoreResult(id, new UnitReads(revision, reads, module, specializations, standalone, request));
+			restoreResult(id, new UnitReads(revision, reads, module, specializations, standalone, request, readPool));
 		}
 	}
 
@@ -1432,12 +1562,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (id in 0...resultLimit) {
 			var record = unitRecord(id);
 			if (record != null && include(record.module))
-				for (fact in record.reads)
+				for (i in 0...record.readCount) {
+					var fact = record.readAt(i);
 					if (compiler.query.QueryKind.QueryRead.kind(fact) == index) {
 						var key = compiler.query.QueryKind.QueryRead.key(fact);
 						if (aspects[key] == (aspect:Int))
 							read.set(nameOf(key), true);
 					}
+				}
 		}
 		return read;
 	}

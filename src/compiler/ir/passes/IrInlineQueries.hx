@@ -1,5 +1,6 @@
 package compiler.ir.passes;
 
+import compiler.core.IntColumn;
 import compiler.core.InternalError;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -351,6 +352,8 @@ class IrInlineQueries {
 	/** Releases transient inliner scratch buffers and committed rollback logs between requests. */
 	public function releaseScratch():Void {
 		scratch.release();
+		formCallers.keepCold();
+		calleeCallers.keepCold();
 		undoEdgeRun = null;
 		undoEdgeIds.truncate(0);
 		undoOldEdges.truncate(0);
@@ -438,9 +441,9 @@ class IrInlineQueries {
 			formIdx = forms.index,
 			calleeIdx = callees.index,
 			factsIdx = facts == null ? -1 : facts.index;
-		var formOffsets:Array<Int> = [];
+		var formOffsets = new IntColumn();
 		formOffsets.resize(formCap + 1);
-		var calleeOffsets:Array<Int> = [];
+		var calleeOffsets = new IntColumn();
 		calleeOffsets.resize(calleeCap + 1);
 		for (callerId in 0...count) {
 			var slot = slots[callerId];
@@ -472,12 +475,18 @@ class IrInlineQueries {
 			calleeTotal += calleeOffsets[s + 1];
 			calleeOffsets[s + 1] = calleeTotal;
 		}
-		var formEdges:Array<Int> = [];
+		var formEdges = new IntColumn();
 		formEdges.resize(formTotal);
-		var calleeEdges:Array<Int> = [];
+		var calleeEdges = new IntColumn();
 		calleeEdges.resize(calleeTotal);
-		var formCursor = formOffsets.copy();
-		var calleeCursor = calleeOffsets.copy();
+		var formCursor:Array<Int> = [];
+		formCursor.resize(formCap + 1);
+		for (i in 0...formCap + 1)
+			formCursor[i] = formOffsets[i];
+		var calleeCursor:Array<Int> = [];
+		calleeCursor.resize(calleeCap + 1);
+		for (i in 0...calleeCap + 1)
+			calleeCursor[i] = calleeOffsets[i];
 		for (callerId in 0...count) {
 			var slot = slots[callerId];
 			var n = forms.readsMade(slot);
@@ -548,21 +557,26 @@ class IrInlineQueries {
  * lazy per-slot mutable overrides for the few slots touched by `IrInliner.runFast`.
  */
 private class ReverseDepTable {
-	var offsets:Array<Int> = [];
-	var edges:Array<Int> = [];
+	var offsets = new IntColumn();
+	var edges = new IntColumn();
 	var overrides:Null<Map<Int, Array<Int>>> = null;
 
 	public function new() {}
 
-	public function setCsr(offsets:Array<Int>, edges:Array<Int>):Void {
+	public function setCsr(offsets:IntColumn, edges:IntColumn):Void {
 		this.offsets = offsets;
 		this.edges = edges;
 		this.overrides = null;
 	}
 
+	public function keepCold():Void {
+		offsets.keepCold();
+		edges.keepCold();
+	}
+
 	public function clear():Void {
-		offsets = [];
-		edges = [];
+		offsets = new IntColumn();
+		edges = new IntColumn();
 		overrides = null;
 	}
 

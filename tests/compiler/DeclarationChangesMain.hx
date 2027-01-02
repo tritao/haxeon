@@ -495,7 +495,7 @@ class DeclarationChangesMain {
 			var record = facts.unitRecord(facts.existing(Unit, unit));
 			if (record == null)
 				throw new InternalError('no record of what "$unit" read');
-			return record.reads.contains(own);
+			return record.containsRead(own);
 		}
 		if (own < 0 || !reads("Lib.value"))
 			throw new InternalError("a body typed on demand did not record the read of its own declaration");

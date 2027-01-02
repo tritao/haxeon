@@ -18,7 +18,6 @@ import compiler.core.WideDigest;
 import compiler.types.AccessorSignatures;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
-import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.DeclarationPrints;
 import compiler.semantic.DeclarationReads;
 import compiler.semantic.GeneratedNames;
@@ -1119,8 +1118,8 @@ class AnalysisTransaction {
 							if (modState != null && modState.failedBodies != null)
 								deferUnit = true;
 							else
-								for (r in record.reads)
-									if (facts.changedAfter(r, changePointBefore)) {
+								for (i in 0...record.readCount)
+									if (facts.changedAfter(record.readAt(i), changePointBefore)) {
 										deferUnit = true;
 										break;
 									}
@@ -1214,7 +1213,7 @@ class AnalysisTransaction {
 						specializations.push(fact);
 					}
 			var id = facts.id(FactAspect.Unit, unit);
-			facts.recordUnit(id, new UnitReads(facts.revision, facts.withoutCoveredFields(read), modName,
+			facts.recordUnit(id, facts.makeUnitReads(facts.revision, facts.withoutCoveredFields(read), modName,
 				specializations, reads.standalone.exists(unit), null));
 		}
 

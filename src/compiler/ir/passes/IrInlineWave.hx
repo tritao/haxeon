@@ -46,10 +46,12 @@ class IrInlineWave {
 				return known;
 			inProgress[id] = true;
 			var maxChild = -1, record = inliner.edgesOf(id), component = inliner.components[id];
-			for (site in record.sites) {
+			for (i in 0...record.siteCount()) {
+				var site = record.siteAt(i);
 				var target = if (site >= 0) inliner.functionId(site) else {
 					var method = -site - 1,
-						callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
+						callee = resolveMethodReadOnly(resolved, record.receiverAt(method),
+							record.methodNameAt(method));
 					callee == null ? -1 : inliner.idOfName(callee);
 				};
 				if (target >= 0 && inliner.components[target] != component && inliner.isCandidate(target)) {
@@ -433,10 +435,12 @@ class IrInlineWave {
 					continue;
 				var mayCopyElide = inliner.functions[id].body.mayContain(IrOpcode.ValueInit);
 				var record = inliner.edgesOf(id);
-				for (site in record.sites) {
+				for (i in 0...record.siteCount()) {
+					var site = record.siteAt(i);
 					var target = if (site >= 0) inliner.functionId(site) else {
 						var method = -site - 1,
-							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
+							callee = resolveMethodReadOnly(resolved, record.receiverAt(method),
+								record.methodNameAt(method));
 						callee == null ? -1 : inliner.idOfName(callee);
 					};
 					if (target >= 0 && mayCopyElide)

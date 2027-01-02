@@ -158,9 +158,11 @@ class UnitSelector {
 		// The helpers typing asked for: a value boxed to `Dynamic` reaches its operations by its runtime type, with no call.
 		function reachRead(record:Null<UnitReads>):Void
 			if (record != null)
-				for (read in record.reads)
+				for (i in 0...record.readCount) {
+					var read = record.readAt(i);
 					if (QueryRead.kind(read) == facts.index && facts.aspect(QueryRead.key(read)) == FactAspect.Unit)
 						reach(facts.name(QueryRead.key(read)));
+				}
 		function isForeignDeclaration(factName:String):Bool {
 			if (dependsOn == null)
 				return false;
@@ -197,7 +199,8 @@ class UnitSelector {
 				}
 				var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
 				if (record != null)
-					for (read in record.reads)
+					for (i in 0...record.readCount) {
+						var read = record.readAt(i);
 						if (QueryRead.kind(read) == facts.index) {
 							var key = QueryRead.key(read), aspect = facts.aspect(key);
 							if (aspect == FactAspect.Unit) {
@@ -217,6 +220,7 @@ class UnitSelector {
 								&& isForeignDeclaration(facts.name(key)))
 								isForeign = true;
 						}
+					}
 			}
 			for (id in uses.keys()) {
 				var used = owners.get(id);

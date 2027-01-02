@@ -1,6 +1,7 @@
 package compiler.types;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.syntax.Ast.AstFieldAccess;
@@ -176,14 +177,14 @@ class CompilerTypeReader {
 			case CompilerTypeTag.BYTES: TBytes;
 			case CompilerTypeTag.HL_BYTES: THlBytes;
 			case CompilerTypeTag.DYNAMIC: TDynamic;
-			case CompilerTypeTag.NATIVE_ABSTRACT: TNativeAbstract(input.text());
+			case CompilerTypeTag.NATIVE_ABSTRACT: TNativeAbstract(SymbolTable.intern(input.text()).name());
 			case CompilerTypeTag.NATIVE_SCALAR: CompilerTypes.nativeScalar(input.text());
 			case CompilerTypeTag.NEVER: TNever;
 			case CompilerTypeTag.RANGE: TRange;
 			case CompilerTypeTag.VOID: TVoid;
 			case CompilerTypeTag.TYPE_PARAMETER:
 				var owner = declaration();
-				CompilerTypes.typeParameter(owner, input.text());
+				CompilerTypes.typeParameter(owner, SymbolTable.intern(input.text()).name());
 			case CompilerTypeTag.ABSTRACT:
 				var decl = declaration(), arguments = types();
 				CompilerTypes.abstractType(decl, arguments, type());
@@ -213,7 +214,7 @@ class CompilerTypeReader {
 				var flags = flagCount == 0 ? CompilerTypes.EMPTY_FLAGS : [for (_ in 0...flagCount) input.scalar()];
 				CompilerTypes.fn(arguments, result, flags);
 			case CompilerTypeTag.ANONYMOUS:
-				var name = input.text(), fields:Array<AnonymousField> = [];
+				var name = SymbolTable.intern(input.text()).name(), fields:Array<AnonymousField> = [];
 				// Numbered before its fields are read: a field's type can be this one.
 				anonymous.push(fields);
 				for (_ in 0...input.count())
@@ -223,7 +224,7 @@ class CompilerTypeReader {
 				var number = input.count();
 				if (number >= anonymous.length)
 					throw new InternalError("an anonymous type the query store had not read yet");
-				TAnonymous(input.text(), anonymous[number]);
+				TAnonymous(SymbolTable.intern(input.text()).name(), anonymous[number]);
 			case _:
 				throw new InternalError("invalid type tag " + tag + " in query store");
 		};
@@ -235,7 +236,7 @@ class CompilerTypeReader {
 	}
 
 	public function anonymousField():AnonymousField {
-		var fieldName = input.text(),
+		var fieldName = SymbolTable.intern(input.text()).name(),
 			fieldType = type(),
 			optional = input.flag(),
 			isFinal = input.flag(),

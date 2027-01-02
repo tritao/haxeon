@@ -1,5 +1,6 @@
 package compiler.ir.reuse;
 
+import compiler.core.IntColumn;
 import compiler.ir.IrFunction;
 import compiler.query.NarrowColumn;
 
@@ -18,13 +19,13 @@ class IrStageRunState {
 	public var toldChanges = false;
 
 	/** Filled on the first warm lookup and discarded whenever the stage cannot prove stable input names. */
-	public var positions:Null<Array<Int>> = null;
+	public var positions:Null<IntColumn> = null;
 	public var lastInput:Null<IrFunctionList> = null;
-	public var lastBaseline:Null<Array<IrFunction>> = null;
+	public var lastBaseline:Null<IrFunctionList> = null;
 	public var lastOutput:Null<IrFunctionList> = null;
 	public var lastSlots:Null<NarrowColumn> = null;
 	public var lastSummaries:Null<Array<Int>> = null;
-	public var lastRequestIndices:Null<Array<Int>> = null;
+	public var lastRequestIndices:Null<IntColumn> = null;
 	public var lastRunRevision:Int = 0;
 
 	/** The number of the run whose input `lastInput` holds (`IrStageRun`), or 0. */
@@ -35,20 +36,6 @@ class IrStageRunState {
 	public var lastPartFunctions:Null<Array<IrFunction>> = null;
 
 	public function new() {}
-
-	/** The entries `lastBaseline` has room for since it was last held between builds (`Arrays.fitted`). */
-	var baselineRoom = 0;
-
-	var fitted:Null<Array<IrFunction>> = null;
-
-	public function fitBaseline():Void {
-		var held = lastBaseline;
-		if (held == null || (held == fitted && held.length <= baselineRoom))
-			return;
-		baselineRoom = compiler.core.Arrays.roomFor(held.length);
-		fitted = compiler.core.Arrays.fitted(held);
-		lastBaseline = fitted;
-	}
 
 	/** Makes `lastOutput` hold `output`, writing the pages that change. */
 	public function holdOutput(output:Array<IrFunction>):Void {
@@ -66,7 +53,6 @@ class IrStageRunState {
 		positions = null;
 		lastInput = null;
 		lastBaseline = null;
-		fitted = null;
 		lastOutput = null;
 		lastSlots = null;
 		lastSummaries = null;
