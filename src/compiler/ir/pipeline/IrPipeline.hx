@@ -1578,7 +1578,7 @@ class IrPipeline {
 	static function inlinerWithChanges(program:IrProgram, context:IrPipelineContext,
 			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
 		context.inlinerChanged = IrInliner.run(program, context.profile, context.options, context.instrumentScope,
-			context.stageMemos, context.passScratch, changes);
+			context.stageMemos, context.passScratch, changes, context.isRelease());
 		compiler.ir.inspect.IrAllocationReport.report(program, context.sources);
 		var memos = context.stageMemos;
 		// `--check-reuse`: what the session keeps for the next compile is frozen, so no stage of this one changed it in place.

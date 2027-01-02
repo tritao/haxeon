@@ -8,6 +8,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -17,9 +18,13 @@ import compiler.ir.passes.IrInliner.IrInlinedForm;
 import compiler.ir.passes.cleanup.IrDeadPureValues;
 import compiler.ir.passes.cleanup.IrJumpThreading;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
+import compiler.ir.passes.cleanup.IrTailRecursion;
+import compiler.ir.passes.objects.IrAllocationSinking;
 import compiler.ir.passes.scalars.IrEscapeSroa;
+import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrResultAreaPromotion;
 import compiler.ir.pipeline.TargetProfile;
+import compiler.ir.pipeline.TargetProfile.TargetKind;
 import std.text.StringBuilder;
 
 /**
@@ -347,14 +352,30 @@ class IrInlineBudget {
  */
 @:allow(compiler.ir.passes)
 class IrInlinePolicy {
+	/** Maximum IR instructions of a tiny recursive function eligible for 1-level self-inlining in release mode. */
+	public static inline final SelfInlineMaxRows = 36;
+
+	/** Maximum basic blocks of a tiny recursive function eligible for 1-level self-inlining. */
+	public static inline final SelfInlineMaxBlocks = 8;
+
+	/** Minimum self-calls required (branching/tree recursion; single-call linear recursion is handled by `IrTailRecursion`). */
+	static inline final SelfInlineMinCalls = 2;
+
+	/** Maximum self-calls expanded in one 1-level self-inlining pass. */
+	static inline final SelfInlineMaxCalls = 4;
+
+	/** Hard cap on estimated resulting instruction count after 1-level self-inlining. */
+	static inline final SelfInlineMaxResultRows = 128;
+
 	static function settingsText(entryPoint:String, profile:TargetProfile, allowInline:Bool,
-			loadStoreForwarding:Bool, strengthReduction:Bool):String
+			loadStoreForwarding:Bool, strengthReduction:Bool, release:Bool = false):String
 		return [
 			entryPoint,
 			"profile=" + profile.key(),
 			"inline=" + allowInline,
 			"loadstore=" + loadStoreForwarding,
-			"strength=" + strengthReduction
+			"strength=" + strengthReduction,
+			"release=" + release
 		].join(";");
 
 	/**
@@ -867,5 +888,130 @@ class IrInlinePolicy {
 			case [Obj(_), Obj(_)]: true;
 			default: false;
 		};
+
+	/**
+	 * Performs strictly 1-level self-inlining for tiny branching recursive functions in release mode (e.g. tree builders and
+	 * walkers with `>= 2` self-calls that `IrTailRecursion` cannot eliminate). Clones from a pre-expansion snapshot so
+	 * self-inlining never cascades to depth 2, and bounds code growth via `SelfInlineMaxRows` / `SelfInlineMaxResultRows`.
+	 * Returns `true` if any self-call was expanded.
+	 */
+	static function selfInlineOnce(body:IrBody, objectTable:IrObjectTable, scratch:IrPassScratch,
+			profile:TargetProfile, resolvesSelfMethod:(IrBody, Int) -> Bool):Bool {
+		if ((body.nonNullMask & IrBody.NO_INLINE) != 0)
+			return false;
+		if (!body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.MethodCall))
+			return false;
+		if (body.mayContain(IrOpcode.BeginTry) || body.mayContain(IrOpcode.EndTry)
+			|| body.mayContain(IrOpcode.Catch) || body.mayContain(IrOpcode.Rethrow))
+			return false;
+		// Leave functions eligible for tail-recursion-to-loop elimination to `IrTailRecursion`:
+		// self-inlining before it adds merge Phis that block tail-call recognition.
+		if (IrTailRecursion.hasCandidate(body, body.name))
+			return false;
+		if (body.blockCount() > SelfInlineMaxBlocks)
+			return false;
+		var rows = body.instructionCount();
+		if (rows > SelfInlineMaxRows)
+			return false;
+		var selfSym = IrSymbol.known(body.name);
+		if (selfSym == null)
+			return false;
+		var selfId = selfSym.id;
+		var frameBytesSym = IrSymbol.known(IrHlFrameStorage.FRAME_BYTES);
+		var frameBytesId = frameBytesSym != null ? frameBytesSym.id : -1;
+		var resultAreaSym = IrSymbol.known(IrHlFrameStorage.RESULT_AREA);
+		var resultAreaId = resultAreaSym != null ? resultAreaSym.id : -1;
+		var paramCount = body.argumentCount();
+		var selfCalls = 0;
+		var returns = 0;
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block);
+			if (terminator < 0) {
+				if (body.firstRow(block) >= 0)
+					return false;
+			} else if (body.opcode(terminator) == IrOpcode.Return) {
+				returns++;
+			}
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var op = body.opcode(row);
+				if (op == IrOpcode.Call) {
+					var aux = body.aux(row);
+					if (aux == frameBytesId || aux == resultAreaId)
+						return false;
+					if (aux == selfId && isBindableSelfCall(body, row, paramCount))
+						selfCalls++;
+				} else if (op == IrOpcode.MethodCall) {
+					if (resolvesSelfMethod(body, row) && isBindableSelfCall(body, row, paramCount))
+						selfCalls++;
+				}
+				row = body.nextRow(row);
+			}
+		}
+		if (returns == 0 || selfCalls < SelfInlineMinCalls || selfCalls > SelfInlineMaxCalls)
+			return false;
+		if (rows * (selfCalls + 1) > SelfInlineMaxResultRows)
+			return false;
+
+		// Snapshot the pre-self-inline body so every expanded self-call reads the original body and never cascades to depth 2.
+		// On Wasm, sink `NewObject` past the self-calls before snapshotting so self-inlining does not split an allocation
+		// across expanded blocks (which would block `IrAllocationSinking` and add wasm32 shadow-stack roots and barriers).
+		body.sweepAliases();
+		if (profile.kind == TargetKind.Wasm && IrAllocationSinking.mayHaveCandidates(body))
+			IrAllocationSinking.run(body, () -> body);
+		var records = profile.inlineRecords;
+		var snapshot = body.thaw(scratch.bodyBuilder);
+		var ownRows = body.rowLimit();
+		var nextBlock = 0;
+		for (b in 0...body.blockCount())
+			if (body.blockId(b) >= nextBlock)
+				nextBlock = body.blockId(b) + 1;
+		var straight = isStraightLine(snapshot);
+		var index = 0;
+		var expandedAny = false;
+		while (index < body.blockCount()) {
+			var call = -1;
+			var row = body.firstRow(index);
+			while (row >= 0) {
+				if (row < ownRows) {
+					var op = body.opcode(row);
+					if ((op == IrOpcode.Call && body.aux(row) == selfId
+						&& isBindableSelfCall(body, row, paramCount))
+						|| (op == IrOpcode.MethodCall && resolvesSelfMethod(body, row)
+						&& isBindableSelfCall(body, row, paramCount))) {
+						call = row;
+						break;
+					}
+				}
+				row = body.nextRow(row);
+			}
+			if (call < 0) {
+				index++;
+				continue;
+			}
+			var checkReceiver = needsReceiverCheckWith(body, call, objectTable);
+			if (straight) {
+				scratch.callExpansion.splice(body, index, call, snapshot, checkReceiver, records);
+				expandedAny = true;
+				continue;
+			}
+			nextBlock = scratch.callExpansion.expand(body, index, call, snapshot, nextBlock, checkReceiver, records);
+			expandedAny = true;
+			index++;
+		}
+		snapshot.recycle();
+		if (expandedAny)
+			body.sweepAliases();
+		return expandedAny;
+	}
+
+	static function isBindableSelfCall(body:IrBody, row:Int, paramCount:Int):Bool {
+		if (body.operandCount(row) != paramCount)
+			return false;
+		for (index in 0...paramCount)
+			if (!bindable(body.valueType(body.operand(row, index)), body.valueType(body.argument(index))))
+				return false;
+		return true;
+	}
 
 }

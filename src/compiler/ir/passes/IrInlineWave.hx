@@ -270,62 +270,75 @@ class IrInlineWave {
 				if (found)
 					break;
 			}
-		if (!found && !IrCopyElision.hasCopiesBody(body))
-			return body;
-		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
-		for (block in 0...body.blockCount())
-			if (body.blockId(block) >= nextBlock)
-				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(),
-			index = 0,
-			from = -1,
-			budget = new IrInlineBudget(body, inliner.profile.cInlinesCalls);
-		while (index < body.blockCount()) {
-			var call = -1, callee:Null<IrBody> = null;
-			var row = from >= 0 ? from : body.firstRow(index);
-			from = -1;
-			while (row >= 0) {
-				var made = false, moves = false;
-				if (body.opcode(row) == IrOpcode.CallClosure) {
-					var def = IrInlinePolicy.closureTarget(body, row);
-					if (def >= 0) {
-						moves = IrInlinePolicy.usedOnce(body, body.output(def));
-						row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
-						made = true;
+		var didWork = found || IrCopyElision.hasCopiesBody(body);
+		var expanded = false, removedInstanceClosure = false, scratch = IrPassScratch.worker();
+		if (didWork) {
+			var nextBlock = 0;
+			for (block in 0...body.blockCount())
+				if (body.blockId(block) >= nextBlock)
+					nextBlock = body.blockId(block) + 1;
+			var ownRows = body.rowLimit(),
+				index = 0,
+				from = -1,
+				budget = new IrInlineBudget(body, inliner.profile.cInlinesCalls);
+			while (index < body.blockCount()) {
+				var call = -1, callee:Null<IrBody> = null;
+				var row = from >= 0 ? from : body.firstRow(index);
+				from = -1;
+				while (row >= 0) {
+					var made = false, moves = false;
+					if (body.opcode(row) == IrOpcode.CallClosure) {
+						var def = IrInlinePolicy.closureTarget(body, row);
+						if (def >= 0) {
+							moves = IrInlinePolicy.usedOnce(body, body.output(def));
+							row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
+							made = true;
+						}
 					}
+					callee = made || row < ownRows ? calleeOfWave(inliner, callerId, body, row, resolved) : null;
+					if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
+						call = row;
+						break;
+					}
+					callee = null;
+					row = body.nextRow(row);
 				}
-				callee = made || row < ownRows ? calleeOfWave(inliner, callerId, body, row, resolved) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
-					call = row;
-					break;
+				if (callee == null) {
+					index++;
+					continue;
 				}
-				callee = null;
-				row = body.nextRow(row);
-			}
-			if (callee == null) {
+				budget.take();
+				if (IrInlinePolicy.isStraightLine(callee)) {
+					var before = body.previousRow(call);
+					scratch.callExpansion.splice(body, index, call, callee, inliner.needsReceiverCheck(body, call),
+						inliner.profile.inlineRecords);
+					// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
+					// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
+					if (budget.spent())
+						from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
+					continue;
+				}
+				nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
+					inliner.needsReceiverCheck(body, call), inliner.profile.inlineRecords);
+				budget.onExpand();
+				expanded = true;
 				index++;
-				continue;
 			}
-			budget.take();
-			if (IrInlinePolicy.isStraightLine(callee)) {
-				var before = body.previousRow(call);
-				scratch.callExpansion.splice(body, index, call, callee, inliner.needsReceiverCheck(body, call),
-					inliner.profile.inlineRecords);
-				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
-				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
-				if (budget.spent())
-					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
-				continue;
-			}
-			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				inliner.needsReceiverCheck(body, call), inliner.profile.inlineRecords);
-			budget.onExpand();
-			expanded = true;
-			index++;
+			body.sweepAliases();
+			IrInlinePolicy.foldClosureNullTests(body);
+			removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, scratch);
 		}
-		body.sweepAliases();
-		IrInlinePolicy.foldClosureNullTests(body);
-		var removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, scratch);
+		if (inliner.release && IrInlinePolicy.selfInlineOnce(body, inliner.table, scratch,
+			inliner.profile, (b, r) -> {
+				var receiver = b.operand(r, 0);
+				return resolveMethodReadOnlyById(resolved, b.valueType(receiver), b.valueSymbolId(receiver),
+					IrSymbol.at(b.aux(r) >> 1)) == b.name;
+			})) {
+			expanded = true;
+			didWork = true;
+		}
+		if (!didWork)
+			return body;
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, inliner.table, worker.layout, prePackets, scratch);
 		inliner.takeApart(body, inliner.table, scratch, removedInstanceClosure, expanded);
@@ -587,65 +600,80 @@ class IrInlineWave {
 				if (found)
 					break;
 			}
-		if (worker.deferred || (!found && !IrCopyElision.hasCopiesBody(body)))
+		if (worker.deferred)
 			return body;
-		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
-		for (block in 0...body.blockCount())
-			if (body.blockId(block) >= nextBlock)
-				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(),
-			index = 0,
-			from = -1,
-			budget = new IrInlineBudget(body, inliner.profile.cInlinesCalls);
-		while (index < body.blockCount()) {
-			var call = -1, callee:Null<IrBody> = null;
-			var row = from >= 0 ? from : body.firstRow(index);
-			from = -1;
-			while (row >= 0) {
-				var made = false, moves = false;
-				if (body.opcode(row) == IrOpcode.CallClosure) {
-					var def = IrInlinePolicy.closureTarget(body, row);
-					if (def >= 0) {
-						moves = IrInlinePolicy.usedOnce(body, body.output(def));
-						row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
-						made = true;
+		var didWork = found || IrCopyElision.hasCopiesBody(body);
+		var expanded = false, removedInstanceClosure = false, scratch = IrPassScratch.worker();
+		if (didWork) {
+			var nextBlock = 0;
+			for (block in 0...body.blockCount())
+				if (body.blockId(block) >= nextBlock)
+					nextBlock = body.blockId(block) + 1;
+			var ownRows = body.rowLimit(),
+				index = 0,
+				from = -1,
+				budget = new IrInlineBudget(body, inliner.profile.cInlinesCalls);
+			while (index < body.blockCount()) {
+				var call = -1, callee:Null<IrBody> = null;
+				var row = from >= 0 ? from : body.firstRow(index);
+				from = -1;
+				while (row >= 0) {
+					var made = false, moves = false;
+					if (body.opcode(row) == IrOpcode.CallClosure) {
+						var def = IrInlinePolicy.closureTarget(body, row);
+						if (def >= 0) {
+							moves = IrInlinePolicy.usedOnce(body, body.output(def));
+							row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
+							made = true;
+						}
 					}
+					callee = made || row < ownRows
+						? calleeOfMemoWave(inliner, callerId, body, row, resolved, worker) : null;
+					if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
+						call = row;
+						break;
+					}
+					callee = null;
+					row = body.nextRow(row);
 				}
-				callee = made || row < ownRows
-					? calleeOfMemoWave(inliner, callerId, body, row, resolved, worker) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
-					call = row;
-					break;
+				if (worker.deferred)
+					return body;
+				if (callee == null) {
+					index++;
+					continue;
 				}
-				callee = null;
-				row = body.nextRow(row);
-			}
-			if (worker.deferred)
-				return body;
-			if (callee == null) {
-				index++;
-				continue;
-			}
-			budget.take();
-			if (IrInlinePolicy.isStraightLine(callee)) {
-				var before = body.previousRow(call);
-				scratch.callExpansion.splice(body, index, call, callee,
+				budget.take();
+				if (IrInlinePolicy.isStraightLine(callee)) {
+					var before = body.previousRow(call);
+					scratch.callExpansion.splice(body, index, call, callee,
+						IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable), inliner.profile.inlineRecords);
+					// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
+					// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
+					if (budget.spent())
+						from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
+					continue;
+				}
+				nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
 					IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable), inliner.profile.inlineRecords);
-				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
-				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
-				if (budget.spent())
-					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
-				continue;
+				budget.onExpand();
+				expanded = true;
+				index++;
 			}
-			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				IrInlinePolicy.needsReceiverCheckWith(body, call, workerTable), inliner.profile.inlineRecords);
-			budget.onExpand();
-			expanded = true;
-			index++;
+			body.sweepAliases();
+			IrInlinePolicy.foldClosureNullTests(body);
+			removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, scratch);
 		}
-		body.sweepAliases();
-		IrInlinePolicy.foldClosureNullTests(body);
-		var removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, scratch);
+		if (inliner.release && IrInlinePolicy.selfInlineOnce(body, workerTable, scratch,
+			inliner.profile, (b, r) -> {
+				var receiver = b.operand(r, 0);
+				return resolveMethodMemoWaveById(resolved, workerTable, b.valueType(receiver),
+					b.valueSymbolId(receiver), IrSymbol.at(b.aux(r) >> 1)) == b.name;
+			})) {
+			expanded = true;
+			didWork = true;
+		}
+		if (!didWork)
+			return body;
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, workerTable, worker.layout, prePackets, scratch);
 		inliner.takeApart(body, workerTable, scratch, removedInstanceClosure, expanded);

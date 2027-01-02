@@ -535,6 +535,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	final subclasses:Map<String, Array<String>>;
 
 	final allowInline:Bool;
+	final release:Bool;
 
 	/** What every function's inlining depends on, whatever it looks at (`SETTINGS`). */
 	final settings:String;
@@ -588,8 +589,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	function new(program:IrProgram, profile:TargetProfile, options:compiler.CompileOptions,
 			stageMemos:Null<IrStageMemos>, ?passScratch:IrPassScratch, ?last:IrInlineRun,
-			?lastLayout:IrInlineLayout, ?edges:Array<Null<IrCallEdges>>) {
+			?lastLayout:IrInlineLayout, ?edges:Array<Null<IrCallEdges>>, release:Bool = false) {
 		this.allowInline = options.inlining;
+		this.release = release;
 		this.loadStoreForwarding = options.loadStoreForwarding;
 		this.strengthReduction = options.strengthReduction;
 		this.checkingMemo = options.checkReuse;
@@ -700,7 +702,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			// What every function's inlining depends on whatever it looks at. Each object's own description is not here: a memo records
 			// the objects it consulted (`OBJECT`), so a change to one object does not invalidate the rest.
 			this.settings = IrInlinePolicy.settingsText(entryPoint, profile, allowInline, loadStoreForwarding,
-				strengthReduction);
+				strengthReduction, release);
 			this.objects = localObjects;
 			this.subclasses = localSubclasses;
 			this.table = new IrObjectTable(localObjects, localSubclasses);
@@ -1021,17 +1023,18 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	public static function run(program:IrProgram, profile:TargetProfile, ?options:compiler.CompileOptions,
 			?instrument:IrInstrumentationScope, ?stageMemos:IrStageMemos,
-			?passScratch:IrPassScratch, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Array<String> {
+			?passScratch:IrPassScratch, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges,
+			release:Bool = false):Array<String> {
 		var settings = options == null ? new compiler.CompileOptions() : options;
 		var received = changes == null ? 0 : changes.producer;
 		if (stageMemos != null && !settings.checkReuse && instrument == null) {
-			var fastResult = runFast(program, profile, settings, stageMemos, passScratch, changes);
+			var fastResult = runFast(program, profile, settings, stageMemos, passScratch, changes, release);
 			if (fastResult != null)
 				return fastResult;
 		}
 		if (changes != null)
 			changes.clear();
-		var inliner = new IrInliner(program, profile, settings, stageMemos, passScratch),
+		var inliner = new IrInliner(program, profile, settings, stageMemos, passScratch, null, null, null, release),
 			inputFunctions = program.functions,
 			unique = inliner.functions.length == inputFunctions.length,
 			output:Null<Array<IrFunction>> = null,
@@ -1230,7 +1233,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	static function runFast(program:IrProgram, profile:TargetProfile, options:compiler.CompileOptions,
 			stageMemos:IrStageMemos, passScratch:Null<IrPassScratch>,
-			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):Null<Array<String>> {
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>, release:Bool):Null<Array<String>> {
 		var queries = stageMemos.inliner(),
 			last = queries.lastRun(),
 			inputFunctions = program.functions,
@@ -1243,7 +1246,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			|| queries.forms.hasGrown() || queries.callees.hasGrown())
 			return null;
 		var wantSettings = IrInlinePolicy.settingsText(program.entryPoint, profile, options.inlining,
-			options.loadStoreForwarding, options.strengthReduction);
+			options.loadStoreForwarding, options.strengthReduction, release);
 		if (layout.settings != wantSettings
 			|| !sameEnumArray(layout.enums, program.enums)
 			|| !IrInlinePolicy.describedAlike(layout.objects, program.objects))
@@ -1409,7 +1412,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			sources[d] = inputFunctions[d];
 		}
 
-		var inliner = new IrInliner(program, profile, options, stageMemos, passScratch, last, layout, edges);
+		var inliner = new IrInliner(program, profile, options, stageMemos, passScratch, last, layout, edges, release);
 		var touchedIds:Array<Int> = [];
 		inliner.touchedIds = touchedIds;
 		var potential = inliner.potential;
@@ -2282,62 +2285,77 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (found)
 					break;
 			}
-		if (!found && !IrCopyElision.hasCopiesBody(body))
-			return body;
-		var nextBlock = 0, expanded = false;
-		for (block in 0...body.blockCount())
-			if (body.blockId(block) >= nextBlock)
-				nextBlock = body.blockId(block) + 1;
-		// Only the body's own rows are call sites: rows spliced in are a callee's final form, its calls already decided by the callee.
-		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body, profile.cInlinesCalls);
-		while (index < body.blockCount()) {
-			var call = -1, callee:Null<IrBody> = null;
-			var row = from >= 0 ? from : body.firstRow(index);
-			from = -1;
-			while (row >= 0) {
-				var made = false, moves = false;
-				if (body.opcode(row) == IrOpcode.CallClosure) {
-					var def = IrInlinePolicy.closureTarget(body, row);
-					if (def >= 0) {
-						moves = IrInlinePolicy.usedOnce(body, body.output(def));
-						row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
-						made = true;
+		var didWork = found || IrCopyElision.hasCopiesBody(body);
+		var expanded = false, removedInstanceClosure = false;
+		if (didWork) {
+			var nextBlock = 0;
+			for (block in 0...body.blockCount())
+				if (body.blockId(block) >= nextBlock)
+					nextBlock = body.blockId(block) + 1;
+			// Only the body's own rows are call sites: rows spliced in are a callee's final form, its calls already decided by the callee.
+			var ownRows = body.rowLimit(),
+				index = 0,
+				from = -1,
+				budget = new IrInlineBudget(body, profile.cInlinesCalls);
+			while (index < body.blockCount()) {
+				var call = -1, callee:Null<IrBody> = null;
+				var row = from >= 0 ? from : body.firstRow(index);
+				from = -1;
+				while (row >= 0) {
+					var made = false, moves = false;
+					if (body.opcode(row) == IrOpcode.CallClosure) {
+						var def = IrInlinePolicy.closureTarget(body, row);
+						if (def >= 0) {
+							moves = IrInlinePolicy.usedOnce(body, body.output(def));
+							row = IrInlinePolicy.devirtualizeClosureCall(body, index, row, def);
+							made = true;
+						}
 					}
+					callee = made || row < ownRows ? calleeOf(body, row) : null;
+					if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
+						call = row;
+						break;
+					}
+					callee = null;
+					row = body.nextRow(row);
 				}
-				callee = made || row < ownRows ? calleeOf(body, row) : null;
-				if (callee != null && budget.admits(body, index, row, callee, made, moves)) {
-					call = row;
-					break;
+				if (callee == null) {
+					index++;
+					continue;
 				}
-				callee = null;
-				row = body.nextRow(row);
-			}
-			if (callee == null) {
+				budget.take();
+				if (IrInlinePolicy.isStraightLine(callee)) {
+					var before = body.previousRow(call);
+					// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
+					passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call),
+						profile.inlineRecords);
+					// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
+					// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
+					if (budget.spent())
+						from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
+					continue;
+				}
+				nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
+					needsReceiverCheck(body, call), profile.inlineRecords);
+				budget.onExpand();
+				expanded = true;
+				// Continue with the first inlined block, which holds no call site of the caller's own.
 				index++;
-				continue;
 			}
-			budget.take();
-			if (IrInlinePolicy.isStraightLine(callee)) {
-				var before = body.previousRow(call);
-				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
-				passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call),
-					profile.inlineRecords);
-				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
-				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
-				if (budget.spent())
-					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
-				continue;
-			}
-			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
-				needsReceiverCheck(body, call), profile.inlineRecords);
-			budget.onExpand();
-			expanded = true;
-			// Continue with the first inlined block, which holds no call site of the caller's own.
-			index++;
+			body.sweepAliases();
+			IrInlinePolicy.foldClosureNullTests(body);
+			removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, passScratch);
 		}
-		body.sweepAliases();
-		IrInlinePolicy.foldClosureNullTests(body);
-		var removedInstanceClosure = IrInlinePolicy.removeDeadClosures(body, passScratch);
+		if (release && IrInlinePolicy.selfInlineOnce(body, table, passScratch, profile, (b, r) -> {
+			var receiver = b.operand(r, 0);
+			return resolveMethodById(b.valueType(receiver), b.valueSymbolId(receiver),
+				IrSymbol.at(b.aux(r) >> 1)) == b.name;
+		})) {
+			expanded = true;
+			didWork = true;
+		}
+		if (!didWork)
+			return body;
 		if (expanded)
 			body = IrValuePhiScalarization.runBody(body, table, phiLayout(), packetNames(), passScratch);
 		takeApart(body, table, passScratch, removedInstanceClosure, expanded);

@@ -604,6 +604,7 @@ class TestCatalog {
 		"SegmentedOutputMain",
 		"TomlDocumentMain",
 		"InlinerCycleMain",
+		"IrSelfInliningMain",
 		"HlValidationMarksMain",
 		"HlTrapRegionMain",
 		"HlOpcodeTableMain",
