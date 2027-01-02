@@ -2,7 +2,7 @@ import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 import runtime.NumberText;
 import std.process.Environment;
-import std.time.Clock;
+import std.time.Instant;
 
 class HldiClientMain {
 	static function require(condition:Bool, message:String):Void {
@@ -40,10 +40,11 @@ class HldiClientMain {
 				}
 			require(sourceMappings > 0, "expected source mappings");
 
-			for (_ in 0...8) {
-				Clock.sleep(0.05);
-				session.poll();
-			}
+			var deadline = Instant.now().after(5.0);
+			while (Instant.now().isBefore(deadline)
+				&& (session.samples == 0 || session.functionAggregates().length == 0
+				|| session.stackAggregates().length == 0))
+				session.poll(1024 * 1024, 0.05);
 			session.pause();
 			var snapshot = session.snapshot();
 			require(snapshot.samples > 0, "expected profiler samples");

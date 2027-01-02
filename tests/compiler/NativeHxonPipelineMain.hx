@@ -77,6 +77,7 @@ class NativeHxonPipelineMain {
 			testNativeHxonVariants(tmpRoot);
 			testStaticSymbols(tmpRoot);
 			testAotNinjaBuilder(tmpRoot);
+			testAotPrebuiltMainContracts(tmpRoot);
 			testMsvcLinker(tmpRoot);
 			testStaticLinkManifest(tmpRoot);
 			testCMakeFlagParity(tmpRoot);
@@ -575,6 +576,200 @@ hxon = { target = "demo" }
 		expectContains(linuxPrebuiltMain, "libhaxeon-aot-main.a", "release links prebuilt libhaxeon-aot-main.a");
 		expectNotContains(linuxPrebuiltMain, "hlc_main.c.o: cc", "prebuilt main skips compiling hlc_main.c");
 		expectNotContains(linuxPrebuiltMain, "haxeon_app.c.o: cc", "prebuilt main skips compiling haxeon_app.c");
+	}
+
+	/**
+	 * Cross-platform link-flag contracts for prebuilt `haxeon-aot-main` archives:
+	 * - Windows MSVC release MUST wrap `haxeon-aot-main.lib` with `/WHOLEARCHIVE:` (quoted when spaces/parens exist)
+	 *   so `link.exe` sees `wmain`/`wWinMain` and does not fail with `LNK1561`.
+	 * - Development, optimized-debug (`fullDebugInfo`), and custom-define builds MUST compile `haxeon_app.c` and
+	 *   `hlc_main.c` directly instead of linking the prebuilt archive.
+	 * - Linux and macOS release link `libhaxeon-aot-main.a` directly without whole-archive / force-load.
+	 */
+	static function testAotPrebuiltMainContracts(tmpRoot:String):Void {
+		var savedCc = Environment.variable("CC"),
+			savedToolchain = Environment.variable("HAXEON_TOOLCHAIN");
+		function restoreEnv():Void {
+			for (name => value in ["CC" => savedCc, "HAXEON_TOOLCHAIN" => savedToolchain])
+				if (value == null)
+					Environment.removeVariable(name);
+				else
+					Environment.setVariable(name, value);
+		}
+		Environment.removeVariable("CC");
+		Environment.removeVariable("HAXEON_TOOLCHAIN");
+		try {
+			var cDir = Paths.join([tmpRoot, "gen-c"]),
+				winTarget = new Target(TargetOs.Windows, TargetArch.X64, TargetAbi.Msvc),
+				linuxTarget = new Target(TargetOs.Linux, TargetArch.X64, TargetAbi.Gnu),
+				macTarget = new Target(TargetOs.MacOS, TargetArch.Arm64, TargetAbi.Darwin),
+				sdk = Paths.join([tmpRoot, "prebuilt-sdk"]),
+				spacedSdk = Paths.join([tmpRoot, "Program Files (x86)", "haxeon sdk"]);
+
+			for (root in [sdk, spacedSdk]) {
+				HostFiles.createDirectory(Paths.join([root, "include"]));
+				HostFiles.createDirectory(Paths.join([root, "src"]));
+				for (target in [winTarget, linuxTarget, macTarget])
+					HostFiles.createDirectory(Paths.join([root, "lib", target.toString()]));
+			}
+			var winMain = Paths.join([sdk, "lib", winTarget.toString(), "haxeon-aot-main.lib"]),
+				winMainSpaced = Paths.join([spacedSdk, "lib", winTarget.toString(), "haxeon-aot-main.lib"]),
+				winAotSpaced = Paths.join([spacedSdk, "lib", winTarget.toString(), "hl-aot.lib"]),
+				linuxMain = Paths.join([sdk, "lib", linuxTarget.toString(), "libhaxeon-aot-main.a"]),
+				macMain = Paths.join([sdk, "lib", macTarget.toString(), "libhaxeon-aot-main.a"]);
+			for (file in [winMain, winMainSpaced, linuxMain, macMain])
+				HostFiles.writeText(file, "");
+
+			// Windows MSVC release (no spaces): /WHOLEARCHIVE:<path>, skips compiling haxeon_app.c and hlc_main.c.
+			var winRelease = AotNinjaBuilder.generate({
+				sdk: sdk,
+				target: winTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-win-rel"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-win-rel", "demo.exe"]),
+				exports: false,
+				development: false
+			});
+			expectContains(winRelease, '/WHOLEARCHIVE:$winMain',
+				"msvc release links haxeon-aot-main.lib with /WHOLEARCHIVE:");
+			expectNotContains(winRelease, "hlc_main.c.obj: cc",
+				"msvc release prebuilt main skips compiling hlc_main.c");
+			expectNotContains(winRelease, "haxeon_app.c.obj: cc",
+				"msvc release prebuilt main skips compiling haxeon_app.c");
+			expectNotContains(winRelease,
+				"/WHOLEARCHIVE:" + Paths.join([sdk, "lib", winTarget.toString(), "hl-aot.lib"]),
+				"msvc non-export release does not whole-archive hl-aot.lib");
+
+			// Windows MSVC release with spaces & parentheses in SDK path: whole /WHOLEARCHIVE: argument is double-quoted.
+			var winSpaced = AotNinjaBuilder.generate({
+				sdk: spacedSdk,
+				target: winTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-win-spaced"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-win-spaced", "demo.exe"]),
+				exports: true,
+				development: false
+			});
+			expectContains(winSpaced, '"/WHOLEARCHIVE:$winMainSpaced"',
+				"msvc spaced SDK quotes /WHOLEARCHIVE:haxeon-aot-main.lib");
+			expectContains(winSpaced, '"/WHOLEARCHIVE:$winAotSpaced"',
+				"msvc spaced SDK exports quotes /WHOLEARCHIVE:hl-aot.lib");
+
+			// Windows MSVC development, optimized-debug, and custom-define builds compile hlc_main.c directly.
+			for (variant in [
+				{
+					name: "development",
+					development: true,
+					fullDebugInfo: false,
+					extraDefines: null
+				},
+				{
+					name: "optimized-debug",
+					development: false,
+					fullDebugInfo: true,
+					extraDefines: null
+				},
+				{
+					name: "custom-define",
+					development: false,
+					fullDebugInfo: false,
+					extraDefines: ["HLC_STATIC_LIBRARIES"]
+				}
+			]) {
+				var ninja = AotNinjaBuilder.generate({
+					sdk: sdk,
+					target: winTarget,
+					cSourcesDir: cDir,
+					buildDir: Paths.join([tmpRoot, 'aot-contract-win-${variant.name}']),
+					outputExecutable: Paths.join([tmpRoot, 'aot-contract-win-${variant.name}', "demo.exe"]),
+					exports: false,
+					development: variant.development,
+					fullDebugInfo: variant.fullDebugInfo,
+					extraDefines: variant.extraDefines
+				});
+				expectContains(ninja, "haxeon_app.c.obj: cc", 'msvc ${variant.name} compiles haxeon_app.c');
+				expectContains(ninja, "hlc_main.c.obj: cc", 'msvc ${variant.name} compiles hlc_main.c');
+				expectNotContains(ninja, "haxeon-aot-main.lib",
+					'msvc ${variant.name} omits prebuilt haxeon-aot-main.lib');
+				expectNotContains(ninja, "/WHOLEARCHIVE:", 'msvc ${variant.name} non-export omits /WHOLEARCHIVE:');
+			}
+
+			// Linux release links libhaxeon-aot-main.a directly; dev and custom-define compile hlc_main.c directly.
+			var linuxRelease = AotNinjaBuilder.generate({
+				sdk: sdk,
+				target: linuxTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-linux-rel"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-linux-rel", "demo"]),
+				exports: false,
+				development: false
+			});
+			expectContains(linuxRelease, linuxMain, "linux release links libhaxeon-aot-main.a");
+			expectNotContains(linuxRelease, "-Wl,--whole-archive", "linux non-export release omits --whole-archive");
+			expectNotContains(linuxRelease, "hlc_main.c.o: cc", "linux release prebuilt main skips hlc_main.c");
+			expectNotContains(linuxRelease, "haxeon_app.c.o: cc", "linux release prebuilt main skips haxeon_app.c");
+
+			var linuxCustom = AotNinjaBuilder.generate({
+				sdk: sdk,
+				target: linuxTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-linux-custom"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-linux-custom", "demo"]),
+				exports: false,
+				development: false,
+				extraDefines: ["HLC_STATIC_LIBRARIES"]
+			});
+			expectContains(linuxCustom, "hlc_main.c.o: cc", "linux custom define compiles hlc_main.c");
+			expectNotContains(linuxCustom, "libhaxeon-aot-main.a", "linux custom define omits libhaxeon-aot-main.a");
+
+			// macOS release links libhaxeon-aot-main.a directly (with or without exports); dev/custom compile hlc_main.c.
+			var macRelease = AotNinjaBuilder.generate({
+				sdk: sdk,
+				target: macTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-mac-rel"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-mac-rel", "demo"]),
+				exports: false,
+				development: false
+			});
+			expectContains(macRelease, macMain, "macos release links libhaxeon-aot-main.a");
+			expectNotContains(macRelease, "-Wl,-force_load,", "macos non-export release omits -force_load");
+			expectNotContains(macRelease, "hlc_main.c.o: cc", "macos release prebuilt main skips hlc_main.c");
+			expectNotContains(macRelease, "haxeon_app.c.o: cc", "macos release prebuilt main skips haxeon_app.c");
+
+			var macExports = AotNinjaBuilder.generate({
+				sdk: sdk,
+				target: macTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-mac-exp"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-mac-exp", "demo"]),
+				exports: true,
+				development: false
+			});
+			expectContains(macExports, macMain, "macos exports release links libhaxeon-aot-main.a");
+			expectContains(macExports,
+				"-Wl,-force_load," + Paths.join([sdk, "lib", macTarget.toString(), "libhl-aot.a"]),
+				"macos exports force-loads libhl-aot.a");
+			expectNotContains(macExports, '-Wl,-force_load,$macMain',
+				"macos exports does not force-load libhaxeon-aot-main.a");
+
+			var macDev = AotNinjaBuilder.generate({
+				sdk: sdk,
+				target: macTarget,
+				cSourcesDir: cDir,
+				buildDir: Paths.join([tmpRoot, "aot-contract-mac-dev"]),
+				outputExecutable: Paths.join([tmpRoot, "aot-contract-mac-dev", "demo"]),
+				exports: false,
+				development: true
+			});
+			expectContains(macDev, "haxeon_app.c.o: cc", "macos dev compiles haxeon_app.c");
+			expectContains(macDev, "hlc_main.c.o: cc", "macos dev compiles hlc_main.c");
+			expectNotContains(macDev, "libhaxeon-aot-main.a", "macos dev omits libhaxeon-aot-main.a");
+		} catch (error:Exception) {
+			restoreEnv();
+			throw error;
+		}
+		restoreEnv();
 	}
 
 	/** MSVC links are named by path: a bare `link` under Git Bash is GNU coreutils'. Uses `testAotNinjaBuilder`'s tree. */

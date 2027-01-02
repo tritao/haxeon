@@ -2,7 +2,7 @@ import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 import runtime.NumberText;
 import std.process.Environment;
-import std.time.Clock;
+import std.time.Instant;
 
 class ProfilerCalibrationMain {
 	static function main():Void {
@@ -13,11 +13,11 @@ class ProfilerCalibrationMain {
 		var session = new ProfilerSession(new DiagnosticsClient("127.0.0.1", port, 5.0));
 		for (rate in [100, 250, 1000]) {
 			session.start(rate);
-			var before = session.sampleRecords;
-			for (_ in 0...10) {
-				Clock.sleep(0.1);
-				session.poll();
-			}
+			var before = session.sampleRecords,
+				deadline = Instant.now().after(3.0);
+			while (Instant.now().isBefore(deadline)
+				&& (session.sampleRecords <= before || session.generatedBytes <= 0))
+				session.poll(1024 * 1024, 0.05);
 			session.pause();
 			var snapshot = session.snapshot();
 			if (snapshot.sampleRecords <= before || snapshot.generatedBytes <= 0)

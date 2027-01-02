@@ -3,6 +3,7 @@ import profiler.ProfilerSession;
 import runtime.NumberText;
 import std.process.Environment;
 import std.time.Clock;
+import std.time.Instant;
 
 class ProfilerReconnectMain {
 	static function main():Void {
@@ -10,17 +11,20 @@ class ProfilerReconnectMain {
 			port = args.length == 2 ? NumberText.parseIntPrefix(args[0]) : null;
 		if (port == null)
 			throw "Usage: profiler-reconnect-test.hl PORT TOKEN";
-		var first = connect(port, args[1]), sawDisconnect = false;
-		while (!sawDisconnect) {
-			try {
-				Clock.sleep(0.05);
-				first.poll();
-			} catch (_:Dynamic)
+		var first = connect(port, args[1]),
+			sawDisconnect = false,
+			disconnectDeadline = Instant.now().after(10.0);
+		while (!sawDisconnect && Instant.now().isBefore(disconnectDeadline)) {
+			try
+				first.poll(1024 * 1024, 0.05)
+			catch (_:Dynamic)
 				sawDisconnect = true;
 		}
 		first.close();
-		var delay = 0.1, deadline = Clock.unixTime() + 10.0, second:Null<ProfilerSession> = null;
-		while (second == null && Clock.unixTime() < deadline) {
+		if (!sawDisconnect)
+			throw "profiler did not observe runtime disconnect";
+		var delay = 0.1, deadline = Instant.now().after(10.0), second:Null<ProfilerSession> = null;
+		while (second == null && Instant.now().isBefore(deadline)) {
 			try
 				second = connect(port, args[1])
 			catch (_:Dynamic) {
@@ -30,10 +34,13 @@ class ProfilerReconnectMain {
 		}
 		if (second == null)
 			throw "profiler did not reconnect after runtime restart";
-		Clock.sleep(0.1);
-		second.poll();
-		if (second.snapshot().samples == 0)
+		var sampleDeadline = Instant.now().after(5.0);
+		while (second.samples == 0 && Instant.now().isBefore(sampleDeadline))
+			second.poll(1024 * 1024, 0.05);
+		if (second.snapshot().samples == 0) {
+			second.close();
 			throw "reconnected profiler produced no samples";
+		}
 		second.close();
 		println("PASS: profiler reconnects after runtime restart with bounded backoff");
 	}

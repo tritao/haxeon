@@ -2,7 +2,7 @@ import profiler.DiagnosticsClient;
 import profiler.ProfilerSession;
 import runtime.NumberText;
 import std.process.Environment;
-import std.time.Clock;
+import std.time.Instant;
 
 class ProfilerAllocationBenchmarkMain {
 	static function main():Void {
@@ -16,9 +16,12 @@ class ProfilerAllocationBenchmarkMain {
 		for (interval in [0, 1024, 64]) {
 			session.reset();
 			session.start(100, interval);
-			for (_ in 0...polls) {
-				Clock.sleep(0.1);
-				session.poll();
+			var deadline = Instant.now().after(Math.max(polls * 0.1, 3.0));
+			while (Instant.now().isBefore(deadline)) {
+				session.poll(1024 * 1024, 0.05);
+				var current = session.gcStats.toArray();
+				if (current.length >= 2 && current[current.length - 1].timestamp > current[0].timestamp)
+					break;
 			}
 			var stats = session.snapshot().gcStats;
 			if (stats.length < 2)

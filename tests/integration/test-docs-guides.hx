@@ -350,7 +350,10 @@ function liveEditing(root:String, example:String, project:String):Void {
 				waitFor(watch, log,
 					() -> lines(events).slice(before).filter(line -> line.contains('"kind":"build-ok"'))
 					.length > 0, 300, "the first version to build again");
-				Clock.sleep(2);
+				waitFor(watch, log,
+					() -> lines(events).slice(before).any(line -> line.contains('"kind":"patch-applied"')
+					|| line.contains('"kind":"reload"')),
+					5, "the live host to apply the restored version", true);
 			}
 		}
 		println('ok: steps/$step');

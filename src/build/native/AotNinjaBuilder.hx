@@ -276,13 +276,16 @@ class AotNinjaBuilder {
 		for (argument in extraLinkArguments)
 			libs.push(NinjaWriter.escapeDollar(argument));
 		if (hlAotMain != null)
-			libs.push(NinjaWriter.shellArg(hlAotMain, isMsvc));
+			// MSVC link.exe does not search static libraries for entry points (wmain/wWinMain), failing with LNK1561
+			// unless haxeon-aot-main.lib is linked whole-archive.
+			libs.push(isMsvc ? NinjaWriter.shellArg("/WHOLEARCHIVE:" + hlAotMain, true)
+				: NinjaWriter.shellArg(hlAotMain, false));
 		if (!development)
 			libs.push(NinjaWriter.shellArg(hlStack, isMsvc));
 		libs.push(NinjaWriter.shellArg(hlDebug, isMsvc));
 		if (exports) {
 			if (isMsvc)
-				libs.push("/WHOLEARCHIVE:" + NinjaWriter.shellArg(hlAot, true));
+				libs.push(NinjaWriter.shellArg("/WHOLEARCHIVE:" + hlAot, true));
 			else if (target.os == TargetOs.MacOS)
 				libs.push("-Wl,-force_load," + NinjaWriter.shellArg(hlAot, false));
 			else {
