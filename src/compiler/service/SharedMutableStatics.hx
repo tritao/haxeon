@@ -187,7 +187,7 @@ class SharedMutableStatics {
 	static final CONTAINERS:std.collections.ReadonlyArray<String> = [
 		"Array", "List", "Map", "StringMap", "IntMap", "ObjectMap", "EnumValueMap", "HashMap", "BalancedTree",
 		"GenericStack", "Vector",
-		"StringBuf", "BytesBuffer", "Tls", "Mutex", "Lock", "Deque"
+		"StringBuf", "BytesBuffer", "Tls", "ThreadLocal", "Mutex", "Lock", "Deque"
 	];
 
 	static function matchingOpen(code:Array<FormatToken>, close:Int):Int {

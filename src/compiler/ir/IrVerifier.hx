@@ -1155,7 +1155,7 @@ class IrVerifyTable<V> {
 	final readById:Null<(SymbolId) -> Null<V>>;
 	final kind:Int;
 
-	@:processWide("per-thread IrFactReader for parallel memoized IR verification")
+	@:threadScoped("per-thread IrFactReader for parallel memoized IR verification, cleared when the verification stage finishes")
 	public static final threadReader = new std.thread.ThreadLocal<Null<compiler.ir.reuse.IrFactReader>>();
 
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;

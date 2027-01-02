@@ -10,6 +10,10 @@ class SegmentedOutput {
 	@:processWide("per-thread 64 KiB coalescing buffer for SegmentedOutput.writeStream")
 	static final threadBuffer = new std.thread.ThreadLocal<Null<Bytes>>();
 
+	/** Releases the calling thread's coalescing write buffer. */
+	public static function releaseThreadScratch():Void
+		threadBuffer.value = null;
+
 	/** Writes everything `segments` holds to `output`, in order, coalescing small segments to cut write syscalls. */
 	public static function writeStream(segments:SegmentedBytes, output:std.io.Writer):Void {
 		var count = segments.segmentCount;

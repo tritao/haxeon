@@ -60,6 +60,18 @@ private final class PatchScratch {
 			words = size;
 		}
 	}
+
+	/** Releases the calling thread's cached patch slab and scratch wrapper. */
+	public static function release():Void {
+		var current = threadScratch.value;
+		if (current != null) {
+			if (!current.slab.isNull())
+				current.slab.free();
+			current.slab = AtomicSlab.nullSlab();
+			current.words = 0;
+			threadScratch.value = null;
+		}
+	}
 }
 
 /**
@@ -247,6 +259,10 @@ private final class ColumnarPatcher {
 
 /** Canonicalizes module-relative syntax into compiler-wide declaration names. */
 class ModuleCanonicalizer {
+	/** Releases the calling thread's cached canonicalization patch slab. */
+	public static function releaseThreadScratch():Void
+		PatchScratch.release();
+
 	public static function canonicalFunction(fn:AstFunction, module:String, moduleLocals:LocalScope,
 			?explicitName:String, ?moduleAliases:AliasTable, ?bodyBuilder:AstBodyBuilder):AstFunction {
 		var locals = moduleLocals, aliases = moduleAliases, changes = new CanonicalChanges();

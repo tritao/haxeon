@@ -369,8 +369,11 @@ class HashLinkBackendSession implements CodegenBackendSession {
 		var manifestPlan = assembly.manifestPlan;
 		var releases = plainBuild && !context.options.checkReuse,
 			mayAssembleAgain = manifestPlan != null && manifestPlan.dirtyCount > 0;
-		if (releases && !mayAssembleAgain)
+		if (releases && !mayAssembleAgain) {
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
+			if (!context.options.keepSession)
+				compiler.backend.hl.HlFunction.releaseThreadScratch();
+		}
 		var assembledAt = Clock.unixTime() * 1000.0;
 		PeakProbe.mark("backend-assembled");
 		context.endPhase("backend", false);

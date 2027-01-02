@@ -35,7 +35,6 @@ import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.ir.IrPosition;
-import compiler.ir.IrThreadScratch;
 import compiler.core.ColdArena;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.codec.IrFunctionTable;
@@ -44,8 +43,6 @@ import compiler.query.QueryDatabase;
 import compiler.query.QueryStore.SegmentChecksum;
 import compiler.query.QueryStore.StoreUnreadable;
 import compiler.query.QueryStore.StoredQueries;
-import compiler.types.analysis.PurityInference;
-import compiler.types.analysis.ScopeScratch;
 import std.bytes.Bytes;
 import std.fs.FileStamp;
 import runtime.SystemRandom;
@@ -142,10 +139,7 @@ class CompilerSession {
 				});
 			}
 		}
-		IrThreadScratch.release();
-		// Frontend/typing thread-local scratch (separate from IR scratch).
-		PurityInference.releaseThreadScratch();
-		ScopeScratch.release();
+		CompilerThreadScratch.releaseAll();
 	}
 
 	@:allow(compiler.driver.SessionMemoryReport)

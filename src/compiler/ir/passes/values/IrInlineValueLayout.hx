@@ -41,7 +41,7 @@ private class SlotNameNode {
  * source path separate from the generated physical name lets field-place lowering preserve aliases and diagnostics.
  */
 class IrInlineValueLayout {
-	@:threadScoped("per-thread trie of pure deterministic slot-name strings")
+	@:processWide("per-thread trie of pure deterministic slot-name strings, released by IrThreadScratch")
 	static final slotCache = new std.thread.ThreadLocal<Null<Map<String, SlotNameNode>>>();
 
 	/** Releases the calling thread's cached inline-value slot-name trie. */

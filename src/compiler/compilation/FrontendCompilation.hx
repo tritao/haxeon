@@ -886,9 +886,10 @@ class FrontendCompilation {
 		if (build == null)
 			throw new InternalError("The frontend ended with neither a result nor a build to lower");
 		FrontendIrAssemblyPhase.runIrPipeline(build);
-		if (!context.options.keepSession)
+		if (!context.options.keepSession) {
+			FrontendThreadScratch.release();
 			compiler.ir.IrThreadScratch.release();
-		else
+		} else
 			compiler.ir.IrBody.releaseEditScratch();
 		PeakProbe.mark("ir-done");
 		context.endPhase("ir", false);
@@ -1067,6 +1068,8 @@ class FrontendCompilation {
 		// The IR is made from the tables from here on: a compile that keeps no session lets the typed program go.
 		if (retention.releaseTypedAfterTables) {
 			build.generator.releaseScratch();
+			if (!context.options.keepSession)
+				FrontendThreadScratch.release();
 			build.typedNew = null;
 			context.state.releaseTypedProgram();
 			context.state.releaseFrontendRecords();

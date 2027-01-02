@@ -354,6 +354,10 @@ class HlFunction {
 	@:processWide("each thread's own buffer to expand packed tables in, read before the thread expands others")
 	static final tablesBuffer = new std.thread.ThreadLocal<Bytes>();
 
+	/** Releases the calling thread's packed-table decompression buffer. */
+	public static function releaseThreadScratch():Void
+		tablesBuffer.value = null;
+
 	/** The words `packTables` laid out, from the first byte of what this gives on: this thread's buffer, until it is asked again. */
 	function unpackedTables():Bytes {
 		var stored = tables;

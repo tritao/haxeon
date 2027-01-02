@@ -1,3 +1,8 @@
+import compiler.backend.hl.HlFunction;
+import compiler.core.FileVersion;
+import compiler.core.SegmentedOutput;
+import compiler.core.Source.SourceFile;
+import compiler.driver.CompilerThreadScratch;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBody.IrBodyTrial;
@@ -21,6 +26,30 @@ import compiler.ir.passes.cleanup.IrSccp;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.reuse.IrFactReader;
+import compiler.semantic.ModuleCanonicalizer;
+import compiler.syntax.Lexer;
+import compiler.types.analysis.PurityInference;
+import compiler.types.analysis.ScopePool;
+import compiler.types.analysis.ScopeScratch;
+import std.bytes.Bytes;
+import std.bytes.BytesBuffer;
+import std.bytes.SegmentedBytes;
+import std.io.IoError;
+import std.io.Writer;
+
+private class MemoryWriter implements Writer {
+	final buffer = new BytesBuffer();
+
+	public function new() {}
+
+	function writeRange(data:Bytes, offset:Int, length:Int):Result<Void, IoError> {
+		buffer.addBytes(data, offset, length);
+		return Ok();
+	}
+
+	public function toString():String
+		return buffer.getBytes().toString();
+}
 
 /**
  * Unit tests for:
@@ -209,11 +238,87 @@ class IrThreadScratchAndClaimMain {
 		expect(arena2.isDisposed(), "IrScratchArena must be disposed once its scope ends");
 	}
 
+	static function testCompilerThreadScratchReleaseAll():Void {
+		// Populate IR scratch caches.
+		var passScratch1 = IrPassScratch.worker();
+		var bodyBuilder1 = IrBodyBuilder.worker();
+		var arena1 = IrScratchArena.worker();
+
+		// Populate non-IR frontend/core/backend scratch caches.
+		var scopeScratch1 = ScopeScratch.worker();
+		var scopePool1 = ScopePool.worker();
+		var nameTable1 = Lexer.threadNames();
+		var sampleSource = new SourceFile("<scratch-test>", "class A { static function f(x:Int) return x + 1 == 2; }");
+		var tokensBefore = new Lexer(sampleSource).tokenize();
+		expect(tokensBefore.length > 0, "Lexer must produce tokens before release");
+		_ = FileVersion.versionOfText("tests/compiler/IrThreadScratchAndClaimMain.hx", "");
+		var segments = new SegmentedBytes();
+		segments.addBytes(Bytes.ofString("abc"));
+		segments.addBytes(Bytes.ofString("def"));
+		var sink = new MemoryWriter();
+		SegmentedOutput.writeStream(segments, sink);
+		expect(sink.toString() == "abcdef", "SegmentedOutput must write all segments before release");
+
+		// Activate scoped TLS bindings that MUST survive `CompilerThreadScratch.releaseAll()`.
+		var fn = buildSampleFunction("verify_compiler_scratch");
+		var pass = makeCleanupPass([fn]);
+		var reader = new IrFactReader(pass, null, null);
+		IrVerifyTable.threadReader.value = reader;
+		SourceFile.trackTransients();
+		var transientFile = new SourceFile("<transient-scratch-test>", "class Transient {}");
+		_ = transientFile.spanFileId();
+		var arenaMark = arena1.save();
+		_ = arena1.allocBytes(16);
+
+		CompilerThreadScratch.releaseAll();
+
+		// Scoped TLS bindings must be untouched.
+		expect(IrVerifyTable.threadReader.value == reader,
+			"CompilerThreadScratch.releaseAll() must not clear active IrVerifyTable.threadReader");
+		IrVerifyTable.threadReader.value = null;
+		SourceFile.discardTransients();
+		expect(transientFile.text == "",
+			"CompilerThreadScratch.releaseAll() must preserve active SourceFile.trackTransients() scope");
+		expect(!arena1.isDisposed() && IrScratchArena.worker() == arena1,
+			"CompilerThreadScratch.releaseAll() must not dispose an active IrScratchArena");
+		IrScratchArena.release(arena1, arenaMark);
+		CompilerThreadScratch.releaseAll();
+		expect(arena1.isDisposed(), "idle IrScratchArena must be disposed by CompilerThreadScratch.releaseAll()");
+
+		// Both IR and non-IR scratch caches must have been released and lazily recreated.
+		expect(IrPassScratch.worker() != passScratch1,
+			"CompilerThreadScratch.releaseAll() must release IrPassScratch");
+		expect(IrBodyBuilder.worker() != bodyBuilder1,
+			"CompilerThreadScratch.releaseAll() must release IrBodyBuilder");
+		expect(ScopeScratch.worker() != scopeScratch1,
+			"CompilerThreadScratch.releaseAll() must release ScopeScratch");
+		expect(ScopePool.worker() != scopePool1,
+			"CompilerThreadScratch.releaseAll() must release ScopePool");
+		expect(Lexer.threadNames() != nameTable1,
+			"CompilerThreadScratch.releaseAll() must release Lexer.nameTables");
+
+		// Repeated calls (including idle ModuleCanonicalizer, PurityInference, HlFunction) are safe and idempotent.
+		ModuleCanonicalizer.releaseThreadScratch();
+		PurityInference.releaseThreadScratch();
+		HlFunction.releaseThreadScratch();
+		CompilerThreadScratch.releaseAll();
+
+		// Lexing and segmented output continue working deterministically after release.
+		var tokensAfter = new Lexer(sampleSource).tokenize();
+		expect(tokensAfter.length == tokensBefore.length,
+			"Lexer must produce identical token counts after CompilerThreadScratch.releaseAll()");
+		var sink2 = new MemoryWriter();
+		SegmentedOutput.writeStream(segments, sink2);
+		expect(sink2.toString() == "abcdef",
+			"SegmentedOutput must continue writing cleanly after CompilerThreadScratch.releaseAll()");
+	}
+
 	static function main():Void {
 		testClaimedWithoutMutationRepacksAndRefreezes();
 		testUnpublishedThawedCopyIsRecycled();
 		testTransformUnchangedKeepsBodyFrozenAndPacked();
 		testIrThreadScratchRelease();
-		println("PASS: IrPostInlineCleanup claim/thaw invariants and IrThreadScratch.release()");
+		testCompilerThreadScratchReleaseAll();
+		println("PASS: IrPostInlineCleanup claim/thaw invariants and CompilerThreadScratch.releaseAll()");
 	}
 }

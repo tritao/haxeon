@@ -75,6 +75,10 @@ class FileVersion {
 	@:processWide("a scratch buffer per thread, which no read outlives")
 	static final buffers = new std.thread.ThreadLocal<Null<Bytes>>();
 
+	/** Releases the calling thread's file-verification read buffer. */
+	public static function releaseThreadScratch():Void
+		buffers.value = null;
+
 	/** Whether the file at `path` holds exactly `expected`; false when it cannot be read. */
 	static function holds(path:String, expected:Bytes):Bool {
 		var buffer = buffers.value;

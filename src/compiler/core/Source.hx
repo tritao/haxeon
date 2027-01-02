@@ -662,7 +662,7 @@ private class SourceFileTable {
 	static var overflowCount = 0;
 
 	/** The ids of the files the running thread registered since `trackTransients`, null while it tracks none. */
-	@:processWide("one list per thread, of that thread's own registrations")
+	@:threadScoped("active transient file registrations on this thread between SourceFile.trackTransients and discardTransients")
 	static final transients = new std.thread.ThreadLocal<Null<Array<Int>>>();
 
 	static function trackTransients():Void

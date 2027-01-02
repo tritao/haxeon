@@ -414,7 +414,7 @@ class Lexer {
 	 * Operator and punctuation texts, by their bytes packed into an Int: they are few and repeat in every file. One table per
 	 * thread, so files lexed on several threads at once never write a shared map.
 	 */
-	@:processWide("one table of operator texts per thread: the text of a lexeme never changes, and only its own thread uses a table")
+	@:processWide("bounded per-thread lookup table of 1-3 byte operator/punctuation lexemes; immutable and constant-sized")
 	static final operatorTables = new std.thread.ThreadLocal<Null<Map<Int, String>>>();
 
 	final operators:Map<Int, String>;
