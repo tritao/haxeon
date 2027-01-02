@@ -108,11 +108,14 @@ function main():Int {
 		return 10;
 	var arena = new runtime.memory.NativeArena();
 	var raw:runtime.memory.RawPtr<UInt8> = arena.alloc(3);
-	raw.store(200);
-	raw.offset(1).store(50);
-	raw.offset(2).store(5);
+	var rawSpan = unsafe {
+		raw.store(200);
+		raw.offset(1).store(50);
+		raw.offset(2).store(5);
+		new Span<UInt8>(raw, 3, runtime.memory.RawPtr.nullPtr());
+	};
 	// Any span over memory that outlives the call, without a NativeSpan.
-	if (Spans.byteSum_span(new Span<UInt8>(raw, 3, runtime.memory.RawPtr.nullPtr())) != 255)
+	if (Spans.byteSum_span(rawSpan) != 255)
 		return 11;
 	// A span beside a managed array of records, which is copied as usual.
 	var bias = new fixture_bias();

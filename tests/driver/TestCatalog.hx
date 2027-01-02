@@ -382,6 +382,7 @@ class TestCatalog {
 		"BorrowedViewsMain",
 		"NoGcIslandsMain",
 		"ZeroAllocIteratorChainsMain",
+		"UnsafeRegionMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"AnalyzeNullSafetyMain",

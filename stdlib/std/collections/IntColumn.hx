@@ -93,19 +93,19 @@ private class IntColumnStorage extends Span<Int> {
 	static inline final MAX_ENTRIES = 0x1FFFFFFF;
 
 	public function new()
-		super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		@:unsafe super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 
 	public inline function set(index:Int, value:Int):Int {
 		if ((cast index:UInt32) >= (cast length:UInt32))
 			lengthen(index);
-		base.offset(index).store(value);
+		@:unsafe base.offset(index).store(value);
 		return value;
 	}
 
 	public inline function push(value:Int):Int {
 		if (length >= capacity)
 			grow(length + 1);
-		base.offset(length).store(value);
+		@:unsafe base.offset(length).store(value);
 		return ++length;
 	}
 
@@ -116,7 +116,7 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + count;
 		if (end > capacity)
 			grow(end);
-		CollectedBlocks.copy(base, length * 4, from.base, 0, count * 4);
+		@:unsafe CollectedBlocks.copy(base, length * 4, from.base, 0, count * 4);
 		length = end;
 	}
 
@@ -135,14 +135,16 @@ private class IntColumnStorage extends Span<Int> {
 		if (required > MAX_ENTRIES)
 			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'IntColumn cannot hold $required entries');
-		var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo();
-		var old = base;
-		if (length > 0)
-			CollectedBlocks.copy(grown, 0, base, 0, length * 4);
-		base = grown;
-		owner = grown.castTo();
-		if (capacity > 0)
-			CollectedBlocks.free(old);
+		@:unsafe {
+			var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo();
+			var old = base;
+			if (length > 0)
+				CollectedBlocks.copy(grown, 0, base, 0, length * 4);
+			base = grown;
+			owner = grown.castTo();
+			if (capacity > 0)
+				CollectedBlocks.free(old);
+		}
 		capacity = required;
 	}
 
@@ -159,7 +161,7 @@ private class IntColumnStorage extends Span<Int> {
 				'IntColumn length $required is negative');
 		if (required > length) {
 			grow(required);
-			CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
+			@:unsafe CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
 		}
 		length = required;
 	}
@@ -169,7 +171,7 @@ private class IntColumnStorage extends Span<Int> {
 			return;
 		grow(from.length);
 		if (from.length > 0)
-			CollectedBlocks.copy(base, 0, from.base, 0, from.length * 4);
+			@:unsafe CollectedBlocks.copy(base, 0, from.base, 0, from.length * 4);
 		length = from.length;
 	}
 
@@ -177,7 +179,7 @@ private class IntColumnStorage extends Span<Int> {
 		var result = IntColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
-			CollectedBlocks.copy(result.base, 0, base, 0, length * 4);
+			@:unsafe CollectedBlocks.copy(result.base, 0, base, 0, length * 4);
 			result.length = length;
 		}
 		return result;
@@ -185,7 +187,7 @@ private class IntColumnStorage extends Span<Int> {
 
 	public function release():Void {
 		if (capacity > 0)
-			CollectedBlocks.free(base);
+			@:unsafe CollectedBlocks.free(base);
 		base = RawPtr.nullPtr();
 		owner = RawPtr.nullPtr();
 		length = 0;

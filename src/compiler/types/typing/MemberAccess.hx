@@ -279,7 +279,7 @@ class MemberAccess {
 	 */
 	/** Requires that the code being typed may reach `method`, which the enum `owner` declares. */
 	public static function enumMethod(session:TypingSession, owner:String, method:compiler.syntax.Ast.AstFunction,
-			span:SourceSpan):Void
+			span:SourceSpan):Void {
 		require(session, {
 			owner: owner,
 			// A per-case constant is reached by its name, not its getter's.
@@ -289,6 +289,9 @@ class MemberAccess {
 			ownerMetadata: ownerMetadata(session, owner),
 			metadata: method.metadata
 		}, span);
+		if (method.isUnsafe == true)
+			requireUnsafeFunction(session, owner + "." + method.name, span);
+	}
 
 	public static function method(session:TypingSession, owner:String, name:String, span:SourceSpan):Void {
 		var declared = member(session, session.signaturesByOwner, owner, name);
@@ -306,9 +309,30 @@ class MemberAccess {
 		if (declared.visibility == AstVisibility.Public) {
 			if (session.declarations.isInternalType(owner))
 				InternalAccess.require(session.declarations.sourcePackages, owner, declared.span, span);
+			if (declared.isUnsafe == true)
+				requireUnsafeFunction(session, owner + "." + name, span);
 			return;
 		}
 		require(session, declaredMemberOf(session, owner, name, declared), span);
+		if (declared.isUnsafe == true)
+			requireUnsafeFunction(session, owner + "." + name, span);
+	}
+
+	/** Requires that the current context is inside an `unsafe { ... }` block or an `unsafe` function (`E1039`). */
+	public static function requireUnsafe(session:TypingSession, operation:String, span:SourceSpan):Void {
+		if (session.currentContext.unsafeDepth > 0)
+			return;
+		throw new CompileError(new Diagnostic(DiagnosticCode.UNSAFE_REQUIRED,
+			'$operation requires an unsafe block (`unsafe { ... }`) or an `unsafe` function', span));
+	}
+
+	/** Requires an unsafe region when calling `name`, a function declared `unsafe` (`E1039`). */
+	public static function requireUnsafeFunction(session:TypingSession, name:String, span:SourceSpan):Void {
+		if (session.currentContext.unsafeDepth > 0)
+			return;
+		throw new CompileError(new Diagnostic(DiagnosticCode.UNSAFE_REQUIRED,
+			'Calling unsafe function "$name" requires an unsafe block (`unsafe { ... }`) or an `unsafe` function',
+			span));
 	}
 
 	/**

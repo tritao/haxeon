@@ -260,6 +260,10 @@ class BodyMemberTyper {
 				BodyTyper.fail(DiagnosticCode.VALUE_CONVERSION,
 					'"$functionName" is expanded by the compiler at each call and has no function value; call it in a lambda',
 					prefixSpan);
+			if (sig.isUnsafe == true)
+				BodyTyper.fail(DiagnosticCode.UNSAFE_REQUIRED,
+					'"$functionName" is an unsafe function and cannot be used as a function value; wrap the call in a closure with an unsafe block',
+					prefixSpan);
 			// A static method value of a class or abstract (`C.m`); a module function has no method info.
 			if (methodInfo == null && sig.visibility.isInternal())
 				compiler.types.InternalAccess.require(typer.session.declarations.sourcePackages, functionName, sig.span,
@@ -688,6 +692,7 @@ class BodyMemberTyper {
 		if (name == "ref") {
 			var pointee = rawPointerPointeeType(typer, objType);
 			if (pointee != null) {
+				MemberAccess.requireUnsafe(typer.session, "RawPtr.ref", span);
 				if (!TypeRepresentation.mentionsTypeParameter(pointee))
 					return typer.callResolver.rawMemory.rawPointerOperationId("ref", [objId], span);
 				return b.emitParameterOperationIds(RawPointer("ref"), b.commitExprIds([objId]), 1, pointee, span);
@@ -790,6 +795,10 @@ class BodyMemberTyper {
 				var methodKey = resolvedMethodInfo.qualifiedName,
 					method = resolvedMethodInfo.signature;
 				MemberAccess.methodDeclared(typer.session, resolvedMethodInfo.owner, name, method, span);
+				if (method.isUnsafe == true)
+					BodyTyper.fail(DiagnosticCode.UNSAFE_REQUIRED,
+						'"$methodKey" is an unsafe function and cannot be used as a function value; wrap the call in a closure with an unsafe block',
+						span);
 				if (IntrinsicMembers.isMember(methodKey, method))
 					BodyTyper.fail(DiagnosticCode.VALUE_CONVERSION,
 						'"$methodKey" is expanded by the compiler at each call and has no function value; call it in a lambda',

@@ -28,9 +28,11 @@ internal function writeUtf8Into(text:String, @:scoped into:Span<UInt8>, offset:I
 	var length = Storage.utf8Length(text);
 	if (offset < 0 || offset > into.length || length > into.length - offset)
 		utf8Overflow(offset, length, into.length);
-	var out = into.base.offset(offset);
-	for (index in 0...length)
-		out.offset(index).store(cast Storage.byteAt(text, index));
+	@:unsafe {
+		var out = into.base.offset(offset);
+		for (index in 0...length)
+			out.offset(index).store(cast Storage.byteAt(text, index));
+	}
 	return length;
 }
 

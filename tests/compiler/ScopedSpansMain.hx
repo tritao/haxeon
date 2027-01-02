@@ -24,7 +24,7 @@ class ScopedSpansMain {
 		"}",
 		"class Counted extends Span<Int32> {",
 		"  public var reads = 0;",
-		"  public function new(base:RawPtr<Int32>, length:Int) super(base, length, RawPtr.nullPtr());",
+		"  public unsafe function new(base:RawPtr<Int32>, length:Int) super(base, length, RawPtr.nullPtr());",
 		"  public function read(index:Int):Int { reads++; return get(index); }",
 		"}",
 		"function keep(span:Span<Int32>):Int return span.length;",
@@ -36,8 +36,8 @@ class ScopedSpansMain {
 		"function lend(body:(@:scoped span:Span<Int32>) -> Int):Int {",
 		"  var arena = new NativeArena(64);",
 		"  var ints:RawPtr<Int32> = arena.alloc(4);",
-		"  for (index in 0...4) ints.offset(index).store(index + 1);",
-		"  var result = body(new Span<Int32>(ints, 4, RawPtr.nullPtr()));",
+		"  var span = unsafe { for (index in 0...4) ints.offset(index).store(index + 1); new Span<Int32>(ints, 4, RawPtr.nullPtr()); };",
+		"  var result = body(span);",
 		"  arena.dispose();",
 		"  return result;",
 		"}",
@@ -45,7 +45,7 @@ class ScopedSpansMain {
 
 	/** Uses that keep nothing, each a function whose result `main` adds up. */
 	static final BORROWS = [
-		"function reads(@:scoped span:Span<Int32>):Int return span.get(0) + span.length + span.at(1).load();",
+		"function reads(@:scoped span:Span<Int32>):Int return span.get(0) + span.length + unsafe { span.at(1).load() };",
 		"function copies(@:scoped span:Span<Int32>):Int return span.toArray().length;",
 		"function slices(@:scoped span:Span<Int32>):Int {",
 		"  var tail = span.slice(1, span.length - 1);",
@@ -76,8 +76,7 @@ class ScopedSpansMain {
 		"function borrows():Int {",
 		"  var arena = new NativeArena(64);",
 		"  var ints:RawPtr<Int32> = arena.alloc(3);",
-		"  for (index in 0...3) ints.offset(index).store(index * 10);",
-		"  var native = new NativeSpan<Int32>(ints, 3);",
+		"  var native = unsafe { for (index in 0...3) ints.offset(index).store(index * 10); new NativeSpan<Int32>(ints, 3); };",
 		"  var total = native.borrow(span -> sum(span.slice(1, 2)));",
 		"  native.borrow(span -> {",
 		"    total += span.get(2);",
@@ -89,7 +88,7 @@ class ScopedSpansMain {
 		"function asValue():Int return lend(callback);",
 		"function widens():Int {",
 		"  var any:(span:Span<Int32>) -> Int = callback;",
-		"  return any(new Span<Int32>(RawPtr.nullPtr(), 0, RawPtr.nullPtr()));",
+		"  return any(unsafe { new Span<Int32>(RawPtr.nullPtr(), 0, RawPtr.nullPtr()) });",
 		"}",
 	].join("\n");
 
@@ -142,7 +141,7 @@ class ScopedSpansMain {
 			+ " return kept == null ? 0 : kept.length; }", "is assigned to a variable of an enclosing function");
 		reject("function escapes():Int return lend(span -> keep(span));", "is passed to a parameter that may keep it");
 		reject("function borrowed():Span<Int32> { var none:RawPtr<Int32> = RawPtr.nullPtr();"
-			+ " var native = new NativeSpan<Int32>(none, 0);"
+			+ " var native = unsafe { new NativeSpan<Int32>(none, 0) };"
 			+ " return native.borrow(span -> span); }", "is returned");
 		// One error names every parameter a body keeps.
 		var errors =
@@ -184,7 +183,7 @@ class ScopedSpansMain {
 			+ "function relay(@:scoped span:Span<Int32>):Int return Sums.total_span(span.slice(1, span.length - 1));\n"
 			+ "function main():Int {\n"
 			+ "  var none:RawPtr<Int32> = RawPtr.nullPtr();\n"
-			+ "  return new NativeSpan<Int32>(none, 0).borrow(span -> Sums.total_span(span) + relay(span)) + lend(relay);\n"
+			+ "  return unsafe { new NativeSpan<Int32>(none, 0) }.borrow(span -> Sums.total_span(span) + relay(span)) + lend(relay);\n"
 			+ "}");
 		ffi.compile("Main");
 

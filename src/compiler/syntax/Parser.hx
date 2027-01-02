@@ -562,24 +562,32 @@ class Parser {
 					var start = spanOf(advance());
 					abstracts.push(parseAbstract(start, externDeclaration, metadata, false, declared));
 				} else if (script && !externDeclaration && !isInternal && !check(TokenKind.Function)
-					&& !(check(TokenKind.Inline) && peekKind(1) == TokenKind.Function)
-					&& !isAsyncFunctionStart()) {
+					&& !isTopLevelFunctionStart()) {
 					hasOtherStatements = true;
 					var first = statements.length;
 					parseStatementsToArray(statements);
 					applyStatementMetadataTree(statements, first, metadata);
 				} else {
-					var inlineFunction = match(TokenKind.Inline);
-					var asyncFunction = check(TokenKind.Identifier) && textOf(current()) == "async"
-						&& (peekKind(1) == TokenKind.Function
-						|| (!inlineFunction && peekKind(1) == TokenKind.Inline && peekKind(2) == TokenKind.Function));
-					if (asyncFunction) {
-						advance();
-						if (!inlineFunction)
-							inlineFunction = match(TokenKind.Inline);
+					var inlineFunction = false, asyncFunction = false, unsafeFunction = false;
+					while (true) {
+						if (!inlineFunction && match(TokenKind.Inline)) {
+							inlineFunction = true;
+						} else if (!asyncFunction && check(TokenKind.Identifier) && textOf(current()) == "async"
+							&& peekKind(1) != TokenKind.LeftParen && peekKind(1) != TokenKind.Colon
+							&& peekKind(1) != TokenKind.Assign) {
+							asyncFunction = true;
+							advance();
+						} else if (!unsafeFunction && check(TokenKind.Identifier) && textOf(current()) == "unsafe"
+							&& peekKind(1) != TokenKind.LeftParen && peekKind(1) != TokenKind.Colon
+							&& peekKind(1) != TokenKind.Assign && peekKind(1) != TokenKind.LeftBrace) {
+							unsafeFunction = true;
+							advance();
+						} else {
+							break;
+						}
 					}
 					functions.push(parseFunction(false, externDeclaration, metadata, inlineFunction, declared,
-						asyncFunction));
+						asyncFunction, unsafeFunction));
 				}
 			} catch (error:CompileError) {
 				if (!recovering)
@@ -848,16 +856,20 @@ class Parser {
 				isExternMember = false,
 				isDynamic = false,
 				isAsync = false,
+				isUnsafe = false,
 				privateSetSpan:Null<SourceSpan> = null;
 			var isInternalMember = false;
 			while (check(TokenKind.Public) || check(TokenKind.Private) || check(TokenKind.Inline)
 				|| check(TokenKind.Static) || check(TokenKind.Final) || isExternModifier() || isDynamicModifier()
-				|| isInternalModifier() || isAsyncModifier()) {
+				|| isInternalModifier() || isAsyncModifier() || isUnsafeModifier()) {
 				if (isDynamicModifier()) {
 					isDynamic = true;
 					advance();
 				} else if (isAsyncModifier()) {
 					isAsync = true;
+					advance();
+				} else if (isUnsafeModifier()) {
+					isUnsafe = true;
 					advance();
 				} else if (isInternalModifier()) {
 					isInternalMember = true;
@@ -881,7 +893,7 @@ class Parser {
 			var memberVisibility = writtenVisibility(isInternalMember, isPublic, memberStart);
 			if (values != null && rawEnum
 				&& isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
-				|| isInternalMember || isExternMember || isDynamic || isAsync || privateSetSpan != null)) {
+				|| isInternalMember || isExternMember || isDynamic || isAsync || isUnsafe || privateSetSpan != null)) {
 				var value = parseRawEnumCase(underlying, nextImplicitInt, methodMetadata);
 				nextImplicitInt = switch value.value {
 					case IntegerLiteral(literal, _) | HexBitsLiteral(literal, _): literal + 1;
@@ -902,7 +914,8 @@ class Parser {
 			if (!rawEnum && check(TokenKind.Identifier) && textOf(current()) == "unit") {
 				if (values != null)
 					failAt(memberStart, 'Unit declarations are only allowed inside plain abstract(Float) declarations');
-				if (isStatic || isInline || isFinal || isExternMember || isDynamic || isAsync || privateSetSpan != null
+				if (isStatic || isInline || isFinal || isExternMember || isDynamic || isAsync || isUnsafe
+					|| privateSetSpan != null
 					|| isInternalMember || isPublic == false)
 					failAt(memberStart, 'Invalid modifier on unit declaration');
 				advance();
@@ -938,6 +951,7 @@ class Parser {
 					methods, privateSetSpan);
 				rejectDynamicVariable(isDynamic, field.name, memberStart);
 				rejectAsyncVariable(isAsync, field.name, memberStart);
+				rejectUnsafeVariable(isUnsafe, field.name, memberStart);
 				fields.push(field);
 				continue;
 			}
@@ -949,7 +963,7 @@ class Parser {
 				fail(previous(), "A constructor cannot be async");
 			var method = parseFunctionBody(functionStart, methodName, true, isStatic,
 				externBody(isExtern, isExternMember, isInline), methodMetadata, isInline, memberVisibility, false,
-				isDynamic, false, isAsync);
+				isDynamic, false, isAsync, null, false, isUnsafe);
 			if (isDynamic && !isStatic)
 				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					"Invalid modifier: dynamic on method of abstract",
@@ -1194,6 +1208,7 @@ class Parser {
 				isInline = false,
 				isFinal = false,
 				isAsync = false,
+				isUnsafe = false,
 				isInternalMember = false,
 				isPublic:Null<Bool> = null,
 				privateSetSpan:Null<SourceSpan> = null;
@@ -1203,6 +1218,9 @@ class Parser {
 					advance();
 				} else if (isAsyncModifier()) {
 					isAsync = true;
+					advance();
+				} else if (isUnsafeModifier()) {
+					isUnsafe = true;
 					advance();
 				} else if (isPrivateSetModifier()) {
 					if (privateSetSpan != null)
@@ -1226,11 +1244,13 @@ class Parser {
 				var functionStart = spanOf(previous()), methodName = textOf(consume(TokenKind.Identifier));
 				if (isFinal) fail(previous(), 'Method "$name.$methodName" cannot be final');
 				methods.push(parseFunctionBody(functionStart, methodName, false, isStatic, false, caseMetadata,
-					isInline, memberVisibility, false, false, false, isAsync));
+					isInline, memberVisibility, false, false, false, isAsync, null, false, isUnsafe));
 				continue;
 			}
 			if (isAsync)
 				failAt(memberStart, "Invalid modifier 'async' for enum member");
+			if (isUnsafe)
+				failAt(memberStart, "Invalid modifier 'unsafe' for enum member");
 			if (!isStatic && check(TokenKind.Var))
 				fail(current(), 'Enum "$name": a per-case constant is final, and a variable is static');
 			if (isFinal && !isStatic) {
@@ -1552,11 +1572,11 @@ class Parser {
 	function parseFunction(allowMissingReturn:Bool, isExtern:Bool = false,
 			?metadata:Array<compiler.syntax.Ast.AstMetadata>,
 			isInline:Bool = false, visibility:AstVisibility = AstVisibility.Unwritten,
-			isAsync:Bool = false):AstFunction {
+			isAsync:Bool = false, isUnsafe:Bool = false):AstFunction {
 		var start = spanOf(consume(TokenKind.Function)),
 			name = check(TokenKind.New) ? textOf(advance()) : textOf(consume(TokenKind.Identifier));
 		return parseFunctionBody(start, name, allowMissingReturn, false, isExtern, metadata, isInline, visibility,
-			false, false, false, isAsync);
+			false, false, false, isAsync, null, false, isUnsafe);
 	}
 
 	function parseFunctionBody(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool = false,
@@ -1564,13 +1584,13 @@ class Parser {
 			?metadata:Array<compiler.syntax.Ast.AstMetadata>, isInline:Bool = false,
 			visibility:AstVisibility = AstVisibility.Unwritten, isOverride:Bool = false,
 			isDynamic:Bool = false, isAbstract:Bool = false, isAsync:Bool = false,
-			?parameterPropertyFields:Array<AstField>, isFinal:Bool = false):AstFunction {
+			?parameterPropertyFields:Array<AstField>, isFinal:Bool = false, isUnsafe:Bool = false):AstFunction {
 		var outer = enterLambdaMember(name);
 		// Error recovery resumes outside this declaration, so the numbering is restored on errors too.
 		var parsed:AstFunction;
 		try {
 			parsed = parseFunctionDeclaration(start, name, allowMissingReturn, isStatic, isExtern, metadata, isInline,
-				visibility, isOverride, isDynamic, isAbstract, isAsync, parameterPropertyFields, isFinal);
+				visibility, isOverride, isDynamic, isAbstract, isAsync, parameterPropertyFields, isFinal, isUnsafe);
 		} catch (error:CompileError) {
 			leaveLambdaMember(outer);
 			throw error;
@@ -1715,7 +1735,7 @@ class Parser {
 			isExtern:Bool,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, isInline:Bool, visibility:AstVisibility,
 			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false, isAsync:Bool = false,
-			?parameterPropertyFields:Array<AstField>, isFinal:Bool = false):AstFunction {
+			?parameterPropertyFields:Array<AstField>, isFinal:Bool = false, isUnsafe:Bool = false):AstFunction {
 		// Every caller has just read the name.
 		var nameToken = previous(), nameSpan = textOf(nameToken) == name ? spanOf(nameToken) : null;
 		var typeConstraints:Array<AstTypeConstraint> = [],
@@ -1885,6 +1905,8 @@ class Parser {
 			isExtern: isExtern || hasMetadataNamed(metadata, "hlNative"),
 			isInline: isInline,
 			isAsync: isAsync ? true : null,
+			// `@:unsafe` is the stage0 bootstrap bridge for self-hosted `src/` and `stdlib/` files.
+			isUnsafe: (isUnsafe || hasMetadataNamed(metadata, "unsafe")) ? true : null,
 			metadata: metadata == null ? NO_METADATA : metadata,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
@@ -2057,7 +2079,8 @@ class Parser {
 					isExternMember = false,
 					isDynamic = false,
 					isAbstractMember = false,
-					isAsync = false;
+					isAsync = false,
+					isUnsafe = false;
 				var isPublic:Null<Bool> = null, isInternalMember = false, privateSetSpan:Null<SourceSpan> = null;
 				while (true) {
 					if (isAbstractMemberModifier()) {
@@ -2072,6 +2095,11 @@ class Parser {
 					}
 					if (isAsyncModifier()) {
 						isAsync = true;
+						advance();
+						continue;
+					}
+					if (isUnsafeModifier()) {
+						isUnsafe = true;
 						advance();
 						continue;
 					}
@@ -2138,7 +2166,7 @@ class Parser {
 					methods.push(parseFunctionBody(functionStart, methodName, true, isStatic,
 						externBody(isExtern, isExternMember, isInline), memberMetadata, isInline, memberVisibility,
 						isOverride, isDynamic, isAbstractMember, isAsync,
-						(methodName == "new" && !isStatic) ? fields : null, isFinal));
+						(methodName == "new" && !isStatic) ? fields : null, isFinal, isUnsafe));
 				} else {
 					if (!isFinal && !check(TokenKind.Var) && isUnitDeclarationStart())
 						throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
@@ -2148,6 +2176,7 @@ class Parser {
 						modifierStart, methods, privateSetSpan);
 					rejectDynamicVariable(isDynamic, field.name, modifierStart);
 					rejectAsyncVariable(isAsync, field.name, modifierStart);
+					rejectUnsafeVariable(isUnsafe, field.name, modifierStart);
 					fields.push(field);
 				}
 			} catch (error:CompileError) {
@@ -2512,7 +2541,8 @@ class Parser {
 		return switch peekKind(1) {
 			case TokenKind.Function | TokenKind.Var | TokenKind.Public | TokenKind.Private | TokenKind.Static
 				| TokenKind.Inline | TokenKind.Final: true;
-			case TokenKind.Identifier: ["override", "internal", "dynamic", "extern"].indexOf(textOf(ahead(1))) >= 0;
+			case TokenKind.Identifier: ["override", "internal", "dynamic", "extern",
+				"unsafe"].indexOf(textOf(ahead(1))) >= 0;
 			case _: false;
 		};
 	}
@@ -2641,7 +2671,7 @@ class Parser {
 				peekKind(2) == TokenKind.LeftParen;
 			case TokenKind.Identifier:
 				switch textOf(ahead(1)) {
-					case "abstract", "extern", "override", "dynamic", "async": true;
+					case "abstract", "extern", "override", "dynamic", "async", "unsafe": true;
 					case _: false;
 				}
 			case _: false;
@@ -2669,20 +2699,49 @@ class Parser {
 				| TokenKind.Final: true;
 			case TokenKind.Identifier:
 				switch textOf(ahead(1)) {
-					case "override", "internal", "dynamic", "extern": true;
+					case "override", "internal", "dynamic", "extern", "unsafe": true;
 					case _: false;
 				}
 			case _: false;
 		};
 	}
 
-	/** Whether the current position starts a top-level `async` (or `inline async` / `async inline`) function. */
-	function isAsyncFunctionStart():Bool {
-		if (check(TokenKind.Identifier) && textOf(current()) == "async")
-			return peekKind(1) == TokenKind.Function
-				|| (peekKind(1) == TokenKind.Inline && peekKind(2) == TokenKind.Function);
-		return check(TokenKind.Inline) && peekKind(1) == TokenKind.Identifier && textOf(ahead(1)) == "async"
-			&& peekKind(2) == TokenKind.Function;
+	/** Contextual `unsafe` modifier before `function` or another method modifier. */
+	function isUnsafeModifier():Bool {
+		if (kindOf(current()) != TokenKind.Identifier || textOf(current()) != "unsafe")
+			return false;
+		return switch peekKind(1) {
+			case TokenKind.Function | TokenKind.Var | TokenKind.Public | TokenKind.Private | TokenKind.Static
+				| TokenKind.Inline | TokenKind.Final: true;
+			case TokenKind.Identifier:
+				switch textOf(ahead(1)) {
+					case "override", "internal", "dynamic", "extern", "async", "abstract": true;
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	/** Whether the current position starts a top-level function with any combination of `inline`, `async`, and `unsafe`. */
+	function isTopLevelFunctionStart():Bool {
+		var offset = 0;
+		while (offset < 4) {
+			var k = peekKind(offset);
+			if (k == TokenKind.Function)
+				return offset > 0;
+			if (k == TokenKind.Inline) {
+				offset++;
+			} else if (k == TokenKind.Identifier) {
+				var word = textOf(ahead(offset));
+				if (word == "async" || word == "unsafe")
+					offset++;
+				else
+					return false;
+			} else {
+				return false;
+			}
+		}
+		return false;
 	}
 
 	static function rejectDynamicVariable(isDynamic:Bool, name:String, span:SourceSpan):Void {
@@ -2695,6 +2754,12 @@ class Parser {
 		if (isAsync)
 			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				"Invalid modifier 'async' for variable " + name, span));
+	}
+
+	static function rejectUnsafeVariable(isUnsafe:Bool, name:String, span:SourceSpan):Void {
+		if (isUnsafe)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				"Invalid modifier 'unsafe' for variable " + name, span));
 	}
 
 	function parseInterface(metadata:Array<compiler.syntax.Ast.AstMetadata>,
@@ -2723,14 +2788,19 @@ class Parser {
 				isFinal = false,
 				isDynamic = false,
 				isAsync = false,
+				isUnsafe = false,
 				privateSetSpan:Null<SourceSpan> = null;
 			while (check(TokenKind.Public) || check(TokenKind.Private) || check(TokenKind.Static)
-				|| check(TokenKind.Inline) || check(TokenKind.Final) || isDynamicModifier() || isAsyncModifier()) {
+				|| check(TokenKind.Inline) || check(TokenKind.Final) || isDynamicModifier() || isAsyncModifier()
+				|| isUnsafeModifier()) {
 				if (isDynamicModifier()) {
 					isDynamic = true;
 					advance();
 				} else if (isAsyncModifier()) {
 					isAsync = true;
+					advance();
+				} else if (isUnsafeModifier()) {
+					isUnsafe = true;
 					advance();
 				} else if (isPrivateSetModifier()) {
 					if (privateSetSpan != null)
@@ -2755,6 +2825,7 @@ class Parser {
 					null, memberStart, null, privateSetSpan, true);
 				rejectDynamicVariable(isDynamic, field.name, memberStart);
 				rejectAsyncVariable(isAsync, field.name, memberStart);
+				rejectUnsafeVariable(isUnsafe, field.name, memberStart);
 				fields.push(field);
 				continue;
 			}
@@ -2840,6 +2911,7 @@ class Parser {
 				isExtern: false,
 				isInline: false,
 				isAsync: isAsync ? true : null,
+				isUnsafe: (isUnsafe || hasMetadataNamed(methodMetadata, "unsafe")) ? true : null,
 				metadata: methodMetadata,
 				typeParameters: typeParameters,
 				typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
@@ -2871,6 +2943,8 @@ class Parser {
 			case "privateAccess": PrivateAccess;
 			case "nullSafety" if (entry.arguments.length == 1
 				&& entry.arguments[0].match(Variable("Off", _))): NullSafetyOff;
+			// Stage0 bootstrap bridge for self-hosted `src/` and `stdlib/` files.
+			case "unsafe": Unsafe;
 			default: null;
 		};
 
@@ -3072,6 +3146,25 @@ class Parser {
 			if (match(TokenKind.Semicolon))
 				end = spanOf(previous());
 			return b.emitSwitch(expression, cases, defStart, defCount, hasDefault, start.merge(end));
+		}
+		if (check(TokenKind.Identifier) && textOf(current()) == "unsafe" && peekKind(1) == TokenKind.LeftBrace) {
+			var saved = position,
+				savedLambdas = lambdaMark(),
+				savedMark = b.pushMark(),
+				start = spanOf(advance()),
+				sCount = parseStatementOrBlock(),
+				sStart = lastSliceStart,
+				span = spanTo(start, previous());
+			if (!check(TokenKind.Dot) && !check(TokenKind.QuestionDot) && !check(TokenKind.LeftBracket)
+				&& !check(TokenKind.LeftParen)) {
+				b.dropMark(savedMark);
+				match(TokenKind.Semicolon);
+				var inner = b.emitIf(b.emitBoolLiteral(true, start), sStart, sCount, 0, 0, span);
+				return b.emitAnnotatedStmt(Unsafe, inner, span);
+			}
+			position = saved;
+			rewindLambdas(savedLambdas);
+			b.rewindMark(savedMark);
 		}
 		if (check(TokenKind.Identifier) || check(TokenKind.This)) {
 			var saved = position,
@@ -3413,6 +3506,15 @@ class Parser {
 
 	function parseAnonymousFunctionBody():Int {
 		var b = activeBuilder;
+		if (check(TokenKind.Identifier) && textOf(current()) == "unsafe" && peekKind(1) == TokenKind.LeftBrace) {
+			var start = spanOf(advance()),
+				count = parseStatementOrBlock(),
+				bodyStart = lastSliceStart,
+				span = spanTo(start, previous()),
+				inner = b.emitIf(b.emitBoolLiteral(true, start), bodyStart, count, 0, 0, span);
+			lastSliceStart = b.pushPool1(b.emitAnnotatedStmt(Unsafe, inner, span));
+			return 1;
+		}
 		if (check(TokenKind.LeftBrace))
 			return parseStatementOrBlock();
 		if (check(TokenKind.For) || check(TokenKind.While) || check(TokenKind.Do)) {
@@ -3444,6 +3546,34 @@ class Parser {
 
 	function parseArrowFunctionBody():Int {
 		var b = activeBuilder;
+		if (check(TokenKind.Identifier) && textOf(current()) == "unsafe" && peekKind(1) == TokenKind.LeftBrace) {
+			var saved = position,
+				savedLambdas = lambdaMark(),
+				savedMark = b.pushMark(),
+				savedStmtLen = stmtStack.length,
+				savedExprLen = exprStack.length;
+			var parsedExpr:AstExprId = AstExprId.NONE;
+			try {
+				parsedExpr = parseExpr();
+			} catch (_:CompileError) {}
+			if (parsedExpr != AstExprId.NONE) {
+				b.dropMark(savedMark);
+				return expressionBody(parsedExpr, b.exprSpanAt(parsedExpr));
+			}
+			position = saved;
+			rewindLambdas(savedLambdas);
+			b.rewindMark(savedMark);
+			stmtStack.truncate(savedStmtLen);
+			exprStack.truncate(savedExprLen);
+			var start = spanOf(advance()),
+				count = parseStatementOrBlock(),
+				bodyStart = lastSliceStart,
+				span = spanTo(start, previous());
+			returnArrowValue(bodyStart, count);
+			var inner = b.emitIf(b.emitBoolLiteral(true, start), bodyStart, count, 0, 0, span);
+			lastSliceStart = b.pushPool1(b.emitAnnotatedStmt(Unsafe, inner, span));
+			return 1;
+		}
 		if (check(TokenKind.LeftBrace) && !startsObjectLiteralFields()) {
 			var count = parseStatementOrBlock(), start = lastSliceStart;
 			returnArrowValue(start, count);
@@ -4181,6 +4311,18 @@ class Parser {
 					expression = b.emitAnnotatedExpr(scoped, expression, entry.span.merge(b.exprSpanAt(expression)));
 			}
 			return expression;
+		}
+		if (check(TokenKind.Identifier) && textOf(current()) == "unsafe" && peekKind(1) == TokenKind.LeftBrace) {
+			var start = spanOf(advance());
+			var inner:AstExprId;
+			if (peekKind(1) == TokenKind.RightBrace) {
+				var open = advance(), close = advance();
+				inner = b.emitEmptyExpr(spanTo(spanOf(open), close));
+			} else {
+				inner = parseExpressionBranch();
+			}
+			var span = start.merge(b.exprSpanAt(inner));
+			return parsePostfix(b.emitAnnotatedExpr(Unsafe, inner, span));
 		}
 		if (match(TokenKind.Switch))
 			return parseSwitchExpression(spanOf(previous()));
@@ -4994,6 +5136,47 @@ class Parser {
 					fail(current(), 'Unexpected ${describeToken(current())}');
 				continue;
 			}
+			if (check(TokenKind.Identifier) && textOf(current()) == "unsafe" && peekKind(1) == TokenKind.LeftBrace) {
+				var saved = position,
+					savedLambdas = lambdaMark(),
+					savedBody = b.pushMark(),
+					savedStmtLen = stmtStack.length,
+					savedExprLen = exprStack.length;
+				var uStart = spanOf(advance()),
+					result:AstExprId = AstExprId.NONE,
+					parsedAsExpr = false;
+				if (peekKind(1) == TokenKind.RightBrace) {
+					var open = advance(), close = advance();
+					result = b.emitEmptyExpr(spanTo(spanOf(open), close));
+					parsedAsExpr = true;
+				} else {
+					try {
+						result = parseExpressionBranch();
+						parsedAsExpr = true;
+					} catch (_:CompileError) {}
+				}
+				if (parsedAsExpr) {
+					result = b.emitAnnotatedExpr(Unsafe, result, uStart.merge(b.exprSpanAt(result)));
+					match(TokenKind.Semicolon);
+					if (check(TokenKind.RightBrace)) {
+						b.dropMark(savedBody);
+						var end = spanOf(consume(TokenKind.RightBrace));
+						var sCount = stmtStack.length - mark;
+						var sStart = b.pushPoolStmts(stmtStack, mark);
+						return b.emitBlockExpression(sStart, sCount, result, start.merge(end));
+					}
+					b.dropMark(savedBody);
+					stmtStack.push(b.emitExpressionStmt(result, b.exprSpanAt(result)));
+					continue;
+				}
+				position = saved;
+				rewindLambdas(savedLambdas);
+				b.rewindMark(savedBody);
+				stmtStack.truncate(savedStmtLen);
+				exprStack.truncate(savedExprLen);
+				stmtStack.push(parseStatement());
+				continue;
+			}
 			if (check(TokenKind.LeftBrace)
 				&& !(peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Colon)) {
 				var result = parseExpressionBranch();
@@ -5391,6 +5574,47 @@ class Parser {
 				parseStatements();
 				if (recovering && position == statementStart)
 					fail(current(), 'Unexpected ${describeToken(current())}');
+				continue;
+			}
+			if (check(TokenKind.Identifier) && textOf(current()) == "unsafe" && peekKind(1) == TokenKind.LeftBrace) {
+				var saved = position,
+					savedLambdas = lambdaMark(),
+					savedBody = b.pushMark(),
+					savedStmtLen = stmtStack.length,
+					savedExprLen = exprStack.length;
+				var uStart = spanOf(advance()),
+					result:AstExprId = AstExprId.NONE,
+					parsedAsExpr = false;
+				if (peekKind(1) == TokenKind.RightBrace) {
+					var open = advance(), close = advance();
+					result = b.emitEmptyExpr(spanTo(spanOf(open), close));
+					parsedAsExpr = true;
+				} else {
+					try {
+						result = parseExpressionBranch();
+						parsedAsExpr = true;
+					} catch (_:CompileError) {}
+				}
+				if (parsedAsExpr) {
+					result = b.emitAnnotatedExpr(Unsafe, result, uStart.merge(b.exprSpanAt(result)));
+					match(TokenKind.Semicolon);
+					if (atSwitchBranchEnd()) {
+						b.dropMark(savedBody);
+						if (stmtStack.length == mark)
+							return result;
+						var sCount = stmtStack.length - mark, sStart = b.pushPoolStmts(stmtStack, mark);
+						return b.emitBlockExpression(sStart, sCount, result, start.merge(b.exprSpanAt(result)));
+					}
+					b.dropMark(savedBody);
+					stmtStack.push(b.emitExpressionStmt(result, b.exprSpanAt(result)));
+					continue;
+				}
+				position = saved;
+				rewindLambdas(savedLambdas);
+				b.rewindMark(savedBody);
+				stmtStack.truncate(savedStmtLen);
+				exprStack.truncate(savedExprLen);
+				stmtStack.push(parseStatement());
 				continue;
 			}
 			if (check(TokenKind.LeftBrace)

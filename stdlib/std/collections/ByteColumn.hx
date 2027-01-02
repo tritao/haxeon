@@ -92,19 +92,19 @@ private class ByteColumnStorage extends Span<UInt8> {
 	static inline final MAX_ENTRIES = 0x7FFFFFFF;
 
 	public function new()
-		super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		@:unsafe super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 
 	public inline function set(index:Int, value:Int):Int {
 		if ((cast index:UInt32) >= (cast length:UInt32))
 			lengthen(index);
-		base.offset(index).store(cast value);
+		@:unsafe base.offset(index).store(cast value);
 		return value;
 	}
 
 	public inline function push(value:Int):Int {
 		if (length >= capacity)
 			grow(length + 1);
-		base.offset(length).store(cast value);
+		@:unsafe base.offset(length).store(cast value);
 		return ++length;
 	}
 
@@ -123,14 +123,16 @@ private class ByteColumnStorage extends Span<UInt8> {
 		if (required > MAX_ENTRIES)
 			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'ByteColumn cannot hold $required entries');
-		var grown = CollectedBlocks.allocate(required);
-		var old = base;
-		if (length > 0)
-			CollectedBlocks.copy(grown, 0, base, 0, length);
-		base = grown;
-		owner = grown.castTo();
-		if (capacity > 0)
-			CollectedBlocks.free(old);
+		@:unsafe {
+			var grown = CollectedBlocks.allocate(required);
+			var old = base;
+			if (length > 0)
+				CollectedBlocks.copy(grown, 0, base, 0, length);
+			base = grown;
+			owner = grown.castTo();
+			if (capacity > 0)
+				CollectedBlocks.free(old);
+		}
 		capacity = required;
 	}
 
@@ -147,7 +149,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 				'ByteColumn length $required is negative');
 		if (required > length) {
 			grow(required);
-			CollectedBlocks.fill(base, length, required - length, 0);
+			@:unsafe CollectedBlocks.fill(base, length, required - length, 0);
 		}
 		length = required;
 	}
@@ -157,7 +159,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 			return;
 		grow(from.length);
 		if (from.length > 0)
-			CollectedBlocks.copy(base, 0, from.base, 0, from.length);
+			@:unsafe CollectedBlocks.copy(base, 0, from.base, 0, from.length);
 		length = from.length;
 	}
 
@@ -168,7 +170,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 		var end = length + count;
 		if (end > capacity)
 			grow(end);
-		CollectedBlocks.copy(base, length, from.base, 0, count);
+		@:unsafe CollectedBlocks.copy(base, length, from.base, 0, count);
 		length = end;
 	}
 
@@ -176,7 +178,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 		var result = ByteColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
-			CollectedBlocks.copy(result.base, 0, base, 0, length);
+			@:unsafe CollectedBlocks.copy(result.base, 0, base, 0, length);
 			result.length = length;
 		}
 		return result;
@@ -184,7 +186,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 
 	public function release():Void {
 		if (capacity > 0)
-			CollectedBlocks.free(base);
+			@:unsafe CollectedBlocks.free(base);
 		base = RawPtr.nullPtr();
 		owner = RawPtr.nullPtr();
 		length = 0;

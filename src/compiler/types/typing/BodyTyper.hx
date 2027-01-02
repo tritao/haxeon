@@ -509,6 +509,8 @@ class BodyTyper implements BodyTyping {
 			functionContext = enterBody(functionName, substitutions, specializedName == null ? null : owner,
 				specializedName == null ? null : owner == null ? fn.name : owner + "." + fn.name);
 		functionContext.keepsPartial = partial;
+		if (fn.isUnsafe == true)
+			functionContext.unsafeDepth = 1;
 		var isAsync = fn.isAsync == true;
 		var bodyFn = fn;
 		var monomorphs:Null<MonomorphFrame> = frame;
@@ -1004,6 +1006,8 @@ class BodyTyper implements BodyTyping {
 				var signature = bodySignature(fn, substitutions),
 					functionContext = session.enterGenericBody(name, substitutions);
 				functionContext.keepsPartial = partial;
+				if (fn.isUnsafe == true)
+					functionContext.unsafeDepth = 1;
 				var bodyFn = fn;
 				if (fn.isAsync == true) {
 					// Unannotated, its result is what the declaration's own typing inferred.

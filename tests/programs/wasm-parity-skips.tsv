@@ -14,6 +14,7 @@ span-methods	skip	The parity harness does not provide a native allocator; the ru
 scoped-spans	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 native-memory-flat-struct	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 native-memory-optional-flat	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
+unsafe-regions	skip	The parity harness does not provide a native allocator; the runtime-boundaries integration test covers both Wasm targets
 jit-stack-trace	skip	std.StackTrace natives are not implemented on Wasm
 gc-compaction	native-only	Compaction is HashLink's; the engine owns Wasm GC's heap and wasm32's collector does not move blocks
 gc-compaction-bytes	native-only	Compaction is HashLink's; the engine owns Wasm GC's heap and wasm32's collector does not move blocks

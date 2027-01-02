@@ -67,14 +67,14 @@ class StoreNatives {
 
 	/** Whether `at` lies in a mapped file. */
 	public static inline function holds<T>(at:runtime.memory.RawPtr<T>):Bool
-		return nativeHolds(at.castTo());
+		return @:unsafe nativeHolds(at.castTo());
 
 	@:hlNative("haxeon_runtime", "__store_holds")
 	static extern function nativeHolds(at:runtime.memory.RawPtr<UInt8>):Bool;
 
 	/** What a `runtime.memory.Span` over memory of `bytes` holds as its owner, to keep that memory. */
 	public static inline function owner(bytes:Bytes):runtime.memory.RawPtr<Dynamic>
-		return nativeOwner(bytes).castTo();
+		return @:unsafe nativeOwner(bytes).castTo();
 
 	@:hlNative("haxeon_runtime", "__store_owner")
 	static extern function nativeOwner(bytes:Bytes):runtime.memory.RawPtr<UInt8>;

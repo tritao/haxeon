@@ -403,13 +403,13 @@ class HxiWrapperEmitter {
 	/** Reads frame output `local`, of type code `code`, as the value `__hxi_struct_get` gives. */
 	static function frameRead(local:String, code:Int):String
 		return switch code {
-			case 1: '(($local.load() << 24) >> 24)';
-			case 2: '($local.load() & 0xFF)';
-			case 3: '(($local.load() << 16) >> 16)';
-			case 4: '($local.load() & 0xFFFF)';
-			case 9: '(cast $local.load():Float)';
-			case 15: '($local.load() != 0)';
-			case _: '$local.load()';
+			case 1: '((unsafe { $local.load() } << 24) >> 24)';
+			case 2: '(unsafe { $local.load() } & 0xFF)';
+			case 3: '((unsafe { $local.load() } << 16) >> 16)';
+			case 4: '(unsafe { $local.load() } & 0xFFFF)';
+			case 9: '(cast unsafe { $local.load() }:Float)';
+			case 15: '(unsafe { $local.load() } != 0)';
+			case _: 'unsafe { $local.load() }';
 		};
 
 	public static function outputInfo(parameter:compiler.ffi.hxi.HxiModel.HxiParameter, abi:HxiAbi,
@@ -651,11 +651,11 @@ class HxiWrapperEmitter {
 		if (pointerBits == 64) {
 			output.append('\tvar __count = $countName($callArguments);\n');
 			output.append('\tif (__count < 0 || __count > 2147483647) throw new std.Exception("HXI span count exceeds the Int range");\n');
-			output.append('\treturn new $spanType(__data, __count.toInt());\n');
+			output.append('\treturn unsafe { new $spanType(__data, __count.toInt()) };\n');
 		} else {
 			output.append('\tvar __count = $countName($callArguments);\n');
 			output.append('\tif (__count < 0) throw new std.Exception("HXI span count exceeds the Int range");\n');
-			output.append('\treturn new $spanType(__data, __count);\n');
+			output.append('\treturn unsafe { new $spanType(__data, __count) };\n');
 		}
 		output.append('}\n');
 	}
@@ -790,10 +790,10 @@ class HxiWrapperEmitter {
 						if (inOut)
 							setup.push('__hxi_struct_set${HxiCNativeEmitter.structAccess(info.code)}($local, 0, $nativeValue);');
 						setup.push('#else');
-						setup.push('var $local:runtime.memory.RawPtr<$view> = runtime.memory.RawPtr.frameBytes(8);');
-						setup.push(inOut ? (info.code == 9 ? '$local.store(cast $nativeValue);'
+						setup.push('var $local:runtime.memory.RawPtr<$view> = unsafe { runtime.memory.RawPtr.frameBytes(8) };');
+						setup.push('unsafe { ' + (inOut ? (info.code == 9 ? '$local.store(cast $nativeValue);'
 							: '$local.store(${info.size < 4 ? '($nativeValue) & ${info.size == 1 ? "0xFF" : "0xFFFF"}' : nativeValue});')
-							: '$local.store($zero);');
+							: '$local.store($zero);') + ' }');
 						setup.push('#end');
 					} else {
 						setup.push('var $local = std.bytes.Bytes.alloc(${info.size});');

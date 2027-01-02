@@ -402,8 +402,10 @@ class ClosureTyper {
 		}
 		var isStep = !isAsync && outerContext.inAsyncLowering && span.generatedReason != null
 			&& (span.generatedReason ?? "").startsWith(AsyncPlan.STEP_REASON);
-		if (isStep)
+		if (isStep) {
 			context.inAsyncLowering = true;
+			context.unsafeDepth = outerContext.unsafeDepth;
+		}
 		if (session.immediateLambda != span)
 			context.nullSafetyClosure = true;
 		session.immediateLambda = null;

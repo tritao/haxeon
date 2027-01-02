@@ -908,7 +908,7 @@ internal class LayoutSolver {
 	 * it inherits. Returns the node flags it decides, hidden and drawn. A node the last solve did not see gets zero
 	 * geometry and paints nowhere.
 	 */
-	public function writePlacement(id:Int, record:RawPtr<LayoutSceneNode>):Int {
+	public unsafe function writePlacement(id:Int, record:RawPtr<LayoutSceneNode>):Int {
 		var box = laidOutBox(id);
 		if (box == null) {
 			record.ref.x = 0.0;

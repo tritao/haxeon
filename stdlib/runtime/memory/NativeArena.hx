@@ -59,7 +59,7 @@ class NativeArena {
 			blocks.push(block);
 			blockCursor = blocks.length - 1;
 		}
-		return block.memory.byteOffset(offset).castTo();
+		return @:unsafe block.memory.byteOffset(offset).castTo();
 	}
 
 	/** Reuse all acquired blocks from their beginnings. Existing pointers become invalid. */

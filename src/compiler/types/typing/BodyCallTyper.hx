@@ -299,10 +299,14 @@ class BodyCallTyper {
 							MemberAccess.method(typer.session, info.owner,
 								memberName ?? name.utf8Bytes().slice(dot + 1, name.byteLength()),
 								span);
-						else if (method.visibility.isInternal())
-							compiler.types.InternalAccess.require(typer.session.declarations.sourcePackages, name,
-								method.span,
-								span);
+						else {
+							if (method.visibility.isInternal())
+								compiler.types.InternalAccess.require(typer.session.declarations.sourcePackages, name,
+									method.span,
+									span);
+							if (method.isUnsafe == true)
+								MemberAccess.requireUnsafeFunction(typer.session, name, span);
+						}
 						return emitFastDirectCallId(typer, compiler.types.TypedBody.TypedExprId.NONE, name, argTypes,
 							resType,
 							body, argStartSrc, argCount, span, scope);
@@ -332,6 +336,8 @@ class BodyCallTyper {
 							var resType = typer.session.declarations.types.resultType(method,
 								TypingContext.EMPTY_SUBSTITUTIONS);
 							if (argTypes.length == argCount && areSimpleCallTypes(typer, method, argTypes, resType)) {
+								if (method.isUnsafe == true)
+									MemberAccess.requireUnsafeFunction(typer.session, methodKey, span);
 								var recvId = methodInfo.isStatic || receiverType == null
 									? compiler.types.TypedBody.TypedExprId.NONE : b.emitLocal(TypedLocal.RECEIVER,
 									receiverType, span);

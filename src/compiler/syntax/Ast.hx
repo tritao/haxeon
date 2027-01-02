@@ -523,6 +523,9 @@ enum ScopeMetadata {
 	 * the value as a `Type`, tested no more and never null (`ExtractorPatterns`).
 	 */
 	Tested;
+
+	/** `unsafe { ... }`: allows unchecked raw-memory operations and calls to `unsafe` functions inside this region. */
+	Unsafe;
 }
 
 /** Parsed expression tree; each constructor retains its complete source span. */
@@ -838,6 +841,9 @@ typedef AstFunction = {
 
 	/** Declared `async`; lowered to a stackless state machine returning `std.async.Future<T>` (ADR 0045). */
 	final ?isAsync:Bool;
+
+	/** Declared `unsafe`; body is an unsafe region and callers must be inside an `unsafe` region (`E1039`). */
+	final ?isUnsafe:Bool;
 
 	final ?metadata:Array<AstMetadata>;
 	final ?typeParameters:Array<String>;

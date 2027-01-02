@@ -271,7 +271,7 @@ class CodeActionInline {
 			for (candidate in ast.functions)
 				if (candidate.name == name)
 					fn = candidate;
-		if (fn == null || fn.isDynamic == true || fn.isAsync == true || fn.isExtern == true
+		if (fn == null || fn.isDynamic == true || fn.isAsync == true || fn.isUnsafe == true || fn.isExtern == true
 			|| (fn.typeParameters != null && fn.typeParameters.length > 0))
 			return;
 

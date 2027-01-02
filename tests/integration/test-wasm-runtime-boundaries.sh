@@ -25,7 +25,7 @@ function main():Int {
   return value.status == 0 && value.data.length == 4 && value.data.getInt32(0) == 42 ? 42 : 1;
 }
 HX
-for program in wasm-gc-closures wasm-arena native-memory-flat-struct native-memory-optional-flat span-methods scoped-spans out-buffer; do
+for program in wasm-gc-closures wasm-arena native-memory-flat-struct native-memory-optional-flat unsafe-regions span-methods scoped-spans out-buffer; do
   for target in wasm32 wasm-gc; do
     source="tests/programs/$program.hx"
     [[ "$program" != out-buffer ]] || source="$temporary_dir/out-buffer.hx"
@@ -35,7 +35,7 @@ done
 node - "$temporary_dir" <<'JS'
 const fs = require('fs');
 (async () => {
-  for (const program of ['wasm-gc-closures', 'wasm-arena', 'native-memory-flat-struct', 'native-memory-optional-flat', 'span-methods', 'scoped-spans', 'out-buffer']) {
+  for (const program of ['wasm-gc-closures', 'wasm-arena', 'native-memory-flat-struct', 'native-memory-optional-flat', 'unsafe-regions', 'span-methods', 'scoped-spans', 'out-buffer']) {
     for (const target of ['wasm32', 'wasm-gc']) {
       let instance;
       const allocations = new Set();

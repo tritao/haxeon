@@ -1133,6 +1133,7 @@ class DeclarationPrints {
 		digest.int(flag(method.isDynamic));
 		digest.int(flag(method.isExtern));
 		digest.int(flag(method.isAbstract));
+		digest.int(flag(method.isUnsafe));
 	}
 
 	static inline function flag(value:Null<Bool>):Int

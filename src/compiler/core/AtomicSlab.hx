@@ -164,7 +164,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 
 	/** Reinterprets a `RawPtr<Int>` as an `AtomicSlab`. */
 	public static inline function fromInts(ptr:RawPtr<Int>):AtomicSlab {
-		var p:RawPtr<UInt8> = ptr.castTo();
+		var p:RawPtr<UInt8> = @:unsafe ptr.castTo();
 		return p;
 	}
 
@@ -177,7 +177,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	/** Where the contents of `bytes` starting at `byteOffset` lie, which `bytes` keeps. */
 	public static inline function ofBytesAt(bytes:std.bytes.Bytes, byteOffset:Int):AtomicSlab {
 		var p:RawPtr<UInt8> = cast bytes.getData();
-		return p.offset(byteOffset);
+		return @:unsafe p.offset(byteOffset);
 	}
 
 	/** Allocates a pointer-free collector block of `byteCount` bytes (uninitialized). */
@@ -202,12 +202,12 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 
 	/** Returns this slab to the collector immediately; nothing may read it afterwards. */
 	public inline function free():Void
-		CollectedBlocks.free(this);
+		@:unsafe CollectedBlocks.free(this);
 
 	/** Frees this slab if non-null and returns `nullSlab()`. */
 	public inline function freeIfNonNull():AtomicSlab {
 		if (!this.isNull())
-			CollectedBlocks.free(this);
+			@:unsafe CollectedBlocks.free(this);
 		return nullSlab();
 	}
 
@@ -217,111 +217,132 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 
 	/** Reinterprets this slab as a typed `RawPtr<Int>`. */
 	public inline function asInts():RawPtr<Int>
-		return this.castTo();
+		return @:unsafe this.castTo();
 
 	/** Reinterprets this slab as a typed `RawPtr<haxe.Int64>`. */
 	public inline function asInt64s():RawPtr<Int64>
-		return this.castTo();
+		return @:unsafe this.castTo();
 
 	/** Reinterprets this slab as an untyped `RawPtr<Dynamic>` suitable for `Span.owner`. */
 	public inline function asOwner():RawPtr<Dynamic>
-		return this.castTo();
+		return @:unsafe this.castTo();
 
 	/** Loads the unsigned byte at byte offset `index` as an `Int` (`0..255`). */
 	public inline function getByte(index:Int):Int
-		return (this.offset(index).load():Int);
+		return (@:unsafe this.offset(index).load():Int);
 
 	/** Stores the low 8 bits of `value` at byte offset `index`. */
 	public inline function setByte(index:Int, value:Int):Void
-		this.offset(index).store(cast value);
+		@:unsafe this.offset(index).store(cast value);
 
 	/** Loads the 32-bit `Int` at `index` (in 4-byte units from the slab start). */
 	public inline function getInt(index:Int):Int {
-		var p:RawPtr<Int> = this.castTo();
-		return p.offset(index).load();
+		return @:unsafe {
+			var p:RawPtr<Int> = this.castTo();
+			p.offset(index).load();
+		};
 	}
 
 	/** Loads a 32-bit `Int` starting at byte offset `byteOffset` (may be unaligned). */
 	public inline function getIntAtByte(byteOffset:Int):Int {
-		var p:RawPtr<Int> = this.offset(byteOffset).castTo();
-		return p.load();
+		return @:unsafe {
+			var p:RawPtr<Int> = this.offset(byteOffset).castTo();
+			p.load();
+		};
 	}
 
 	/** Stores the low 16 bits of `value` at `index` (in 2-byte units from the slab start). */
 	public inline function setUInt16(index:Int, value:Int):Void {
-		var p:RawPtr<UInt16> = this.castTo();
-		p.offset(index).store(cast value);
+		@:unsafe {
+			var p:RawPtr<UInt16> = this.castTo();
+			p.offset(index).store(cast value);
+		}
 	}
 
 	/** Stores the 32-bit `Int` `value` at `index` (in 4-byte units from the slab start). */
 	public inline function setInt(index:Int, value:Int):Void {
-		var p:RawPtr<Int> = this.castTo();
-		p.offset(index).store(value);
+		@:unsafe {
+			var p:RawPtr<Int> = this.castTo();
+			p.offset(index).store(value);
+		}
 	}
 
 	/** Stores 2 consecutive 32-bit `Int` values starting at word `index`. */
 	public inline function setInt2(index:Int, a:Int, b:Int):Void {
-		var p:RawPtr<Int> = this.castTo();
-		p = p.offset(index);
-		p.store(a);
-		p.offset(1).store(b);
+		@:unsafe {
+			var p:RawPtr<Int> = this.castTo();
+			p = p.offset(index);
+			p.store(a);
+			p.offset(1).store(b);
+		}
 	}
 
 	/** Stores 3 consecutive 32-bit `Int` values starting at word `index`. */
 	public inline function setInt3(index:Int, a:Int, b:Int, c:Int):Void {
-		var p:RawPtr<Int> = this.castTo();
-		p = p.offset(index);
-		p.store(a);
-		p.offset(1).store(b);
-		p.offset(2).store(c);
+		@:unsafe {
+			var p:RawPtr<Int> = this.castTo();
+			p = p.offset(index);
+			p.store(a);
+			p.offset(1).store(b);
+			p.offset(2).store(c);
+		}
 	}
 
 	/** Stores 4 consecutive 32-bit `Int` values starting at word `index`. */
 	public inline function setInt4(index:Int, a:Int, b:Int, c:Int, d:Int):Void {
-		var p:RawPtr<Int> = this.castTo();
-		p = p.offset(index);
-		p.store(a);
-		p.offset(1).store(b);
-		p.offset(2).store(c);
-		p.offset(3).store(d);
+		@:unsafe {
+			var p:RawPtr<Int> = this.castTo();
+			p = p.offset(index);
+			p.store(a);
+			p.offset(1).store(b);
+			p.offset(2).store(c);
+			p.offset(3).store(d);
+		}
 	}
 
 	/** Stores 6 consecutive 32-bit `Int` values starting at word `index`. */
 	public inline function setInt6(index:Int, a:Int, b:Int, c:Int, d:Int, e:Int, f:Int):Void {
-		var p:RawPtr<Int> = this.castTo();
-		p = p.offset(index);
-		p.store(a);
-		p.offset(1).store(b);
-		p.offset(2).store(c);
-		p.offset(3).store(d);
-		p.offset(4).store(e);
-		p.offset(5).store(f);
+		@:unsafe {
+			var p:RawPtr<Int> = this.castTo();
+			p = p.offset(index);
+			p.store(a);
+			p.offset(1).store(b);
+			p.offset(2).store(c);
+			p.offset(3).store(d);
+			p.offset(4).store(e);
+			p.offset(5).store(f);
+		}
 	}
 
 	/** Loads the 64-bit `Int64` at `index` (in 8-byte units from the slab start). */
 	public inline function getInt64(index:Int):Int64 {
-		var p:RawPtr<Int64> = this.castTo();
-		return p.offset(index).load();
+		return @:unsafe {
+			var p:RawPtr<Int64> = this.castTo();
+			p.offset(index).load();
+		};
 	}
 
 	/** Stores the 64-bit `Int64` `value` at `index` (in 8-byte units from the slab start). */
 	public inline function setInt64(index:Int, value:Int64):Void {
-		var p:RawPtr<Int64> = this.castTo();
-		p.offset(index).store(value);
+		@:unsafe {
+			var p:RawPtr<Int64> = this.castTo();
+			p.offset(index).store(value);
+		}
 	}
 
 	/** Copies `byteCount` bytes from `source` at `sourceByteOffset` into this slab at `destByteOffset`. */
 	public inline function copyFrom(destByteOffset:Int, source:AtomicSlab, sourceByteOffset:Int, byteCount:Int):Void
-		CollectedBlocks.copy(this, destByteOffset, source.asBytes(), sourceByteOffset, byteCount);
+		@:unsafe CollectedBlocks.copy(this, destByteOffset, source.asBytes(), sourceByteOffset, byteCount);
 
 	/** Copies `byteCount` bytes from this slab at `sourceByteOffset` into `target` at `destByteOffset`. */
 	public inline function copyToBytes(target:std.bytes.Bytes, destByteOffset:Int, sourceByteOffset:Int,
 			byteCount:Int):Void
-		CollectedBlocks.copy((cast target.getData():RawPtr<UInt8>), destByteOffset, this, sourceByteOffset, byteCount);
+		@:unsafe CollectedBlocks.copy((cast target.getData():RawPtr<UInt8>), destByteOffset, this, sourceByteOffset,
+			byteCount);
 
 	/** Sets `byteCount` bytes starting at `byteOffset` to `value`. */
 	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void
-		CollectedBlocks.fill(this, byteOffset, byteCount, value);
+		@:unsafe CollectedBlocks.fill(this, byteOffset, byteCount, value);
 }
 
 /**
@@ -331,7 +352,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 @:allow(compiler.ir)
 class AtomicIntSpan extends runtime.memory.Span<Int> {
 	function new()
-		super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		@:unsafe super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 
 	public inline function currentBlock():AtomicSlab
 		return AtomicSlab.fromInts(base);

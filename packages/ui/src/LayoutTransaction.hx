@@ -172,10 +172,12 @@ internal class LayoutSceneStore {
 			throw Exception("The scene store's records do not match nativekit_ui_layout.h");
 		}
 		header = RawPtr.nullPtr();
-		nodes = NativeSpan<LayoutSceneNode>(RawPtr.nullPtr(), 0);
-		words = NativeSpan<Int>(RawPtr.nullPtr(), 0);
-		text = NativeSpan<UInt8>(RawPtr.nullPtr(), 0);
-		runs = NativeSpan<Int>(RawPtr.nullPtr(), 0);
+		unsafe {
+			nodes = NativeSpan<LayoutSceneNode>(RawPtr.nullPtr(), 0);
+			words = NativeSpan<Int>(RawPtr.nullPtr(), 0);
+			text = NativeSpan<UInt8>(RawPtr.nullPtr(), 0);
+			runs = NativeSpan<Int>(RawPtr.nullPtr(), 0);
+		}
 		locate();
 	}
 
@@ -203,20 +205,23 @@ internal class LayoutSceneStore {
 		var store = NativeKitUI.nkui_layout_session_scene(session);
 		var bytes = store.length() * 4;
 		if (bytes < sizeof<LayoutSceneHeader>()) throw Exception("The layout session has no scene store");
-		var base = store.data();
-		header = base.castTo();
-		var at = header.ref;
-		if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
-			|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
-			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes)
-			|| !inside(at.runsOffset, at.runCapacity, 4, bytes)) {
-			throw Exception("The layout session's scene store is not one this framework writes");
+		unsafe {
+			var base = store.data();
+			header = base.castTo();
+			var at = header.ref;
+			if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
+				|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
+				|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes)
+				|| !inside(at.textOffset, at.textCapacity, 1, bytes)
+				|| !inside(at.runsOffset, at.runCapacity, 4, bytes)) {
+				throw Exception("The layout session's scene store is not one this framework writes");
+			}
+			// The session owns the memory, and lets go of this store when it frees it, so the spans have no owner to ask.
+			nodes = NativeSpan<LayoutSceneNode>(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity);
+			words = NativeSpan<Int>(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity);
+			text = NativeSpan<UInt8>(base.byteOffset(at.textOffset).castTo(), at.textCapacity);
+			runs = NativeSpan<Int>(base.byteOffset(at.runsOffset).castTo(), at.runCapacity);
 		}
-		// The session owns the memory, and lets go of this store when it frees it, so the spans have no owner to ask.
-		nodes = NativeSpan<LayoutSceneNode>(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity);
-		words = NativeSpan<Int>(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity);
-		text = NativeSpan<UInt8>(base.byteOffset(at.textOffset).castTo(), at.textCapacity);
-		runs = NativeSpan<Int>(base.byteOffset(at.runsOffset).castTo(), at.runCapacity);
 	}
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
@@ -356,7 +361,9 @@ internal class LayoutTransaction {
 			childWords = rootChanged ? 3 : 0;
 			for (parent in changedParents) childWords += 2 + parent.children.length;
 			store.reserve(nodeCount, removedIds.length + childWords, textUsed, runsUsed);
-			var words = store.words.asSpan(), cursor = 0;
+			var words = unsafe {
+				store.words.asSpan()
+			}, cursor = 0;
 			for (id in removedIds) words.set(cursor++, id);
 			if (rootChanged) {
 				words.set(cursor++, 0);
@@ -370,14 +377,16 @@ internal class LayoutTransaction {
 			}
 		}
 		var header = store.header;
-		header.ref.kind = patch ? UiLayoutSceneKind.Patch.rawValue
-			: UiLayoutSceneKind.Full.rawValue;
-		header.ref.nodeCount = nodeCount;
-		header.ref.removedCount = patch ? removedIds.length : 0;
-		header.ref.childWords = childWords;
-		header.ref.finalCount = patch ? treeCount : 0;
-		header.ref.textBytes = textUsed;
-		header.ref.runWords = runsUsed;
+		unsafe {
+			header.ref.kind = patch ? UiLayoutSceneKind.Patch.rawValue
+				: UiLayoutSceneKind.Full.rawValue;
+			header.ref.nodeCount = nodeCount;
+			header.ref.removedCount = patch ? removedIds.length : 0;
+			header.ref.childWords = childWords;
+			header.ref.finalCount = patch ? treeCount : 0;
+			header.ref.textBytes = textUsed;
+			header.ref.runWords = runsUsed;
+		}
 	}
 
 	/**
@@ -484,7 +493,7 @@ internal class LayoutTransaction {
 	}
 
 	/** Writes `node`'s record, its text already at `textOffset` in the store's text. */
-	static function writeRecord(record:RawPtr<LayoutSceneNode>, node:RenderNode, parent:Int, textOffset:Int,
+	static unsafe function writeRecord(record:RawPtr<LayoutSceneNode>, node:RenderNode, parent:Int, textOffset:Int,
 			textLength:Int, layout:haxeon.ui.layout.LayoutSolver):Void {
 		var style = node.storedStyle;
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
@@ -780,15 +789,19 @@ internal class LayoutTransaction {
 			* LayoutSceneStore.ShapingRunWords
 			+ paintRuns * LayoutSceneStore.PaintRunWords;
 		into.reserve(nodeCount, 0, textUsed + length, runsUsed + runWords);
-		if (length > 0 && value.writeUtf8(into.text.asSpan(), textUsed) != length)
+		if (length > 0 && value.writeUtf8(unsafe {
+			into.text.asSpan()
+		}, textUsed) != length)
 			throw Exception("Layout text does not match its UTF-8 length");
 		var record = into.nodes.at(index);
-		writeRecord(record, node, parent, textUsed, length, layout);
-		textUsed += length;
-		record.ref.runOffset = runWords == 0 ? 0 : runsUsed;
-		record.ref.shapingStyleCount = styles.length;
-		record.ref.shapingRunCount = shapingRuns;
-		record.ref.paintRunCount = paintRuns;
+		unsafe {
+			writeRecord(record, node, parent, textUsed, length, layout);
+			textUsed += length;
+			record.ref.runOffset = runWords == 0 ? 0 : runsUsed;
+			record.ref.shapingStyleCount = styles.length;
+			record.ref.shapingRunCount = shapingRuns;
+			record.ref.paintRunCount = paintRuns;
+		}
 		if (runs != null && runWords > 0) writeRuns(into, runs, shapingRuns > 0);
 	}
 
@@ -810,44 +823,46 @@ internal class LayoutTransaction {
 	/** Writes the run tables of the record being written, `styles` its distinct styles, after those written before. */
 	function writeRuns(into:LayoutSceneStore, runs:TextRuns, shaping:Bool):Void {
 		var cursor = runsUsed;
-		for (styled in styles) {
-			var style = styled.style;
-			var entry:RawPtr<LayoutTextShapingStyle> = into.runs.at(cursor).castTo();
-			entry.ref.fontFamily = style.font.rawValue;
-			entry.ref.fontSize = cast style.fontSize;
-			entry.ref.letterSpacing = cast style.letterSpacing;
-			entry.ref.fontWeight = style.fontWeight.value;
-			entry.ref.fontStyle = style.fontStyle.rawValue;
-			entry.ref.objectWidth = cast styled.objectWidth;
-			entry.ref.objectHeight = cast styled.objectHeight;
-			cursor += LayoutSceneStore.ShapingStyleWords;
-		}
-		if (shaping) {
-			for (run in runs.shaping) {
-				var entry:RawPtr<LayoutTextRun> = into.runs.at(cursor).castTo();
+		unsafe {
+			for (styled in styles) {
+				var style = styled.style;
+				var entry:RawPtr<LayoutTextShapingStyle> = into.runs.at(cursor).castTo();
+				entry.ref.fontFamily = style.font.rawValue;
+				entry.ref.fontSize = cast style.fontSize;
+				entry.ref.letterSpacing = cast style.letterSpacing;
+				entry.ref.fontWeight = style.fontWeight.value;
+				entry.ref.fontStyle = style.fontStyle.rawValue;
+				entry.ref.objectWidth = cast styled.objectWidth;
+				entry.ref.objectHeight = cast styled.objectHeight;
+				cursor += LayoutSceneStore.ShapingStyleWords;
+			}
+			if (shaping) {
+				for (run in runs.shaping) {
+					var entry:RawPtr<LayoutTextRun> = into.runs.at(cursor).castTo();
+					entry.ref.start = run.start;
+					entry.ref.end = run.end;
+					entry.ref.kind = run.isObject()
+						? UiLayoutTextRunKind.Object.rawValue : UiLayoutTextRunKind.Text.rawValue;
+					entry.ref.style = styleIndex(run);
+					cursor += LayoutSceneStore.ShapingRunWords;
+				}
+			}
+			for (run in runs.paint) {
+				var entry:RawPtr<LayoutTextPaintRun> = into.runs.at(cursor).castTo();
+				var paint = run.paint;
+				var color = paint.color, decorationColor = paint.decorationColor, mark = paint.mark;
+				var flags = paint.decoration.bits;
+				if (color != null) flags |= CanvasTextPaintFlag.Color.rawValue;
+				if (decorationColor != null) flags |= CanvasTextPaintFlag.DecorationColor.rawValue;
+				if (mark != null) flags |= CanvasTextPaintFlag.Mark.rawValue;
 				entry.ref.start = run.start;
 				entry.ref.end = run.end;
-				entry.ref.kind = run.isObject()
-					? UiLayoutTextRunKind.Object.rawValue : UiLayoutTextRunKind.Text.rawValue;
-				entry.ref.style = styleIndex(run);
-				cursor += LayoutSceneStore.ShapingRunWords;
+				entry.ref.flags = flags;
+				entry.ref.color = color == null ? 0 : color.toRgbaInt();
+				entry.ref.decorationColor = decorationColor == null ? 0 : decorationColor.toRgbaInt();
+				entry.ref.markColor = mark == null ? 0 : mark.toRgbaInt();
+				cursor += LayoutSceneStore.PaintRunWords;
 			}
-		}
-		for (run in runs.paint) {
-			var entry:RawPtr<LayoutTextPaintRun> = into.runs.at(cursor).castTo();
-			var paint = run.paint;
-			var color = paint.color, decorationColor = paint.decorationColor, mark = paint.mark;
-			var flags = paint.decoration.bits;
-			if (color != null) flags |= CanvasTextPaintFlag.Color.rawValue;
-			if (decorationColor != null) flags |= CanvasTextPaintFlag.DecorationColor.rawValue;
-			if (mark != null) flags |= CanvasTextPaintFlag.Mark.rawValue;
-			entry.ref.start = run.start;
-			entry.ref.end = run.end;
-			entry.ref.flags = flags;
-			entry.ref.color = color == null ? 0 : color.toRgbaInt();
-			entry.ref.decorationColor = decorationColor == null ? 0 : decorationColor.toRgbaInt();
-			entry.ref.markColor = mark == null ? 0 : mark.toRgbaInt();
-			cursor += LayoutSceneStore.PaintRunWords;
 		}
 		runsUsed = cursor;
 	}

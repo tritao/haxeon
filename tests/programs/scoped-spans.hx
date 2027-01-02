@@ -8,7 +8,7 @@ import runtime.memory.Span;
 class Counted extends Span<Int32> {
 	public var reads = 0;
 
-	public function new(base:RawPtr<Int32>, length:Int)
+	public unsafe function new(base:RawPtr<Int32>, length:Int)
 		super(base, length, RawPtr.nullPtr());
 }
 
@@ -50,9 +50,12 @@ function walk(@:scoped span:Span<Int32>):Int {
 /** Calls `body` with `length` ints 1, 2, ... in memory that lives only for the call. */
 function lend(arena:NativeArena, length:Int, body:(@:scoped span:Span<Int32>) -> Int):Int {
 	var ints:RawPtr<Int32> = arena.alloc(length);
-	for (index in 0...length)
-		ints.offset(index).store(index + 1);
-	return body(new Span<Int32>(ints, length, RawPtr.nullPtr()));
+	var span = unsafe {
+		for (index in 0...length)
+			ints.offset(index).store(index + 1);
+		new Span<Int32>(ints, length, RawPtr.nullPtr());
+	};
+	return body(span);
 }
 
 /** Whether `action` raises the out-of-bounds error every target raises for a span or an array. */
@@ -79,7 +82,9 @@ function closed(action:() -> Void):Bool {
 function scoped(arena:NativeArena):Int {
 	if (lend(arena, 4, sum) != 10 || lend(arena, 4, halves) != 3 * 100 + 7 || lend(arena, 4, walk) != 10)
 		return 1;
-	if (lend(arena, 3, span -> first(span) + span.at(2).load() + span.toArray().length) != 1 + 3 + 3)
+	if (lend(arena, 3, span -> first(span) + unsafe {
+		span.at(2).load()
+	} +span.toArray().length) != 1 + 3 + 3)
 		return 2;
 	// A lambda the standard library only calls may capture a scoped span: `filter` does not keep its callback. This
 	// program's own callbacks may be kept (its package lets them escape), so it captures none in them.
@@ -94,26 +99,32 @@ function scoped(arena:NativeArena):Int {
 	if (!outOfBounds(() -> lend(arena, 2, span -> span.get(2))) || !outOfBounds(() -> lend(arena, 2,
 		span -> span.slice(1, 2).length)))
 		return 6;
-	var counted = new Counted(arena.alloc(2), 2);
-	counted.base.store(7);
-	counted.base.offset(1).store(8);
-	if (sum(counted) != 15 || halves(counted) != 7 * 100 + 8)
-		return 7;
-	var floats:RawPtr<Float> = arena.alloc(2);
-	floats.store(1.5);
-	floats.offset(1).store(2.5);
-	if (first(new Span<Float>(floats.offset(1), 1, RawPtr.nullPtr())) != 2.5)
-		return 8;
+	unsafe {
+		var counted = new Counted(arena.alloc(2), 2);
+		counted.base.store(7);
+		counted.base.offset(1).store(8);
+		if (sum(counted) != 15 || halves(counted) != 7 * 100 + 8)
+			return 7;
+		var floats:RawPtr<Float> = arena.alloc(2);
+		floats.store(1.5);
+		floats.offset(1).store(2.5);
+		if (first(new Span<Float>(floats.offset(1), 1, RawPtr.nullPtr())) != 2.5)
+			return 8;
+	}
 	return 0;
 }
 
 /** Native spans lent as scoped spans: their owner is checked once, when the borrow starts. */
 function borrowed(arena:NativeArena):Int {
 	var ints:RawPtr<Int32> = arena.alloc(4);
-	for (index in 0...4)
-		ints.offset(index).store((index + 1) * 10);
+	unsafe {
+		for (index in 0...4)
+			ints.offset(index).store((index + 1) * 10);
+	}
 	var owner = new Owner(),
-		native = new NativeSpan<Int32>(ints, 4).ownedBy(owner);
+		native = unsafe {
+			new NativeSpan<Int32>(ints, 4)
+		}.ownedBy(owner);
 	if (native.borrow(sum) != 100 || native.borrow(span -> halves(span.slice(1, 2))) != 2000 + 30)
 		return 20;
 	var total = 0;
@@ -146,7 +157,9 @@ function borrowed(arena:NativeArena):Int {
 	if (!closed(() -> native.borrow(sum)) || !closed(() -> part.borrow(span -> span.length)) || owner.isBorrowed())
 		return 23;
 	// A native span without an owner lends its span without a guard to hold.
-	if (new NativeSpan<Int32>(ints, 2).borrow(sum) != 30)
+	if (unsafe {
+		new NativeSpan<Int32>(ints, 2)
+	}.borrow(sum) != 30)
 		return 28;
 	return 0;
 }

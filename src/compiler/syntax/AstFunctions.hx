@@ -171,6 +171,7 @@ class AstFunctions {
 			isExtern: isExtern ?? fn.isExtern,
 			isInline: fn.isInline,
 			isAsync: fn.isAsync,
+			isUnsafe: fn.isUnsafe,
 			metadata: metadata,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,

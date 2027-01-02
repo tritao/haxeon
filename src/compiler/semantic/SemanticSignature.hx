@@ -235,6 +235,7 @@ class SemanticSignature {
 			+ (fn.isOverride == true ? " override" : "")
 			+ (fn.isFinal == true ? " final" : "")
 			+ (fn.isAbstract == true ? " abstract" : "")
+			+ (fn.isUnsafe == true ? " unsafe" : "")
 			+ (fn.isInline == true ? " inline" : "")
 			+ (isNoInline(fn) ? " noInline" : "")
 			+ (fn.visibility == AstVisibility.Unwritten ? "" : " " + fn.visibility.modifier())

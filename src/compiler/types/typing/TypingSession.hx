@@ -93,6 +93,7 @@ struct TypingCheckpoint {
 	public final loopDepth:Int;
 	public final privateAccessDepth:Int;
 	public final nullSafetyOffDepth:Int;
+	public final unsafeDepth:Int;
 	public final generatedDepth:Int;
 	public final structureSwitches:Int;
 	public final nullSafetyFindings:Int;
@@ -1018,6 +1019,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			loopDepth: context == null ? 0 : context.loopDepth,
 			privateAccessDepth: context == null ? 0 : context.privateAccessDepth,
 			nullSafetyOffDepth: context == null ? 0 : context.nullSafetyOffDepth,
+			unsafeDepth: context == null ? 0 : context.unsafeDepth,
 			generatedDepth: context == null ? 0 : context.generatedDepth,
 			structureSwitches: (context == null
 			|| context.structureSwitches == null) ? 0 : context.structureSwitches.length,
@@ -1060,6 +1062,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			context.loopDepth = mark.loopDepth;
 			context.privateAccessDepth = mark.privateAccessDepth;
 			context.nullSafetyOffDepth = mark.nullSafetyOffDepth;
+			context.unsafeDepth = mark.unsafeDepth;
 			context.generatedDepth = mark.generatedDepth;
 			var switches = context.structureSwitches;
 			if (switches != null && switches.length > mark.structureSwitches)

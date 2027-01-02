@@ -105,6 +105,8 @@ class ClassProperties {
 		var method = MemberAccess.methodInfo(session, found.declaration.name, simple);
 		if (method == null || method.isStatic)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
+		if (method.signature.isUnsafe == true)
+			MemberAccess.requireUnsafeFunction(session, method.owner + "." + simple, span);
 		return method.owner + "." + simple;
 	}
 
@@ -224,6 +226,8 @@ class ClassProperties {
 		var method = session.signatureOf(getter);
 		if (method == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
+		if (method.isUnsafe == true)
+			MemberAccess.requireUnsafeFunction(session, getter, span);
 		if (scope != null)
 			session.invalidateCallEffects(getter, scope);
 		var callId = b.emitCallIds(getter, 0, 0, bodyTyper.functionResultType(method, method.span), span);
@@ -241,6 +245,8 @@ class ClassProperties {
 		var method = session.signatureOf(setter);
 		if (method == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NAME_OR_MEMBER, "Could not resolve accessor", span));
+		if (method.isUnsafe == true)
+			MemberAccess.requireUnsafeFunction(session, setter, span);
 		var argumentTypes = bodyTyper.argumentTypesOf(method);
 		if (argumentTypes.length != 1)
 			return TypedExprId.NONE;

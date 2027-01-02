@@ -124,9 +124,12 @@ private class ConstructorFlow {
 				useBodyExpr(body, body.stmtArg0At(stmtId), pending);
 				pending = assignBodyRange(body, body.stmtArg1At(stmtId), body.stmtArg2At(stmtId), pending);
 			case SIf:
+				var condId:TypedExprId = body.stmtArg0At(stmtId);
 				var meta = body.stmtArg1At(stmtId);
 				var elseCount = body.poolAt(meta + 3);
-				if (elseCount > 0) {
+				if (body.exprKindAt(condId) == KBoolLiteral && body.exprArg0At(condId) != 0) {
+					pending = assignBodyRange(body, body.poolAt(meta), body.poolAt(meta + 1), pending);
+				} else if (elseCount > 0) {
 					var afterThen = assignBodyRange(body, body.poolAt(meta), body.poolAt(meta + 1), pending.copy());
 					var afterElse = assignBodyRange(body, body.poolAt(meta + 2), elseCount, pending.copy());
 					pending = afterThen;

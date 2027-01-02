@@ -65,7 +65,7 @@ class NativeSpanQuery {
 	public function nativeSpans<T>(component:NativeSpanComponent<T>):Array<NativeSpanColumn<T>> return [new NativeSpanColumn<T>(component.span)];
 }
 
-function roundTrip<T>(pointer:RawPtr<T>, value:T):T {
+unsafe function roundTrip<T>(pointer:RawPtr<T>, value:T):T {
 	pointer.store(value);
 	return pointer.load();
 }
@@ -84,34 +84,44 @@ function main():Int {
 	packet.prefix = -321;
 	packet.child = leaf;
 	packet.count = 17;
-	var result = roundTrip(pointer, packet);
-	pointer.ref.prefix = -654;
-	pointer.ref.child.delta = 2345;
-	pointer.ref.child.ratio = 3.25;
-	var intPointer:RawPtr<FlatIntRoot> = arena.alloc(1);
-	intPointer.ref.child.count = 13;
-	var oldCount = intPointer.ref.child.count++;
-	if (oldCount != 13 || intPointer.load().child.count != 14) return 2;
-	if (intPointer.ref.child.count-- != 14 || intPointer.load().child.count != 13) return 3;
-	var counter = new PointerCounter(intPointer);
-	if (counter.next().ref.child.count++ != 13 || counter.calls != 1 || intPointer.load().child.count != 14) return 4;
-	counter.next().ref.child.count += 5;
-	if (counter.calls != 2 || intPointer.load().child.count != 19) return 5;
-	var projected:FlatPacket = pointer.ref;
-	var span:NativeSpan<FlatPacket> = new NativeSpan<FlatPacket>(pointer,
-		2),
-		component = new NativeSpanComponent<FlatPacket>(span),
-		query = new NativeSpanQuery(),
-		secondPacket = new FlatPacket(),
-		secondPointer:RawPtr<FlatPacket> = query.nativeSpans(component)[0].nativeSpan().at(1);
-	secondPacket.prefix = 8;
-	secondPacket.count = 33;
-	secondPointer.store(secondPacket);
-	secondPointer.ref.child.tag = 33;
+	var result:FlatPacket;
+	var projected:FlatPacket;
+	var span:NativeSpan<FlatPacket>;
+	var secondPointer:RawPtr<FlatPacket>;
+	unsafe {
+		result = roundTrip(pointer, packet);
+		pointer.ref.prefix = -654;
+		pointer.ref.child.delta = 2345;
+		pointer.ref.child.ratio = 3.25;
+		var intPointer:RawPtr<FlatIntRoot> = arena.alloc(1);
+		intPointer.ref.child.count = 13;
+		var oldCount = intPointer.ref.child.count++;
+		if (oldCount != 13 || intPointer.load().child.count != 14) return 2;
+		if (intPointer.ref.child.count-- != 14 || intPointer.load().child.count != 13) return 3;
+		var counter = new PointerCounter(intPointer);
+		if (counter.next().ref.child.count++ != 13 || counter.calls != 1 || intPointer.load().child.count != 14)
+			return 4;
+		counter.next().ref.child.count += 5;
+		if (counter.calls != 2 || intPointer.load().child.count != 19) return 5;
+		projected = pointer.ref;
+		span = new NativeSpan<FlatPacket>(pointer, 2);
+		var component = new NativeSpanComponent<FlatPacket>(span),
+			query = new NativeSpanQuery(),
+			secondPacket = new FlatPacket();
+		secondPointer = query.nativeSpans(component)[0].nativeSpan().at(1);
+		secondPacket.prefix = 8;
+		secondPacket.count = 33;
+		secondPointer.store(secondPacket);
+		secondPointer.ref.child.tag = 33;
+	}
 	var capturedSpanRead:Void->FlatPacket = function():FlatPacket return span.get(1),
 		capturedPacket = capturedSpanRead();
 	packet.count = 99;
-	var stored:FlatPacket = pointer.load(), storedSecond:FlatPacket = secondPointer.load();
+	var stored:FlatPacket = unsafe {
+		pointer.load()
+	}, storedSecond:FlatPacket = unsafe {
+		secondPointer.load()
+	};
 	var correct = result.prefix == -321 && result.child.tag == 250 && result.child.delta == -1234 && result.child.ratio
 		== 1.5 && result.count == 17 && projected.prefix == -654 && projected.child.tag == 250 && projected.child.delta
 		== 2345 && projected.child.ratio == 3.25 && projected.count == 17 && stored.prefix == -654 && stored.child.tag
@@ -119,7 +129,9 @@ function main():Int {
 		&& storedSecond.prefix == 8
 		&& storedSecond.child.tag == 33 && storedSecond.count == 33 && capturedPacket.count == 33;
 	result.count = 42;
-	correct = correct && pointer.load().count == 17;
+	correct = correct && unsafe {
+		pointer.load()
+	}.count == 17;
 	arena.dispose();
 	return correct ? 42 : 1;
 }

@@ -216,6 +216,9 @@ class TypingContext {
 	/** Nesting depth of an expression or statement marked `@:nullSafety(Off)`, which is not checked. */
 	public var nullSafetyOffDepth:Int = 0;
 
+	/** Nesting depth of an `unsafe { ... }` region or `unsafe` function body (`ScopeMetadata.Unsafe`). */
+	public var unsafeDepth:Int = 0;
+
 	/**
 	 * Whether the body is a lambda, or is in one, that may run later than where it is written: a function value not passed
 	 * straight to a call. Strict trusts no narrowing of a `var` it captures (`keepsCaptureNarrowing`).
@@ -243,6 +246,8 @@ class TypingContext {
 				nullSafetyOffDepth += delta;
 			case Generated:
 				generatedDepth += delta;
+			case Unsafe:
+				unsafeDepth += delta;
 			case NullableOnly, Borrowed, Tested:
 		}
 
@@ -294,6 +299,7 @@ class TypingContext {
 		privateAccessDepth = typed.privateAccessDepth;
 		nullSafetyMode = typed.nullSafetyMode;
 		nullSafetyOffDepth = typed.nullSafetyOffDepth;
+		unsafeDepth = typed.unsafeDepth;
 		generatedDepth = typed.generatedDepth;
 		nullSafetyClosure = typed.nullSafetyClosure;
 		narrowedCaptures = typed.narrowedCaptures;

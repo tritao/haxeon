@@ -85,7 +85,11 @@ class InterfaceProperties {
 		if (name == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 				'This expression cannot be accessed for ${read ? "reading" : "writing"}', span));
-		return property.declaration.name + "." + name;
+		var accessorKey = property.declaration.name + "." + name,
+			accessorSig = session.signatureOf(accessorKey);
+		if (accessorSig != null && accessorSig.isUnsafe == true)
+			MemberAccess.requireUnsafeFunction(session, accessorKey, span);
+		return accessorKey;
 	}
 
 	/** Haxe's checks of an interface's variables (typeloadFields), in Haxe's words. */

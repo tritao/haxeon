@@ -994,6 +994,8 @@ class CallResolver {
 		if (calledMethod == null && signature != null) {
 			if (signature.visibility.isInternal())
 				compiler.types.InternalAccess.require(session.declarations.sourcePackages, name, signature.span, span);
+			if (signature.isUnsafe == true)
+				MemberAccess.requireUnsafeFunction(session, name, span);
 		}
 		if (signature != null && signature.isDynamic == true) {
 			if (BodyTyper.functionTypeParameters(signature).length == 0)

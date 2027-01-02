@@ -69,6 +69,10 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		if (extension == null)
 			return TypedExprId.NONE;
 		var fn = extension.fn;
+		if (fn.isUnsafe == true)
+			throw new CompileError(new Diagnostic(DiagnosticCode.UNSAFE_REQUIRED,
+				'"${extension.key}" is an unsafe function and cannot be used as a function value; wrap the call in a closure with an unsafe block',
+				span));
 		if (extension.owner.kind != ModuleFunctions)
 			MemberAccess.method(session, extension.owner.name, name, span);
 		var key = extension.key;

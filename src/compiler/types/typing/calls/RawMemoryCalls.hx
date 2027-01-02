@@ -62,6 +62,7 @@ class RawMemoryCalls {
 	/** `RawPtr.frameBytes(N)`: bytes in the caller's frame, on the targets that declare it (`IrHlFrameStorage.FRAME_BYTES`). */
 	function typeFrameBytesCallId(arguments:AstExprList, span:SourceSpan,
 			expectedType:Null<CompilerType>):TypedExprId {
+		MemberAccess.requireUnsafe(session, "RawPtr.frameBytes", span);
 		var leftOut = session.declarations.leftOutDeclaration("runtime.memory.RawPtr", "frameBytes");
 		if (leftOut != null)
 			fail(DiagnosticCode.NAME_OR_MEMBER, compiler.semantic.TargetOnly.unavailable(leftOut), span);
@@ -101,9 +102,11 @@ class RawMemoryCalls {
 				CallArguments.checkExactArity(arguments, 0, "RawPtr.isNull expects no arguments", span);
 				return b.emitCallIds("$rawptr.isNull", b.commitExprIds([receiverId]), 1, TBool, span);
 			case "load":
+				MemberAccess.requireUnsafe(session, "RawPtr.load", span);
 				CallArguments.checkExactArity(arguments, 0, "RawPtr.load expects no arguments", span);
 				return rawPointerAccessId("load", [receiverId], span);
 			case "store":
+				MemberAccess.requireUnsafe(session, "RawPtr.store", span);
 				CallArguments.checkExactArity(arguments, 1, "RawPtr.store expects one value", span);
 				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee)
 					&& flatStruct(pointee) == null && optionalFlat(pointee) == null)
@@ -112,6 +115,7 @@ class RawMemoryCalls {
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return rawPointerAccessId("store", [receiverId, valueId], span);
 			case "offset":
+				MemberAccess.requireUnsafe(session, "RawPtr.offset", span);
 				CallArguments.checkExactArity(arguments, 1, "RawPtr.offset expects one element count", span);
 				if (!TypeRepresentation.mentionsTypeParameter(pointee))
 					nativePointerStride(pointee, span);
@@ -119,12 +123,14 @@ class RawMemoryCalls {
 					"RawPtr.offset count", DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return rawPointerAccessId("offset", [receiverId, countId], span);
 			case "byteOffset":
+				MemberAccess.requireUnsafe(session, "RawPtr.byteOffset", span);
 				CallArguments.checkExactArity(arguments, 1, "RawPtr.byteOffset expects one byte count", span);
 				var countId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, TInt), TInt,
 					"RawPtr.byteOffset count",
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
 				return b.emitCallIds("$rawptr.byteOffset", b.commitExprIds([receiverId, countId]), 2, recvType, span);
 			case "castTo":
+				MemberAccess.requireUnsafe(session, "RawPtr.castTo", span);
 				CallArguments.checkExactArity(arguments, 0, "RawPtr.castTo expects no arguments", span);
 				if (expectedType != null)
 					switch expectedType {

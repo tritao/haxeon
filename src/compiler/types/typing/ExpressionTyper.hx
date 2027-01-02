@@ -379,8 +379,10 @@ class ExpressionTyper {
 		var span = body.exprSpanAt(id);
 		var targetType = target == null ? (expectedType == null ? TDynamic : expectedType) : bodyTyper.lowerType(target,
 			span);
-		var vId = typeColumnarExpressionId(body, valExprId, scope,
-			target == null || ExpressionOperatorTyper.isSizedInteger(targetType) ? null : targetType);
+		var castHint = target == null || ExpressionOperatorTyper.isSizedInteger(targetType) ? null : targetType;
+		if (castHint != null)
+			softConditionalExpected = true;
+		var vId = typeColumnarExpressionId(body, valExprId, scope, castHint);
 		return finishCastId(vId, target, targetType, span);
 	}
 

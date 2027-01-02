@@ -38,7 +38,7 @@ class Span<T> {
 		A span over the `length` elements at `base`, inside the block `owner` starts (null for memory the collector does
 		not own), which the caller vouches for.
 	 */
-	public function new(base:RawPtr<T>, length:Int, owner:RawPtr<Dynamic>) {
+	@:unsafe public function new(base:RawPtr<T>, length:Int, owner:RawPtr<Dynamic>) {
 		this.base = base;
 		this.length = length;
 		this.owner = owner;
@@ -66,7 +66,7 @@ class SpanMethods {
 	public static function at<T>(@:scoped span:Span<T>, index:Int):RawPtr<T> {
 		if (index < 0 || index >= span.length)
 			outOfBounds(index, span.length);
-		return span.base.offset(index);
+		return @:unsafe span.base.offset(index);
 	}
 
 	/**
@@ -76,7 +76,7 @@ class SpanMethods {
 	public static inline function set<T>(@:scoped span:Span<T>, index:Int, value:T):Void {
 		if (index < 0 || index >= span.length)
 			outOfBounds(index, span.length);
-		span.base.offset(index).store(value);
+		@:unsafe span.base.offset(index).store(value);
 	}
 
 	/**
@@ -88,7 +88,7 @@ class SpanMethods {
 		if (start < 0 || count < 0 || start > length || count > length - start)
 			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'Span range $start+$count is out of bounds for length $length');
-		return new Span<T>(count == 0 ? span.base : span.base.offset(start), count, span.owner);
+		return @:unsafe new Span<T>(count == 0 ? span.base : span.base.offset(start), count, span.owner);
 	}
 
 	/** Raises the out-of-bounds error of `index`, out of line so that each inlined `set` stays small. */

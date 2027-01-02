@@ -35,22 +35,24 @@ A warning can be turned off or made an error, per package or for one build: see
 | [E1006](#e1006-invalid-function-completion) | Invalid function completion | [E1034](#e1034-closure-parameter-escapes) | Closure parameter escapes |
 | [E1007](#e1007-invalid-declaration-or-modifier) | Invalid declaration or modifier | [E1035](#e1035-array-grown-without-a-value) | Array grown without a value |
 | [E1008](#e1008-invalid-call-or-arguments) | Invalid call or arguments | [E1036](#e1036-scoped-span-escapes) | Scoped span escapes |
-| [E1009](#e1009-invalid-argument-or-conversion) | Invalid argument or conversion | [E2001](#e2001-missing-module-or-type) | Missing module or type |
-| [E1010](#e1010-invalid-operator-operands-or-string-conversion) | Invalid operator operands or string conversion | [E3001](#e3001-invalid-hxi-declaration) | Invalid HXI declaration |
-| [E1011](#e1011-invalid-logical-operation-or-comparison) | Invalid logical operation or comparison | [E4001](#e4001-shader-compilation-failed) | Shader compilation failed |
-| [E1012](#e1012-unreachable-statement) | Unreachable statement | [E9001](#e9001-internal-map-analysis-error) | Internal map analysis error |
-| [E1013](#e1013-unsupported-mutable-capture) | Unsupported mutable capture | [W1001](#w1001-implicit-default-for-null) | Implicit default for null |
-| [E1014](#e1014-invalid-index-or-iteration) | Invalid index or iteration | [W1002](#w1002-static-initialization-cycle) | Static initialization cycle |
-| [E1015](#e1015-array-value-required) | Array value required | [W1004](#w1004-change-to-a-struct-value-is-lost) | Change to a struct value is lost |
-| [E1016](#e1016-unsupported-runtime-operation) | Unsupported runtime operation | [W1005](#w1005-unused-local) | Unused local |
-| [E1017](#e1017-loop-control-outside-a-loop) | Loop control outside a loop | [W1006](#w1006-unused-private-declaration) | Unused private declaration |
-| [E1018](#e1018-invalid-increment-target) | Invalid increment target | [W1007](#w1007-unreachable-statement-after-a-try) | Unreachable statement after a try |
-| [E1019](#e1019-invalid-pattern-or-deferred-control-flow) | Invalid pattern or deferred control flow | [W1008](#w1008-local-hides-a-built-in-type) | Local hides a built-in type |
-| [E1020](#e1020-invalid-lookup-or-declaration) | Invalid lookup or declaration | [W1009](#w1009-dynamic-to-a-type-that-is-not-nullable) | Dynamic to a type that is not nullable |
-| [E1021](#e1021-incomplete-switch-invalid-throw-or-invalid-extern) | Incomplete switch, invalid throw, or invalid extern | [W1010](#w1010-throwing-a-value-that-is-not-an-exception) | Throwing a value that is not an Exception |
-| [E1022](#e1022-invalid-native-layout-or-catch-clause) | Invalid native layout or catch clause | [W1011](#w1011-catching-dynamic) | Catching Dynamic |
-| [E1023](#e1023-value-may-be-uninitialized) | Value may be uninitialized | [W4001](#w4001-shader-compilation-warning) | Shader compilation warning |
-| [E1024](#e1024-invalid-annotation-schema-or-field-write) | Invalid annotation, schema, or field write | | |
+| [E1009](#e1009-invalid-argument-or-conversion) | Invalid argument or conversion | [E1037](#e1037-borrowed-view-escapes) | Borrowed view escapes |
+| [E1010](#e1010-invalid-operator-operands-or-string-conversion) | Invalid operator operands or string conversion | [E1038](#e1038-allocation-in-a-nogc-function) | Allocation in a `@:noGc` function |
+| [E1011](#e1011-invalid-logical-operation-or-comparison) | Invalid logical operation or comparison | [E1039](#e1039-unsafe-region-required) | Unsafe region required |
+| [E1012](#e1012-unreachable-statement) | Unreachable statement | [E2001](#e2001-missing-module-or-type) | Missing module or type |
+| [E1013](#e1013-unsupported-mutable-capture) | Unsupported mutable capture | [E3001](#e3001-invalid-hxi-declaration) | Invalid HXI declaration |
+| [E1014](#e1014-invalid-index-or-iteration) | Invalid index or iteration | [E4001](#e4001-shader-compilation-failed) | Shader compilation failed |
+| [E1015](#e1015-array-value-required) | Array value required | [E9001](#e9001-internal-map-analysis-error) | Internal map analysis error |
+| [E1016](#e1016-unsupported-runtime-operation) | Unsupported runtime operation | [W1001](#w1001-implicit-default-for-null) | Implicit default for null |
+| [E1017](#e1017-loop-control-outside-a-loop) | Loop control outside a loop | [W1002](#w1002-static-initialization-cycle) | Static initialization cycle |
+| [E1018](#e1018-invalid-increment-target) | Invalid increment target | [W1004](#w1004-change-to-a-struct-value-is-lost) | Change to a struct value is lost |
+| [E1019](#e1019-invalid-pattern-or-deferred-control-flow) | Invalid pattern or deferred control flow | [W1005](#w1005-unused-local) | Unused local |
+| [E1020](#e1020-invalid-lookup-or-declaration) | Invalid lookup or declaration | [W1006](#w1006-unused-private-declaration) | Unused private declaration |
+| [E1021](#e1021-incomplete-switch-invalid-throw-or-invalid-extern) | Incomplete switch, invalid throw, or invalid extern | [W1007](#w1007-unreachable-statement-after-a-try) | Unreachable statement after a try |
+| [E1022](#e1022-invalid-native-layout-or-catch-clause) | Invalid native layout or catch clause | [W1008](#w1008-local-hides-a-built-in-type) | Local hides a built-in type |
+| [E1023](#e1023-value-may-be-uninitialized) | Value may be uninitialized | [W1009](#w1009-dynamic-to-a-type-that-is-not-nullable) | Dynamic to a type that is not nullable |
+| [E1024](#e1024-invalid-annotation-schema-or-field-write) | Invalid annotation, schema, or field write | [W1010](#w1010-throwing-a-value-that-is-not-an-exception) | Throwing a value that is not an Exception |
+| | | [W1011](#w1011-catching-dynamic) | Catching Dynamic |
+| | | [W4001](#w4001-shader-compilation-warning) | Shader compilation warning |
 
 ## E0000: Editor request failed
 
@@ -420,6 +422,12 @@ A function declared `@:noGc`, itself or by its type, may not allocate on the col
 - **"throws"**, **"has a `try`"**: throw from a function declared `@:noReturn @:noGc`, and catch in the caller.
 - **"assigns a whole Vec to a local in a loop"**, **"on an array's element"**: the struct would be boxed. Assign its fields, or use a new local.
 - **"overrides or implements @:noGc ..."**: a method that overrides or implements a `@:noGc` one must be declared `@:noGc` too.
+
+## E1039: Unsafe region required
+
+Raw memory operations (`RawPtr.load`, `RawPtr.store`, `RawPtr.offset`, `RawPtr.byteOffset`, `RawPtr.castTo`, `RawPtr.ref`, `RawPtr.frameBytes`), unchecked span construction or conversion (`Span.new`, `NativeSpan.new`, `NativeSpan.asSpan`, `NativeSpan.data`), unchecked raw block operations (`CollectedBlocks.copy`, `fill`, `free`), and calls to `unsafe` functions are only allowed inside an `unsafe { ... }` block or an `unsafe` function.
+
+Wrap the operation in an `unsafe { ... }` block when its invariants are upheld locally, or mark the enclosing function `unsafe` when callers must uphold them. Closures declared inside an `unsafe` region do not inherit `unsafe` and must use their own `unsafe { ... }` block if needed. An `unsafe` function cannot be used directly as a function value; wrap the call in a closure with an `unsafe { ... }` block instead.
 
 ## E2001: Missing module or type
 

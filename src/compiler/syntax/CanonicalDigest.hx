@@ -865,6 +865,8 @@ class CanonicalDigest {
 				digest.int(4);
 			case Tested:
 				digest.int(5);
+			case Unsafe:
+				digest.int(6);
 		}
 
 	function nativeLayoutQueryKind(node:NativeLayoutQueryKind):Void
@@ -1129,6 +1131,7 @@ class CanonicalDigest {
 		optionalBool(node.isExtern);
 		optionalBool(node.isInline);
 		optionalBool(node.isAsync);
+		optionalBool(node.isUnsafe);
 		optionalArray(node.metadata, astMetadata);
 		optionalStrings(node.typeParameters);
 		optionalArray(node.typeConstraints, astTypeConstraint);

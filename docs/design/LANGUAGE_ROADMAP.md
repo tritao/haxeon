@@ -230,9 +230,16 @@ across HashLink, AOT C, Wasm32, and Wasm GC).
 
 ### Explicit `unsafe` regions for raw memory
 
-`RawPtr` arithmetic, unchecked `NativeSpan` access and other operations whose misuse corrupts memory are allowed only
-inside an `unsafe { ... }` block (or an `unsafe` function), so dangerous code is visible and searchable. Checked
-`NativeSpan` access stays safe. Relevant now that native memory is the default for frame data.
+**Implemented.** Unchecked raw-memory operations (`RawPtr.load`, `store`, `offset`, `byteOffset`, `castTo`, `ref`,
+`frameBytes`), unchecked span construction or owner-stripping (`Span.new`, `NativeSpan.new`, `NativeSpan.asSpan`,
+`NativeSpan.data`), unchecked block operations (`CollectedBlocks.copy`, `fill`, `free`), and calls to `unsafe`
+functions are allowed only inside an `unsafe { ... }` block (statement or expression) or an `unsafe` function
+([E1039](../reference/ERRORS.md#e1039-unsafe-region-required)). `unsafe` is a contextual keyword so normal identifiers
+named `unsafe` keep working; closures inside an `unsafe` region do not inherit `unsafe`, `unsafe` functions cannot be
+used directly as function values, and safe overrides/implementations may satisfy `unsafe` contracts while `unsafe`
+methods may not override safe ones. Checked `NativeSpan` and `Span` access, `RawPtr.nullPtr`/`isNull`, layout queries,
+and bounds-checked `Bytes`/`Arena`/`BytesView` operations stay safe. Covered by `UnsafeRegionMain` and
+`unsafe-regions.hx`.
 
 ### Checked "no managed allocation" functions
 

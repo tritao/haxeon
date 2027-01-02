@@ -798,6 +798,11 @@ class LanguageServiceReferences {
 		return switch name {
 			case "null" | "cast": true;
 			case "as": after == Question;
+			case "unsafe":
+				switch after {
+					case LeftBrace | Identifier | Function | Static | Inline | Public | Private | Final: true;
+					case _: false;
+				};
 			case "override" | "extern" | "abstract" | "macro" | "dynamic" | "async" | "await" | "internal" | "is"
 				| "using"
 				| "untyped" | "escaping" | "scoped" | "from" | "to":

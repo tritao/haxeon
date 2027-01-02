@@ -2734,6 +2734,8 @@ class DeclarationIndex {
 					if (unscoped != null)
 						fail('Method "$member" may keep its argument "$unscoped", which inherited "$ancestor" borrows only for the call (@:scoped)',
 							method.span);
+					if (method.isUnsafe == true && original.isUnsafe != true)
+						fail('Method "$member" is unsafe, which inherited "$ancestor" is not', method.span);
 					if (method.visibility == AstVisibility.Private && original.visibility.reachable(false))
 						fail('Method "$member" cannot reduce the public visibility of inherited "$ancestor"',
 							method.span);

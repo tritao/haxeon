@@ -1190,6 +1190,7 @@ final class AstBody {
 			case 3: Generated;
 			case 4: Borrowed;
 			case 5: Tested;
+			case 6: Unsafe;
 			default: throw new InternalError('Unknown ScopeMetadata code $code');
 		};
 
@@ -1968,6 +1969,7 @@ final class AstBodyBuilder {
 			case NullSafetyOff: 1;
 			case NullableOnly: 2;
 			case Tested: 5;
+			case Unsafe: 6;
 			case Generated: 3;
 			case Borrowed: 4;
 		};

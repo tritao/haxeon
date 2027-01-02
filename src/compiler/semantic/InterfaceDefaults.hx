@@ -279,6 +279,7 @@ class InterfaceDefaults {
 			isExtern: false,
 			isInline: method.isInline,
 			isAsync: method.isAsync,
+			isUnsafe: method.isUnsafe,
 			metadata: method.metadata,
 			typeParameters: method.typeParameters,
 			typeConstraints: method.typeConstraints,

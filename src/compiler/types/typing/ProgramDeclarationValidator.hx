@@ -793,6 +793,10 @@ class ProgramDeclarationValidator {
 			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Method "$owner.${method.name}" may keep its argument "$unscoped", which interface "$interfaceName" borrows only for the call (@:scoped)',
 				implementation.span);
+		if (implementation.isUnsafe == true && method.isUnsafe != true)
+			BodyTyper.fail(DiagnosticCode.TYPE_CONSTRAINT,
+				'Method "$owner.${method.name}" is unsafe, which interface "$interfaceName" is not',
+				implementation.span);
 	}
 
 	/**

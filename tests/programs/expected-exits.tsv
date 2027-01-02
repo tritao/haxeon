@@ -251,6 +251,7 @@ dynamic-object-literal	42
 std-is-of-type	42
 native-memory	42
 native-memory-flat-struct	42
+unsafe-regions	42
 span-get	42
 span-methods	42
 scoped-spans	42

@@ -88,7 +88,7 @@ class NativeMemoryMain {
 			"package app; import model.Packet; import runtime.memory.NativeSpan; class Reader { public static function copy(span:NativeSpan<Packet>):Packet return span.get(0); }");
 		incrementalFlat.update("Main.hx",
 			"import app.Reader; import model.Packet; import runtime.memory.NativeSpan; import runtime.memory.RawPtr; "
-			+ "function main():Int { var pointer:RawPtr<Packet> = RawPtr.nullPtr(), span:NativeSpan<Packet> = new NativeSpan<Packet>(pointer, 1); "
+			+ "function main():Int { var pointer:RawPtr<Packet> = RawPtr.nullPtr(), span:NativeSpan<Packet> = unsafe { new NativeSpan<Packet>(pointer, 1) }; "
 			+ "Reader.copy(span); return 42; }");
 		incrementalFlat.compile("Main");
 		incrementalFlat.update("app/Reader.hx",
@@ -111,9 +111,9 @@ class NativeMemoryMain {
 			"C types and native records can only appear in value structs or native value record fields");
 		expectCompileError('class Bad { public var value:Null<Array<Map<Int, CLong>>>; } function main():Int return 0;',
 			"C types and native records can only appear in value structs or native value record fields");
-		expectCompileError('import runtime.memory.RawPtr; function bad(pointer:RawPtr<String>):String return pointer.load(); function main():Int return 0;',
+		expectCompileError('import runtime.memory.RawPtr; function bad(pointer:RawPtr<String>):String return unsafe { pointer.load() }; function main():Int return 0;',
 			"has no fixed native memory layout");
-		expectCompileError('import runtime.memory.RawPtr; struct Rich { public var text:String; } function bad(pointer:RawPtr<Rich>):String return pointer.ref.text; function main():Int return 0;',
+		expectCompileError('import runtime.memory.RawPtr; struct Rich { public var text:String; } function bad(pointer:RawPtr<Rich>):String return unsafe { pointer.ref.text }; function main():Int return 0;',
 			"RawPtr.ref requires a Flat struct pointee");
 		var layoutCompiler = new Compiler("stdlib");
 		var validLayout = '@:assertLayout(4, "x", 0) struct Pair { public var x:Int; } function main():Int return 0;';
@@ -149,7 +149,7 @@ class NativeMemoryMain {
 			+ '@:assertLayout(16) struct Named { public var both:Both<UInt8, String>; } function main():Int return 0;',
 			"@:assertLayout requires a native layout");
 		expectCompileError('import runtime.memory.RawPtr; ' + both
-			+ 'function f(at:RawPtr<Both<Int, String>>):Int return at.ref.a; function main():Int return 0;',
+			+ 'function f(at:RawPtr<Both<Int, String>>):Int return unsafe { at.ref.a }; function main():Int return 0;',
 			"RawPtr.ref requires a Flat struct pointee");
 	}
 
