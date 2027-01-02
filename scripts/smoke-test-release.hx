@@ -221,10 +221,13 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 	var appDirectory = join([app, "build", PLATFORM, "app"]);
 	if (exists(join([appDirectory, "hello-app.hl"])))
 		fail("the release build left a module beside the app");
-	// Where the runner puts the executable in its directory is the platform's (a bundle on macOS).
+	// Where the runner puts the executable in its directory is the platform's (a bundle on macOS; skip sibling .dSYM bundles).
 	var executable:Null<String> = null;
 	walk(appDirectory,
-		(file) -> if (executable == null && Path.of(file).name() == "hello-app" + SUFFIX) executable = file);
+		(file) -> if (executable == null
+		&& !file.contains(".dSYM/")
+		&& !file.contains(".dSYM\\")
+		&& Path.of(file).name() == "hello-app" + SUFFIX) executable = file);
 	final found = executable;
 	if (found == null)
 		fail('the release build made no hello-app$SUFFIX under $appDirectory');
