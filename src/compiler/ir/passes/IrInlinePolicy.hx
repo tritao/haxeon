@@ -960,7 +960,8 @@ class IrInlinePolicy {
 		if (profile.kind == TargetKind.Wasm && IrAllocationSinking.mayHaveCandidates(body))
 			IrAllocationSinking.run(body, () -> body);
 		var records = profile.inlineRecords;
-		var snapshot = body.thaw(scratch.bodyBuilder);
+		var snapshotEdit = IrBodyEdit.openCopy(body, scratch.bodyBuilder);
+		var snapshot = snapshotEdit.acquire();
 		var ownRows = body.rowLimit();
 		var nextBlock = 0;
 		for (b in 0...body.blockCount())
@@ -999,7 +1000,7 @@ class IrInlinePolicy {
 			expandedAny = true;
 			index++;
 		}
-		snapshot.recycle();
+		snapshotEdit.discard();
 		if (expandedAny)
 			body.sweepAliases();
 		return expandedAny;
