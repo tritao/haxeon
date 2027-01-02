@@ -76,6 +76,13 @@ class TargetCapabilities {
 	/** Scalar bit width of `NativeCallback` in value lanes, or null when stored in the reference lane. */
 	public final nativeCallbackScalarBits:Null<Int>;
 
+	/**
+	 * Maximum live float values at a loop header when hoisting cheap float loads (`IrLicm`).
+	 * HashLink JIT keeps a tighter budget (6) to avoid spilling loop-carried XMM registers;
+	 * C/AOT (full native register allocator) and Wasm (unlimited locals) allow more (16).
+	 */
+	public final floatLoadHoistBudget:Int;
+
 	function new(profile:TargetProfile, laneTarget:Null<IrValueLaneTarget>, pointerBits:Int) {
 		if (pointerBits != 32 && pointerBits != 64)
 			throw new InternalError('Unsupported pointer width $pointerBits');
@@ -99,6 +106,7 @@ class TargetCapabilities {
 		verifiesInFrontendPipeline = !isWasm;
 		typeRefBits = laneTarget != null ? typeRefBitsForLane(laneTarget, pointerBits) : pointerBits;
 		nativeCallbackScalarBits = laneTarget != null ? nativeCallbackScalarBitsForLane(laneTarget) : null;
+		floatLoadHoistBudget = isWasm || profile.cInlinesCalls ? 16 : 6;
 	}
 
 	public static final hashLink:TargetCapabilities =

@@ -88,7 +88,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var gvnStats = envFlagEnabled("HAXEON_IR_GVN_STATS");
 		return new IrPostInlineCleanup(objects, context.passScratch, context.stageMemos, true,
 			preserveBindings, allArrayTypes, sroaStats, sccpStats, bceStats, licmStats, gvnStats, program, noGcOnly,
-			!noGcOnly && !context.livePatching, context.profile.kind == TargetKind.Wasm);
+			!noGcOnly && !context.livePatching, context.profile.kind == TargetKind.Wasm,
+			context.capabilities.floatLoadHoistBudget);
 	}
 
 	static inline function envFlagEnabled(name:String):Bool {
@@ -121,6 +122,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	 * stores a barrier. Not for HashLink, whose programs run slower with an object allocated after those it holds.
 	 */
 	final sinksAllocations:Bool;
+	final floatLoadBudget:Int;
 
 	/** What each function of the program may do, from `prepare`; null when `knowsCallees` is false. */
 	var effects:Null<Map<Int, Int>> = null;
@@ -157,7 +159,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			sroaStatsEnabled:Bool = false, sccpStatsEnabled:Bool = false, bceStatsEnabled:Bool = false,
 			licmStatsEnabled:Bool = false, gvnStatsEnabled:Bool = false, ?program:IrProgram,
 			noGcOnly:Bool = false, knowsCallees:Bool = false,
-			sinksAllocations:Bool = false) {
+			sinksAllocations:Bool = false, floatLoadBudget:Int = IrLicm.DEFAULT_FLOAT_LOAD_BUDGET) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
@@ -173,6 +175,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		this.noGcOnly = noGcOnly;
 		this.sinksAllocations = sinksAllocations;
 		this.knowsCallees = knowsCallees && program != null;
+		this.floatLoadBudget = floatLoadBudget;
 	}
 
 	override public function parallel():Bool
@@ -517,13 +520,13 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var s:IrPassScratch = localScratch != null ? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var licm = IrLicm.worker();
-			var count = licm.analyze(currentBody, flow, objects, callees, flow.holds(currentBody));
+			var count = licm.analyze(currentBody, flow, objects, callees, flow.holds(currentBody), floatLoadBudget);
 			if (count > 0) {
 				var active = mutated ? editable : null;
 				if (active == null) {
 					var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 					if (thawed != currentBody && currentBody.edited)
-						licm.analyze(thawed, flow, objects, callees);
+						licm.analyze(thawed, flow, objects, callees, false, floatLoadBudget);
 					var before = thawed.edits;
 					licm.applyMoves(thawed, flow);
 					if (thawed.edits != before) {

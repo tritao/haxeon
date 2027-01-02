@@ -16,6 +16,7 @@ import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.IrLicm;
 import compiler.ir.passes.cleanup.IrPostInlineCleanup;
 import compiler.ir.pipeline.IrFunctionStages;
+import compiler.ir.pipeline.TargetCapabilities;
 
 class IrLicmMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -1507,11 +1508,26 @@ class IrLicmMain {
 		bw.jump(top);
 		bw.select(done);
 		bw.returnValue(total);
-		var wideFn = IrLicm.rewriteBody(bw.finish("f_wide", F64, Ordinary), new IrPassScratch(),
-			IrObjectTable.ofIndex(IrProgramIndex.of(wideProg)));
-		// The carried total is one of the six.
+		var wideTable = IrObjectTable.ofIndex(IrProgramIndex.of(wideProg));
+		var wideOrig = bw.finish("f_wide", F64, Ordinary);
+		var wideFn = IrLicm.rewriteBody(wideOrig, new IrPassScratch(), wideTable, null,
+			TargetCapabilities.hashLink.floatLoadHoistBudget);
+		// HashLink JIT keeps a tighter float load budget (6): the carried total is one of the six.
+		expect(TargetCapabilities.hashLink.floatLoadHoistBudget == 6
+			&& TargetCapabilities.hashLinkRelease.floatLoadHoistBudget == 6,
+			"HashLink JIT targets must keep floatLoadHoistBudget == 6");
 		var movedLoads = countOpcodeInBlock(wideFn.encodedBody(), from.id, IrOpcode.FieldGet);
-		expect(movedLoads == 5, 'expected five float loads to hoist beside one carried float, got $movedLoads');
+		expect(movedLoads == 5, 'expected five float loads to hoist beside one carried float on HL, got $movedLoads');
+
+		// C/AOT and Wasm targets raise floatLoadHoistBudget so loops like nbody can hoist > 6 float loads.
+		for (caps in [TargetCapabilities.hashLinkC, TargetCapabilities.wasmGc, TargetCapabilities.wasm32]) {
+			expect(caps.floatLoadHoistBudget > 6, 'expected raised floatLoadHoistBudget for ${caps.profile.key()}');
+			var targetFn = IrLicm.rewriteBody(wideOrig, new IrPassScratch(), wideTable, null,
+				caps.floatLoadHoistBudget);
+			var targetMoved = countOpcodeInBlock(targetFn.encodedBody(), from.id, IrOpcode.FieldGet);
+			expect(targetMoved == 8,
+				'expected all 8 float loads to hoist with budget ${caps.floatLoadHoistBudget}, got $targetMoved');
+		}
 
 		// 4. Independent float computations stop hoisting at FLOAT_LIVE_BUDGET.
 		var bp = new IrBuilder();

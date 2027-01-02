@@ -72,6 +72,7 @@ import compiler.ir.reuse.IrStageMemos;
 @:allow(compiler.ir.passes.cleanup.IrPostInlineCleanup)
 class IrLicm extends IrFunctionPass {
 	public static inline final STAGE = "licm";
+	public static inline final DEFAULT_FLOAT_LOAD_BUDGET = IrBodyLicm.FLOAT_LOAD_BUDGET;
 
 	static inline final OBJECT_IS_VALUE = 0;
 	static inline final METHOD_RECEIVER = 1;
@@ -100,14 +101,15 @@ class IrLicm extends IrFunctionPass {
 		var stats = HostEnv.variable("HAXEON_IR_LICM_STATS");
 		var statsEnabled = stats != null && !stats.isEmpty() && stats != "0";
 		return new IrLicm(objects, context.passScratch, context.stageMemos, context.stageMemos == null, statsEnabled,
-			program);
+			program, context.capabilities.floatLoadHoistBudget);
 	}
 
 	/** Runs LICM on `body` in place. Returns the number of hoisted instructions. */
-	public static function runBody(body:IrBody, ?objects:IrObjectTable, ?scratch:IrPassScratch):Int {
+	public static function runBody(body:IrBody, ?objects:IrObjectTable, ?scratch:IrPassScratch,
+			floatLoadBudget:Int = DEFAULT_FLOAT_LOAD_BUDGET):Int {
 		var localScratch = scratch != null ? scratch : IrPassScratch.worker();
 		var engine = worker();
-		var count = engine.analyze(body, localScratch.bodyGraph, objects);
+		var count = engine.analyze(body, localScratch.bodyGraph, objects, null, false, floatLoadBudget);
 		if (count == 0) {
 			engine.releaseLargeBuffers();
 			return 0;
@@ -119,12 +121,12 @@ class IrLicm extends IrFunctionPass {
 
 	/** Rewrites `fn` if any loop-invariant instructions can be hoisted; returns `fn` unchanged otherwise. */
 	public static function rewriteBody(fn:IrFunction, scratch:IrPassScratch, ?objects:IrObjectTable,
-			?callees:IrCalleeEffects):IrFunction {
+			?callees:IrCalleeEffects, floatLoadBudget:Int = DEFAULT_FLOAT_LOAD_BUDGET):IrFunction {
 		var body = fn.encodedBody();
 		if (body.blockCount() <= 1 || !body.mayContain(IrOpcode.Jump))
 			return fn;
 		var engine = worker();
-		var count = engine.analyze(body, scratch.bodyGraph, objects, callees);
+		var count = engine.analyze(body, scratch.bodyGraph, objects, callees, false, floatLoadBudget);
 		if (count == 0) {
 			engine.releaseLargeBuffers();
 			return fn;
@@ -132,7 +134,7 @@ class IrLicm extends IrFunctionPass {
 		var edit = IrBodyEdit.open(body, scratch.bodyBuilder);
 		var edited = edit.acquire(scratch.bodyBuilder);
 		if (edited != body && body.edited)
-			engine.analyze(edited, scratch.bodyGraph, objects, callees);
+			engine.analyze(edited, scratch.bodyGraph, objects, callees, false, floatLoadBudget);
 		engine.applyMoves(edited, scratch.bodyGraph);
 		engine.releaseLargeBuffers();
 		if (!edit.hasEdits()) {
@@ -148,6 +150,7 @@ class IrLicm extends IrFunctionPass {
 	final parallelTransform:Bool;
 	final statsEnabled:Bool;
 	final program:Null<IrProgram>;
+	final floatLoadBudget:Int;
 
 	var hoistedPure = 0;
 	var hoistedArraySize = 0;
@@ -155,13 +158,15 @@ class IrLicm extends IrFunctionPass {
 	var hoistedFunctions = 0;
 
 	public function new(objects:Null<IrObjectTable>, scratch:IrPassScratch, ?memos:IrStageMemos,
-			parallelTransform:Bool = false, statsEnabled:Bool = false, ?program:IrProgram) {
+			parallelTransform:Bool = false, statsEnabled:Bool = false, ?program:IrProgram,
+			floatLoadBudget:Int = DEFAULT_FLOAT_LOAD_BUDGET) {
 		this.objects = objects;
 		this.scratch = scratch;
 		this.memos = memos;
 		this.parallelTransform = parallelTransform;
 		this.statsEnabled = statsEnabled;
 		this.program = program;
+		this.floatLoadBudget = floatLoadBudget;
 	}
 
 	override public function parallel():Bool
@@ -245,7 +250,7 @@ class IrLicm extends IrFunctionPass {
 			&& (body.mayContain(IrOpcode.FieldGet) || body.mayContain(IrOpcode.FieldSet)
 			|| body.mayContain(IrOpcode.ArraySet)))
 			recordObjectFacts(body, reader);
-		var count = engine.analyze(body, localScratch.bodyGraph, objects);
+		var count = engine.analyze(body, localScratch.bodyGraph, objects, null, false, floatLoadBudget);
 		if (count == 0) {
 			engine.releaseLargeBuffers();
 			return fn;
@@ -253,7 +258,7 @@ class IrLicm extends IrFunctionPass {
 		var edit = IrBodyEdit.open(body, localScratch.bodyBuilder);
 		var edited = edit.acquire(localScratch.bodyBuilder);
 		if (edited != body && body.edited)
-			engine.analyze(edited, localScratch.bodyGraph, objects);
+			engine.analyze(edited, localScratch.bodyGraph, objects, null, false, floatLoadBudget);
 		engine.applyMoves(edited, localScratch.bodyGraph);
 		engine.releaseLargeBuffers();
 		if (!edit.hasEdits()) {
@@ -368,6 +373,7 @@ class IrBodyLicm {
 	// nbody, x86-64: 7 or 8 costs the JIT about 11% more cycles, and AOT runs the same either way.
 	static inline final FLOAT_LOAD_BUDGET = 6;
 	static inline final REF_TO_DYN_BUDGET = 4;
+	var floatLoadBudget = FLOAT_LOAD_BUDGET;
 	var seen = new IrValueMarks();
 	var reads:Array<Int> = [];
 	var liveInts = 0;
@@ -424,8 +430,10 @@ class IrBodyLicm {
 	 * with rows to hoist, and returns the total number of hoisted rows. With `graphReady`, `graph` is the body's already.
 	 */
 	public function analyze(body:IrBody, graph:IrBodyGraph, objects:Null<IrObjectTable>,
-			?callees:IrCalleeEffects, graphReady:Bool = false):Int {
+			?callees:IrCalleeEffects, graphReady:Bool = false,
+			floatLoadBudget:Int = FLOAT_LOAD_BUDGET):Int {
 		this.callees = callees;
+		this.floatLoadBudget = floatLoadBudget;
 		lastPure = 0;
 		lastArraySize = 0;
 		lastFieldGet = 0;
@@ -736,7 +744,7 @@ class IrBodyLicm {
 		if (floatValue(body, out)) {
 			if (cheapLoad && loopCalls > 0)
 				return true;
-			return liveFloats >= (cheapLoad ? FLOAT_LOAD_BUDGET : FLOAT_LIVE_BUDGET) && !consumesLiveFloat(body, row);
+			return liveFloats >= (cheapLoad ? floatLoadBudget : FLOAT_LIVE_BUDGET) && !consumesLiveFloat(body, row);
 		}
 		return false;
 	}
