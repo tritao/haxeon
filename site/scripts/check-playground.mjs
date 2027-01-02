@@ -136,7 +136,16 @@ async function waitForSnapshot(frame, predicate, label, timeoutMs = 90_000) {
       throw new Error(`Runtime error while waiting for ${label}: ${runtimeErrors.join('; ')}`);
     }
     last = await readSnapshot(frame);
-    if (last && predicate(last)) return last;
+    if (last && predicate(last)) {
+      // `deliverToGuest` mutates guest state synchronously and schedules the UI
+      // rebuild on the next animation frame (`haxeonWake` -> `requestAnimationFrame`).
+      // Wait for two frames so subsequent clicks hit the painted scene graph
+      // (for example, `Copy` transitioning from disabled to enabled after auto-run).
+      await frame
+        .evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+        .catch(() => {});
+      return last;
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error(`Timed out waiting for ${label}; last snapshot: ${JSON.stringify(last)}`);
