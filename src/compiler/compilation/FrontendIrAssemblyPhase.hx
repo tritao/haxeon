@@ -1028,7 +1028,7 @@ class FrontendIrAssemblyPhase {
 			}
 		build.irCNatives = irCNatives;
 		// A live HashLink build initializes the fields it adds to running objects (see `IrProgramAssembler.liveInitializersFrom`).
-		build.liveInitializers = context.livePatching && !context.isWasmTarget()
+		build.liveInitializers = context.retainsLiveObjects()
 			? context.state.backend.liveInitializers(generator, typedNew) : [];
 		build.objects = programObjects(build);
 		build.interfaces = keptTables != null ? keptTables.interfacesOf(generator, typedNew,
@@ -1260,7 +1260,7 @@ class FrontendIrAssemblyPhase {
 			for (fn in initializers)
 				holdReferences(state, fn);
 		build.initializers = initializers;
-		if (context.livePatching && !context.isWasmTarget())
+		if (context.retainsLiveObjects())
 			for (warning in compiler.ir.analysis.IrNoGcAudit.liveBoxes(build.cached, build.objects,
 				() -> context.sourceAnchors()))
 				generationWarnings.push(warning);
@@ -1405,13 +1405,12 @@ class FrontendIrAssemblyPhase {
 			}
 			context.state.backend.captureLivePositions(context, cached, ir);
 			var semantic = context.state.semanticProgram;
-			if (context.livePatching && !context.isWasmTarget() && semantic != null) {
+			if (context.retainsLiveObjects() && semantic != null) {
 				var signatures = semantic.signatures;
 				ir.parameterDefaults = name -> parameterDefaults(signatures.get(name));
 			}
 			// The passes and their order are `IrPipeline.target`, from the closed enum tag ABI to the frontend verifier.
-			var passes = new compiler.ir.pipeline.IrPipelineContext(context.targetProfile(),
-				context.valueArrayTarget());
+			var passes = compiler.ir.pipeline.IrPipelineContext.forCapabilities(context.capabilities);
 			passes.livePatching = context.livePatching;
 			passes.pruneFromEntry = !context.livePatching;
 			passes.exportedFunctions = context.exportedFunctions();
@@ -1613,46 +1612,41 @@ class FrontendIrAssemblyPhase {
 				};
 		}
 		var defines = context.rawDefines(),
-			valueTarget = context.valueArrayTarget(),
-			wasm = context.isWasmTarget(),
+			capabilities = context.capabilities,
 			live = context.livePatching,
 			development = context.developmentMetadata,
 			options = context.options,
 			instrument = instrumentScope == null ? "-" : ValueText.of(instrumentScope),
-			exported = context.rawExportedFunctions(),
-			profile = context.targetProfile();
+			exported = context.rawExportedFunctions();
 		var nextStaticCache:Null<SessionScope.PipelineStaticEnvCache> = cache == null ? null : cache.staticEnv;
 		var prefix:String, profileLine:String;
-		if (nextStaticCache != null && nextStaticCache.defines == defines && nextStaticCache.valueTarget == valueTarget
-			&& nextStaticCache.wasm == wasm && nextStaticCache.live == live
+		if (nextStaticCache != null && nextStaticCache.defines == defines
+			&& nextStaticCache.capabilities == capabilities && nextStaticCache.live == live
 			&& nextStaticCache.development == development && nextStaticCache.options == options
-			&& nextStaticCache.instrument == instrument && nextStaticCache.exported == exported
-			&& nextStaticCache.profile == profile) {
+			&& nextStaticCache.instrument == instrument && nextStaticCache.exported == exported) {
 			prefix = nextStaticCache.prefix;
 			profileLine = nextStaticCache.profileLine;
 		} else {
 			prefix = [
 				"defines:" + context.definesKey(),
-				"target:" + ValueText.of(valueTarget),
-				"wasm:" + wasm,
+				"target:" + ValueText.of(capabilities.lanes()),
+				"wasm:" + capabilities.isWasm,
 				"live:" + live,
 				"development:" + development,
 				"options:" + options.key(),
 				"instrument:" + instrument,
 				"exports:" + exported.join(",")
 			].join("\n");
-			profileLine = "profile:" + profile.key();
+			profileLine = "profile:" + capabilities.profile.key();
 			if (session != null)
 				nextStaticCache = {
 					defines: defines,
-					valueTarget: valueTarget,
-					wasm: wasm,
+					capabilities: capabilities,
 					live: live,
 					development: development,
 					options: options,
 					instrument: instrument,
 					exported: exported,
-					profile: profile,
 					prefix: prefix,
 					profileLine: profileLine
 				};

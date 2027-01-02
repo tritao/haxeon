@@ -8,6 +8,7 @@ import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrType;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import compiler.ir.pipeline.TargetCapabilities;
 
 /** Array-specific storage around a value's scalar/reference lanes. */
 class IrValueArrayLayout {
@@ -58,6 +59,11 @@ class IrValueArrayLayout {
 		}
 		lanes = new IrValueLaneLayout(objects, pointerBits, target).shape(stored);
 	}
+
+	/** Array layout configured from an immutable `TargetCapabilities` descriptor. */
+	public static function forCapabilities(objects:IrObjectTable, element:IrType, capabilities:TargetCapabilities,
+			?enums:Array<IrEnum>):IrValueArrayLayout
+		return new IrValueArrayLayout(objects, element, capabilities.pointerBits, capabilities.lanes(), enums);
 
 	/** Validity bits follow the payload in the same scalar lane; growth moves them when capacity changes. */
 	public function validityWordOffset(capacity:Int):Int

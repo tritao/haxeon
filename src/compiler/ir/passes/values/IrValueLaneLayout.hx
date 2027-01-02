@@ -8,6 +8,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeTools;
+import compiler.ir.pipeline.TargetCapabilities;
 
 /** A few native handles have different physical representations across the supported runtimes. */
 enum IrValueLaneTarget {
@@ -73,6 +74,10 @@ class IrValueLaneLayout {
 		this.pointerBits = pointerBits;
 		this.target = target;
 	}
+
+	/** Lane layout configured from an immutable `TargetCapabilities` descriptor. */
+	public static function forCapabilities(objects:IrObjectTable, capabilities:TargetCapabilities):IrValueLaneLayout
+		return new IrValueLaneLayout(objects, capabilities.pointerBits, capabilities.lanes());
 
 	/** A shared payload word width lets overlapping enum cases address the same scalar lane. */
 	public function shape(type:IrType, ?payloadWordBits:Int):IrValueLaneShape {
@@ -305,8 +310,12 @@ class IrValueLaneLayout {
 			case I32 | F32 | EnumTag(_): 32;
 			case I64 | F64: 64;
 			case RawPtr: pointerBits;
-			case TypeRef: target == HashLink ? pointerBits : 32;
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK && target != HashLink): 32;
+			case TypeRef: TargetCapabilities.typeRefBitsForLane(target, pointerBits);
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK):
+				var callbackBits = TargetCapabilities.nativeCallbackScalarBitsForLane(target);
+				if (callbackBits == null)
+					return null;
+				callbackBits;
 			default: return null;
 		};
 		if (storage != null && ((switch (type) {

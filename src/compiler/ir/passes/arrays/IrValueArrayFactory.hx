@@ -8,6 +8,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import compiler.ir.pipeline.TargetCapabilities;
 
 /** Per-element constructors for inline arrays and checked dynamic-array conversions. */
 class IrValueArrayFactory {
@@ -26,6 +27,12 @@ class IrValueArrayFactory {
 		bridge = new IrValueArrayBridge(element, layout.storage, objects, helpers);
 		suffix = std.encoding.Base64.encode(IrTypeCodec.encode(element));
 	}
+
+	/** Value-array factory configured from an immutable `TargetCapabilities` descriptor. */
+	public static function forCapabilities(objects:IrObjectTable, element:IrType, capabilities:TargetCapabilities,
+			slotNamespace:Int, ?enums:Array<IrEnum>):IrValueArrayFactory
+		return new IrValueArrayFactory(objects, element, capabilities.pointerBits, capabilities.lanes(), slotNamespace,
+			enums);
 
 	public function allocateName():String
 		return "$value-array:allocate:" + suffix;

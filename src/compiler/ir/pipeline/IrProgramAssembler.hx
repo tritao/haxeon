@@ -191,14 +191,15 @@ class IrProgramAssembler {
 			allFunctions.push(helper);
 		for (helper in fieldHelpers)
 			allFunctions.push(helper);
+		var capabilities = TargetCapabilities.of(profile, valueTarget);
 		// Wasm returns a split nullable scalar result as a pair value (`IrNullableScalarFlow.ValuePair`), a value without a native
 		// layout: its own canonical layout.
-		if (profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm) {
+		if (capabilities.usesNullableValuePairs) {
 			objects = objects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
 			if (canonicalObjects != null)
 				canonicalObjects = canonicalObjects.concat(IrNullableScalarFlow.RESULT_OBJECTS);
 		}
-		var context = new IrPipelineContext(profile, valueTarget);
+		var context = IrPipelineContext.forCapabilities(capabilities);
 		if (options != null)
 			context.options = options;
 		context.meter = meter;
@@ -210,10 +211,9 @@ class IrProgramAssembler {
 		context.canonicalObjects = canonicalObjects;
 		// Every build with an entry prunes from it (plain HashLink, live HashLink, Wasm32 and Wasm GC); a live HashLink layout
 		// keeps the methods the classes declare (`declaredMethods`). A whole program keeps every function.
-		var wasm = profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
-			livePatching = mode == Live,
+		var livePatching = mode == Live,
 			pruneFromEntry = mode != Whole,
-			declaredMethods = livePatching && !wasm;
+			declaredMethods = livePatching && capabilities.retainsLiveObjects;
 		context.livePatching = livePatching;
 		context.walkFromEntry = pruneFromEntry;
 		context.pruneFromEntry = pruneFromEntry;
@@ -234,7 +234,7 @@ class IrProgramAssembler {
 		// check throws through it. A Wasm check calls `raise` itself: the prune keeps it, as lowering may yet write a check, and
 		// the backend's own walk keeps it only for a program with a check that can fail (`IrReachability.mayFailCheck`).
 		pruneRoots.push(StdlibNames.RUNTIME_ERROR_RAISE);
-		if (!wasm)
+		if (capabilities.installsRuntimeFailureHook)
 			pruneRoots.push(StdlibNames.RUNTIME_ERROR_INSTALL);
 		context.pruneRoots = pruneRoots;
 		// The passes and their order are `IrPipeline.assembly`; its `runtime-surface` stage is `finish`.

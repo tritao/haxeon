@@ -416,7 +416,7 @@ class IrRuntimeSurface {
 		var mainFunction = mainOf(allFunctions, entryPoint);
 		program.mainFunction = mainFunction.name;
 		var entryFn = synthesizeEntry(allFunctions, mainFunction, staticInitializers, stageMemos,
-			context.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.HashLink);
+			context.capabilities.installsRuntimeFailureHook);
 		program.functions.push(entryFn);
 		if (stageMemos != null)
 			stageMemos.settle("runtime-surface", program.functions, since, context.passScratch.bodyBuilder, 0);

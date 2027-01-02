@@ -60,7 +60,6 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.pipeline.IrStage.IrAssemblyStage;
 import compiler.ir.pipeline.IrStage.IrAssemblyStageList;
 import compiler.ir.pipeline.IrStage.IrStageList;
-import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
 /**
  * The order of the whole-program IR passes, for every target, in one place.
@@ -319,30 +318,28 @@ class IrPipeline {
 
 	/** Interface calls go through the class id dispatch entries on HashLink; the Wasm targets still dispatch at each call. */
 	static function lowersEnums(assembly:IrAssembly, context:IrPipelineContext):Bool
-		return context.laneTarget != null;
+		return context.capabilities.hasValueLanes;
 
 	static function pruningPlainProgram(program:IrProgram, context:IrPipelineContext):Bool
-		return context.pruneFromEntry && !context.livePatching && (context.isRelease() || !context.isWasm());
+		return context.pruneFromEntry && !context.livePatching && (context.isRelease() || !context.capabilities.isWasm);
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
 		return IrInlineEnumPayloads.hasCandidates(program);
 
 	static function wasm(program:IrProgram, context:IrPipelineContext):Bool
-		return context.isWasm();
+		return context.capabilities.isWasm;
 
 	static function usesScalarArguments(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.isWasm()
-			|| context.laneTarget == IrValueLaneTarget.Wasm32
-			|| context.laneTarget == IrValueLaneTarget.WasmGc;
+		return context.capabilities.usesScalarArguments;
 
 	static function usesScalarClosures(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.isWasm();
+		return context.capabilities.usesScalarClosures;
 
 	static function verifiesHere(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.isWasm() && context.options.verifyIr;
+		return context.capabilities.verifiesInFrontendPipeline && context.options.verifyIr;
 
 	static function checksVerification(program:IrProgram, context:IrPipelineContext):Bool
-		return !context.isWasm() && context.options.checkReuse;
+		return context.capabilities.verifiesInFrontendPipeline && context.options.checkReuse;
 
 	/** Whether only the `@:noGc` functions take the release's last cleanup: a build that is audited and is no release. */
 	static function cleansNoGcAlone(program:IrProgram, context:IrPipelineContext):Bool
@@ -1014,8 +1011,7 @@ class IrPipeline {
 			start = functions.length,
 			declarations = IrProgramIndex.ofAssembly(assembly),
 			walk = assembly.dispatchWalk,
-			retainsObjects = context.livePatching
-				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			retainsObjects = context.retainsLiveObjects(),
 			created = walk == null || retainsObjects ? null : walk.createdClasses;
 		IrTypedDispatch.generate(functions, declarations, IrTypedDispatch.AT_DISPATCH, context.stageMemos,
 			context.passScratch.bodyBuilder, created, created == null ? null : assembly.interfaceBoxes, changes);
@@ -1047,8 +1043,7 @@ class IrPipeline {
 	static function classIds(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
 		var objects = assembly.objects,
 			walk = assembly.dispatchWalk,
-			retainsObjects = context.livePatching
-				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			retainsObjects = context.retainsLiveObjects(),
 			memos = context.stageMemos;
 		var cache = memos != null ? memos.classIdsCache.active(memos.checks) : null;
 		var activeWalk = walk == null || retainsObjects ? null : walk;
@@ -1085,7 +1080,7 @@ class IrPipeline {
 	 * else, so its objects are always its own.
 	 */
 	static function foreignObjects(context:IrPipelineContext):Bool
-		return context.livePatching && context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm;
+		return context.retainsLiveObjects();
 
 	/** The dispatch entries the interface calls name, from the classes and the ids the `class-ids` stage gave them. */
 	static function interfaceDispatch(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
@@ -1210,8 +1205,7 @@ class IrPipeline {
 		if (enumInput == null || canonicalObjects == null)
 			throw new InternalError("Inline enum lowering needs the enum specializations' input");
 		var walk = assembly.dispatchWalk,
-			retainsObjects = context.livePatching
-				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			retainsObjects = context.retainsLiveObjects(),
 			created = walk == null || retainsObjects ? null : walk.createdClasses;
 		var enumOutput = IrInlineEnumLowering.run(enumInput, context.lanes(), canonicalObjects,
 			assembly.reflectableObjects, context.passScratch.bodyBuilder, context.stageMemos, context.passScratch,
@@ -1295,8 +1289,7 @@ class IrPipeline {
 			interfaces = assembly.interfaces,
 			enums = assembly.enums,
 			walk = assembly.dispatchWalk,
-			retainsObjects = context.livePatching
-				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			retainsObjects = context.retainsLiveObjects(),
 			created = walk == null || retainsObjects ? null : walk.createdClasses,
 			reflectable = created == null ? assembly.reflectableObjects : [
 				for (name in assembly.reflectableObjects)
@@ -1531,15 +1524,15 @@ class IrPipeline {
 
 	static function valueArrayRewriteWithChanges(program:IrProgram, context:IrPipelineContext,
 			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
-		var laneTarget = context.lanes();
-		IrValueArrayProgramRewrite.rewriteAll(program, laneTarget == IrValueLaneTarget.HashLink ? 64 : 32, laneTarget,
+		var capabilities = context.capabilities;
+		IrValueArrayProgramRewrite.rewriteAll(program, capabilities.pointerBits, capabilities.lanes(),
 			context.passScratch, context.stageMemos, changes);
 		return program;
 	}
 
 	static function inlineEnumPayloads(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrInlineEnumPayloads(program, context.reflectable, context.passScratch.bodyBuilder,
-			context.stageMemos, context.laneTarget == IrValueLaneTarget.HashLink);
+			context.stageMemos, context.capabilities.reflectsDynamicEnumArrays);
 
 	static function inlineEnumPayloadsProgram(program:IrProgram, pass:IrFunctionPass):IrProgram
 		return cast(pass, IrInlineEnumPayloads).result();
@@ -1558,7 +1551,8 @@ class IrPipeline {
 
 	/** Target scalar argument ABI (Wasm keeps arguments-only with value lanes; HashLink/C also lowers result areas). */
 	static function scalarArguments(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrScalarArguments(program, context.isWasm(), context.passScratch, context.stageMemos);
+		return new IrScalarArguments(program, context.capabilities.scalarArgumentsOnly, context.passScratch,
+			context.stageMemos);
 
 	static function scalarClosures(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrScalarClosures(program, context.passScratch, context.stageMemos);
@@ -1570,12 +1564,12 @@ class IrPipeline {
 
 	/** Fused value phi scalarization and scalar replacement of value objects. */
 	static function valueScalarReplacement(program:IrProgram, context:IrPipelineContext):IrFunctionPass
-		return new IrValueScalarReplacement(program, context.scalarObjects, !context.isWasm(), context.passScratch,
-			context.stageMemos);
+		return new IrValueScalarReplacement(program, context.scalarObjects, context.capabilities.isHashLink,
+			context.passScratch, context.stageMemos);
 
 	static function nullableScalarFlow(program:IrProgram, context:IrPipelineContext):IrFunctionPass
 		return new IrNullableScalarFlow(program, context.passScratch, context.stageMemos,
-			context.options.checkReuse, context.isWasm() ? ValuePair : ResultArea);
+			context.options.checkReuse, context.capabilities.usesNullableValuePairs ? ValuePair : ResultArea);
 
 	/** Runs also when only load/store forwarding is enabled: it compares and publishes the final IR. */
 	static function inliner(program:IrProgram, context:IrPipelineContext):IrProgram

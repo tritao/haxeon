@@ -18,13 +18,12 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.gen.IrGenerator;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.IrPipeline;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.ProgramFacts;
-import compiler.ir.pipeline.TargetProfile;
+import compiler.ir.pipeline.TargetCapabilities;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.SemanticProgram;
 import compiler.types.TypedAst.TypedClass;
@@ -903,15 +902,15 @@ class NoGcScope {
 		std.Comparison.sort(names);
 		var program = mini(names),
 			known = current(),
-			laneTarget = IrValueLaneTarget.HashLink,
+			capabilities = TargetCapabilities.hashLink,
 			objectList = [for (name in names) callable(objects.get(name)?.object)],
 			canonicalList = [for (name in names) callable(objects.get(name)?.canonical)],
-			assembled = IrProgramAssembler.assemble(known, TargetProfile.hashLink, made, natives(known, program),
+			assembled = IrProgramAssembler.assemble(known, capabilities.profile, made, natives(known, program),
 				objectList, IrProgramAssembler.interfacesFrom(known, program), enumList(),
 				IrProgramAssembler.staticFieldsFrom(known, program, []).concat(slots), [], MAIN,
-				IrProgramAssembler.cNativesFrom(known, program), [], laneTarget, roots, Plain, canonicalList,
-				host.options),
-			passes = new IrPipelineContext(TargetProfile.hashLink, laneTarget);
+				IrProgramAssembler.cNativesFrom(known, program), [], capabilities.laneTarget, roots, Plain,
+				canonicalList, host.options),
+			passes = IrPipelineContext.forCapabilities(capabilities);
 		checkCancelled();
 		passes.pruneFromEntry = true;
 		passes.exportedFunctions = roots;

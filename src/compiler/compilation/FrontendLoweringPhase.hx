@@ -84,7 +84,7 @@ class FrontendLoweringPhase {
 	public static function releaseTypedBodies(build:FrontendBuild):Void {
 		var context = build.context,
 			session = context.session,
-			recordLiveNeeds = session != null && context.livePatching && !context.isWasmTarget();
+			recordLiveNeeds = session != null && context.retainsLiveObjects();
 		if (context.keepsTypedBodies)
 			return;
 		var runtimeSymbols:Null<Map<String, String>> = null;
@@ -118,9 +118,9 @@ class FrontendLoweringPhase {
 		for (name in context.exportedFunctions())
 			roots.push(name);
 		roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_RAISE);
-		if (context.isWasmTarget())
+		if (context.capabilities.isWasm)
 			roots.push(compiler.core.StdlibNames.WASM_STRINGS_INT_TO_STRING);
-		else
+		if (context.capabilities.installsRuntimeFailureHook)
 			roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_INSTALL);
 		for (classDecl in build.typed().classes)
 			roots.push(classDecl.name + ".__init__");
@@ -203,7 +203,7 @@ class FrontendLoweringPhase {
 				deferredTyped.set(compiler.core.Symbol.SymbolTable.intern(fn.name), fn);
 			var staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
 				rp = demandProbes(build, false),
-				declaredMethods = context.livePatching && !context.isWasmTarget(),
+				declaredMethods = context.retainsLiveObjects(),
 				scratch = compiler.ir.analysis.IrEdges.scratch(),
 				prepared = new PreparedEdges(),
 				freeWorkers:Array<IrGenerator> = [],
@@ -1011,7 +1011,7 @@ class FrontendLoweringPhase {
 		}
 		FrontendIrAssemblyPhase.prepareDemandTables(build);
 		var typedNew = build.typed(),
-			declaredMethods = context.livePatching && !context.isWasmTarget(),
+			declaredMethods = context.retainsLiveObjects(),
 			staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
 			rp = demandProbes(build, true),
 			liveRuntimeSymbols:Null<Map<String, String>> = declaredMethods ? [

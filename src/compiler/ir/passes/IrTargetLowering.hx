@@ -110,7 +110,7 @@ class IrTargetLowering extends IrFunctionPass {
 	public static function profileFlagsOf(profile:TargetProfile):Int
 		return (profile.nativeArrayChecks ? 1 : 0) | (profile.nativeStringFastPaths ? 2 : 0)
 			| (profile.dynamicObjectLiterals ? 4 : 0) | (profile.headerlessValueClasses ? 8 : 0)
-			| (profile.kind == TargetKind.HashLink ? 16 : 0) | (profile.uniformReferenceStorage ? 32 : 0)
+			| (profile.supportsFrameBytes() ? 16 : 0) | (profile.uniformReferenceStorage ? 32 : 0)
 			| (profile.scalarToStringName(I32) != null ? 64 : 0);
 
 	function profileFlags():Int
@@ -230,7 +230,7 @@ class IrTargetLowering extends IrFunctionPass {
 						&& isFreshDynamicObject(body, body.operand(row, 0)))
 						? (constStringOperand(body, body.operand(row, 1)) != null ? InPlace : Appending) : Unchanged;
 				else if (name == FRAME_BYTES)
-					profile.kind == TargetKind.HashLink ? InPlace : Unchanged;
+					profile.supportsFrameBytes() ? InPlace : Unchanged;
 				else if (name == IrArrayFactory.EMPTY)
 					arrays && typedEmpty(body, row) ? InPlace : Unchanged;
 				else if (arrays && anyArrayNative(body, row) != null)

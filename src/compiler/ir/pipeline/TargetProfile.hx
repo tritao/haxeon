@@ -137,6 +137,18 @@ class TargetProfile {
 			nativeArrayChecks, uniformReferenceStorage, nativeStringFastPaths, nativeReflectionDispatch,
 			intToStringName, int64ToStringName, floatToStringName, records, cInlinesCalls);
 
+	/** Whether this profile targets WebAssembly. */
+	public inline function isWasm():Bool
+		return kind == TargetKind.Wasm;
+
+	/** Whether this profile targets the HashLink runtime (JIT or C). */
+	public inline function isHashLink():Bool
+		return kind == TargetKind.HashLink;
+
+	/** Whether `RawPtr.frameBytes` lowers to HashLink frame storage (`IrHlFrameStorage.FRAME_BYTES`). */
+	public inline function supportsFrameBytes():Bool
+		return kind == TargetKind.HashLink;
+
 	/** The function/native name that converts a scalar (`I32`, `I64`, `F64`) to a String without boxing, or null if disabled. */
 	public function scalarToStringName(type:IrType):Null<String>
 		return switch type {

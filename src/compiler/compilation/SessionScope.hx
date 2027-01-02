@@ -25,14 +25,12 @@ typedef PipelineReflectableCache = {
 /** Cached static environment segments for `FrontendIrAssemblyPhase.pipelineInputs`. */
 typedef PipelineStaticEnvCache = {
 	final defines:Map<String, String>;
-	final valueTarget:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-	final wasm:Bool;
+	final capabilities:compiler.ir.pipeline.TargetCapabilities;
 	final live:Bool;
 	final development:Bool;
 	final options:compiler.CompileOptions;
 	final instrument:String;
 	final exported:Array<String>;
-	final profile:compiler.ir.pipeline.TargetProfile;
 	final prefix:String;
 	final profileLine:String;
 }

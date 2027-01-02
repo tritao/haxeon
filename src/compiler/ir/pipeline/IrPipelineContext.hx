@@ -1,20 +1,22 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
+import compiler.ir.Ir.IrClassIdState;
+import compiler.ir.Ir.IrObject;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrPassScratch;
-import compiler.ir.Ir.IrClassIdState;
-import compiler.ir.Ir.IrObject;
-import compiler.ir.reuse.IrStageMemos;
+import compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.pipeline.TargetProfile.TargetKind;
+import compiler.ir.reuse.IrStageMemos;
 
 /**
  * What the stages of one `IrPipeline` run read besides the program: the target, the program tables and caches the passes take, and
  * the check-mode state. One per run; the stage lists themselves hold no build state.
  */
 class IrPipelineContext {
+	/** Immutable descriptor of the target's profile, value lanes, pointer width, and pipeline capabilities. */
+	public final capabilities:TargetCapabilities;
+
 	public final profile:TargetProfile;
 
 	/** The value-array lane layout of the target; null when the build has none (`IrProgramAssembler.generate`). */
@@ -111,18 +113,25 @@ class IrPipelineContext {
 	/** Set at the prune point: the stages after it check that nothing calls what it removed. */
 	public var checkPrune:Bool = false;
 
-	public function new(profile:TargetProfile, laneTarget:Null<IrValueLaneTarget>) {
-		this.profile = profile;
-		this.laneTarget = laneTarget;
+	public function new(profile:TargetProfile, laneTarget:Null<IrValueLaneTarget>,
+			?capabilities:TargetCapabilities) {
+		var caps = capabilities ?? TargetCapabilities.of(profile, laneTarget);
+		this.capabilities = caps;
+		this.profile = caps.profile;
+		this.laneTarget = caps.laneTarget;
 	}
 
+	/** Pipeline context configured directly from an immutable `TargetCapabilities` descriptor. */
+	public static function forCapabilities(capabilities:TargetCapabilities):IrPipelineContext
+		return new IrPipelineContext(capabilities.profile, capabilities.laneTarget, capabilities);
+
 	/** The value-array lane layout the target stages and the enum lowerings lower to; only a build with a target runs them. */
-	public function lanes():IrValueLaneTarget {
-		var target = laneTarget;
-		if (target == null)
-			throw new compiler.core.InternalError("The target stages need the value-array lane layout");
-		return target;
-	}
+	public function lanes():IrValueLaneTarget
+		return capabilities.lanes();
+
+	/** Native pointer width in bits (`64` or `32`). */
+	public inline function pointerBits():Int
+		return capabilities.pointerBits;
 
 	/**
 	 * Whether the program is built to ship: neither metadata for development tools nor live patching. What the passes of such a
@@ -132,5 +141,9 @@ class IrPipelineContext {
 		return !developmentMetadata && !livePatching;
 
 	public inline function isWasm():Bool
-		return profile.kind == TargetKind.Wasm;
+		return capabilities.isWasm;
+
+	/** Whether this live-patching run can be handed another load's objects (live HashLink sessions). */
+	public inline function retainsLiveObjects():Bool
+		return livePatching && capabilities.retainsLiveObjects;
 }

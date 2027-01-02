@@ -10,6 +10,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import compiler.ir.pipeline.TargetCapabilities;
 import compiler.ir.reuse.IrStageMemos;
 
 /** Overlapping payload lanes for one enum case. The tag is stored separately. */
@@ -31,7 +32,7 @@ typedef IrInlineEnumShape = {
 
 /** Plans inline enum payloads using the same packing rules as struct arrays. */
 class IrInlineEnumLayout {
-	public static inline final CANONICAL_ABI = "portable-abi64";
+	public static inline final CANONICAL_ABI = TargetCapabilities.PORTABLE_ABI_64;
 	public static inline final VALUE_PREFIX = "$inline-enum:";
 
 	/** The enum whose inline storage is the value object `name` (`VALUE_PREFIX` and the enum's name), or null for another object. */
@@ -92,6 +93,14 @@ class IrInlineEnumLayout {
 			? null : stageMemos.inlineEnumLanes(configuration(pointerBits, target, canonical));
 	}
 
+	/** Inline enum layout configured from an immutable `TargetCapabilities` descriptor. */
+	public static function forCapabilities(enums:Array<IrEnum>, objects:Array<IrObject>,
+			capabilities:TargetCapabilities, ?classificationObjects:Array<IrObject>, canonical:Bool = false,
+			?eligible:Map<String, Bool>, ?stageMemos:IrStageMemos, ?objectsById:SymbolMap<IrObject>,
+			?sharedDecisionPlanner:IrInlineEnumLayout):IrInlineEnumLayout
+		return new IrInlineEnumLayout(enums, objects, capabilities.pointerBits, capabilities.lanes(),
+			classificationObjects, canonical, eligible, stageMemos, objectsById, sharedDecisionPlanner);
+
 	/** The configuration lanes are laid out in, as text: the pointer width, the target, whether the layouts are canonical. */
 	static function configuration(pointerBits:Int, target:IrValueLaneTarget, canonical:Bool):String
 		return '$pointerBits $target $canonical';
@@ -101,9 +110,12 @@ class IrInlineEnumLayout {
 	 * eligibility decides by (HashLink's, at 64 bits).
 	 */
 	public static function configurations():Array<String> {
-		var all = [for (target in [HashLink, Wasm32, WasmGc]) configuration(target == HashLink ? 64 : 32, target,
-			false)];
-		all.push(configuration(64, HashLink, true));
+		var all = [
+			for (caps in TargetCapabilities.laneProfiles())
+				configuration(caps.pointerBits, caps.lanes(), false)
+		];
+		var canonicalCaps = TargetCapabilities.canonical;
+		all.push(configuration(canonicalCaps.pointerBits, canonicalCaps.lanes(), true));
 		return all;
 	}
 
@@ -149,9 +161,10 @@ class IrInlineEnumLayout {
 			|| recursive(name, name, [], [])) return reject(name);
 		if (!canonical) {
 			if (decisionPlanner == null)
-				decisionPlanner = new IrInlineEnumLayout([for (entry in declarations) entry],
-					classificationObjects == null ? [for (object in baseObjects) object] : classificationObjects, 64,
-					HashLink, null, true, null, stageMemos, classificationObjects == null ? baseObjects : null);
+				decisionPlanner = forCapabilities([for (entry in declarations) entry],
+					classificationObjects == null ? [for (object in baseObjects) object] : classificationObjects,
+					TargetCapabilities.canonical, null, true, null, stageMemos,
+					classificationObjects == null ? baseObjects : null);
 			if (decisionPlanner.shape(name) == null) return reject(name);
 		}
 		var cases:Array<{name:String, object:IrObject}> = [];

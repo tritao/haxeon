@@ -28,6 +28,7 @@ import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
+import compiler.ir.pipeline.TargetCapabilities;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
@@ -84,8 +85,8 @@ class IrInlineEnumLowering {
 		var checks = stageMemos != null && stageMemos.checks;
 		var decisionLayout = kept != null && !checks
 			? kept.decisionLayout
-			: new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
+			: new IrInlineEnumLayout(program.enums, program.objects, TargetCapabilities.pointerBitsForLane(target),
+			target, canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
 		var cachedGiven = kept != null && !checks ? kept.eligibilityGivenFor(program, reflectableObjects) : null;
 		if (kept != null && !checks && cachedGiven != null && changes != null
 			&& changes.unchangedFor(IrFunctionStages.IrChangeImpact.INLINE_ENUMS)
@@ -771,8 +772,8 @@ class IrInlineEnumSetup {
 		var programIndex = IrProgramIndex.of(program);
 		declarations = programIndex.enumsById();
 		objectsByName = IrObjectTable.ofIndex(programIndex);
-		planner = new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
-			canonicalObjects, false, allowed, stageMemos, programIndex.objectsById(),
+		planner = new IrInlineEnumLayout(program.enums, program.objects, TargetCapabilities.pointerBitsForLane(target),
+			target, canonicalObjects, false, allowed, stageMemos, programIndex.objectsById(),
 			decisionLayout.sharedDecisionPlanner());
 		var selectedStorage = new SymbolMap<String>();
 		for (entry in program.enums) {

@@ -1255,23 +1255,22 @@ class CompilerBase {
 		return isWasmTarget() || named == null || BackendTargets.parse(named) != null ? portableProfile() : named;
 	}
 
+	/** Immutable descriptor of the active target's profile, value lanes, pointer width, and pipeline capabilities. */
+	public function targetCapabilities():compiler.ir.pipeline.TargetCapabilities
+		return compiler.ir.pipeline.TargetCapabilities.forBackend(backendTarget,
+			developmentMetadata || livePatching);
+
 	/** The portable C ABI profile the backend builds for, which portable FFI interfaces are laid out for. */
 	function portableProfile():String
-		return backendTarget == Wasm32 || backendTarget == WasmGc ? "portable-abi32" : "portable-abi64";
+		return targetCapabilities().portableAbi;
 
 	/** True when the active target uses one of the experimental WebAssembly backends. */
 	public function isWasmTarget():Bool
-		return BackendTargets.isWasm(backendTarget);
+		return targetCapabilities().isWasm;
 
 	/** The IR passes' profile of the target the builds are for. */
 	public function targetProfile():compiler.ir.pipeline.TargetProfile
-		return switch backendTarget {
-			case WasmGc | Wasm32 | Wasm64: compiler.ir.pipeline.TargetProfile.wasm;
-			case HashLinkC: compiler.ir.pipeline.TargetProfile.c;
-			// The builds that write debug sections (`HashLinkBackendSession`) are the ones that read inline records.
-			case HashLink: developmentMetadata || livePatching
-				? compiler.ir.pipeline.TargetProfile.hashLink : compiler.ir.pipeline.TargetProfile.hashLinkRelease;
-		};
+		return targetCapabilities().profile;
 
 	public function moduleIdBytes():Bytes
 		return moduleId;

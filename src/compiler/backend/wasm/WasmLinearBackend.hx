@@ -17,12 +17,11 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrRuntimeFailure;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.passes.objects.IrStructureAccess;
-import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrStage;
 import compiler.ir.pipeline.IrStage.IrStageList;
-import compiler.ir.pipeline.TargetProfile;
+import compiler.ir.pipeline.TargetCapabilities;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.query.QueryDatabase;
 import compiler.query.StoredBackendUnits;
@@ -71,7 +70,7 @@ class WasmLinearBackend {
 		var target = WasmTarget.forBackend(options.target, options.debugNames);
 		if (target.referenceModel != Linear32)
 			throw new InternalError('WasmLinearBackend only supports linear wasm32, not ${options.target}');
-		var passes = new IrPipelineContext(TargetProfile.wasm, IrValueLaneTarget.Wasm32);
+		var passes = IrPipelineContext.forCapabilities(TargetCapabilities.wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
 		var cache = WasmTargetCache.of(unitCache, target.referenceModel);
 		program = logical(cache).run(program, passes);

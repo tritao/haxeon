@@ -51,6 +51,9 @@ class CompilationContext {
 	/** How the backend assembles: see the fields of the same names on `Compiler`. */
 	public final livePatching:Bool;
 
+	/** Immutable descriptor of the build target's profile, value lanes, pointer width, and pipeline capabilities. */
+	public final capabilities:compiler.ir.pipeline.TargetCapabilities;
+
 	/** `Compiler.analysisOnly`: the frontend makes no IR objects. */
 	public final analysisOnly:Bool;
 
@@ -198,6 +201,7 @@ class CompilationContext {
 		natives = owner.natives;
 		ffi = owner.ffi;
 		livePatching = owner.livePatching;
+		capabilities = owner.targetCapabilities();
 		analysisOnly = owner.analysisOnly;
 		this.tolerateUnresolved = tolerateUnresolved;
 		this.repairsSyntax = repairsSyntax;
@@ -278,7 +282,11 @@ class CompilationContext {
 		return owner.nativeLayoutTarget();
 
 	public function isWasmTarget():Bool
-		return owner.isWasmTarget();
+		return capabilities.isWasm;
+
+	/** Whether this live-patching build can be handed another load's objects (live HashLink sessions). */
+	public inline function retainsLiveObjects():Bool
+		return livePatching && capabilities.retainsLiveObjects;
 
 	/**
 	 * The build's sources, which place the anchors IR locations count from (`SourceAnchors`), with what `history` remembers; with
@@ -324,14 +332,10 @@ class CompilationContext {
 		return livePatching || isWasmTarget();
 
 	public function targetProfile():compiler.ir.pipeline.TargetProfile
-		return owner.targetProfile();
+		return capabilities.profile;
 
 	public function valueArrayTarget():compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget
-		return switch owner.backendTarget {
-			case WasmGc: compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget.WasmGc;
-			case Wasm32: compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget.Wasm32;
-			case HashLink | HashLinkC | Wasm64: compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget.HashLink;
-		};
+		return capabilities.lanes();
 
 	public function exportedFunctions():Array<String>
 		return rawExportedFunctions().copy();

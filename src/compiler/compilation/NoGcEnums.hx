@@ -14,11 +14,11 @@ import compiler.ir.passes.enums.IrInlineEnumEligibility;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.objects.IrObjectReflection;
 import compiler.ir.passes.objects.IrTypeDescriptors;
-import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.pipeline.IrProgramAssembler;
 import compiler.ir.pipeline.IrProgramDeclarations;
 import compiler.ir.pipeline.IrProgramInitializers;
 import compiler.ir.pipeline.ProgramFacts;
+import compiler.ir.pipeline.TargetCapabilities;
 import compiler.semantic.SemanticSignature;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedClass;
@@ -219,7 +219,7 @@ class NoGcEnums {
 		generator = bare.withObjects(objects);
 		var canonical = [for (object in IrProgramDeclarations.objectsFrom(bare, typed,
 			IrInlineEnumLayout.CANONICAL_ABI, true)) object.name => object];
-		planner = new IrInlineEnumLayout(enums, objects, 64, IrValueLaneTarget.HashLink,
+		planner = IrInlineEnumLayout.forCapabilities(enums, objects, TargetCapabilities.canonical,
 			[for (object in objects) canonical.get(object.name) ?? object]);
 		link();
 	}

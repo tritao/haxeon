@@ -13,8 +13,7 @@ import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.ir.pipeline.IrPipelineContext;
 import compiler.ir.pipeline.IrStage;
 import compiler.ir.pipeline.IrStage.IrStageList;
-import compiler.ir.pipeline.TargetProfile;
-import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
+import compiler.ir.pipeline.TargetCapabilities;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchArtifact;
 import compiler.backend.wasm.incremental.WasmPatch.WasmPatchState;
 import compiler.backend.wasm.incremental.WasmPatch;
@@ -156,8 +155,7 @@ class WasmBackend implements Backend implements compiler.compilation.WasmBackend
 		// Wasm currently uses dynamic boxes for all nullables; inline struct optionals must run before this erasure.
 		// Profiler probes record nothing on wasm yet.
 		var target = WasmTarget.forBackend(options.target, options.debugNames),
-			passes = new IrPipelineContext(TargetProfile.wasm,
-				target.referenceModel == Gc ? IrValueLaneTarget.WasmGc : IrValueLaneTarget.Wasm32);
+			passes = IrPipelineContext.forCapabilities(TargetCapabilities.forBackend(options.target));
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
 		var cache = WasmTargetCache.of(unitCache, target.referenceModel);
 		program = logical(cache).run(program, passes);
