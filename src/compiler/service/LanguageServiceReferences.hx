@@ -6,6 +6,7 @@ import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.modules.ModuleState;
 import compiler.semantic.EnumConstants;
+import compiler.semantic.SemanticIndex;
 import compiler.semantic.SemanticIndex.SemanticSymbolId;
 import compiler.semantic.SemanticModel;
 import compiler.service.LanguageService.DocumentHighlight;
@@ -15,12 +16,15 @@ import compiler.service.LanguageService.SymbolLocation;
 import compiler.service.LanguageService.TextEdit;
 import compiler.service.LanguageService.WorkspaceCompletionIndex;
 import compiler.service.LanguageService.WorkspaceSymbol;
+import compiler.service.LanguageServiceNavigation.CursorTarget;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import compiler.syntax.Token.TokenKind;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationIndex.DeclarationKind;
+import compiler.types.Monomorphs;
+import compiler.types.TypeRelations;
 
 /**
  * References, rename, document highlights, semantic tokens, and document/workspace symbol queries
@@ -32,45 +36,190 @@ class LanguageServiceReferences {
 
 	public static function references(service:LanguageService, path:String, position:Int,
 			?token:CancellationToken):Array<SymbolLocation> {
-		var indexed = indexedReferences(service, path, position, token);
+		var indexed = indexedReferences(service, path, position, true, token);
 		return indexed == null ? [] : indexed;
 	}
 
-	static function indexedReferences(service:LanguageService, path:String, position:Int,
+	static function indexedReferences(service:LanguageService, path:String, position:Int, includeAliasUses:Bool,
 			?token:CancellationToken):Null<Array<SymbolLocation>> {
 		service.indexLeftOutBodies(token);
-		var context = service.semanticQuery(path, position);
-		if (context == null)
+		var state = service.stateFor(path);
+		if (state == null)
 			return null;
-		var id = context.symbol;
-		if (id == null)
+		state = service.ensureBodiesIndexed(state, token, position);
+		var cursor = LanguageServiceNavigation.resolveCursor(service, state, position);
+		if (cursor == null)
 			return null;
-		var result:Array<SymbolLocation> =
-			[for (location in service.compiler.semanticWorkspace.indexedLocations(id, token))
-			{
-				path: location.span.file.path,
-				span: location.span,
-				revision: LanguageService.snapshotRevision(location.state),
-				stale: LanguageService.snapshotRevision(location.state) != location.state.revision
-			}];
+		if (!includeAliasUses && cursor.isAliasUse)
+			return null;
+		return collectTargetLocations(service, cursor.target, includeAliasUses, token);
+	}
+
+	static function collectTargetLocations(service:LanguageService, target:CursorTarget, includeAliasUses:Bool,
+			?token:CancellationToken, ?onlyPath:String):Array<SymbolLocation> {
+		var result:Array<SymbolLocation> = [],
+			seen:Map<String, Bool> = [];
+		inline function addLocation(state:ModuleState, span:SourceSpan):Void {
+			if (onlyPath != null && span.file.path != onlyPath)
+				return;
+			var key = span.file.path + ":" + span.start + ":" + span.end;
+			if (!seen.exists(key)) {
+				seen.set(key, true);
+				result.push({
+					path: span.file.path,
+					span: span,
+					revision: LanguageService.snapshotRevision(state),
+					stale: LanguageService.snapshotRevision(state) != state.revision
+				});
+			}
+		}
+		switch target {
+			case SymbolTarget(id):
+				var family = LanguageServiceNavigation.hierarchySymbolFamily(service, id),
+					familySet:Map<String, Bool> = [for (memberId in family) '$memberId' => true],
+					isLocal = SemanticIndex.isLocal(id),
+					ownerModules:Map<String, Bool> = [];
+				for (memberId in family) {
+					var info = service.compiler.semanticWorkspace.indexedSymbol(memberId);
+					if (info != null)
+						ownerModules.set(info.state.name, true);
+				}
+				// Track exact TypedBody token-to-target bindings so misplaced SemanticIndex forward matches are excluded.
+				var exactNonFamilySpans:Map<String, Bool> = [];
+				for (moduleState in service.compiler.modules) {
+					if (token != null)
+						token.check();
+					if (onlyPath != null && moduleState.source.path != onlyPath)
+						continue;
+					if (isLocal && !ownerModules.exists(moduleState.name))
+						continue;
+					if (service.readsSession && !LanguageService.isProgramModule(moduleState))
+						continue;
+					if (moduleState.source.isStandardLibrarySource && !ownerModules.exists(moduleState.name))
+						continue;
+					var typed = LanguageServiceNavigation.collectModuleTypedOccurrences(service, moduleState, null,
+						token);
+					for (occ in typed) {
+						var key = occ.span.file.path + ":" + occ.span.start + ":" + occ.span.end;
+						switch occ.target {
+							case SymbolTarget(occId) if (familySet.exists('$occId')):
+								if (includeAliasUses || !occ.isAliasUse)
+									addLocation(moduleState, occ.span);
+								else
+									exactNonFamilySpans.set(key, true);
+							case _:
+								exactNonFamilySpans.set(key, true);
+						}
+					}
+					if (!isLocal) {
+						var decls = LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, moduleState,
+							null, token);
+						for (occ in decls) {
+							var key = occ.span.file.path + ":" + occ.span.start + ":" + occ.span.end;
+							switch occ.target {
+								case SymbolTarget(occId) if (familySet.exists('$occId')):
+									if (includeAliasUses || !occ.isAliasUse)
+										addLocation(moduleState, occ.span);
+									else
+										exactNonFamilySpans.set(key, true);
+								case _:
+									exactNonFamilySpans.set(key, true);
+							}
+						}
+					}
+				}
+				for (memberId in family) {
+					if (token != null)
+						token.check();
+					for (location in service.compiler.semanticWorkspace.indexedLocations(memberId, token)) {
+						var key = location.span.file.path + ":" + location.span.start + ":" + location.span.end;
+						if (!exactNonFamilySpans.exists(key))
+							addLocation(location.state, location.span);
+					}
+				}
+			case LocalTarget(ownerState, fnName, localIdentity, _, declaration, _):
+				addLocation(ownerState, declaration);
+				for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, ownerState, null, token))
+					switch occ.target {
+						case LocalTarget(_, occFn, occId, _, _, _)
+							if (occFn == fnName && occId == localIdentity):
+							addLocation(ownerState, occ.span);
+						default:
+					}
+			case TypeParameterTarget(ownerState, ownerKey, name, declaration, _, _):
+				addLocation(ownerState, declaration);
+				for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, ownerState, null,
+					token))
+					switch occ.target {
+						case TypeParameterTarget(_, occOwner, occName, _, _, _)
+							if (occOwner == ownerKey && occName == name):
+							addLocation(ownerState, occ.span);
+						default:
+					}
+			case AnonymousFieldTarget(aliasId, structType, fieldName, declaration, declarationState, _):
+				if (declaration != null && declarationState != null)
+					addLocation(declarationState, declaration);
+				var followedStruct = Monomorphs.follow(structType);
+				for (moduleState in service.compiler.modules) {
+					if (token != null)
+						token.check();
+					if (onlyPath != null && moduleState.source.path != onlyPath)
+						continue;
+					if (service.readsSession && !LanguageService.isProgramModule(moduleState))
+						continue;
+					if (moduleState.source.isStandardLibrarySource)
+						continue;
+					for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, moduleState, null,
+						token))
+						switch occ.target {
+							case AnonymousFieldTarget(occAlias, occStruct, occField, _, _, _)
+								if (occField == fieldName && sameAnonymousFieldFamily(aliasId, followedStruct,
+								occAlias, occStruct)):
+								addLocation(moduleState, occ.span);
+							default:
+						}
+					for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, moduleState,
+						null, token))
+						switch occ.target {
+							case AnonymousFieldTarget(occAlias, occStruct, occField, _, _, _)
+								if (occField == fieldName && sameAnonymousFieldFamily(aliasId, followedStruct,
+								occAlias, occStruct)):
+								addLocation(moduleState, occ.span);
+							default:
+						}
+				}
+		}
 		result.sort((left, right) -> {
-			var path = std.Comparison.compare(left.path, right.path);
-			return path == 0 ? std.Comparison.compare(left.span.start, right.span.start) : path;
+			var pathCmp = std.Comparison.compare(left.path, right.path);
+			return pathCmp == 0 ? std.Comparison.compare(left.span.start, right.span.start) : pathCmp;
 		});
 		return result.length > MAX_REFERENCE_RESULTS ? result.slice(0, MAX_REFERENCE_RESULTS) : result;
+	}
+
+	static function sameAnonymousFieldFamily(leftAlias:Null<SemanticSymbolId>,
+			leftStruct:compiler.types.Type.CompilerType,
+			rightAlias:Null<SemanticSymbolId>, rightStruct:compiler.types.Type.CompilerType):Bool {
+		if (leftAlias != null && rightAlias != null)
+			return '$leftAlias' == '$rightAlias';
+		return TypeRelations.equals(leftStruct, Monomorphs.follow(rightStruct));
 	}
 
 	public static function rename(service:LanguageService, path:String, position:Int, replacement:String,
 			?token:CancellationToken):Array<TextEdit> {
 		service.indexLeftOutBodies(token);
-		var context = service.semanticQuery(path, position),
-			indexedId = context == null ? null : context.symbol,
+		var state = service.stateFor(path),
 			name = symbolAt(service, path, position),
 			result:Array<TextEdit> = [];
-		if (indexedId == null || name == null || !isIdentifier(replacement) || replacement == name)
+		if (state == null || name == null || !isIdentifier(replacement) || replacement == name)
 			return result;
-		var targetReferences = references(service, path, position, token);
-		if (indexedRenameCollides(service, indexedId, replacement, targetReferences))
+		state = service.ensureBodiesIndexed(state, token, position);
+		var cursor = LanguageServiceNavigation.resolveCursor(service, state, position);
+		if (cursor == null || cursor.isAliasUse)
+			return result;
+		var targetReferences = collectTargetLocations(service, cursor.target, false, token);
+		if (targetReferences.length == 0)
+			return result;
+		if (targetRenameCollides(service, cursor.target, replacement, targetReferences))
 			return result;
 		for (reference in targetReferences)
 			result.push({
@@ -83,8 +232,59 @@ class LanguageServiceReferences {
 		return result;
 	}
 
-	static function indexedRenameCollides(service:LanguageService, target:SemanticSymbolId, replacement:String,
+	static function targetRenameCollides(service:LanguageService, target:CursorTarget, replacement:String,
 			affected:Array<SymbolLocation>):Bool {
+		return switch target {
+			case SymbolTarget(id):
+				var family = LanguageServiceNavigation.hierarchySymbolFamily(service, id),
+					familySet:Map<String, Bool> = [for (fid in family) '$fid' => true];
+				// Check canonical hierarchy owners for an existing member named `replacement`.
+				var semantic = service.compiler.state.semanticProgram;
+				if (semantic != null) {
+					var owners = LanguageServiceNavigation.hierarchyOwnerSet(service, id);
+					for (owner in owners.keys())
+						if (LanguageServiceNavigation.declaresVirtualMember(semantic, owner, replacement))
+							return true;
+				}
+				indexedRenameCollides(service, family, familySet, replacement, affected);
+			case LocalTarget(ownerState, fnName, localIdentity, _, _, _):
+				for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, ownerState, null, null))
+					switch occ.target {
+						case LocalTarget(_, occFn, occId, occName, _, _)
+							if (occFn == fnName && occId != localIdentity && occName == replacement):
+							return true;
+						case SymbolTarget(symId):
+							var scope = localCollisionScope(symId);
+							if (scope != null && scope.endsWith(":local:" + fnName)
+								&& occ.span.file.slice(occ.span.start, occ.span.end) == replacement)
+								return true;
+						default:
+					}
+				false;
+			case TypeParameterTarget(ownerState, ownerKey, _, _, _, _):
+				for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, ownerState, null,
+					null))
+					switch occ.target {
+						case TypeParameterTarget(_, occOwner, occName, _, _, _)
+							if (occOwner == ownerKey && occName == replacement):
+							return true;
+						default:
+					}
+				false;
+			case AnonymousFieldTarget(_, structType, _, _, _, _):
+				switch Monomorphs.follow(structType) {
+					case TAnonymous(_, fields):
+						for (field in fields)
+							if (field.name == replacement)
+								return true;
+						false;
+					default: false;
+				}
+		};
+	}
+
+	static function indexedRenameCollides(service:LanguageService, targets:Array<SemanticSymbolId>,
+			targetSet:Map<String, Bool>, replacement:String, affected:Array<SymbolLocation>):Bool {
 		var affectedPaths:Map<String, Bool> = [];
 		for (location in affected)
 			affectedPaths.set(location.path, true);
@@ -97,9 +297,10 @@ class LanguageServiceReferences {
 				for (token in tokens)
 					if (tokens.kind(token) == Identifier && tokens.text(token) == replacement) {
 						var existing = model.index.symbolIdAt(tokens.start(token) + 1);
-						if (existing != null && '$existing' != '$target'
-							&& semanticNamesCollide(service, target, existing))
-							return true;
+						if (existing != null && !targetSet.exists('$existing'))
+							for (target in targets)
+								if (semanticNamesCollide(service, target, existing))
+									return true;
 					}
 		}
 		return false;
@@ -171,18 +372,42 @@ class LanguageServiceReferences {
 			?token:CancellationToken):Array<DocumentHighlight> {
 		if (token != null)
 			token.check();
-		var context = service.semanticQuery(path, position),
-			result:Array<DocumentHighlight> = [],
-			symbolId = context == null ? null : context.symbol;
-		if (context == null || symbolId == null)
+		var state = service.stateFor(path),
+			result:Array<DocumentHighlight> = [];
+		if (state == null)
 			return result;
-		var declaration = context.model.index.symbol(symbolId),
-			declarationSpan = declaration == null ? null : declaration.declaration,
-			source = context.state.source;
-		for (span in context.model.index.locations(symbolId)) {
+		state = service.ensureBodiesIndexed(state, token, position);
+		var model = service.modelOf(state),
+			cursor = LanguageServiceNavigation.resolveCursor(service, state, position);
+		if (model == null || cursor == null)
+			return result;
+		var declSpans:Array<SourceSpan> = [];
+		switch cursor.target {
+			case SymbolTarget(id):
+				for (fid in LanguageServiceNavigation.hierarchySymbolFamily(service, id)) {
+					var decl = model.index.symbol(fid);
+					if (decl != null)
+						declSpans.push(decl.declaration);
+				}
+			case LocalTarget(_, _, _, _, declaration, _):
+				declSpans.push(declaration);
+			case TypeParameterTarget(_, _, _, declaration, _, _):
+				declSpans.push(declaration);
+			case AnonymousFieldTarget(_, _, _, declaration, _, _):
+				if (declaration != null)
+					declSpans.push(declaration);
+		}
+		var source = state.source;
+		for (location in collectTargetLocations(service, cursor.target, true, token, state.source.path)) {
 			if (token != null)
 				token.check();
-			var isDecl = declarationSpan != null ? sameSpan(span, declarationSpan) : false;
+			var span = location.span,
+				isDecl = false;
+			for (d in declSpans)
+				if (sameSpan(span, d)) {
+					isDecl = true;
+					break;
+				}
 			result.push({
 				span: span,
 				write: isDecl || assignmentFollows(source, span.end)

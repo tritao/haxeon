@@ -484,7 +484,7 @@ class LanguageServiceMain {
 			directSource =
 				"package impl; import api.Plugin; class Direct implements Plugin { public function new() {} public function run():Int return 2; }",
 			derivedSource =
-				"package impl; import base.Base; class Derived extends Base { public function run():Int return 3; }",
+				"package impl; import base.Base; class Derived extends Base { override public function run():Int return 3; }",
 			implementationMain =
 				"package impl; import impl.Direct; import impl.Derived; function main():Int return new Direct().run() + new Derived().run();";
 		implementationService.update("api/Plugin.hx", contractSource);
