@@ -1480,6 +1480,12 @@ class StatementTyper {
 		var bodyStartSrc = body.poolAt(meta + 4), bodyCountSrc = body.poolAt(meta + 5);
 		var span = body.stmtSpanAt(id);
 		if (valueName == null) {
+			var fused = compiler.types.typing.calls.IteratorChainFusion.tryForInId(cast(bodyTyper, BodyTyper), body,
+				iterExprId, name, keySpan, bodyStartSrc, bodyCountSrc, span, scope, result,
+				typedIterable -> typeForInOnTypedId(typedIterable, name, valueName, iterExprId, body, bodyStartSrc,
+				bodyCountSrc, span, keySpan, valueSpan, scope, result));
+			if (fused != TypedStmtId.NONE)
+				return fused;
 			var iterId = bodyTyper.typeColumnarExpressionId(body, iterExprId, scope);
 			var iterType = builder.exprTypeAt(iterId);
 			var hasMapKey = builder.exprMapKeySourceAt(iterId) != compiler.types.TypedBody.TypedExprId.NONE;

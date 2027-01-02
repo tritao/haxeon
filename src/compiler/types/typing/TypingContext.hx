@@ -12,6 +12,9 @@ class TypingContext {
 	public static final EMPTY_SUBSTITUTIONS:Map<String, CompilerType> =
 		compiler.types.DeclarationIndex.NO_SUBSTITUTIONS;
 
+	/** Whether an iterator chain inlined a lambda directly into this body, so unused mutable-capture cells can be pruned. */
+	public var fusedIteratorLambda = false;
+
 	/** Whether this body is a unit's outermost, which records the unit's reads until it is left (`TypingSession.enterBody`). */
 	public var recordsReads = false;
 

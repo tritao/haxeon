@@ -381,6 +381,7 @@ class TestCatalog {
 		"ScopedSpansMain",
 		"BorrowedViewsMain",
 		"NoGcIslandsMain",
+		"ZeroAllocIteratorChainsMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
 		"AnalyzeNullSafetyMain",

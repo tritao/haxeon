@@ -126,6 +126,14 @@ class ArrayMethods {
 		return result;
 	}
 
+	/** `values.sum()`: the sum of the numeric elements, or zero when the array is empty. */
+	public static function sum<T:Numeric>(values:Array<T>):T {
+		var total:T = 0;
+		for (value in values)
+			total = total + value;
+		return total;
+	}
+
 	/** `values.any(test)`: whether `test` accepts some element; it stops at the first. */
 	public static function any<T>(values:Array<T>, test:T->Bool):Bool {
 		for (value in values)
@@ -142,11 +150,14 @@ class ArrayMethods {
 		return true;
 	}
 
-	/** `values.count(test)`: how many elements `test` accepts. */
-	public static function count<T>(values:Array<T>, test:T->Bool):Int {
+	/** `values.count(test)`: how many elements `test` accepts, or the array's length when `test` is omitted. */
+	public static function count<T>(values:Array<T>, ?test:T->Bool):Int {
+		if (test == null)
+			return values.length;
+		final predicate = test;
 		var result = 0;
 		for (value in values)
-			if (test(value))
+			if (predicate(value))
 				result++;
 		return result;
 	}

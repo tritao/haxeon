@@ -57,14 +57,17 @@ class BuiltinMethods {
 				"truncate", "reserve",
 				"reverse", "copy", "concat", "slice", "splice", "sort", "iterator", "filter", "map", "join",
 				"lastIndexOf",
-				"keyValueIterator", "fold", "any", "all", "count", "find", "findIndex", "flatMap"
+				"keyValueIterator", "fold", "sum", "any", "all", "count", "find", "findIndex", "flatMap"
 			]
 		},
 		{
 			module: StdlibNames.ITERATOR_METHODS,
 			type: "Iterator",
 			statics: [],
-			methods: ["map", "filter", "fold", "any", "all", "count", "find", "toArray"]
+			methods: [
+				"map", "filter", "take", "skip", "takeWhile", "skipWhile", "fold", "sum", "any", "all", "count",
+				"find", "forEach", "toArray"
+			]
 		},
 		{
 			module: StdlibNames.MAP_METHODS,

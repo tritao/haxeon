@@ -216,10 +216,17 @@ flattened managed form while applying the C layout wherever bytes are exposed
 
 ### Allocation-free iterator chains
 
-`filter`, `map`, `fold`, `sum`, `any`, `count` and similar adapters over arrays, struct arrays and ranges lower to a
-single loop with no closure, iterator or intermediate array allocation, specialized like other generic code. The
-existing `Lambda`/array helpers that allocate per step are ported to the same API and deleted (no parallel forms).
-Measured by the usual zero-allocation censuses on all targets. A strong fit for per-frame UI code.
+**Implemented.** Chained iterator pipelines (`filter`, `map`, `take`, `skip`, `takeWhile`, `skipWhile`) driven by
+terminals (`fold`, `sum`, `any`, `all`, `count`, `find`, `forEach`, `toArray`, and `for`-in loops), as well as direct
+array terminals (`fold`, `sum`, `any`, `all`, `count`, `find`, `findIndex`), lower in `IteratorChainFusion` to a single
+typed loop over arrays, flat struct arrays, integer ranges (`a...b`), and iterators. Inline lambdas (including
+multi-statement, early-return, and local-capturing callbacks) are spliced directly into the loop and unused
+mutable-capture cells are pruned, eliminating closure, iterator, capture-cell, and intermediate array allocations even
+without IR inlining and inside `@:noGc` functions. `sum()` uses the `Numeric` constraint and specializes for concrete
+and generic numeric types; eager `Array.filter`/`Array.map` and stored/escaped iterator adapters (`FilterIterator`,
+`MapIterator`, `TakeIterator`, `SkipIterator`, `TakeWhileIterator`, `SkipWhileIterator`) keep their existing semantics.
+Covered by `ZeroAllocIteratorChainsMain` and `tests/programs/zero-alloc-iterator-chains.hx` (zero allocations measured
+across HashLink, AOT C, Wasm32, and Wasm GC).
 
 ### Explicit `unsafe` regions for raw memory
 

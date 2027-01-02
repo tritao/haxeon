@@ -1003,3 +1003,4 @@ nullable-collections-unboxed	42
 nullable-callable-abi	42
 optional-flat-bytes	42
 native-memory-optional-flat	42
+zero-alloc-iterator-chains	42

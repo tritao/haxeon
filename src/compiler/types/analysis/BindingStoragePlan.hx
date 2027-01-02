@@ -7,6 +7,7 @@ import compiler.types.TypedAst.TypedLocal;
 private typedef StorageCandidate = {
 	final cellPrefix:String;
 	final kind:CellStorageKind;
+	final exceptionEdge:Bool;
 }
 
 /** Resolves declaration-site storage requests, by declaration identity (`BindingWalker`), to the typed locals they bind. */
@@ -57,8 +58,24 @@ class BindingStoragePlan {
 		if (requested == null)
 			candidates = requested = [];
 		var current = requested.get(declaration);
-		if (current == null || (current.kind == ExceptionEdge && kind == MutableCapture))
-			requested.set(declaration, {cellPrefix: cellPrefix, kind: kind});
+		if (current == null)
+			requested.set(declaration, {
+				cellPrefix: cellPrefix,
+				kind: kind,
+				exceptionEdge: kind == ExceptionEdge
+			});
+		else if (current.kind == ExceptionEdge && kind == MutableCapture)
+			requested.set(declaration, {
+				cellPrefix: cellPrefix,
+				kind: kind,
+				exceptionEdge: true
+			});
+		else if (kind == ExceptionEdge && !current.exceptionEdge)
+			requested.set(declaration, {
+				cellPrefix: current.cellPrefix,
+				kind: current.kind,
+				exceptionEdge: true
+			});
 	}
 
 	public function candidateKind(declaration:Int):Null<CellStorageKind> {
@@ -75,8 +92,42 @@ class BindingStoragePlan {
 			cells.cells.set(local, cellName(candidate.cellPrefix));
 			cells.types.set(local, type);
 			cells.kinds.set(local, candidate.kind);
+			if (candidate.exceptionEdge)
+				cells.exceptionEdges.set(local, true);
 		}
 		return cells.cells.get(local);
+	}
+
+	/**
+	 * Drops `MutableCapture` cells that no remaining closure in the finished body actually captures (for example,
+	 * when every lambda that referenced the local was inlined into a fused iterator loop). Cells also needed for
+	 * exception edges are kept as `ExceptionEdge`.
+	 */
+	public function pruneUnusedMutableCaptures(usedCellClasses:Map<String, Bool>):Void {
+		var cells = bound;
+		if (cells == null)
+			return;
+		var toRemove:Array<TypedLocal> = [];
+		for (local => cellClass in cells.cells) {
+			if (cells.kinds.get(local) == MutableCapture && !usedCellClasses.exists(cellClass)) {
+				if (cells.exceptionEdges.exists(local))
+					cells.kinds.set(local, ExceptionEdge);
+				else
+					toRemove.push(local);
+			}
+		}
+		for (local in toRemove) {
+			cells.cells.remove(local);
+			cells.types.remove(local);
+			cells.kinds.remove(local);
+		}
+		var anyLeft = false;
+		for (_ in cells.cells.keys()) {
+			anyLeft = true;
+			break;
+		}
+		if (!anyLeft)
+			bound = null;
 	}
 
 	public function requestBinding(local:TypedLocal, cellPrefix:String, kind:CellStorageKind,
@@ -159,6 +210,7 @@ private class BoundCells {
 	public final cells:Map<TypedLocal, String> = [];
 	public final types:Map<TypedLocal, CompilerType> = [];
 	public final kinds:Map<TypedLocal, CellStorageKind> = [];
+	public final exceptionEdges:Map<TypedLocal, Bool> = [];
 
 	public function new() {}
 }

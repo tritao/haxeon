@@ -566,6 +566,12 @@ class ClosureTyper {
 		}) && (compactBody == null || !ControlFlow.returnsOnEveryPathBody(compactBody,
 			(type, cases) -> bodyTyper.exhaustiveSwitch(type, cases))))
 			fail(DiagnosticCode.FUNCTION_COMPLETION, 'Function $lambdaName does not return on every path', span);
+		if (context.fusedIteratorLambda && context.storage.hasCells()) {
+			var usedCells:Map<String, Bool> = [];
+			if (compactBody != null)
+				compactBody.collectCapturedCellClasses(usedCells);
+			context.storage.pruneUnusedMutableCaptures(usedCells);
+		}
 		var lambdaCells = context.storage.cellsCopy(),
 			environment:Null<String> = null;
 		if (captures.length > 0)

@@ -1190,6 +1190,17 @@ final class TypedBody {
 		return out;
 	}
 
+	/** Records every cell class referenced by a `CaptureCellLocal` in this body's lambdas. */
+	public function collectCapturedCellClasses(out:Map<String, Bool>):Void {
+		var coldData = cold;
+		var capTable = coldData == null ? null : coldData.captures;
+		if (capTable == null)
+			return;
+		for (cap in capTable)
+			if (cap.sourceKind == TypedBodyCapture.SRC_CELL_LOCAL)
+				out.set(strings[cap.sourceArg1], true);
+	}
+
 	public function decodeStmtSpan(id:TypedStmtId):SourceSpan
 		return new SourceSpan(files[stmtSpanFileAt(id)], stmtSpanStartAt(id), stmtSpanEndAt(id));
 

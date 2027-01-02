@@ -38,6 +38,7 @@ import compiler.types.typing.calls.RestArguments;
 
 /** Columnar call dispatch, fast-path call typing, default arguments, and constant type lookup for `BodyTyper`. */
 @:allow(compiler.types.typing)
+@:allow(compiler.types.typing.calls.IteratorChainFusion)
 class BodyCallTyper {
 	static function hasColumnarNamedOrSpread(body:AstBody, start:Int, count:Int):Bool {
 		for (i in 0...count)
@@ -119,8 +120,14 @@ class BodyCallTyper {
 		var meta = body.exprAuxAt(id);
 		var argStartSrc = meta < 0 ? 0 : body.poolAt(meta);
 		var argCount = meta < 0 ? 0 : body.poolAt(meta + 1);
-		var objId = BodyMemberTyper.typeColumnarReceiverId(typer, body, objExprId, scope);
 		var plainArgs = !hasColumnarNamedOrSpread(body, argStartSrc, argCount);
+		if (plainArgs && compiler.types.typing.calls.IteratorChainFusion.isTerminalName(name)) {
+			var fused = compiler.types.typing.calls.IteratorChainFusion.tryMethodCallId(typer, body, objExprId, name,
+				argStartSrc, argCount, plainArgs, span, scope, expectedType);
+			if (fused != compiler.types.TypedBody.TypedExprId.NONE)
+				return fused;
+		}
+		var objId = BodyMemberTyper.typeColumnarReceiverId(typer, body, objExprId, scope);
 		var fast = tryFastMethodCallOnId(typer, objId, name, body, argStartSrc, argCount, plainArgs, span, scope);
 		if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 			return fast;
@@ -162,7 +169,13 @@ class BodyCallTyper {
 	static function tryFastMethodCallOnId(typer:BodyTyper, objId:compiler.types.TypedBody.TypedExprId, name:String,
 			body:AstBody,
 			argStartSrc:Int, argCount:Int, plainArgs:Bool, span:SourceSpan,
-			scope:Scope):compiler.types.TypedBody.TypedExprId {
+			scope:Scope, ?expectedType:CompilerType):compiler.types.TypedBody.TypedExprId {
+		if (plainArgs && compiler.types.typing.calls.IteratorChainFusion.isTerminalName(name)) {
+			var fused = compiler.types.typing.calls.IteratorChainFusion.tryTypedReceiverTerminalId(typer, body, objId,
+				name, argStartSrc, argCount, plainArgs, span, scope, expectedType);
+			if (fused != compiler.types.TypedBody.TypedExprId.NONE)
+				return fused;
+		}
 		var b = typer.activeBuilder;
 		var objType = b.exprTypeAt(objId);
 		switch objType {
@@ -458,7 +471,7 @@ class BodyCallTyper {
 					if (prefix == "this" && receiverType != null) {
 						var recvId = b.emitLocal(TypedLocal.RECEIVER, receiverType, span);
 						var fast = tryFastMethodCallOnId(typer, recvId, memberName, body, argStartSrc, argCount,
-							plainArgs, span, scope);
+							plainArgs, span, scope, expectedType);
 						if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 							return fast;
 					} else if (prefix != "this" && prefix != "super") {
@@ -466,7 +479,7 @@ class BodyCallTyper {
 							var pathId = resolveColumnarReceiverPathId(typer, prefix, span, scope);
 							if (pathId != compiler.types.TypedBody.TypedExprId.NONE) {
 								var fast = tryFastMethodCallOnId(typer, pathId, memberName, body, argStartSrc, argCount,
-									plainArgs, span, scope);
+									plainArgs, span, scope, expectedType);
 								if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 									return fast;
 							}
@@ -481,7 +494,7 @@ class BodyCallTyper {
 									var objId = BodyMemberTyper.typeBoundVariableId(typer, binding, prefix, span, scope,
 										null);
 									var fast = tryFastMethodCallOnId(typer, objId, memberName, body, argStartSrc,
-										argCount, plainArgs, span, scope);
+										argCount, plainArgs, span, scope, expectedType);
 									if (fast != compiler.types.TypedBody.TypedExprId.NONE)
 										return fast;
 								}

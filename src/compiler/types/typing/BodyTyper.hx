@@ -81,6 +81,7 @@ import compiler.types.typing.enums.EnumReflection;
 @:allow(compiler.types.typing.BodySwitchPatterns)
 @:allow(compiler.types.typing.BodyMemberTyper)
 @:allow(compiler.types.typing.BodyCallTyper)
+@:allow(compiler.types.typing.calls.IteratorChainFusion)
 class BodyTyper implements BodyTyping {
 	final session:TypingSession;
 
@@ -599,6 +600,12 @@ class BodyTyper implements BodyTyping {
 				resolvedArguments.push(requiredMapValue(context.typeSubstitutions, parameter));
 			}
 			typeArguments = resolvedArguments;
+		}
+		if (context.fusedIteratorLambda && context.storage.hasCells()) {
+			var usedCells:Map<String, Bool> = [];
+			if (compactBody != null)
+				compactBody.collectCapturedCellClasses(usedCells);
+			context.storage.pruneUnusedMutableCaptures(usedCells);
 		}
 		var resultFunction = typedFunction(fn, functionName,
 			specializedName == null ? null : owner == null ? fn.name : owner

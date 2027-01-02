@@ -637,7 +637,7 @@ class CallResolver {
 	 * Whether a value of `type` reaches the iterator methods for `name`: it is an iterator as `for` reads one, a structure of
 	 * `hasNext():Bool` and `next():T` or a class or interface with those methods, and declares no method `name` of its own.
 	 */
-	function hasIteratorMethods(type:CompilerType, name:String):Bool {
+	public function hasIteratorMethods(type:CompilerType, name:String):Bool {
 		var followed = compiler.types.Monomorphs.follow(type);
 		return switch followed {
 			case TAnonymous(_, _): isIteratorStructure(followed);
