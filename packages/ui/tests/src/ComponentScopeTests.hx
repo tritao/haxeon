@@ -172,10 +172,52 @@ import std.test.Expect;
 		}
 		context.dispose();
 	}
+
+	public static function remountAttachedSameRootDetaches():Void {
+		var context = new BuildContext(new StateStore(), null, null, null, Theme.light());
+		var retained:Null<RenderNode> = null;
+		var first = new NativeScopeFixture("same-root-v1", build -> {
+			var existing = retained;
+			if (existing != null) return existing;
+			var created = build.createNode(build.rootId("body"));
+			created.text = "retained";
+			retained = created;
+			return created;
+		});
+		context.beginFrame();
+		var mounted = first.place(context).node();
+		var scope = context.componentScopeAt(mounted);
+		if (scope == null || retained != mounted) return Expect.fail("remount check 1");
+		var firstParent = node(90);
+		firstParent.add(mounted);
+		context.endPatchFrame();
+
+		// Remounting with new inputs while returning the exact same retained root must detach it
+		// so a parent component (e.g. ScrollView.body) can re-attach it cleanly.
+		context.beginFrame();
+		var second = new NativeScopeFixture("same-root-v1", build -> {
+			var existing = retained;
+			if (existing == null) throw new Exception("Expected retained root");
+			return existing;
+		});
+		var remounted = second.place(context).node();
+		if (remounted != mounted) return Expect.fail("remount check 2");
+		if (remounted.parent != null || firstParent.children.length != 0) return Expect.fail("remount check 3");
+		var secondParent = node(91);
+		secondParent.add(remounted);
+		if (remounted.parent != secondParent || secondParent.children.length != 1
+			|| secondParent.children[0] != remounted) {
+			return Expect.fail("remount check 4");
+		}
+		if (context.componentScopeAt(remounted) != scope) return Expect.fail("remount check 5");
+		context.dispose();
+	}
 }
 
 @:test function componentScopes():Void
 	ComponentScopeMain.componentScopes();
+@:test function remountAttachedSameRootDetaches():Void
+	ComponentScopeMain.remountAttachedSameRootDetaches();
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
 @:access(haxeon.ui.core.ViewRoot) private struct NativeScopeFixture implements Component implements Equatable {
 	public static final Kind = new StyleType("native-scope-fixture");

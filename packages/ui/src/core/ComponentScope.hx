@@ -185,6 +185,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 					if (context.wasSubmitted(oldRoot)) context.recordPrior(oldRoot);
 					removeApplied();
 				}
+				if (next.parent != null) next.detach();
 				if (modifiers.length > 0) modifiers.truncate(0);
 			} else {
 				// Leave `oldRoot` untouched as the TreeDiff prior; drop our modifier lists for the new root.
