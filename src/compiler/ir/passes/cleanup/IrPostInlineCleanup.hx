@@ -289,7 +289,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		var mayGvn = IrGvn.mayHaveCandidates(fn);
 		var mayFold = fn.mayContain(IrOpcode.StructureGet) || fn.mayContain(IrOpcode.StructureSet);
 		var maySelect = fn.mayContain(IrOpcode.Branch) && fn.mayContain(IrOpcode.Phi);
-		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold && !maySelect)
+		var mayTailRec = !noGcOnly && !preserveBindings && IrTailRecursion.mayHaveCandidates(fn);
+		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold && !maySelect && !mayTailRec)
 			return fn;
 
 		var currentBody = fn.encodedBody();
@@ -368,6 +369,20 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				}
 			}
 			sccp.releaseLargeBuffers();
+		}
+
+		// 1.6. Tail-recursion-to-loop elimination (direct + associative I32/I64 Add/Mul accumulator).
+		// Runs before BCE/GVN/LICM so the newly formed loop header participates in all downstream loop passes.
+		if (mayTailRec && IrTailRecursion.hasCandidate(currentBody, fn.name)) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+			if (IrTailRecursion.runBody(thawed, fn.name)) {
+				edited = thawed;
+				currentBody = thawed;
+				mutated = true;
+			}
 		}
 
 		// Steps 2 to 4.5 mark, alias, remove and move rows but no block, terminator or try region, so one graph of the body, with its

@@ -149,6 +149,7 @@ class TestCatalog {
 		"StaticNullCheckReuseMain",
 		"LoadStoreMain",
 		"StrengthReductionMain",
+		"IrTailRecursionMain",
 		"DeadPureValuesMain",
 		"UninstantiatedTypeNullsMain",
 		"WholeProgramNullFoldMain",
