@@ -69,11 +69,10 @@ typedef CallLayout = {
 class Eval {
 
 	var align:Align;
+	var abi:HlRuntimeAbi;
 	var api:Api;
 	var jit:JitInfo;
 	var module:Module;
-	/** Where `varray.data` is: after its two types, size and capacity. **/
-	var arrayDataOffset:Int;
 
 	var t_string:HLType = HBytes;
 
@@ -107,7 +106,7 @@ class Eval {
 		this.api = api;
 		this.jit = jit;
 		this.align = jit.align;
-		arrayDataOffset = align.ptr * 2 + align.typeSize(HI32) * 2;
+		this.abi = HlRuntimeAbi.forAlign(align);
 		for (t in module.code.types)
 			switch (t) {
 				case HObj(o):
@@ -297,8 +296,8 @@ class Eval {
 	public function getClosureStack(v:ValueRepr):Array<Pointer> {
 		switch (v) {
 			case VClosure(_, context, p) if (align.is64 && context != null):
-				var stackCount = readI32(p.offset(20));
-				return [for (i in 0...stackCount) readPointer(p.offset(32 + i * 8))];
+				var stackCount = readI32(p.offset(abi.vclosureStackCount));
+				return [for (i in 0...stackCount) readPointer(p.offset(abi.vclosureStackSlotOffset(i)))];
 			default:
 		}
 		return [];
@@ -534,7 +533,7 @@ class Eval {
 			default: throw new Exception("Not a function");
 		}
 		var addr = switch (vfun.v) {
-			case VFunction(_, p), VClosure(_, _, p): readPointer(p.offset(align.ptr));
+			case VFunction(_, p), VClosure(_, _, p): readPointer(p.offset(abi.vclosureFun));
 			case VMethod(_, _, p), VStaticFunction(_, p): p;
 			default: throw new Exception("Not a function");
 		}
@@ -1751,20 +1750,20 @@ class Eval {
 				var objectName = o.name.removePrefix("$");
 				switch (objectName) {
 					case "String":
-						var bytes = readPointer(p.offset(align.ptr));
+						var bytes = readPointer(p.offset(abi.vstringBytes));
 						// Three fields are a UTF-8 String, its length in bytes; two, a stock one, in UTF-16 units.
 						var str = if (o.fields.length >= 3) {
-							var byteLength = readI32(p.offset(align.ptr * 2));
+							var byteLength = readI32(p.offset(abi.vstringLength));
 							readUTF8(bytes, byteLength);
 						} else {
-							var length = readI32(p.offset(align.ptr * 2));
+							var length = readI32(p.offset(abi.vstringLength));
 							readUCS2(bytes, length);
 						};
 						v = VString(str, p);
 					case "hl.types.ArrayObj":
 						var length = readI32(p.offset(align.ptr));
 						var nativeArray = readPointer(p.offset(align.ptr * 2));
-						var type = readType(nativeArray.offset(align.ptr));
+						var type = readType(nativeArray.offset(abi.varrayAt));
 						var elements = arrayElements(nativeArray);
 						v = VArray(type, length, function(i) return readVal(elements.offset(i * align.ptr), type), p);
 					case "hl.types.ArrayBytes_Int":
@@ -1798,25 +1797,25 @@ class Eval {
 					default:
 				}
 			case HVirtual(_):
-				var v = readPointer(p.offset(align.ptr));
+				var v = readPointer(p.offset(abi.vvirtualValue));
 				if (!v.isNull())
 					return valueCast(v, HDyn);
 			case HDyn:
 				t = readType(p);
 				if (t.isDynamic())
 					return valueCast(p, t);
-				v = readVal(p.offset(8), t).v;
+				v = readVal(p.offset(abi.vdynamicValue), t).v;
 			case HNull(t):
-				v = readVal(p.offset(8), t).v;
+				v = readVal(p.offset(abi.vdynamicValue), t).v;
 			case HRef(t):
 				v = readVal(p, t).v;
 			case HFun(_):
-				var funPtr = readPointer(p.offset(align.ptr));
-				var hasValue = readI32(p.offset(align.ptr * 2));
+				var funPtr = readPointer(p.offset(abi.vclosureFun));
+				var hasValue = readI32(p.offset(abi.vclosureHasValue));
 				var fidx = jit.functionFromAddr(funPtr);
 				var fval = fidx == null ? FUnknown(funPtr) : FIndex(fidx, funPtr);
 				if (hasValue == 1) {
-					var value = readVal(p.offset(align.ptr * 3), HDyn);
+					var value = readVal(p.offset(abi.vclosureValue), HDyn);
 					v = VClosure(fval, value, p);
 				} else
 					v = VFunction(fval, p);
@@ -1825,15 +1824,15 @@ class Eval {
 			case HBytes:
 				v = VBytes(-1, function(i) return readByte(p.offset(i)), p);
 			case HEnum(e):
-				var index = readI32(p.offset(align.ptr));
+				var index = readI32(p.offset(abi.venumIndex));
 				var c = module.getEnumProto(e)[index];
 				v = VEnum(c.name, [for (a in c.params) readVal(p.offset(a.offset), a.t)], p);
 			case HAbstract("hl_int64_map"):
 				v = makeMap(p, HI64);
 			case HArray:
 				// hl.NativeArray
-				var type = readType(p.offset(align.ptr));
-				var length = readI32(p.offset(align.ptr * 2));
+				var type = readType(p.offset(abi.varrayAt));
+				var length = readI32(p.offset(abi.varrayLength));
 				var size = align.typeSize(type);
 				var elements = arrayElements(p);
 				v = VArray(type, length, function(i) return readVal(elements.offset(i * size), type), p);
@@ -1844,7 +1843,7 @@ class Eval {
 
 	/** Where the elements of the NativeArray at `array` are: past the type word of the block its `data` points to (`hl_aptr`). **/
 	function arrayElements(array:Pointer):Pointer
-		return readPointer(array.offset(arrayDataOffset)).offset(align.ptr);
+		return readPointer(array.offset(abi.varrayData)).offset(abi.ptr);
 
 	function makeArrayBytes(p:Pointer, t:HLType):ValueRepr {
 		var length = readI32(p.offset(align.ptr));
@@ -2009,14 +2008,14 @@ class Eval {
 			case HVirtual(fields):
 				return [for (f in fields) f.name];
 			case HDynObj:
-				var lookup = readPointer(ptr.offset(align.ptr));
-				var nfields = readI32(ptr.offset(align.ptr * 4));
+				var lookup = readPointer(ptr.offset(abi.vdynobjLookup));
+				var nfields = readI32(ptr.offset(abi.vdynobjNfields));
 				var fields:Array<{index:Int, name:String}> = [];
 				var hasIndex = false;
 				for (i in 0...nfields) {
-					var l = lookup.offset(i * (align.ptr + 8));
-					var h = readI32(l.offset(align.ptr)); // hashed_name
-					var index = readI32(l.offset(align.ptr + 4)) >>> 17;
+					var l = lookup.offset(i * abi.hlFieldLookupSize);
+					var h = readI32(l.offset(abi.hlFieldLookupHashedName)); // hashed_name
+					var index = readI32(l.offset(abi.hlFieldLookupFieldIndex)) >>> HlRuntimeAbi.DYNOBJ_INDEX_SHIFT;
 					if (index > 0)
 						hasIndex = true;
 					var name = module.reverseHash(h);
@@ -2122,9 +2121,9 @@ class Eval {
 						return AUndef(f.t);
 					// HMethod
 					var vt = readPointer(ptr);
-					var vobj = readPointer(vt.offset(align.ptr));
-					var vrt = readPointer(vobj.offset(4 * 2 + align.ptr + align.ptr * 7));
-					var vmethods = readPointer(vrt.offset(align.ptr + 4 * 6));
+					var vobj = readPointer(vt.offset(abi.hlTypePayload));
+					var vrt = readPointer(vobj.offset(abi.hlTypeObjRt));
+					var vmethods = readPointer(vrt.offset(abi.hlRuntimeObjMethods));
 					return AMethod(v, readPointer(vmethods.offset(f.index * align.ptr)), f.t);
 				}
 				var f = p.methods.get("get_" + name);
@@ -2158,23 +2157,23 @@ class Eval {
 						var t = fl[i].t;
 						if (ptr == null)
 							return AUndef(t);
-						var addr = readPointer(ptr.offset(align.ptr * (3 + i)));
+						var addr = readPointer(ptr.offset(abi.vvirtualFieldOffset(i)));
 						if (!addr.isNull())
 							return AAddr(addr, t);
 					}
 				if (ptr == null)
 					return ANone;
-				var realValue = readPointer(ptr.offset(align.ptr));
+				var realValue = readPointer(ptr.offset(abi.vvirtualValue));
 				if (realValue.isNull())
 					return ANone;
 				return readFieldAddress(new Value(VPointer(realValue), HDyn), name);
 			case HDynObj:
 				if (ptr == null)
 					return AUndef(HDyn);
-				var lookup = readPointer(ptr.offset(align.ptr * 1));
-				var raw_data = readPointer(ptr.offset(align.ptr * 2));
-				var values = readPointer(ptr.offset(align.ptr * 3));
-				var nfields = readI32(ptr.offset(align.ptr * 4));
+				var lookup = readPointer(ptr.offset(abi.vdynobjLookup));
+				var raw_data = readPointer(ptr.offset(abi.vdynobjRawData));
+				var values = readPointer(ptr.offset(abi.vdynobjValues));
+				var nfields = readI32(ptr.offset(abi.vdynobjNfields));
 				// lookup, similar to hl_lookup_find
 				var hash = name.startsWith(HASH_PREFIX) ? NumberText.parseIntPrefix(name.removePrefix(HASH_PREFIX))
 					?? 0 : name.hash();
@@ -2182,15 +2181,15 @@ class Eval {
 				var max = nfields;
 				while (min < max) {
 					var mid = (min + max) >> 1;
-					var lid = lookup.offset(mid * (align.ptr + 8));
-					var h = readI32(lid.offset(align.ptr)); // hashed_name
+					var lid = lookup.offset(mid * abi.hlFieldLookupSize);
+					var h = readI32(lid.offset(abi.hlFieldLookupHashedName)); // hashed_name
 					if (h < hash)
 						min = mid + 1;
 					else if (h > hash)
 						max = mid;
 					else {
 						var t = readType(lid);
-						var offset = readI32(lid.offset(align.ptr + 4)) & ((1 << 17) - 1);
+						var offset = readI32(lid.offset(abi.hlFieldLookupFieldIndex)) & HlRuntimeAbi.DYNOBJ_INDEX_MASK;
 						return AAddr(t.isPtr() ? values.offset(offset * align.ptr) : raw_data.offset(offset), t);
 					}
 				}
@@ -2316,8 +2315,8 @@ class Eval {
 				if (t != null)
 					return t;
 				// vclosure !
-				var tfun = readPointer(p.offset(align.ptr));
-				var pparent = tfun.offset(align.ptr * 3);
+				var tfun = readPointer(p.offset(abi.hlTypePayload));
+				var pparent = tfun.offset(abi.hlTypeFunParent);
 				if (p.i64 == readPointer(pparent).i64)
 					return HFun({args: [], ret: HDyn}); // varargs !
 				var tparent = readType(pparent);
@@ -2332,14 +2331,14 @@ class Eval {
 			case 13:
 				return HType;
 			case 14:
-				return HRef(readType(p.offset(align.ptr)));
+				return HRef(readType(p.offset(abi.hlTypePayload)));
 			case 16:
 				return HDynObj;
 			case 11, 15, 17, 18, 21:
 				// HObj, HVirtual, HAbstract, HEnum, HStruct
 				return typeFromAddr(p) ?? throw new Exception("Unknown type @" + p.toString());
 			case 19:
-				return HNull(readType(p.offset(align.ptr)));
+				return HNull(readType(p.offset(abi.hlTypePayload)));
 			case 23:
 				return HGUID;
 			case x:
@@ -2348,8 +2347,7 @@ class Eval {
 	}
 
 	inline function typeStructSize() {
-		// struct hl_type: kind, class_id, union, vobj_proto, mark_bits, gc_owner (40 bytes on 64-bit, 24 on 32-bit).
-		return align.ptr == 8 ? align.ptr * 5 : 24;
+		return abi.hlTypeSize;
 	}
 
 	function typeFromAddr(p:Pointer):Null<HLType> {
@@ -2362,7 +2360,7 @@ class Eval {
 		if (guidNames == null) {
 			this.guidNames = guidNames = new Map();
 			if (jit.hlVersion >= 1.15) {
-				var pmap = readPointer(jit.threads.offset(jit.align.ptr * 3 + 8));
+				var pmap = readPointer(jit.threads.offset(abi.threadsInfoGuidMap));
 				if (!pmap.isNull()) {
 					var m = makeMap(pmap, HI64);
 					switch (m) {

@@ -65,6 +65,7 @@ class LspDispatcher {
 	var debounceGeneration = 0;
 	var workspaceIndexScheduled = false;
 	var diagnosticsPending = false;
+	var workerPaused = false;
 	var finished = false;
 
 	public function new(protocol:LspProtocol, @:escaping emit:(String) -> Void, capacity:Int = 64,
@@ -218,6 +219,25 @@ class LspDispatcher {
 	}
 
 	/**
+	 * Pauses or resumes the worker thread before its next dequeue, so tests can populate interactive and background queues
+	 * together without racing the worker.
+	 */
+	public function setWorkerPaused(paused:Bool):Void {
+		available.acquire();
+		workerPaused = paused;
+		if (!paused)
+			announce();
+		available.release();
+	}
+
+	/**
+	 * Queues any pending debounced diagnostics immediately instead of waiting for `debounceMs`, so tests can verify queue
+	 * ordering and generation coalescing without wall-clock sleeps.
+	 */
+	public function flushPendingDiagnostics():Void
+		diagnoseNow();
+
+	/**
 	 * Cancel background work and stop after previously submitted interactive work. The other lanes stop after the worker, which
 	 * publishes the projects they may wait for, and answer everything submitted before too.
 	 */
@@ -228,6 +248,7 @@ class LspDispatcher {
 			return;
 		}
 		finished = true;
+		workerPaused = false;
 		debounceGeneration++;
 		diagnosticsPending = false;
 		debounceWake.release();
@@ -511,6 +532,10 @@ class LspDispatcher {
 			generation: 0
 		};
 		while (true) {
+			if (workerPaused && !finished) {
+				_ = available.wait();
+				continue;
+			}
 			if (interactive.length > 0) {
 				var next = interactive.shift();
 				if (next != null) {

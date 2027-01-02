@@ -27,10 +27,21 @@ import platform.HostFiles;
 import runtime.SystemRandom;
 import runtime.ValueText;
 import std.fs.FileTree;
+import std.memory.Collector;
 import std.process.Environment;
 import workspace.FileUri;
 
 class LspRecoveryNavigationMain {
+	/**
+	 * Bounded heap headroom above the worker's post-GC baseline for multi-config tests.
+	 * Measured locally (3 standalone runs): ~5.2-5.5 MiB delta (~45-46 MiB total) for `scopedMultiConfigWorkspace` and
+	 * ~0.5 MiB delta for `inMemoryImplicitSdkConfiguration`; in a shared worker after all other `Lsp*` mains: ~0.5 MiB
+	 * delta (~258 MiB total). A 256 MiB ceiling above the worker baseline leaves generous headroom for Windows/macOS/Linux
+	 * allocator variance without letting ambient heap from earlier mains trip configuration eviction or disabling the
+	 * regression check with `Int64.MAX`.
+	 */
+	static final CONFIGURATION_HEAP_HEADROOM:Int64 = 256 * 1024 * 1024;
+
 	static function main():Void {
 		recoveredDefinitionNavigation();
 		recoveredTypeNavigation();
@@ -345,8 +356,9 @@ class LspRecoveryNavigationMain {
 			HostFiles.writeText(pathB, sourceB);
 			var service = new LanguageService("stdlib", null, true),
 				protocol = LspProtocol.over(service);
-			// In a shared worker that ran other mains, the heap may already be past the default budget.
-			service.configurationHeapBudget = Int64.MAX;
+			Collector.collectFully();
+			var heapBaseline = Collector.heapBytes();
+			service.configurationHeapBudget = heapBaseline + CONFIGURATION_HEAP_HEADROOM;
 			if (service.configurationCompilerLimit != 3)
 				throw 'expected configurationCompilerLimit == 3, got ${service.configurationCompilerLimit}';
 			request(protocol, DynamicJson.stringify({
@@ -378,6 +390,9 @@ class LspRecoveryNavigationMain {
 			if (uris.indexOf(FileUri.fromPath(pathA)) < 0 || uris.indexOf(FileUri.fromPath(pathB)) < 0)
 				throw "multi-config workspace/diagnostic omitted a project's module: " + uris;
 			@:privateAccess protocol.localService();
+			var heapAfter = Collector.heapBytes();
+			if (heapAfter > service.configurationHeapBudget)
+				throw 'scopedMultiConfigWorkspace exceeded heap budget: $heapAfter > ${service.configurationHeapBudget} (baseline=$heapBaseline)';
 			if (!service.compiler.modules.exists("AppA") || service.compiler.modules.exists("AppB"))
 				throw "multi-config workspace/diagnostic did not restore the user's active configuration";
 		} catch (failure:Dynamic) {
@@ -407,8 +422,9 @@ class LspRecoveryNavigationMain {
 			HostFiles.writeText(loosePath, looseSource);
 			var service = new LanguageService("stdlib", null, true),
 				protocol = LspProtocol.over(service);
-			// In a shared worker that ran other mains, the heap may already be past the default budget.
-			service.configurationHeapBudget = Int64.MAX;
+			Collector.collectFully();
+			var heapBaseline = Collector.heapBytes();
+			service.configurationHeapBudget = heapBaseline + CONFIGURATION_HEAP_HEADROOM;
 			protocol.project.bundledPackages = base + "/sdk/packages";
 			request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",
@@ -427,6 +443,9 @@ class LspRecoveryNavigationMain {
 			}));
 			if (!service.isCurrent(protocol.project.compilerPath(loosePath)))
 				throw "in-memory implicit SDK configuration did not resolve bundled package";
+			var heapAfter = Collector.heapBytes();
+			if (heapAfter > service.configurationHeapBudget)
+				throw 'inMemoryImplicitSdkConfiguration exceeded heap budget: $heapAfter > ${service.configurationHeapBudget} (baseline=$heapBaseline)';
 		} catch (failure:Dynamic) {
 			FileTree.removeAll(base).unwrap();
 			throw failure;

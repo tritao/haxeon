@@ -23,6 +23,7 @@
 #	define _DARWIN_C_SOURCE 1
 #endif
 #include "runtime.h"
+#include "debug_abi_contract.h"
 
 /* Debugging another process, for the debug adapter (runtime.ProcessDebug, src/editor/debug): attaching, waiting for its stops,
    and its memory and registers, on x64 and ARM64 Linux (ptrace), x64 Windows, and x64 and ARM64 macOS (Mach). It descends from

@@ -1049,7 +1049,8 @@ class Module {
 			case HObj(o), HStruct(o): getObjectProto(o, isStruct);
 			default: throw new Exception("assert");
 		};
-		var size = parent == null ? (isStruct ? 0 : align.ptr) : parent.size - parent.padSize;
+		var abi = HlRuntimeAbi.forAlign(align);
+		var size = parent == null ? (isStruct ? 0 : abi.vobjSize) : parent.size - parent.padSize;
 		var largestField = parent == null ? size : parent.largestField;
 		var fields:Map<String, {name:String, t:HLType, offset:Int}> = parent == null ? [] : parent.fields.copy();
 		var mindex = 0;
@@ -1131,9 +1132,10 @@ class Module {
 		var p = eprotoCache.get(name);
 		if (p != null)
 			return p;
+		var abi = HlRuntimeAbi.forAlign(align);
 		p = [];
 		for (c in e.constructs) {
-			var size = align.ptr;
+			var size = abi.venumIndex;
 			size += align.padStruct(size, HI32);
 			size += 4; // index
 			var params = [];

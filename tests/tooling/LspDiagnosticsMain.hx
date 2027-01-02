@@ -36,6 +36,8 @@ class BlockingDiagnosticLanguageService extends LanguageService {
 
 /** Published and pulled diagnostics: dependents, debouncing, cancellation, deferred bodies and the no-GC audit. */
 class LspDiagnosticsMain {
+	static inline final NO_PAUSE_MS = 3600000;
+
 	static function main():Void {
 		var diagnosticService = new LanguageService("stdlib", null, true),
 			diagnosticProtocol = LspProtocol.over(diagnosticService),
@@ -124,45 +126,59 @@ class LspDiagnosticsMain {
 				var parsed:Dynamic = DynamicJson.parse(response);
 				if (parsed.method == "textDocument/publishDiagnostics" && parsed.params.uri == consumerUri)
 					scheduledDiagnostics.release();
-			}, 16, 150);
-		dispatch(scheduledDispatcher, DynamicJson.stringify({
-			jsonrpc: "2.0",
-			method: "textDocument/didOpen",
-			params: {
-				textDocument: {
-					uri: choiceUri,
-					languageId: "haxe",
-					version: 1,
-					text: choiceSource
+			}, 16, NO_PAUSE_MS);
+		// Hold the worker while queueing edits, hover, and flushed background diagnostics together so queue priority is
+		// verified deterministically without depending on a wall-clock debounce timer.
+		scheduledDispatcher.setWorkerPaused(true);
+		try {
+			dispatch(scheduledDispatcher, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didOpen",
+				params: {
+					textDocument: {
+						uri: choiceUri,
+						languageId: "haxe",
+						version: 1,
+						text: choiceSource
+					}
 				}
-			}
-		}));
-		dispatch(scheduledDispatcher, DynamicJson.stringify({
-			jsonrpc: "2.0",
-			method: "textDocument/didOpen",
-			params: {
-				textDocument: {
-					uri: consumerUri,
-					languageId: "haxe",
-					version: 1,
-					text: consumerSource
+			}));
+			dispatch(scheduledDispatcher, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didOpen",
+				params: {
+					textDocument: {
+						uri: consumerUri,
+						languageId: "haxe",
+						version: 1,
+						text: consumerSource
+					}
 				}
-			}
-		}));
-		dispatch(scheduledDispatcher, DynamicJson.stringify({
-			jsonrpc: "2.0",
-			method: "textDocument/didChange",
-			params: {
-				textDocument: {uri: choiceUri, version: 2},
-				contentChanges: [{text: "package workspace.shape; enum Choice { One; Two; }"}]
-			}
-		}));
-		dispatch(scheduledDispatcher, DynamicJson.stringify({
-			jsonrpc: "2.0",
-			id: 90,
-			method: "textDocument/hover",
-			params: {textDocument: {uri: consumerUri}, position: {line: 0, character: 10}}
-		}));
+			}));
+			dispatch(scheduledDispatcher, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				method: "textDocument/didChange",
+				params: {
+					textDocument: {uri: choiceUri, version: 2},
+					contentChanges: [{text: "package workspace.shape; enum Choice { One; Two; }"}]
+				}
+			}));
+			// Flush a diagnostic task before hover (superseded by hover's scheduleDiagnostics) and after hover so a ready
+			// diagnostic task for the latest generation competes directly with hover in the worker's queues.
+			scheduledDispatcher.flushPendingDiagnostics();
+			dispatch(scheduledDispatcher, DynamicJson.stringify({
+				jsonrpc: "2.0",
+				id: 90,
+				method: "textDocument/hover",
+				params: {textDocument: {uri: consumerUri}, position: {line: 0, character: 10}}
+			}));
+			scheduledDispatcher.flushPendingDiagnostics();
+		} catch (error:Exception) {
+			scheduledDispatcher.setWorkerPaused(false);
+			finish(scheduledDispatcher);
+			throw error;
+		}
+		scheduledDispatcher.setWorkerPaused(false);
 		expectSignal(scheduledDiagnostics, "the scheduled diagnostics");
 		finish(scheduledDispatcher);
 		var interactiveIndex = -1,

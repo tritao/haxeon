@@ -5,7 +5,9 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
+import editor.debug.HlRuntimeAbi;
 import platform.HostFiles;
+import runtime.NumberText;
 import runtime.ValueText;
 import std.process.Environment;
 
@@ -72,12 +74,69 @@ class RuntimeNativeContractMain {
 				&& !compiler.backend.wasm.gc.WasmGcModuleBuilder.isSupportedGcRuntimeNative(declaration.symbol))
 				fail('${declaration.where} declares ${declaration.symbol}, which Wasm GC does not lower');
 
+		var debugAbiCount = checkDebugRuntimeAbiContract();
+
 		if (failures > 0) {
 			println('FAIL: $failures runtime native declarations break the contract');
 			Environment.exit(1);
 		}
 		println('PASS: ${hashLink.length} HashLink and ${wasm.length} Wasm std natives are declared once each, agree, '
-			+ 'and HashLink and Wasm GC implement them');
+			+ 'HashLink and Wasm GC implement them, and $debugAbiCount debugger ABI constants match C _Static_asserts');
+	}
+
+	/**
+	 * Verifies that every `HX_DEBUG_ABI*` constant checked at C compile time in `native/runtime/debug_abi_contract.h`
+	 * agrees 1-to-1 with `editor.debug.HlRuntimeAbi` (for both 64-bit and 32-bit layouts).
+	 */
+	static function checkDebugRuntimeAbiContract():Int {
+		final contractPath = "native/runtime/debug_abi_contract.h";
+		if (!HostFiles.exists(contractPath)) {
+			fail('$contractPath is missing');
+			return 0;
+		}
+		var expected:Map<String, Int> = [];
+		for (name => value in HlRuntimeAbi.for64().contractConstants())
+			expected.set(name, value);
+		for (name => value in HlRuntimeAbi.for32().contractConstants())
+			expected.set(name, value);
+		for (name => value in HlRuntimeAbi.sharedContractConstants())
+			expected.set(name, value);
+
+		var found:Map<String, Int> = [];
+		for (rawLine in HostFiles.readText(contractPath).split("\n")) {
+			var line = rawLine.trim();
+			if (!line.startsWith("#define HX_DEBUG_ABI") || line == "#define HX_DEBUG_ABI_CONTRACT_H")
+				continue;
+			var rest = line.removePrefix("#define ").trim(),
+				parts = rest.splitOnce(" ");
+			if (parts == null) {
+				fail('$contractPath: malformed macro "$line"');
+				continue;
+			}
+			var name = parts.before.trim(),
+				valueText = parts.after.trim(),
+				parsed = NumberText.parseIntPrefix(valueText);
+			if (parsed == null) {
+				fail('$contractPath: non-integer value "$valueText" for $name');
+				continue;
+			}
+			found.set(name, parsed);
+		}
+
+		for (name => haxeValue in expected) {
+			var cValue = found.get(name);
+			if (cValue == null)
+				fail('$contractPath is missing #define $name (expected $haxeValue from HlRuntimeAbi)');
+			else if (cValue != haxeValue)
+				fail('$contractPath defines $name=$cValue, but HlRuntimeAbi computes $haxeValue');
+		}
+		var checked = 0;
+		for (name => cValue in found) {
+			checked++;
+			if (!expected.exists(name))
+				fail('$contractPath defines $name=$cValue, which HlRuntimeAbi does not verify');
+		}
+		return checked;
 	}
 
 	/** Std's declarations of each symbol take the same argument types and agree on `@:pure`. */

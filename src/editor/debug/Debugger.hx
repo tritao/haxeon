@@ -1010,36 +1010,37 @@ class Debugger {
 
 	function readThreads() {
 		threads = new Map();
-		var count = eval.readI32(jit.threads);
-		var tinfos = eval.readPointer(jit.threads.offset(8));
-		var flagsPos = jit.align.ptr * 6 + 8;
-		var excPos = jit.align.ptr * 5 + 8;
-		var excTrapPos = jit.align.ptr * 2 + 8;
-		var excStackCountPos = flagsPos + 4;
-		var excStackPos = flagsPos + 8 + 256 + (jit.hlVersion >= 1.13 ? 128 : 0);
-		var namePos = jit.hlVersion >= 1.13 ? flagsPos + 8 : -1;
-		var breakPos = excStackPos + 256 * jit.align.ptr;
+		var abi = HlRuntimeAbi.forAlign(jit.align);
+		var count = eval.readI32(jit.threads.offset(abi.threadsInfoCount));
+		var tinfos = eval.readPointer(jit.threads.offset(abi.threadsInfoThreads));
+		var flagsPos = abi.threadInfoFlags;
+		var excPos = abi.threadInfoExcValue;
+		var excTrapPos = abi.threadInfoTrapCurrent;
+		var excStackCountPos = abi.threadInfoExcStackCount;
+		var excStackPos = abi.threadInfoExcStackOffset(jit.hlVersion);
+		var namePos = jit.hlVersion >= 1.13 ? abi.threadInfoName : -1;
+		var breakPos = excStackPos + HlRuntimeAbi.EXC_MAX_STACK * jit.align.ptr;
 		for (i in 0...count) {
 			var tinf = eval.readPointer(tinfos.offset(jit.align.ptr * i));
-			var tid = eval.readI32(tinf);
+			var tid = eval.readI32(tinf.offset(abi.threadInfoId));
 			var flags = eval.readI32(tinf.offset(flagsPos));
-			if (flags & 16 != 0) continue; // invisible
+			if (flags & HlRuntimeAbi.THREAD_INVISIBLE != 0) continue; // invisible
 			if (tid == 0)
 				tid = mainThread;
 			else if (mainThread <= 0)
 				mainThread = tid;
 			var name:Null<String> = null;
 			if (namePos >= 0) {
-				var tname = eval.readMem(tinf.offset(namePos), 128).readStringUTF8();
+				var tname = eval.readMem(tinf.offset(namePos), HlRuntimeAbi.THREAD_NAME_SIZE).readStringUTF8();
 				if (tname != "")
 					name = tname;
 			}
 			var trapCtx = eval.readPointer(tinf.offset(excTrapPos));
 			var t:DebuggedThread = {
 				id: tid,
-				stackTop: eval.readPointer(tinf.offset(8)),
-				exception: flags & 4 == 0 ? null : tinf.offset(excPos),
-				exceptionStack: flags & 1 == 0 ? null
+				stackTop: eval.readPointer(tinf.offset(abi.threadInfoStackTop)),
+				exception: flags & HlRuntimeAbi.EXC_IS_THROW == 0 ? null : tinf.offset(excPos),
+				exceptionStack: flags & HlRuntimeAbi.EXC_RETHROW == 0 ? null
 					: readVMExceptionStack(tinf.offset(excStackPos), eval.readI32(tinf.offset(excStackCountPos))),
 				exceptionTrap: trapCtx.isNull() ? null : eval.readPointer(trapCtx.offset(10 * 8)),
 				breakContext: readBreakContext(tinf.offset(breakPos)),
@@ -1061,13 +1062,13 @@ class Debugger {
 			return null;
 		return {
 			rip: rip,
-			regs: [for (i in 0...32) eval.readPointer(base.offset((i + 1) * jit.align.ptr))]
+			regs: [for (i in 0...HlRuntimeAbi.BREAK_REGS) eval.readPointer(base.offset((i + 1) * jit.align.ptr))]
 		};
 	}
 
 	function readVMExceptionStack(base:Pointer, count:Int):Array<StackRawInfo> {
 		var stack = [];
-		if (count <= 0 || count >= 256 || base.isNull())
+		if (count <= 0 || count >= HlRuntimeAbi.EXC_MAX_STACK || base.isNull())
 			return stack;
 		for (i in 0...count) {
 			var codePtr = eval.readPointer(base.offset(i * jit.align.ptr));
@@ -2271,13 +2272,14 @@ class Debugger {
 	}
 
 	function set_breakOnThrow(b:Bool):Bool {
-		var count = eval.readI32(jit.threads);
-		var tinfos = eval.readPointer(jit.threads.offset(8));
-		var flagsPos = jit.align.ptr * 6 + 8;
+		var abi = HlRuntimeAbi.forAlign(jit.align);
+		var count = eval.readI32(jit.threads.offset(abi.threadsInfoCount));
+		var tinfos = eval.readPointer(jit.threads.offset(abi.threadsInfoThreads));
+		var flagsPos = abi.threadInfoFlags;
 		for (i in 0...count) {
 			var tinf = eval.readPointer(tinfos.offset(jit.align.ptr * i));
 			var flags = eval.readI32(tinf.offset(flagsPos));
-			if (b) flags |= 2 else flags &= ~2;
+			if (b) flags |= HlRuntimeAbi.EXC_CATCH_ALL else flags &= ~HlRuntimeAbi.EXC_CATCH_ALL;
 			eval.writeI32(tinf.offset(flagsPos), flags);
 		}
 		return breakOnThrow = b;
