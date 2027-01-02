@@ -27,6 +27,33 @@ typedef WasmHostRequirements = {
  * module actually imports or exports, with zero post-hoc JS stripping. Works identically for `wasm-gc` and `wasm32`.
  */
 class WasmHostEmitter {
+	static final FULL_HAXEON_HOST_IMPORTS = [
+		"print",
+		"write_bytes",
+		"flush_output",
+		"date_now",
+		"date_timezone_offset",
+		"argument_count",
+		"argument",
+		"callback_create",
+		"callback_close",
+		"stack_capture",
+		"stack_byte",
+		"haxeon_host_random_bytes",
+		"haxeon_host_set_timeout",
+		"haxeon_host_clear_timeout"
+	];
+	static final FULL_STD_IMPORTS = [
+		"sys_time",
+		"sys_cpu_time",
+		"sys_thread_cpu_time",
+		"sys_process_memory",
+		"sys_getpid",
+		"sys_sleep",
+		"sys_get_char",
+		"sys_exit"
+	];
+	static final FULL_EXTRA_RUNTIME_IMPORTS = ["native_alloc", "native_free"];
 	static final SCALAR_RUNTIME_IMPORTS = [
 		"__sys_monotonic_time",
 		"__math_ceil",
@@ -173,6 +200,43 @@ class WasmHostEmitter {
 	/** Emits a minimal, standalone `haxeon-host.js` tailored to the encoded Wasm binary `bytes`. */
 	public static function emitFromBytes(bytes:Bytes, includeBrowserApp:Bool = false):String
 		return emitForRequirements(analyzeBytes(bytes), includeBrowserApp);
+
+	/**
+	 * Emits the complete universal `haxeon-host.js` with every host capability, import namespace, and browser app
+	 * helper enabled. This is the single source of truth for `stdlib/runtime/wasm/haxeon-host.js`.
+	 */
+	public static function emitFull():String
+		return '// Generated from compiler.backend.wasm.WasmHostEmitter.emitFull(). Do not edit directly.\n'
+			+ emitForRequirements(fullRequirements(), true);
+
+	/** Returns host requirements enabling every known capability, import namespace, and browser app helper. */
+	public static function fullRequirements():WasmHostRequirements {
+		var haxeonHost = new Map<String, Bool>(),
+			stdImports = new Map<String, Bool>(),
+			runtimeImports = new Map<String, Bool>();
+		for (name in FULL_HAXEON_HOST_IMPORTS)
+			haxeonHost.set(name, true);
+		for (name in FULL_STD_IMPORTS)
+			stdImports.set(name, true);
+		for (name in SCALAR_RUNTIME_IMPORTS)
+			runtimeImports.set(name, true);
+		for (name in FULL_EXTRA_RUNTIME_IMPORTS)
+			runtimeImports.set(name, true);
+		return {
+			importsEnvMemory: true,
+			haxeonHost: haxeonHost,
+			stdImports: stdImports,
+			runtimeImports: runtimeImports,
+			hasExternalImports: true,
+			hasMemoryContract: true,
+			hasExceptionTag: true,
+			hasUncaughtText: true,
+			hasUncaughtStack: true,
+			hasHostErrorText: true,
+			hasHostErrorFromLinear: true,
+			hasBrowserApp: true
+		};
+	}
 
 	/** Emits a minimal, standalone `haxeon-host.js` containing only what `req` requires. */
 	public static function emitForRequirements(req:WasmHostRequirements, includeBrowserApp:Bool = false):String {

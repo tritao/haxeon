@@ -204,6 +204,7 @@ class TestCatalog {
 		"WasmGcClosureWarmEditMain",
 		"WasmGcArrayStorageHoistingMain",
 		"WasmGcKnownTypeTestMain",
+		"WasmHostEmitterMain",
 		"WasmGcPowerOfTwoRemainderMain",
 		"ScalarAbiEligibilityMain",
 		"GenericStructFunctionMain",
