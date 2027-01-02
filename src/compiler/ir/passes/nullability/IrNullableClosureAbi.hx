@@ -1078,11 +1078,13 @@ class IrNullableClosureAbi extends compiler.ir.pipeline.IrFunctionPass {
 			var targetFn = names == null ? null : names.find(targetName);
 			if (targetFn == null)
 				throw new InternalError('Missing nullable closure target "$targetName"');
+			final resolvedTarget = targetFn;
 			var optClone = names == null ? null : names.find(IrOptionalScalarFlow.PREFIX + targetName);
 			var adapterName = ADAPTER_PREFIX + targetName;
-			var version = optClone != null ? optClone.version : targetFn.version;
+			var version = optClone != null ? optClone.version : resolvedTarget.version;
 			var made = compiler.ir.pipeline.IrFunctionStages.derived(STAGE, adapterName, this, version, stageMemos,
-				scratch.bodyBuilder, reader -> buildAdapter(adapterName, targetFn, optClone, info.closureType, reader));
+				scratch.bodyBuilder,
+				reader -> buildAdapter(adapterName, resolvedTarget, optClone, info.closureType, reader));
 			appended.push(made);
 			// Collect helper needs from the adapter's body (works identically on cache hits too).
 			scanAdapterHelperNeeds(made.encodedBody());

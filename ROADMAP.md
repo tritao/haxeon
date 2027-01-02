@@ -42,8 +42,9 @@ See [WebAssembly](docs/reference/WASM_BACKEND.md) for supported features and tar
 - [x] The standard library is Haxeon's own `std.*`, with file handles in `std.fs`. Haxe's `Std`, `Sys`, `Lambda`, `haxe.*`
   and `sys.*` are not provided, so code that uses them is ported
   ([LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md#compatibility-at-a-glance)).
-- [~] Standard maps have typed storage. Finish nullable storage across collections and inline `Null<T>` through the callable
-  ABI ([LANGUAGE_ROADMAP.md](docs/design/LANGUAGE_ROADMAP.md#order), items 7 and 8).
+- [x] Standard maps have typed storage, nullable scalar storage is unboxed across `Array<Null<S>>` and `Map<K, Null<S>>`
+  boundaries (`a2cf49989`), and `Null<T>` travels inline through the callable ABI including closures, generics, and escaped
+  key paths (`faeac7860`; [LANGUAGE_ROADMAP.md](docs/design/LANGUAGE_ROADMAP.md#order), items 7 and 8).
 - [x] Width subtyping for anonymous structures: a wider structure, class or interface value is viewed as the narrower one
   without copying, and an object literal's structure stays open while its unit is typed
   ([STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md), slices 4, 4a, 5 to 8;
@@ -58,8 +59,9 @@ identities for every nominal type.
 
 - [~] Unsaved edits validate transactionally against a forked snapshot without touching the live source, with cooperative
   cancellation at phase boundaries; shared snapshots and one-pass commit/rollback remain.
-- [~] The compiler can process batches of modules and type class bodies in parallel. Verify deterministic assembly
-  across worker counts for the Pragtical workload.
+- [x] The compiler processes batches of modules and types class bodies in parallel; byte-identical assembly across worker
+  counts (`1`, `2`, `4`, `auto`) is verified for both the Pragtical and `ui_showcase` workloads across HL and HL/C
+  ([2027-01-pragtical-budgets.md](docs/reports/2027-01-pragtical-budgets.md)).
 - [x] Memory and latency budgets measured on a realistic Pragtical project
   ([2027-01-pragtical-budgets.md](docs/reports/2027-01-pragtical-budgets.md), `scripts/measure-pragtical-budgets.py`).
 
@@ -80,8 +82,9 @@ place and can reload on incompatible edits (`tests/tooling/PluginMain.hx`).
 Done: diagnostics, document symbols, completion, hover, definition, references and rename from one compiler snapshot,
 served over LSP (`haxeon lsp`) and the JSON-lines protocol.
 
-- [~] Navigation follows compiler symbol identity for locals, members and imported functions; full type-aware navigation
-  remains.
+- [x] Type-aware navigation, hierarchy-aware `references`/`rename`/`implementations`, `using` static extensions,
+  property accessors, anonymous struct fields, `typeDefinition`, and cross-module alias resolution run from compiler
+  typed AST and semantic symbols (`9eb049740`, `tests/tooling/LspNavigationMain.hx`).
 - [~] The parser repairs incomplete code (`tests/compiler/ParserRecoveryMain.hx`), and the service falls back to
   last-good snapshots where that is not enough. A type error
   drops only its function body, and the rest of the module keeps its typed information (`7baff2763`). The failed body
@@ -95,13 +98,14 @@ CI checks that the sources build themselves to a fixed point (`scripts/check-sel
 is checked in and refreshed by `bootstrap-compiler.sh`; `bootstrap-compiler.sh --self` says whether it is still that fixed
 point, which no CI step requires.
 
-- [~] The differential suite compares official Haxe and Haxeon on 239 paired programs (`tests/differential`); collections,
-  diagnostics and reload classification need more coverage.
+- [x] The differential suite compares official Haxe and Haxeon on 273 paired programs (`tests/differential`), including
+  collections and diagnostics (`ef89bb333`, `e40bf9fef`), and `AbiMatrixMain` covers 54 source ABI decision fixtures and
+  18 `PatchPlanner.requiresFreshLayout` fixtures.
 - [x] CI runs torture gates for the language server, the debug adapter (Linux x86-64 and arm64, Windows) and the profiler
   (Linux, Windows, macOS).
 - [~] Release archives for Linux x86-64, Linux arm64, Windows x86-64 and macOS arm64, each with the compiler built ahead of
-  time ([RELEASES.md](docs/reference/RELEASES.md), `.github/workflows/release.yml`). The workflow has not yet run with the
-  Linux arm64 job or the Windows ahead-of-time build, and no release is published.
+  time ([RELEASES.md](docs/reference/RELEASES.md), `.github/workflows/release.yml`): dry-run `#53225828693` passed 8/8
+  across all four platforms and host artifacts; no release is published yet.
 - [ ] Haxe stack traces in programs compiled ahead of time on macOS
   ([AOT_BACKEND.md](docs/design/AOT_BACKEND.md)); until then the macOS archive is experimental.
 - [ ] Signed release archives.
