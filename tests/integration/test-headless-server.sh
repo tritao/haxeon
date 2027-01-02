@@ -88,8 +88,8 @@ case $(uname -s) in
 	Darwin) bin="$work/app/build/macos/bin" ;;
 	*) bin="$work/app/build/windows/bin" ;;
 esac
-# With MSVC the PDB is beside it, for stack traces.
-shipped=$(ls "$bin" | grep -vx 'hello-server\.pdb')
+# With MSVC the PDB is beside it, and on macOS the dSYM bundle is beside it, for stack traces.
+shipped=$(ls "$bin" | grep -Evx 'hello-server\.(pdb|dSYM)')
 [[ $shipped == "hello-server$suffix" ]] || fail "the release is not one file: $shipped"
 cp "$bin/hello-server$suffix" "$work/alone/"
 if [[ $(uname -s) == Linux ]]; then
