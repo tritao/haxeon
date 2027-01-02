@@ -7,7 +7,7 @@
 #
 # Options (and environment overrides):
 #   --seed N          Base PRNG seed (HAXEON_FUZZ_SEED, default 20260401)
-#   --count K         Number of generated programs (HAXEON_FUZZ_COUNT, default 8)
+#   --count K         Number of generated programs (HAXEON_FUZZ_COUNT, default 8; 24 on schedule/workflow_dispatch/HAXEON_CI_FULL=1)
 #   --targets LIST    Comma-separated targets: hl,hlc,wasm-gc,wasm32 (HAXEON_FUZZ_TARGETS, default hl,hlc,wasm-gc)
 #   --modes LIST      Comma-separated modes: dev,release (HAXEON_FUZZ_MODES, default dev,release)
 #   --out-dir DIR     Working directory (HAXEON_FUZZ_OUTPUT_DIR, default $haxeon_suite_out/cross-target-fuzz)
@@ -22,7 +22,11 @@ haxeon_require_hashlink
 haxeon_export_library_path
 
 seed=${HAXEON_FUZZ_SEED:-20260401}
-count=${HAXEON_FUZZ_COUNT:-8}
+default_count=8
+if [[ ${HAXEON_CI_FULL:-0} == 1 || ${GITHUB_EVENT_NAME:-} == schedule || ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+	default_count=24
+fi
+count=${HAXEON_FUZZ_COUNT:-$default_count}
 targets_csv=${HAXEON_FUZZ_TARGETS:-hl,hlc,wasm-gc}
 modes_csv=${HAXEON_FUZZ_MODES:-dev,release}
 out_dir=${HAXEON_FUZZ_OUTPUT_DIR:-$haxeon_suite_out/cross-target-fuzz}
