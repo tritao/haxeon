@@ -9,6 +9,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
@@ -472,7 +473,9 @@ class WasmScalarClosureEscapes {
 		if (!adapts)
 			return fn;
 		// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
-		var body = source.thaw(builder), cursor = new IrBodyCursor(body);
+		var edit = IrBodyEdit.openCopy(source, builder),
+			body = edit.acquire(builder),
+			cursor = new IrBodyCursor(body);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -483,7 +486,11 @@ class WasmScalarClosureEscapes {
 				row = next;
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** The helper `row` of `body` becomes a call of, or null when it stays. */

@@ -456,9 +456,13 @@ class IrTagEscapeReader extends IrFunctionPass {
 		var walk = new IrBodyTagEscapes(this, current), body = fn.encodedBody();
 		if (!walk.rewrite(body, false))
 			return fn;
-		var edited = body.forEditing(builder);
-		walk.rewrite(edited, true);
-		return IrFunction.ofOwnedBody(edited);
+		var edit = IrBodyEdit.open(body, builder);
+		walk.rewrite(edit.acquire(builder), true);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/**
@@ -2029,7 +2033,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		var source = fn.encodedBody();
 		if (!functionChanges(source, current))
 			return null;
-		var body = source.forEditing(IrBodyBuilder.worker());
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder),
+			body = edit.acquire(workerBuilder);
 		// The tag each index of a tag is read from, by the index's value id.
 		var indexTags:Map<Int, IrValueId> = [];
 		for (block in 0...body.blockCount()) {
@@ -2112,7 +2118,11 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		var result = mappedId(body.result, current);
 		if (result != body.result)
 			body.setResult(result);
-		return body;
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return null;
+		}
+		return edit.take();
 	}
 
 	/** Removes the `EnumIndex` rows of the indices in `replaced` that nothing reads any more. */

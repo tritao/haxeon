@@ -3,6 +3,7 @@ package compiler.backend.wasm.lower;
 import compiler.backend.wasm.WasmTargetCache;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIds;
@@ -167,7 +168,9 @@ class IrDynamicErasure {
 	}
 
 	static function eraseFunctionBody(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
-		var body = fn.encodedBody().thaw(builder), erased:Map<Int, Int> = [];
+		var edit = IrBodyEdit.openCopy(fn.encodedBody(), builder),
+			body = edit.acquire(builder),
+			erased:Map<Int, Int> = [];
 		// Type ids are shared by every body, so each type is erased once.
 		function erase(typeId:Int):Int {
 			var known = erased.get(typeId);
@@ -195,7 +198,11 @@ class IrDynamicErasure {
 		var result = erase(body.result);
 		if (result != body.result)
 			body.setResult(result);
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	static function eraseNative(native:IrNative):IrNative

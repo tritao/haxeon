@@ -6,6 +6,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -620,7 +621,10 @@ class IrErasedSlotRefinement {
 		var fn = program.functions[index];
 		if (!touches(index))
 			return fn;
-		var body = fn.encodedBody().thaw(builder), nodes = valueNodes[index], key = family[index];
+		var edit = IrBodyEdit.openCopy(fn.encodedBody(), builder),
+			body = edit.acquire(builder),
+			nodes = valueNodes[index],
+			key = family[index];
 		currentNodes = nodes;
 		// By value that was erased and is not now, the type it had: every use of one is looked at below.
 		var changed:Map<Int, IrType> = [];
@@ -648,7 +652,11 @@ class IrErasedSlotRefinement {
 			}
 		}
 		body.sweepAliases();
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/**

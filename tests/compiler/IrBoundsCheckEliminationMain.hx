@@ -1,6 +1,7 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -93,12 +94,13 @@ class IrBoundsCheckEliminationMain {
 
 	static function runVersionAndBce(fn:IrFunction, ?callees:IrCalleeEffects):{fn:IrFunction, versioned:Int} {
 		var scratch = new IrPassScratch();
-		var edited = fn.encodedBody().forEditing(scratch.bodyBuilder);
+		var edit = IrBodyEdit.open(fn.encodedBody(), scratch.bodyBuilder),
+			edited = edit.acquire(scratch.bodyBuilder);
 		IrBoundsCheckElimination.runBody(edited, true, callees);
 		var versioned = IrLoopBoundsVersioning.runBody(edited, true, callees);
 		if (versioned > 0)
 			IrBoundsCheckElimination.runBody(edited, true, callees);
-		return {fn: IrFunction.ofOwnedBody(edited, fn), versioned: versioned};
+		return {fn: IrFunction.ofOwnedBody(edit.take(), fn), versioned: versioned};
 	}
 
 	static function makeHelperOpaque():IrFunction {

@@ -5,6 +5,7 @@ import compiler.core.Maps;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
@@ -966,7 +967,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function rewriteFunction(fn:IrFunction, source:IrBody, reader:compiler.ir.reuse.IrFactReader):IrFunction {
 		if (!needsRewrite(source))
 			return fn;
-		var body = source.forEditing(IrBodyBuilder.worker()),
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder),
+			body = edit.acquire(workerBuilder),
 			limit = body.valueLimit(),
 			cacheSuffix = stageMemos != null && !reader.isRecording();
 		var localTypeValues:Null<Map<Int, IrType>> = null;
@@ -1033,7 +1036,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				body.setValueType(id, body.typeId(mapType(IrTypeIds.type(type))));
 		}
 		body.setResult(body.typeId(mapType(IrTypeIds.type(body.result))));
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** Whether the cast at `row` takes a closure that needs a boundary adapter back from `Dyn`. */

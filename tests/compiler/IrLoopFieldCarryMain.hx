@@ -1,6 +1,7 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -106,7 +107,7 @@ class IrLoopFieldCarryMain {
 	static function run(fn:IrFunction):IrFunction {
 		var scratch = new IrPassScratch(), body = fn.encodedBody();
 		var edited = IrLoopFieldCarry.run(body, new IrBodyGraph(), objectTable(),
-			() -> body.forEditing(scratch.bodyBuilder));
+			() -> IrBodyEdit.acquireBody(body, scratch.bodyBuilder));
 		return edited == null ? fn : IrFunction.ofOwnedBody(edited, fn);
 	}
 
@@ -166,7 +167,7 @@ class IrLoopFieldCarryMain {
 		program.objects = [cellObj];
 		var scratch = new IrPassScratch(), body = fn.encodedBody();
 		var edited = IrLoopFieldCarry.run(body, new IrBodyGraph(), IrObjectTable.ofIndex(IrProgramIndex.of(program)),
-			() -> body.forEditing(scratch.bodyBuilder));
+			() -> IrBodyEdit.acquireBody(body, scratch.bodyBuilder));
 		if (edited == null)
 			throw "capture cell must be carried without a prior preheader access";
 		expect(loads(edited) == 0, 'capture cell: expected 0 loop loads, got ${loads(edited)}');

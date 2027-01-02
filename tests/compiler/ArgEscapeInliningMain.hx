@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -226,10 +227,16 @@ class ArgEscapeInliningMain {
 	static function runEscapeSroa(program:IrProgram):Int {
 		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(program)), scratch = new IrPassScratch(), total = 0;
 		program.functions = [for (fn in program.functions) {
-			var body = fn.encodedBody().forEditing(scratch.bodyBuilder);
+			var edit = IrBodyEdit.open(fn.encodedBody(), scratch.bodyBuilder),
+				body = edit.acquire(scratch.bodyBuilder);
 			var eliminated = IrEscapeSroa.runBody(body, objects, scratch, false);
 			total += eliminated;
-			eliminated > 0 ? IrFunction.ofOwnedBody(body) : fn;
+			if (eliminated > 0)
+				IrFunction.ofOwnedBody(edit.take());
+			else {
+				edit.discard();
+				fn;
+			}
 		}];
 		return total;
 	}

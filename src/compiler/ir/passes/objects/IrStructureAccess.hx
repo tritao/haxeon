@@ -6,6 +6,7 @@ import compiler.core.StdlibNames;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
@@ -400,9 +401,13 @@ class IrStructureAccess extends IrFunctionPass {
 			return IrStructureDemotion.isPlain(storage(IrStructureDemotion.shape(body, row), fieldName(body, row)));
 		var demotion = demotionFor(reader);
 		if (hasFoldable) {
-			var edited = source.forEditing(demotion == this.demotion ? builder : demotion.scratch.bodyBuilder);
-			foldExactAccesses(edited, plain);
-			fn = IrFunction.ofOwnedBody(edited);
+			var editBuilder = demotion == this.demotion ? builder : demotion.scratch.bodyBuilder,
+				edit = IrBodyEdit.open(source, editBuilder);
+			foldExactAccesses(edit.acquire(editBuilder), plain);
+			if (edit.hasEdits())
+				fn = IrFunction.ofOwnedBody(edit.take());
+			else
+				edit.discard();
 		}
 		function demotes(body:IrBody, row:Int):Bool
 			return demotesAll || !plain(body, row);

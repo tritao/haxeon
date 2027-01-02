@@ -17,6 +17,7 @@ import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
@@ -189,7 +190,9 @@ class WasmLinearClosureAdapters {
 				continue;
 			}
 			// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
-			var body = source.thaw(bodyBuilder), cursor = new IrBodyCursor(body);
+			var edit = IrBodyEdit.openCopy(source, bodyBuilder),
+				body = edit.acquire(bodyBuilder),
+				cursor = new IrBodyCursor(body);
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
@@ -204,7 +207,12 @@ class WasmLinearClosureAdapters {
 					row = next;
 				}
 			}
-			rewritten.push(IrFunction.ofOwnedBody(body));
+			if (edit.hasEdits())
+				rewritten.push(IrFunction.ofOwnedBody(edit.take()));
+			else {
+				edit.discard();
+				rewritten.push(fn);
+			}
 		}
 		var names = [for (name in helpers.keys()) name];
 		std.Comparison.sort(names);

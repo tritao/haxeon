@@ -3,6 +3,7 @@ import compiler.core.Maps;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
@@ -236,7 +237,7 @@ class WasmFlattenValueFields {
 		}
 		if (Maps.isEmpty(aliases) && !writesValueField(split))
 			return fn != null && split == source ? fn : IrFunction.ofOwnedBody(split);
-		var body = split == source && fn != null ? split.thaw(builder) : split,
+		var body = split == source && fn != null ? IrBodyEdit.acquireBody(split, builder, false, true) : split,
 			cursor = new IrBodyCursor(body),
 			limit = body.rowLimit();
 		for (block in 0...body.blockCount()) {

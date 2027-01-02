@@ -1,6 +1,7 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -26,7 +27,7 @@ class IrAllocationSinkingMain {
 		var scratch = new IrPassScratch(), body = fn.encodedBody();
 		if (!IrAllocationSinking.mayHaveCandidates(body))
 			return fn;
-		var edited = IrAllocationSinking.run(body, () -> body.forEditing(scratch.bodyBuilder));
+		var edited = IrAllocationSinking.run(body, () -> IrBodyEdit.acquireBody(body, scratch.bodyBuilder));
 		return edited == null ? fn : IrFunction.ofOwnedBody(edited, fn);
 	}
 

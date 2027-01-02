@@ -1,4 +1,5 @@
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -10,9 +11,11 @@ import compiler.ir.passes.cleanup.IrDeadPureValues;
 class DeadPureValuesMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function removeDeadValues(fn:IrFunction):IrFunction {
-		var body = fn.body.thaw();
-		return IrDeadPureValues.runBody(body, new compiler.ir.IrPassScratch())
-			? IrFunction.ofBody(body.freeze(true)) : fn;
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
+		if (IrDeadPureValues.runBody(body, new compiler.ir.IrPassScratch()))
+			return IrFunction.ofBody(edit.publish(true));
+		edit.discard();
+		return fn;
 	}
 
 	static function expect(condition:Bool, message:String):Void {

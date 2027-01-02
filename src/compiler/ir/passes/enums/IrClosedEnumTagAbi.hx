@@ -10,6 +10,7 @@ import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -713,7 +714,9 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	function projectFunction(fn:IrFunction, source:IrBody, ?current:IrFactReader):IrFunction {
 		if (!functionChanges(source, current))
 			return fn;
-		var body = source.forEditing(IrBodyBuilder.worker());
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder),
+			body = edit.acquire(workerBuilder);
 		for (value in 0...body.valueLimit()) {
 			var id = IrValueId.of(value), type = body.valueTypeId(id);
 			if (type >= 0 && changesId(type, current))
@@ -740,7 +743,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			}
 		}
 		body.setResult(body.typeId(physical(IrTypeIds.type(body.result))));
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	function projectNative(native:IrNative):IrNative

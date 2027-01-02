@@ -1,3 +1,4 @@
+import compiler.core.HostGc;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBody.IrBodyTrial;
@@ -106,7 +107,7 @@ class IrBodyEditMain {
 		var builder = new IrBodyBuilder();
 
 		// Another live thaw holds a lend on `body`, so `claim()` must decline and fall back to thawing a copy.
-		var externalThaw = body.thaw(builder);
+		var externalEdit = IrBodyEdit.openCopy(body, builder);
 		expect(body.hasLends(), "external thaw should register a lend");
 
 		var edit = IrBodyEdit.openClaim(body, builder);
@@ -118,7 +119,7 @@ class IrBodyEditMain {
 		expect(acquired.released, "fallback thawed copy must be recycled on discard");
 		expect(body.hasLends(), "external thaw's lend must remain intact");
 
-		externalThaw.recycle();
+		externalEdit.discard();
 		expect(!body.hasLends(), "recycling external thaw should clear remaining lend");
 	}
 
@@ -202,7 +203,7 @@ class IrBodyEditMain {
 		expect(frozen.hasLends(), "lazy thaw should hold a lend until adopt/discard");
 
 		// adopt() replaces active body with a new copy and recycles the superseded thaw.
-		var replacement = first.thaw(builder);
+		var replacement = IrBodyEdit.acquireBody(first, builder, false, true);
 		appendDeadConsts(replacement, 2);
 		lazy2.adopt(replacement);
 		expect(first.released, "adopt must recycle superseded thawed body");
@@ -357,6 +358,114 @@ class IrBodyEditMain {
 		expect(body4.frozen && !body4.hasLends(), "original body must remain frozen with no lends after publish");
 	}
 
+	static function testTryClaimAndDiscard():Void {
+		var builder = new IrBodyBuilder();
+
+		// Non-sole-owner tryClaim returns null without unfreezing or thawing.
+		var fn1 = buildFunction("try_claim_not_sole", true);
+		var body1 = fn1.encodedBody();
+		expect(IrBodyEdit.tryClaim(body1, false) == null, "tryClaim(soleOwner=false) must return null");
+		expect(body1.frozen && !body1.hasLends(), "tryClaim(false) must leave frozen body untouched");
+
+		// Sole-owner tryClaim succeeds in place; no-op discard re-freezes & exact-packs (IrSharedRuntimeCalls pattern).
+		var wasFrozen1 = body1.frozen;
+		var claimed1 = IrBodyEdit.tryClaim(body1, true);
+		expect(claimed1 == body1 && !body1.frozen, "tryClaim(soleOwner=true) should claim frozen body in place");
+		IrBodyEdit.discardBody(body1, wasFrozen1, claimed1);
+		expect(body1.frozen && !body1.hasRoom(), "discardBody must re-freeze and exact-pack an unused tryClaim");
+
+		// Sole-owner tryClaim declines when another copy holds a lend, without unfreezing or allocating a thaw.
+		var lendEdit = IrBodyEdit.openCopy(body1, builder);
+		expect(body1.hasLends(), "openCopy should register a lend");
+		expect(IrBodyEdit.tryClaim(body1, true) == null, "tryClaim must decline while original has lends");
+		expect(body1.frozen, "declined tryClaim must keep original frozen");
+		lendEdit.discard();
+		expect(!body1.hasLends(), "discarding lendEdit must clear lend");
+
+		// Sole-owner tryClaim on an unfrozen body leaves it unfrozen and valid on discard.
+		var fn2 = buildFunction("try_claim_unfrozen", false);
+		var body2 = fn2.encodedBody();
+		var wasFrozen2 = body2.frozen;
+		var claimed2 = IrBodyEdit.tryClaim(body2, true);
+		expect(claimed2 == body2 && !body2.frozen, "tryClaim on unfrozen body should edit in place");
+		IrBodyEdit.discardBody(body2, wasFrozen2, claimed2);
+		expect(!body2.frozen && !body2.released, "discardBody must leave unfrozen body unfrozen and valid");
+	}
+
+	static function testSpeculativeCopyAbortAndLazyNoOp():Void {
+		var builder = new IrBodyBuilder();
+
+		// Speculative openCopy abort (WasmScalarAbi splitIslandJoins pattern): thawed copy recycled, zero lends left.
+		var fn1 = buildFunction("speculative_copy_abort", true);
+		var body1 = fn1.encodedBody();
+		var specEdit = IrBodyEdit.openCopy(body1, builder);
+		var spec = specEdit.acquire(builder);
+		expect(spec != body1 && body1.hasLends(), "speculative openCopy must share columns before edits");
+		expect(!specEdit.hasEdits(), "unmutated speculative copy must report !hasEdits()");
+		specEdit.discard();
+		expect(spec.released && !body1.hasLends() && body1.frozen,
+			"discarding aborted speculative copy must recycle copy and restore zero lends");
+
+		// Lazy mid-loop acquire (IrClassTypeTests pattern): openLazy stays closed on non-matching scan, opens once on match.
+		var fn2 = buildFunction("lazy_mid_loop", true);
+		var body2 = fn2.encodedBody();
+		var lazyNoMatch = IrBodyEdit.openLazy(body2);
+		expect(!lazyNoMatch.isOpen() && !lazyNoMatch.hasEdits(), "unused lazy edit must stay closed");
+		lazyNoMatch.discard();
+		expect(body2.frozen && !body2.hasLends(), "unused lazy edit must leave frozen body untouched");
+
+		var lazyMatch = IrBodyEdit.openLazy(body2);
+		var acquired = lazyMatch.acquire(builder);
+		expect(lazyMatch.isOpen() && acquired != body2 && body2.hasLends(),
+			"first acquire on frozen body must thaw a copy");
+		expect(lazyMatch.acquire(builder) == acquired, "subsequent acquire must return the same body");
+		expect(!lazyMatch.hasEdits(), "acquired but unedited body must report !hasEdits()");
+		lazyMatch.discard();
+		expect(acquired.released && !body2.hasLends(), "discarding unedited lazy thaw must recycle and clear lends");
+	}
+
+	static function testZeroHeapAllocations():Void {
+		var builder = new IrBodyBuilder();
+		var unfrozen = buildFunction("zero_alloc_unfrozen", false).encodedBody();
+		var frozen = buildFunction("zero_alloc_frozen", true).encodedBody();
+
+		// Warm up once before sampling.
+		var warm = IrBodyEdit.open(unfrozen, builder);
+		warm.discard();
+		var warmClaim = IrBodyEdit.openClaim(frozen, builder);
+		warmClaim.discard();
+
+		var beforeBytes = HostGc.allocatedBytes();
+		var beforeCount = HostGc.allocations();
+		for (_ in 0...256) {
+			var edit = IrBodyEdit.open(unfrozen, builder);
+			var b = edit.acquire(builder);
+			if (b != unfrozen || edit.hasEdits())
+				throw "unexpected state in open/discard loop";
+			edit.discard();
+
+			var lazy = IrBodyEdit.openLazy(frozen, true, false);
+			if (lazy.isOpen() || lazy.current() != frozen)
+				throw "unexpected state in openLazy/discard loop";
+			lazy.discard();
+
+			var claimEdit = IrBodyEdit.openClaim(frozen, builder);
+			var claimed = claimEdit.acquire(builder);
+			if (claimed != frozen || claimEdit.hasEdits())
+				throw "unexpected state in openClaim/discard loop";
+			claimEdit.discard();
+
+			var tc = IrBodyEdit.tryClaim(frozen, true);
+			if (tc != frozen)
+				throw "unexpected null from tryClaim";
+			IrBodyEdit.discardBody(frozen, true, tc);
+		}
+		var deltaBytes = HostGc.allocatedBytes() - beforeBytes;
+		var deltaCount = HostGc.allocations() - beforeCount;
+		expect(deltaBytes == 0 && deltaCount == 0,
+			'IrBodyEdit value-struct operations must allocate 0 heap bytes/objects, allocated $deltaBytes bytes ($deltaCount objects)');
+	}
+
 	static function main():Void {
 		testClaimFrozenAndDiscard();
 		testClaimFallbackWhenLent();
@@ -365,6 +474,9 @@ class IrBodyEditMain {
 		testOpenCopyAndLazyAndAdopt();
 		testPublishModes();
 		testWithEditableExceptionAndEarlyReturnSafety();
+		testTryClaimAndDiscard();
+		testSpeculativeCopyAbortAndLazyNoOp();
+		testZeroHeapAllocations();
 		println("PASS: IrBodyEdit unified edit-ownership invariants");
 	}
 }

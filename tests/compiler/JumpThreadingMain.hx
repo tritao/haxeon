@@ -1,4 +1,5 @@
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPosition;
@@ -10,16 +11,20 @@ import compiler.ir.passes.cleanup.IrJumpThreading;
 class JumpThreadingMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function threadJumps(fn:IrFunction):IrFunction {
-		var body = fn.body.thaw();
-		return IrJumpThreading.runBody(body, new compiler.ir.IrPassScratch())
-			? IrFunction.ofBody(body.freeze(true)) : fn;
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
+		if (IrJumpThreading.runBody(body, new compiler.ir.IrPassScratch()))
+			return IrFunction.ofBody(edit.publish(true));
+		edit.discard();
+		return fn;
 	}
 
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function threadConstantBranches(fn:IrFunction):IrFunction {
-		var body = fn.body.thaw();
-		return IrJumpThreading.threadConstantBranchesBody(body, new compiler.ir.IrPassScratch())
-			? IrFunction.ofBody(body.freeze(true)) : fn;
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
+		if (IrJumpThreading.threadConstantBranchesBody(body, new compiler.ir.IrPassScratch()))
+			return IrFunction.ofBody(edit.publish(true));
+		edit.discard();
+		return fn;
 	}
 
 	static function expect(value:Bool, message:String):Void {

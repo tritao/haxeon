@@ -1,5 +1,6 @@
 import compiler.Frontend;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -613,11 +614,16 @@ class FreshArgumentClonesMain {
 	static function runEscapeSroa(program:IrProgram):Int {
 		var objects = objectsOf(program), scratch = new IrPassScratch(), total = 0;
 		program.functions = [for (fn in program.functions) {
-			var body = fn.encodedBody().forEditing(scratch.bodyBuilder);
-			var before = body.edits;
+			var edit = IrBodyEdit.open(fn.encodedBody(), scratch.bodyBuilder),
+				body = edit.acquire(scratch.bodyBuilder);
 			var eliminated = IrEscapeSroa.runBody(body, objects, scratch, false);
 			total += eliminated;
-			body.edits != before ? IrFunction.ofOwnedBody(body) : fn;
+			if (edit.hasEdits())
+				IrFunction.ofOwnedBody(edit.take());
+			else {
+				edit.discard();
+				fn;
+			}
 		}];
 		return total;
 	}

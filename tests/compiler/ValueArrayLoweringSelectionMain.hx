@@ -1,5 +1,6 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPassScratch;
@@ -182,7 +183,7 @@ private class TouchMain extends IrFunctionPass {
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction
 		return fn.name == "main"
-			? IrFunction.ofOwnedBody(fn.encodedBody().forEditing(new compiler.ir.IrBodyBuilder())) : fn;
+			? IrFunction.ofOwnedBody(IrBodyEdit.acquireBody(fn.encodedBody(), new compiler.ir.IrBodyBuilder())) : fn;
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;

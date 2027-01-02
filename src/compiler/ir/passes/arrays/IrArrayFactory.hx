@@ -5,6 +5,7 @@ import compiler.core.Maps;
 import compiler.ir.Ir;
 import compiler.ir.IrArrayNatives;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -343,11 +344,14 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 			lowered = fn,
 			unresolvedEmpties = IrArrayFactory.hasUnresolvedEmptyRequests(body);
 		if (unresolvedEmpties) {
-			var edited = body.forEditing(memos == null || reader.isRecording()
-				? compiler.ir.IrBodyBuilder.worker() : builder);
-			IrArrayFactory.emitEmpty(edited,
+			var editBuilder = memos == null || reader.isRecording() ? compiler.ir.IrBodyBuilder.worker() : builder;
+			var edit = IrBodyEdit.open(body, editBuilder);
+			IrArrayFactory.emitEmpty(edit.acquire(editBuilder),
 				(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));
-			lowered = IrFunction.ofOwnedBody(edited);
+			if (edit.hasEdits())
+				lowered = IrFunction.ofOwnedBody(edit.take());
+			else
+				edit.discard();
 		} else {
 			IrArrayFactory.collectLaneEmptyHelpers(body,
 				(helperName, arrayType) -> reader.request(EMPTY, arrayType, helperName));

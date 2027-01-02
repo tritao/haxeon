@@ -10,6 +10,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -196,7 +197,8 @@ class WasmDynamicCalls {
 			// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
 			if (builder == null)
 				builder = new IrBodyBuilder();
-			var body = source.thaw(builder),
+			var edit = IrBodyEdit.openCopy(source, builder),
+				body = edit.acquire(builder),
 				cursor = new IrBodyCursor(body),
 				fnSites:Null<Array<WasmDynamicCallSite>> = null,
 				fnUsesVarargs = false,
@@ -249,7 +251,7 @@ class WasmDynamicCalls {
 					row = next;
 				}
 			}
-			var output = IrFunction.ofOwnedBody(body);
+			var output = IrFunction.ofOwnedBody(edit.take());
 			if (memo != null) {
 				var summary:WasmDynamicCallSummary = {
 					input: fn,

@@ -9,6 +9,7 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.gen.IrGenerator;
@@ -1348,7 +1349,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		var body = clone ? source.thawAs(PREFIX + fn.name, OptionalScalar(fn.name, fn.kind), resultType,
 			source.inlineHint,
 			Reachable,
-			builder) : source.forEditing(builder);
+			builder) : IrBodyEdit.acquireBody(source, builder);
 		if (!clone)
 			body.setResult(resultType);
 		inline function typeOf(value:IrValueId):IrType

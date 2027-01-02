@@ -1,5 +1,6 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -13,9 +14,11 @@ class IrTailRecursionMain {
 	}
 
 	static function runPass(fn:IrFunction):{changed:Bool, result:IrFunction} {
-		var body = fn.body.thaw();
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
 		var changed = IrTailRecursion.runBody(body, fn.name);
-		var result = changed ? IrFunction.ofOwnedBody(body.freeze(true), fn) : fn;
+		var result = changed ? IrFunction.ofOwnedBody(edit.publish(true), fn) : {edit.discard();
+		fn;
+		};
 		if (changed) {
 			var program = new IrProgram(result.name);
 			var nodeType:IrType = Obj(SymbolTable.intern("Node"));

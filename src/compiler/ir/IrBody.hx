@@ -1444,8 +1444,10 @@ class IrBody extends AtomicIntSpan {
 	/**
 	 * This body for the holder of its only reference to edit in place though it was frozen, or null when another body shares its
 	 * columns: for a backend that consumes its program, where no cache holds it.
+	 * Restricted to `IrBodyEdit` so all passes manage edit ownership and discard/re-freeze invariants uniformly.
 	 */
-	public function claim():Null<IrBody> {
+	@:allow(compiler.ir.IrBodyEdit)
+	function claim():Null<IrBody> {
 		if (lender != null || lends > 0)
 			return null;
 		frozen = false;
@@ -1598,12 +1600,22 @@ class IrBody extends AtomicIntSpan {
 			aliases = null;
 	}
 
-	/** The body a pass edits for this one: this one when no cache holds it (it is not frozen), else a copy (`thaw`). */
-	public inline function forEditing(?builder:IrBodyBuilder):IrBody
+	/**
+	 * The body a pass edits for this one: this one when no cache holds it (it is not frozen), else a copy (`thaw`).
+	 * Restricted to `IrBodyEdit` so passes always go through `IrBodyEdit`.
+	 */
+	@:allow(compiler.ir.IrBodyEdit)
+	inline function forEditing(?builder:IrBodyBuilder):IrBody
 		return frozen ? thaw(builder) : this;
 
-	/** A copy of this body that a pass may edit: compacted, or column for column when no edit left anything to drop. */
-	public function thaw(?builder:IrBodyBuilder):IrBody
+	/**
+	 * A copy of this body that a pass may edit: compacted, or column for column when no edit left anything to drop.
+	 * Restricted to `IrBodyEdit` (and `IrBodyMain` for low-level `IrBody` unit tests) so passes always manage edit
+	 * ownership and recycling through `IrBodyEdit`.
+	 */
+	@:allow(compiler.ir.IrBodyEdit)
+	@:allow(IrBodyMain)
+	function thaw(?builder:IrBodyBuilder):IrBody
 		return thawAs(name, kind, this.result, inlineHint, retention, builder);
 
 	/**

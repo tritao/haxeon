@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -748,7 +749,8 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 		if (!found)
 			return fn;
 
-		var body = source.forEditing(builder);
+		var edit = IrBodyEdit.open(source, builder),
+			body = edit.acquire(builder);
 		var removed = new Map<Int, Bool>();
 		var aliased = false;
 
@@ -957,7 +959,11 @@ class IrOwnedRecordFlattening extends IrFunctionPass {
 
 		if (aliased)
 			body.sweepAliases();
-		return IrFunction.ofOwnedBody(body, fn);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	static inline function checkRawSetOf(list:Array<Int>):Array<Int>

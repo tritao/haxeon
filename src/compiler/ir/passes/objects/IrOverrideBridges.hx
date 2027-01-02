@@ -3,6 +3,7 @@ package compiler.ir.passes.objects;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -325,7 +326,7 @@ class IrOverrideBridges extends IrFunctionPass {
 		}
 		if (!found)
 			return fn;
-		var body = source.forEditing(builder);
+		var edit = IrBodyEdit.open(source, builder), body = edit.acquire(builder);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -335,7 +336,11 @@ class IrOverrideBridges extends IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	function slotSignature(receiver:IrType, method:String):Null<IrFunction>

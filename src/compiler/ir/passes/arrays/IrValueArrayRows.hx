@@ -2,6 +2,7 @@ package compiler.ir.passes.arrays;
 
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -98,5 +99,5 @@ class IrValueArrayRows {
 	 * a pass run on its own (a test).
 	 */
 	public static function standaloneBody(fn:IrFunction):IrBody
-		return fn.body.thaw();
+		return IrBodyEdit.acquireBody(fn.body, null, false, true);
 }

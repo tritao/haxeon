@@ -6,6 +6,7 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -239,7 +240,9 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		var source = fn.encodedBody();
 		if (!changesAny(source, reader))
 			return fn;
-		var body = source.forEditing(compiler.ir.IrBodyBuilder.worker());
+		var builder = compiler.ir.IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, builder),
+			body = edit.acquire(builder);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -248,7 +251,11 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				row = next;
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	// What a row becomes (`change`).

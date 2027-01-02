@@ -5,6 +5,7 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -263,8 +264,8 @@ class IrSharedRuntimeCalls {
 			}
 			// Frozen: a rewritten function shares its columns (`IrBody.withAuxes`), unless its body is the caller's alone to edit.
 			var own = fn.encodedBody(),
-				claimed = sole != null && sole.get(own) == true ? own.claim() : null,
-				body = claimed ?? fn.freezeBody(builder),
+				isSole = sole != null && sole.get(own) == true,
+				body = isSole ? own : fn.freezeBody(builder),
 				calls:Array<SharedCall> = [];
 			var loops:Null<IrLoopForest> = null;
 			rows.truncate(0);
@@ -296,13 +297,18 @@ class IrSharedRuntimeCalls {
 					row = body.nextRow(row);
 				}
 			}
-			if (claimed != null) {
-				for (index in 0...rows.length)
-					claimed.setAux(rows[index], targets[index]);
-				// Another object, as a shared copy would be: what was worked out from the function before names its old calls.
-				if (rows.length != 0)
+			if (isSole) {
+				if (rows.length == 0)
+					continue;
+				var claimed = IrBodyEdit.tryClaim(own, true);
+				if (claimed != null) {
+					for (index in 0...rows.length)
+						claimed.setAux(rows[index], targets[index]);
+					// Another object, as a shared copy would be: what was worked out from the function before names its old calls.
 					result.functions[index] = IrFunction.ofOwnedBody(claimed);
-				continue;
+					continue;
+				}
+				body = fn.freezeBody(builder);
 			}
 			var made = rows.length == 0
 				? SharedCalls.NONE : new SharedCalls(IrFunction.ofBody(body.withAuxes(rows, targets)),

@@ -3,6 +3,7 @@ package compiler.ir.inspect;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
@@ -149,7 +150,7 @@ class IrInstrumentation {
 		var source = fn.encodedBody();
 		if (!probed(source))
 			return fn;
-		var body = source.thaw(), depth = IrSymbol.of(Depth).id;
+		var edit = IrBodyEdit.openCopy(source), body = edit.acquire(), depth = IrSymbol.of(Depth).id;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -163,7 +164,7 @@ class IrInstrumentation {
 				row = next;
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	static function probed(body:IrBody):Bool {
@@ -181,7 +182,10 @@ class IrInstrumentation {
 		var covered = scope.covers(fn.name);
 		if (!covered && !hasTry(source))
 			return fn;
-		var body = source.thaw(), cursor = new IrBodyCursor(body), position = IrPosition.generated("profiler probe");
+		var edit = IrBodyEdit.openCopy(source),
+			body = edit.acquire(),
+			cursor = new IrBodyCursor(body),
+			position = IrPosition.generated("profiler probe");
 		function probe(block:Int, before:Int, name:String, type:IrType, operands:Array<IrValueId>):IrValueId {
 			var output = cursor.value("$prof", type);
 			cursor.atPosition(block, before, position);
@@ -217,7 +221,7 @@ class IrInstrumentation {
 				first = body.nextRow(first);
 			probe(0, first, Enter, Void, []);
 		}
-		return IrFunction.ofBody(body.freeze(true));
+		return IrFunction.ofBody(edit.publish(true));
 	}
 
 	static function hasTry(body:IrBody):Bool {

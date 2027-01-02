@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -730,7 +731,9 @@ class IrNullableClosureAbi extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	function rewriteFunction(source:IrBody, reader:compiler.ir.reuse.IrFactReader):IrFunction {
-		var body = source.forEditing(IrBodyBuilder.worker()),
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder),
+			body = edit.acquire(workerBuilder),
 			limit = body.valueLimit();
 		// Record use counts, optional-box definitions, and optional-unbox uses before editing CallClosure rows.
 		var uses:Array<Int> = [for (_ in 0...limit) 0];
@@ -1025,7 +1028,7 @@ class IrNullableClosureAbi extends compiler.ir.pipeline.IrFunctionPass {
 				body.setValueType(id, body.typeId(mapType(IrTypeIds.type(type))));
 		}
 		body.setResult(body.typeId(mapType(IrTypeIds.type(body.result))));
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

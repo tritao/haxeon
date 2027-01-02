@@ -267,7 +267,7 @@ class IrValueConstructors extends IrFunctionPass {
 
 	/** `body`, or a copy of it when it is not frozen. */
 	function snapshot(body:IrBody):IrBody
-		return body.frozen ? body : body.thaw(scratch.bodyBuilder);
+		return body.frozen ? body : IrBodyEdit.acquireBody(body, scratch.bodyBuilder, false, true);
 
 	/** Expand acyclic nested constructor bodies once, with a size bound to avoid exponential code growth. */
 	function prepareStraightLine(constructors:SymbolMap<IrBody>):SymbolMap<IrBody> {

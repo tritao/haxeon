@@ -87,6 +87,14 @@ struct IrBodyEdit {
 	}
 
 	/**
+	 * Attempts to claim `original` for in-place editing without falling back to a thawed copy: returns `original` when
+	 * `soleOwner` is true and `original.claim()` succeeds, else `null`. Callers that do not publish the claimed body
+	 * must release it via `discardBody(original, originalFrozen, claimed)`.
+	 */
+	public static inline function tryClaim(original:IrBody, soleOwner:Bool):Null<IrBody>
+		return soleOwner ? original.claim() : null;
+
+	/**
 	 * Releases an unpublished acquired body:
 	 * - A frozen sole-owner body claimed in place (`acquired == original && originalFrozen`) is re-frozen and packed
 	 *   to exact size (`exact = true`) so it is never left unfrozen or expanded in the live heap.

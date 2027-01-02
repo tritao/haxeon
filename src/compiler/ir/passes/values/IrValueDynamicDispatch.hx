@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
@@ -749,7 +750,9 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if ((summary & CALLS_EQUAL) == 0 || reader.read(REGISTERED, "") == 0)
 			return fn;
-		var body = fn.encodedBody().forEditing(IrBodyBuilder.worker());
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(fn.encodedBody(), workerBuilder),
+			body = edit.acquire(workerBuilder);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -758,7 +761,11 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

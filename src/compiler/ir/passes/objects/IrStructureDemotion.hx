@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -58,7 +59,10 @@ class IrStructureDemotion {
 		}
 		if (!found)
 			return fn;
-		var body = source.forEditing(useScratch ? scratch.bodyBuilder : null), nextBlock = 0;
+		var editBuilder = useScratch ? scratch.bodyBuilder : null,
+			edit = IrBodyEdit.open(source, editBuilder),
+			body = edit.acquire(editBuilder),
+			nextBlock = 0;
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
@@ -73,7 +77,11 @@ class IrStructureDemotion {
 					false, Unrecorded);
 			index++;
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	public static inline function isAccess(opcode:IrOpcode):Bool

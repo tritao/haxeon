@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
@@ -255,9 +256,13 @@ class IrNullableScalarFieldsPass extends compiler.ir.pipeline.IrFunctionPass {
 		var body = fn.encodedBody();
 		if (!fields.needsRewrite(body, reader))
 			return fn;
-		var edited = body.forEditing(builder);
-		fields.rewriteBody(edited, reader);
-		return IrFunction.ofOwnedBody(edited, fn);
+		var edit = IrBodyEdit.open(body, builder);
+		fields.rewriteBody(edit.acquire(builder), reader);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

@@ -11,6 +11,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -1046,11 +1047,13 @@ class WasmScalarAbi {
 
 	function rewriteFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
 		if (fn.isNoGc()) {
-			var split = fn.encodedBody().thaw(builder);
+			var splitEdit = IrBodyEdit.openCopy(fn.encodedBody(), builder),
+				split = splitEdit.acquire(builder);
 			if (splitIslandJoins(split)) {
 				rewriteBody(split, isolatedValues(split));
-				return IrFunction.ofOwnedBody(split);
+				return IrFunction.ofOwnedBody(splitEdit.take());
 			}
+			splitEdit.discard();
 		}
 		var source = fn.encodedBody(), isolated = isolatedValues(source);
 		if (!signatures.exists(fn.symbol.symbolId())) {
@@ -1063,9 +1066,9 @@ class WasmScalarAbi {
 			if (!changes)
 				return fn;
 		}
-		var body = source.thaw(builder);
+		var edit = IrBodyEdit.openCopy(source, builder), body = edit.acquire(builder);
 		rewriteBody(body, isolated);
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/**
@@ -1076,9 +1079,11 @@ class WasmScalarAbi {
 		var forward = new IrBuilder(),
 			arguments = [for (argument in fn.arguments) forward.argument(argument.name, argument.type)];
 		forward.returnValue(forward.call(clone, arguments, fn.result));
-		var body = forward.finish(fn.name, fn.result, fn.kind, null, false, fn.retention).encodedBody().thaw(builder);
+		var edit = IrBodyEdit.openCopy(forward.finish(fn.name, fn.result, fn.kind, null, false, fn.retention)
+			.encodedBody(), builder),
+			body = edit.acquire(builder);
 		rewriteBody(body, isolatedValues(body));
-		return IrFunction.ofOwnedBody(body);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** The scalar clone `name` of `fn`. */

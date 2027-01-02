@@ -27,7 +27,7 @@ class MethodClosureValueMain {
 		altered.functions = [for (fn in program.functions) {
 			if (fn.name == "OverridingRelay.records") {
 				// The override takes its callback as `Dynamic -> Int`, which the base method's callers do not pass.
-				var body = fn.encodedBody().thaw();
+				var body = compiler.ir.IrBodyEdit.acquireBody(fn.encodedBody(), null, false, true);
 				body.setValueType(body.argument(1),
 					body.typeId(compiler.ir.Ir.IrType.Function([compiler.ir.Ir.IrType.Dyn],
 					compiler.ir.Ir.IrType.I32)));

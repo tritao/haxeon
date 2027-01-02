@@ -4,6 +4,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -77,7 +78,9 @@ class WasmGcValueArrayAccessors {
 			return fn;
 		var known:Map<Int, Int> = constants;
 		// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
-		var body = source.thaw(builder), cursor = new IrBodyCursor(body);
+		var edit = IrBodyEdit.openCopy(source, builder),
+			body = edit.acquire(builder),
+			cursor = new IrBodyCursor(body);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -87,7 +90,11 @@ class WasmGcValueArrayAccessors {
 				row = next;
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/**

@@ -2,6 +2,7 @@ package compiler.ir.passes.objects;
 
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -769,9 +770,14 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 		var source = fn.encodedBody();
 		if (!IrTypedDispatch.rewriteBodyValueCalls(source, isValue, isContract, false))
 			return fn;
-		var body = source.forEditing(IrBodyBuilder.worker());
-		IrTypedDispatch.rewriteBodyValueCalls(body, isValue, isContract, true);
-		return IrFunction.ofOwnedBody(body);
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder);
+		IrTypedDispatch.rewriteBodyValueCalls(edit.acquire(workerBuilder), isValue, isContract, true);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

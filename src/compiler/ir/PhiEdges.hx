@@ -62,7 +62,7 @@ class PhiEdges {
 		}
 		if (!splits)
 			return body;
-		var result = body.thaw(builder);
+		var result = IrBodyEdit.acquireBody(body, builder, false, true);
 		// Redirecting the first edge overwrites a target before its new block is appended.
 		result.prepareForAppend();
 		edgeFrom.truncate(0);

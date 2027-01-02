@@ -3,6 +3,7 @@ package compiler.ir.passes.objects;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -207,7 +208,9 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 		}
 		if (!found)
 			return fn;
-		var edited = body.forEditing(IrBodyBuilder.worker()),
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(body, workerBuilder),
+			edited = edit.acquire(workerBuilder),
 			cursor = new compiler.ir.IrBodyCursor(edited);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
@@ -231,7 +234,11 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				row = next;
 			}
 		}
-		return IrFunction.ofOwnedBody(edited);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	function useSharedNullable(type:IrType, req:{checked:IrType, name:String, allowNull:Bool}):Bool {

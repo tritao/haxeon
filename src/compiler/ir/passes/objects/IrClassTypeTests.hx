@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrFunctionKind;
@@ -216,7 +217,7 @@ class IrClassTypeTests extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary == 0)
 			return fn;
-		var source = fn.encodedBody(), body:Null<IrBody> = null, cursor:Null<IrBodyCursor> = null;
+		var source = fn.encodedBody(), edit = IrBodyEdit.openLazy(source), cursor:Null<IrBodyCursor> = null;
 		for (block in 0...source.blockCount()) {
 			var row = source.firstRow(block);
 			while (row >= 0) {
@@ -228,11 +229,12 @@ class IrClassTypeTests extends IrFunctionPass {
 					var rangeKey = kind == EXACT ? "exact:" + key : key,
 						low = reader.read(RANGE_LOW, rangeKey),
 						high = reader.read(RANGE_HIGH, rangeKey);
-					if (body == null) {
-						body = source.forEditing(IrBodyBuilder.worker());
-						cursor = new IrBodyCursor(body);
+					var editing = edit.acquire(IrBodyBuilder.worker());
+					var at = cursor;
+					if (at == null) {
+						at = new IrBodyCursor(editing);
+						cursor = at;
 					}
-					var editing:IrBody = cast body, at:IrBodyCursor = cast cursor;
 					if (low >= 0 && high > low) {
 						var rangeHelper = RANGE_PREFIX + TESTS[kind];
 						reader.request(kind, Void, rangeHelper);
@@ -252,7 +254,7 @@ class IrClassTypeTests extends IrFunctionPass {
 				row = next;
 			}
 		}
-		return body == null ? fn : IrFunction.ofOwnedBody(body);
+		return edit.isOpen() ? IrFunction.ofOwnedBody(edit.take()) : fn;
 	}
 
 	/** The helper of `kind` and `type`: last build's while its ranges hold (`holds`), so a body edit makes none again. */

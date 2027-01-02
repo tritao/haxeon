@@ -2,6 +2,7 @@ package compiler.ir.passes.cleanup;
 
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -86,7 +87,8 @@ class IrConstantBranches extends IrFunctionPass {
 			return fn;
 		// A folded branch jumps to the side it takes; what that leaves unreachable goes (IrUnreachableBlocks).
 		var workerScratch = IrPassScratch.worker();
-		var body = source.forEditing(workerScratch.bodyBuilder);
+		var edit = IrBodyEdit.open(source, workerScratch.bodyBuilder),
+			body = edit.acquire(workerScratch.bodyBuilder);
 		for (block in 0...body.blockCount()) {
 			var target = folded(body, block, reader);
 			if (target < 0)
@@ -98,7 +100,11 @@ class IrConstantBranches extends IrFunctionPass {
 			body.removeRow(block, terminator);
 		}
 		IrUnreachableBlocks.removeBody(body, workerScratch);
-		return IrFunction.ofOwnedBody(body, fn);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

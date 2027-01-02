@@ -1,5 +1,6 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -12,9 +13,11 @@ import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 class ReceiverCheckElisionMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function elideChecks(fn:IrFunction):IrFunction {
-		var body = fn.body.thaw();
-		return IrReceiverCheckElision.runBody(body, new compiler.ir.IrPassScratch())
-			? IrFunction.ofBody(body.freeze(true)) : fn;
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
+		if (IrReceiverCheckElision.runBody(body, new compiler.ir.IrPassScratch()))
+			return IrFunction.ofBody(edit.publish(true));
+		edit.discard();
+		return fn;
 	}
 
 	static function expect(value:Bool, message:String):Void {

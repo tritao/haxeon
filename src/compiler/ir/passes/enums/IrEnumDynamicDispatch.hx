@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -830,7 +831,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		}
 		if (!found)
 			return fn;
-		var body = source.forEditing(IrBodyBuilder.worker());
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder),
+			body = edit.acquire(workerBuilder);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -862,7 +865,11 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				row = next;
 			}
 		}
-		return IrFunction.ofOwnedBody(body);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	static inline final KEEP = 0;

@@ -3,6 +3,7 @@ package compiler.backend.wasm.lower;
 import compiler.backend.wasm.WasmFunctionMemo;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
@@ -46,7 +47,7 @@ class WasmIrLowering {
 		if (!hasRemainder(source))
 			return fn;
 		// A copy may number the rows anew, so it is walked again.
-		var body = source.thaw();
+		var edit = IrBodyEdit.openCopy(source), body = edit.acquire();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -56,8 +57,11 @@ class WasmIrLowering {
 				row = body.nextRow(row);
 			}
 		}
-		body.freeze(false);
-		return IrFunction.ofBody(body, fn);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofBody(edit.publish(false), fn);
 	}
 
 	static function hasRemainder(body:IrBody):Bool {

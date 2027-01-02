@@ -1,5 +1,6 @@
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -54,7 +55,8 @@ class IrProvenTrapsMain {
 	/** The pass on `fn`, and how many checks it folded and hoisted. */
 	static function run(fn:IrFunction):{fn:IrFunction, folded:Int, hoisted:Int} {
 		var scratch = new IrPassScratch(), pass = IrProvenTraps.worker(), body = fn.encodedBody();
-		var edited = pass.run(body, new IrBodyGraph(), scratch, () -> body.forEditing(scratch.bodyBuilder));
+		var edited = pass.run(body, new IrBodyGraph(), scratch,
+			() -> IrBodyEdit.acquireBody(body, scratch.bodyBuilder));
 		var result = edited == null ? fn : IrFunction.ofOwnedBody(edited, fn);
 		return {fn: result, folded: pass.lastFolded, hoisted: pass.lastHoisted};
 	}

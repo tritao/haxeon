@@ -1,5 +1,6 @@
 import compiler.core.AllocationMeter;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -140,7 +141,7 @@ class InlinerSourceIdentityMain {
 			if (dead)
 				b.constInt(3);
 			b.returnValue(value);
-			var body = b.finish("kept", I32, Ordinary).body.thaw();
+			var body = IrBodyEdit.acquireBody(b.finish("kept", I32, Ordinary).body, null, false, true);
 			body.setAux(body.firstRow(0), 2);
 			var prepared = body.prepareForRetention(scratch.bodyBuilder);
 			if (prepared != body || prepared.frozen || prepared.edited)

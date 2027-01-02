@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -181,7 +182,9 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		if (!found)
 			return body;
-		var edited = body.forEditing(scratch.bodyBuilder), nextBlock = 0;
+		var edit = IrBodyEdit.open(body, scratch.bodyBuilder),
+			edited = edit.acquire(scratch.bodyBuilder),
+			nextBlock = 0;
 		for (block in 0...edited.blockCount())
 			if (edited.blockId(block) >= nextBlock)
 				nextBlock = edited.blockId(block) + 1;
@@ -207,6 +210,10 @@ class IrValueArrayScalarLowering extends compiler.ir.pipeline.IrFunctionPass {
 			// Scan the cloned body too: push, insert, and unshift helpers call other boundary helpers.
 			index++;
 		}
-		return edited;
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return body;
+		}
+		return edit.take();
 	}
 }

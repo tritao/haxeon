@@ -11,6 +11,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.IrArrayNatives;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
@@ -787,7 +788,7 @@ class IrRuntimeSurface {
 
 	/** `body`'s function with its calls of C natives (`names`) made C native calls: in place, or on a copy when a cache holds the body. */
 	static function cNativeCalls(body:IrBody, names:Map<String, Bool>, builder:IrBodyBuilder):IrFunction {
-		var edited = body.forEditing(builder);
+		var edit = IrBodyEdit.open(body, builder), edited = edit.acquire(builder);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
@@ -796,7 +797,7 @@ class IrRuntimeSurface {
 				row = edited.nextRow(row);
 			}
 		}
-		return IrFunction.ofOwnedBody(edited);
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** Add the concrete storage operations required by dynamic array views. */

@@ -5,6 +5,7 @@ import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
@@ -1243,7 +1244,9 @@ class AuditVerifierMain {
 				scopeEnd: 1
 			};
 		var fn = builder.finish("main", I32, Ordinary, [binding(dropped)]);
-		var fresh = fn.body.thaw().newValue("fresh", compiler.ir.IrTypeIds.id(I32));
+		var edit = IrBodyEdit.openCopy(fn.body),
+			fresh = edit.acquire().newValue("fresh", compiler.ir.IrTypeIds.id(I32));
+		edit.discard();
 		if ((fresh:Int) != 41)
 			throw 'A new value must be numbered above a bound one, not $fresh';
 		var program = new IrProgram("main");

@@ -2,6 +2,7 @@ package compiler.ir.passes.cleanup;
 
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -349,7 +350,8 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		if (!found)
 			return fn;
 		var workerScratch = IrPassScratch.worker();
-		var body = source.forEditing(workerScratch.bodyBuilder);
+		var edit = IrBodyEdit.open(source, workerScratch.bodyBuilder),
+			body = edit.acquire(workerScratch.bodyBuilder);
 		while (true) {
 			var changed = false;
 			for (block in 0...body.blockCount()) {
@@ -367,7 +369,11 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 				break;
 			IrUnreachableBlocks.removeBody(body, workerScratch);
 		}
-		return IrFunction.ofOwnedBody(body, fn);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

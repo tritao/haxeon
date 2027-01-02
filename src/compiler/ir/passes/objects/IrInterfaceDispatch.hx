@@ -3,6 +3,7 @@ package compiler.ir.passes.objects;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -1203,9 +1204,14 @@ class IrInterfaceCalls extends IrFunctionPass {
 		var source = fn.encodedBody();
 		if (!IrInterfaceDispatch.rewriteBody(source, false, dispatched))
 			return fn;
-		var body = source.forEditing(IrBodyBuilder.worker());
-		IrInterfaceDispatch.rewriteBody(body, true, dispatched);
-		return IrFunction.ofOwnedBody(body);
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(source, workerBuilder);
+		IrInterfaceDispatch.rewriteBody(edit.acquire(workerBuilder), true, dispatched);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {}

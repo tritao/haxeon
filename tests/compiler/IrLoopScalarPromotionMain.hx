@@ -2,6 +2,7 @@ import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -86,7 +87,7 @@ class IrLoopScalarPromotionMain {
 	static function runPromotion(fn:IrFunction):IrFunction {
 		var scratch = new IrPassScratch(), body = fn.encodedBody();
 		var edited = IrLoopScalarPromotion.run(body, new IrBodyGraph(), objectTable(),
-			() -> body.forEditing(scratch.bodyBuilder));
+			() -> IrBodyEdit.acquireBody(body, scratch.bodyBuilder));
 		return edited == null ? fn : IrFunction.ofOwnedBody(edited, fn);
 	}
 

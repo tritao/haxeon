@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrDebugBinding;
@@ -14,9 +15,11 @@ import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 class LoadStoreMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function forward(fn:IrFunction, ?objects:IrObjectTable):IrFunction {
-		var body = fn.body.thaw();
-		return IrLoadStoreForwarding.runBody(body, objects, new compiler.ir.IrPassScratch())
-			? IrFunction.ofBody(body.freeze(true)) : fn;
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
+		if (IrLoadStoreForwarding.runBody(body, objects, new compiler.ir.IrPassScratch()))
+			return IrFunction.ofBody(edit.publish(true));
+		edit.discard();
+		return fn;
 	}
 
 	static function expect(ok:Bool, message:String):Void {

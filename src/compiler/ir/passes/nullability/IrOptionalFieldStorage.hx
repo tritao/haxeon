@@ -4,6 +4,7 @@ import compiler.core.JsonText;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrOptionalFieldRole;
@@ -358,9 +359,13 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		}
 		if (!changes)
 			return fn;
-		var edited = body.forEditing(builder);
-		rewriteBody(edited);
-		return IrFunction.ofOwnedBody(edited);
+		var edit = IrBodyEdit.open(body, builder);
+		rewriteBody(edit.acquire(builder));
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** The text of the plans along `name` and its bases: what `find` reads of a class. */

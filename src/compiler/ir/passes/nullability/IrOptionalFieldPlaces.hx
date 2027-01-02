@@ -6,6 +6,7 @@ import compiler.core.JsonValues;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -145,9 +146,14 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		var body = fn.encodedBody();
 		if (!names(body))
 			return fn;
-		var edited = body.forEditing(IrBodyBuilder.worker());
-		resolve(edited, reader);
-		return IrFunction.ofOwnedBody(edited);
+		var workerBuilder = IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(body, workerBuilder);
+		resolve(edit.acquire(workerBuilder), reader);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** Whether `body` has a row naming an optional field place this stage resolves. */

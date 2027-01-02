@@ -8,6 +8,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
@@ -228,9 +229,13 @@ class IrInlineEnumLowering {
 				body = demoted.encodedBody();
 			}
 		}
-		var edited = body.forEditing(builder);
-		rewrite(edited, reader, facts);
-		return IrFunction.ofOwnedBody(edited);
+		var edit = IrBodyEdit.open(body, builder);
+		rewrite(edit.acquire(builder), reader, facts);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/** The key of the storage of `shape`'s field `field` (`IrInlineEnumLoweringPass.STORAGE`). */

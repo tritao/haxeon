@@ -1,5 +1,6 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -12,8 +13,11 @@ import compiler.ir.passes.cleanup.IrStrengthReduction;
 class StrengthReductionMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
 	static function reduce(fn:IrFunction):IrFunction {
-		var body = fn.body.thaw();
-		return IrStrengthReduction.runBody(body) ? IrFunction.ofBody(body.freeze(true)) : fn;
+		var edit = IrBodyEdit.openCopy(fn.body), body = edit.acquire();
+		if (IrStrengthReduction.runBody(body))
+			return IrFunction.ofBody(edit.publish(true));
+		edit.discard();
+		return fn;
 	}
 
 	static function expect(ok:Bool, message:String):Void {
@@ -151,11 +155,11 @@ class StrengthReductionMain {
 		bLoop.returnValue(step);
 		// Populate phi inputs directly.
 		var bodyEd = bLoop.finish("phi_mod", I32, Ordinary);
-		var thawed = bodyEd.body.thaw();
+		var edit = IrBodyEdit.openCopy(bodyEd.body), thawed = edit.acquire();
 		var phiRow = thawed.firstRow(header.id);
 		thawed.addPhiInput(phiRow, entry.id, IrValueId.of(zero.id));
 		thawed.addPhiInput(phiRow, body.id, IrValueId.of(step.id));
-		var pLoop = makeProgram([], [IrFunction.ofOwnedBody(thawed.freeze(true), bodyEd)]);
+		var pLoop = makeProgram([], [IrFunction.ofOwnedBody(edit.publish(true), bodyEd)]);
 		expect(IrIntFieldRanges.run(pLoop) == 1, "loop-carried bounded phi mod rewrites to UnsignedMod");
 
 		// Negative: field initialized with negative value large enough to make operand negative (-10 * 3877 + 29573 = -9197 < 0).
@@ -232,11 +236,11 @@ class StrengthReductionMain {
 		bLoopDiv.select(exitD);
 		bLoopDiv.returnValue(stepD);
 		var fnLoopDiv = bLoopDiv.finish("phi_div", I32, Ordinary);
-		var thawedDiv = fnLoopDiv.body.thaw();
+		var editDiv = IrBodyEdit.openCopy(fnLoopDiv.body), thawedDiv = editDiv.acquire();
 		var phiRowDiv = thawedDiv.firstRow(headerD.id);
 		thawedDiv.addPhiInput(phiRowDiv, entryD.id, IrValueId.of(zeroD.id));
 		thawedDiv.addPhiInput(phiRowDiv, bodyD.id, IrValueId.of(stepD.id));
-		var pLoopDiv = makeProgram([], [IrFunction.ofOwnedBody(thawedDiv.freeze(true), fnLoopDiv)]);
+		var pLoopDiv = makeProgram([], [IrFunction.ofOwnedBody(editDiv.publish(true), fnLoopDiv)]);
 		expect(IrIntFieldRanges.run(pLoopDiv) == 1, "loop-carried non-negative phi div rewrites to UnsignedDiv");
 		expect(IrRows.count(pLoopDiv.functions[0], IrOpcode.UnsignedDiv) == 1
 			&& IrRows.count(pLoopDiv.functions[0], IrOpcode.Div) == 0,

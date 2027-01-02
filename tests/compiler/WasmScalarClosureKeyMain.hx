@@ -4,6 +4,7 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
@@ -27,7 +28,7 @@ class WasmScalarClosureKeyMain {
 				if (fn.name.contains("boundary")) {
 					found = true;
 					// Retyped in place, the argument's debug binding still names it.
-					var body = fn.encodedBody().thaw(), argument = fn.arguments[0];
+					var body = IrBodyEdit.acquireBody(fn.encodedBody(), null, false, true), argument = fn.arguments[0];
 					body.setValueType(IrValueId.of(argument.id), IrTypeIds.id(Nullable(argument.type)));
 					IrFunction.ofOwnedBody(body);
 				} else fn;

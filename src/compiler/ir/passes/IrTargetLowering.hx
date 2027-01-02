@@ -6,6 +6,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrArrayNatives;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -182,11 +183,17 @@ class IrTargetLowering extends IrFunctionPass {
 		var plan = rewritePlan(body, reader);
 		if (plan == Unchanged)
 			return fn;
-		var edited = body.forEditing(builder != null ? builder : IrBodyBuilder.worker());
+		var editBuilder = builder != null ? builder : IrBodyBuilder.worker(),
+			edit = IrBodyEdit.open(body, editBuilder),
+			edited = edit.acquire(editBuilder);
 		if (plan == Appending)
 			edited.prepareForAppend();
 		new IrTargetBodyLowering(this, edited, reader).run();
-		return IrFunction.ofOwnedBody(edited, fn);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return fn;
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	/** A shared body needs room if any rewrite appends, even when the first one only overwrites. */
