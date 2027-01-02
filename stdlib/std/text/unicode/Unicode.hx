@@ -1,5 +1,6 @@
 package std.text.unicode;
 
+import runtime.memory.MemoryFence;
 import std.text.StringBuilder;
 import std.text.unicode.Tables;
 
@@ -9,7 +10,6 @@ import std.text.unicode.Tables;
  **/
 @:threadSafe
 internal class Unicode {
-	static final lock = std.thread.Mutex();
 	static var categoryTable:Null<RunTable> = null;
 	static var scriptTable:Null<RunTable> = null;
 	static var scriptNameIndex:Null<Map<String, Int>> = null;
@@ -51,17 +51,13 @@ internal class Unicode {
 	public static function scriptIndex(name:String):Int {
 		var indexMap = scriptNameIndex;
 		if (indexMap == null) {
-			lock.acquire();
-			indexMap = scriptNameIndex;
-			if (indexMap == null) {
-				var built:Map<String, Int> = [];
-				var names = Tables.scriptNames();
-				for (index in 0...names.length)
-					for (alias in names[index].split("|"))
-						built.set(loose(alias), index);
-				scriptNameIndex = indexMap = built;
-			}
-			lock.release();
+			var built:Map<String, Int> = [];
+			var names = Tables.scriptNames();
+			for (index in 0...names.length)
+				for (alias in names[index].split("|"))
+					built.set(loose(alias), index);
+			MemoryFence.full();
+			scriptNameIndex = indexMap = built;
 		}
 		return indexMap.get(loose(name)) ?? -1;
 	}
@@ -70,11 +66,9 @@ internal class Unicode {
 	public static function scriptRanges(index:Int):Array<Int> {
 		var table = scriptTable;
 		if (table == null) {
-			lock.acquire();
-			table = scriptTable;
-			if (table == null)
-				scriptTable = table = RunTable(Tables.decode(Tables.scripts()));
-			lock.release();
+			var built = RunTable(Tables.decode(Tables.scripts()));
+			MemoryFence.full();
+			scriptTable = table = built;
 		}
 		return table.ranges(value -> value == index);
 	}
@@ -83,11 +77,9 @@ internal class Unicode {
 	public static function graphemeBreak(code:Int):Int {
 		var table = graphemeTable;
 		if (table == null) {
-			lock.acquire();
-			table = graphemeTable;
-			if (table == null)
-				graphemeTable = table = RunTable(Tables.decode(Tables.graphemeBreaks()));
-			lock.release();
+			var built = RunTable(Tables.decode(Tables.graphemeBreaks()));
+			MemoryFence.full();
+			graphemeTable = table = built;
 		}
 		return table.valueOf(code);
 	}
@@ -96,13 +88,9 @@ internal class Unicode {
 	public static function isCased(code:Int):Bool {
 		var set = casedSet;
 		if (set == null) {
-			lock.acquire();
-			set = casedSet;
-			if (set == null) {
-				set = RangeSet(Tables.decode(Tables.cased()));
-				casedSet = set;
-			}
-			lock.release();
+			var built = RangeSet(Tables.decode(Tables.cased()));
+			MemoryFence.full();
+			casedSet = set = built;
 		}
 		return set.contains(code);
 	}
@@ -111,13 +99,9 @@ internal class Unicode {
 	public static function isCaseIgnorable(code:Int):Bool {
 		var set = caseIgnorableSet;
 		if (set == null) {
-			lock.acquire();
-			set = caseIgnorableSet;
-			if (set == null) {
-				set = RangeSet(Tables.decode(Tables.caseIgnorable()));
-				caseIgnorableSet = set;
-			}
-			lock.release();
+			var built = RangeSet(Tables.decode(Tables.caseIgnorable()));
+			MemoryFence.full();
+			caseIgnorableSet = set = built;
 		}
 		return set.contains(code);
 	}
@@ -126,13 +110,9 @@ internal class Unicode {
 	public static function lower(code:Int):Int {
 		var table = lowerTable;
 		if (table == null) {
-			lock.acquire();
-			table = lowerTable;
-			if (table == null) {
-				table = MappingTable(Tables.decode(Tables.lowercaseMappings()));
-				lowerTable = table;
-			}
-			lock.release();
+			var built = MappingTable(Tables.decode(Tables.lowercaseMappings()));
+			MemoryFence.full();
+			lowerTable = table = built;
 		}
 		return table.map(code);
 	}
@@ -141,13 +121,9 @@ internal class Unicode {
 	public static function upper(code:Int):Int {
 		var table = upperTable;
 		if (table == null) {
-			lock.acquire();
-			table = upperTable;
-			if (table == null) {
-				table = MappingTable(Tables.decode(Tables.uppercaseMappings()));
-				upperTable = table;
-			}
-			lock.release();
+			var built = MappingTable(Tables.decode(Tables.uppercaseMappings()));
+			MemoryFence.full();
+			upperTable = table = built;
 		}
 		return table.map(code);
 	}
@@ -160,21 +136,17 @@ internal class Unicode {
 	public static function special(code:Int, lowercase:Bool):Null<Array<Int>> {
 		var table = specialTable;
 		if (table == null) {
-			lock.acquire();
-			table = specialTable;
-			if (table == null) {
-				table = [];
-				var numbers = Tables.decode(Tables.specialCasing()), at = 0;
-				while (at < numbers.length) {
-					var code = numbers[at], lowerCount = numbers[at + 1];
-					var lower = numbers.slice(at + 2, at + 2 + lowerCount), upperCount = numbers[at + 2 + lowerCount];
-					var upper = numbers.slice(at + 3 + lowerCount, at + 3 + lowerCount + upperCount);
-					table.set(code, {lower: lower, upper: upper});
-					at += 3 + lowerCount + upperCount;
-				}
-				specialTable = table;
+			var built:Map<Int, {lower:Array<Int>, upper:Array<Int>}> = [];
+			var numbers = Tables.decode(Tables.specialCasing()), at = 0;
+			while (at < numbers.length) {
+				var code = numbers[at], lowerCount = numbers[at + 1];
+				var lower = numbers.slice(at + 2, at + 2 + lowerCount), upperCount = numbers[at + 2 + lowerCount];
+				var upper = numbers.slice(at + 3 + lowerCount, at + 3 + lowerCount + upperCount);
+				built.set(code, {lower: lower, upper: upper});
+				at += 3 + lowerCount + upperCount;
 			}
-			lock.release();
+			MemoryFence.full();
+			specialTable = table = built;
 		}
 		var entry = table.get(code);
 		return entry == null ? null : lowercase ? entry.lower : entry.upper;
@@ -190,21 +162,17 @@ internal class Unicode {
 		if (known != null)
 			return known;
 		var table = folds();
-		lock.acquire();
-		known = orbitTable;
-		if (known == null) {
-			var built:Map<Int, Array<Int>> = [];
-			for (source in table.sources()) {
-				var target = table.map(source), orbit = built.get(target);
-				if (orbit == null) {
-					orbit = [target];
-					built.set(target, orbit);
-				}
-				orbit.push(source);
+		var built:Map<Int, Array<Int>> = [];
+		for (source in table.sources()) {
+			var target = table.map(source), orbit = built.get(target);
+			if (orbit == null) {
+				orbit = [target];
+				built.set(target, orbit);
 			}
-			orbitTable = known = built;
+			orbit.push(source);
 		}
-		lock.release();
+		MemoryFence.full();
+		orbitTable = known = built;
 		return known;
 	}
 
@@ -247,11 +215,9 @@ internal class Unicode {
 	static function categories():RunTable {
 		var table = categoryTable;
 		if (table == null) {
-			lock.acquire();
-			table = categoryTable;
-			if (table == null)
-				categoryTable = table = RunTable(Tables.decode(Tables.generalCategories()));
-			lock.release();
+			var built = RunTable(Tables.decode(Tables.generalCategories()));
+			MemoryFence.full();
+			categoryTable = table = built;
 		}
 		return table;
 	}
@@ -259,11 +225,9 @@ internal class Unicode {
 	static function folds():MappingTable {
 		var table = foldTable;
 		if (table == null) {
-			lock.acquire();
-			table = foldTable;
-			if (table == null)
-				foldTable = table = MappingTable(Tables.decode(Tables.caseFolds()));
-			lock.release();
+			var built = MappingTable(Tables.decode(Tables.caseFolds()));
+			MemoryFence.full();
+			foldTable = table = built;
 		}
 		return table;
 	}
