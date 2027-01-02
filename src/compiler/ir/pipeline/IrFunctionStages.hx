@@ -1037,6 +1037,7 @@ class IrFunctionStages {
 						prevSummaries.insert(insertAt, 0);
 					if (prevBaseline != null)
 						prevBaseline.insert(insertAt, fn);
+					runState.borrowedArray = null;
 					if (prevReqIndices != null)
 						for (k in 0...prevReqIndices.length)
 							if (prevReqIndices[k] >= insertAt)
@@ -1056,6 +1057,7 @@ class IrFunctionStages {
 						prevSummaries.splice(removeAt, 1);
 					if (prevBaseline != null)
 						prevBaseline.removeAt(removeAt);
+					runState.borrowedArray = null;
 					if (prevReqIndices != null) {
 						var keptReq = 0;
 						for (k in 0...prevReqIndices.length) {
@@ -1198,6 +1200,7 @@ class IrFunctionStages {
 						runState.lastSlots = alignedSlots;
 						runState.lastSummaries = alignedSummaries;
 						runState.lastBaseline = alignedBaseline;
+						runState.borrowedArray = null;
 						runState.lastRequestIndices = alignedReq;
 						runState.positions = null;
 						prevInput = alignedInput;
@@ -1382,8 +1385,18 @@ class IrFunctionStages {
 				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
 					if (prevBaseline != null && prevBaseline.length > count)
 						prevBaseline.resize(count);
+					var prevBorrowed = runState.borrowedArray;
+					if (prevBorrowed != null && prevBorrowed.length > count)
+						prevBorrowed.truncate(count);
+					if (prevBorrowed != null && prevBorrowed.length != count) {
+						prevBorrowed = null;
+						runState.borrowedArray = null;
+					}
 					var reader:Null<IrFactReader> = null,
-						output:Null<Array<IrFunction>> = prevBaseline == null ? null : copyFromList(prevBaseline),
+						borrowPrev = prevBaseline != null && prevBorrowed != null && prevBorrowed != functions
+							&& shared && functions == memos.runChain && pass.finishReadsOnly(),
+						output:Null<Array<IrFunction>> = prevBaseline == null ? null
+							: (borrowPrev ? prevBorrowed : copyFromList(prevBaseline)),
 						hasRequests = stage.hasRequests;
 					inline function processDirty(index:Int):Bool {
 						var fn = functions[index], slot = prevSlots[index];
@@ -1393,6 +1406,8 @@ class IrFunctionStages {
 								output[index] = fn;
 							if (prevBaseline != null)
 								prevBaseline[index] = fn;
+							if (prevBorrowed != null && output != prevBorrowed)
+								prevBorrowed[index] = fn;
 							return false;
 						}
 						var made = stage.madeFrom(slot, fn.version);
@@ -1436,6 +1451,8 @@ class IrFunctionStages {
 							output[index] = outFn;
 						if (prevBaseline != null)
 							prevBaseline[index] = outFn;
+						if (prevBorrowed != null && output != prevBorrowed)
+							prevBorrowed[index] = outFn;
 						return askedNow != null && askedNow.length > 0;
 					}
 					// Merge dirty functions with the previous requesters in program order. Keep the list itself
@@ -1480,21 +1497,30 @@ class IrFunctionStages {
 						if (structuralRemoved)
 							kind.markSweepNeeded();
 					}
-					if (prevBaseline == null && output != null)
+					if (prevBaseline == null && output != null) {
 						runState.lastBaseline = IrFunctionList.of(output, prevInput);
+						if (pass.finishReadsOnly())
+							runState.borrowedArray = copyWithHeadroom(output);
+					}
 					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
-					var result = finishMemoized(output ?? functions, output != null, false,
+					var result = finishMemoized(output ?? functions, output != null && !borrowPrev,
+						borrowPrev && output == prevBorrowed && pass.finishAppends(),
 						structuralPrevPos != null ? new IrStageRun(runNumber, 0, null)
 						: new IrStageRun(runNumber, prevRun, dirty),
 						structuralPrevPos != null ? (candidates != null && toldPrevPositions != null
 						? candidates.length + count - scanFrom : count)
 						: (candidates == null ? count : candidates.length + count - scanFrom));
 					if (prevBaseline == null && output == null && part == null && pass.finishAppends()
-						&& result != functions)
+						&& result != functions) {
 						runState.lastBaseline = IrFunctionList.of(result, prevInput);
-					if (result != functions && result != memos.borrowedBaseline)
+						if (pass.finishReadsOnly())
+							runState.borrowedArray = copyWithHeadroom(result);
+					}
+					if (borrowPrev && result == prevBorrowed)
+						memos.borrowedBaseline = prevBorrowed;
+					else if (result != functions && result != memos.borrowedBaseline)
 						memos.borrowedBaseline = null;
 					runState.received = received;
 					if (changes != null) {
@@ -1870,6 +1896,7 @@ class IrFunctionStages {
 			var nextInput = IrFunctionList.of(functions, prevInput);
 			runState.lastInput = nextInput;
 			runState.lastBaseline = output == null ? null : IrFunctionList.of(output, nextInput);
+			runState.borrowedArray = output == null || !pass.finishReadsOnly() ? null : copyWithHeadroom(output);
 			runState.lastSlots = cachedSlots;
 			runState.lastSummaries = hasSummary ? sliceWithHeadroom(summaries, count) : null;
 			runState.lastRequestIndices = reqIndices;
@@ -1885,8 +1912,11 @@ class IrFunctionStages {
 		}
 		var result = finishMemoized(output ?? functions, output != null, false, new IrStageRun(runNumber, 0, null),
 			count);
-		if (part == null && !checks && pass.finishAppends() && runState.lastBaseline == null && result != functions)
+		if (part == null && !checks && pass.finishAppends() && runState.lastBaseline == null && result != functions) {
 			runState.lastBaseline = IrFunctionList.of(result, runState.lastInput);
+			if (pass.finishReadsOnly())
+				runState.borrowedArray = copyWithHeadroom(result);
+		}
 		if (result != functions && result != memos.borrowedBaseline)
 			memos.borrowedBaseline = null;
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.

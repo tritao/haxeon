@@ -285,6 +285,8 @@ class IrStageMemos {
 				output.share(pages);
 			if (baseline != null)
 				baseline.share(pages);
+			if (compiler.core.ColdArena.active() != null)
+				run.borrowedArray = null;
 			if (pos != null)
 				pos.keepCold();
 			if (reqs != null)

@@ -1097,7 +1097,7 @@ class HlModuleAssembler {
 		// An assembly for another backend to lower again keeps what its session's plain builds lowered (`HlSessionProgram`), from the
 		// process's second one.
 		var forBackend = keepsProgram && !livePatching && !initialized;
-		if (forBackend && !layoutOnly && queries == null && program is HlSessionProgram) {
+		if (forBackend && queries == null && program is HlSessionProgram) {
 			var held = (cast program:HlSessionProgram).queries;
 			if (held.backendAssemblies++ > 0) {
 				queries = held;

@@ -171,7 +171,8 @@ class ProgramOwnerSpecializer {
 			if (typedAgain.exists(unit) || invalidated.exists(unit)
 				|| (compiler.semantic.LambdaName.is(unit)
 				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit)))
-				|| (origin != null && typedAgain.exists(origin)))
+				|| (origin != null && fn.originKind != compiler.types.TypedAst.FunctionOriginKind.Specialization
+				&& typedAgain.exists(origin)))
 				return;
 			var owner = fn.physicalOwner;
 			if (owner != null) {

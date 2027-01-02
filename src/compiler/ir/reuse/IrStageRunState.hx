@@ -22,6 +22,10 @@ class IrStageRunState {
 	public var positions:Null<IntColumn> = null;
 	public var lastInput:Null<IrFunctionList> = null;
 	public var lastBaseline:Null<IrFunctionList> = null;
+
+	/** Transient dense copy of `lastBaseline` borrowed read-only across warm edits; cleared at idle (`ColdArena`). */
+	public var borrowedArray:Null<Array<IrFunction>> = null;
+
 	public var lastOutput:Null<IrFunctionList> = null;
 	public var lastSlots:Null<NarrowColumn> = null;
 	public var lastSummaries:Null<Array<Int>> = null;
@@ -53,6 +57,7 @@ class IrStageRunState {
 		positions = null;
 		lastInput = null;
 		lastBaseline = null;
+		borrowedArray = null;
 		lastOutput = null;
 		lastSlots = null;
 		lastSummaries = null;

@@ -292,31 +292,34 @@ private class IrFunctionPages {
 			return;
 		}
 		resize(0);
-		var count = functions.length, page = 0;
+		var count = functions.length, page = 0, assigned = 0;
 		if (last != null && last.starts == null)
 			while (page < last.pages.length) {
-				var held = last.pages[page], start = page << SHIFT;
-				if (last.own[page] || start + held.length > count || held.length < SIZE)
+				var held = last.pages[page], len = held.length;
+				if (assigned + len > count || (len < SIZE && assigned + len != count))
 					break;
 				var place = 0;
-				while (place < SIZE && held[place] == functions[start + place])
+				while (place < len && held[place] == functions[assigned + place])
 					place++;
-				if (place < SIZE) {
+				if (place < len) {
 					held = held.copy();
-					while (place < SIZE) {
-						held[place] = functions[start + place];
+					while (place < len) {
+						held[place] = functions[assigned + place];
 						place++;
 					}
 					written = true;
 					own.push(true);
-				} else
+				} else {
+					last.own[page] = false;
 					own.push(false);
+				}
 				pages.push(held);
+				assigned += len;
 				page++;
 			}
-		length = page << SHIFT;
+		length = assigned;
 		resize(count);
-		for (index in page << SHIFT...count)
+		for (index in assigned...count)
 			set(index, functions[index]);
 	}
 

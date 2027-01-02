@@ -427,6 +427,7 @@ class TestCatalog {
 		"WasmStringFinalizationMain",
 		"DemandDynamicHelpersMain",
 		"DemandRestartMain",
+		"RestartSpecializationMemberDemandMain",
 		"WasmClosureReceiverRuntimeMain",
 		"ReflectionTagProjectionMain",
 		"ReflectableEscapeMain",

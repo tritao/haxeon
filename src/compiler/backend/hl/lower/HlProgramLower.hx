@@ -254,7 +254,7 @@ class HlProgramLower {
 				throw new InternalError('--check-reuse: the declarations read the same as the published ones, but lowering them again added to the tables');
 		}
 		// Only a session extends these tables in a later build.
-		if (declarations == null && lower.queries != null)
+		if (declarations == null && lower.queries != null && !lower.layoutOnly)
 			declarations = new compiler.backend.hl.incremental.HlRelocations.HlLoweredDeclarations(program,
 				runtimeEnums,
 				runtimeNatives, lower.cCallNatives, lower.typedInterfaces.entries, lower.objectTypeIndices,
