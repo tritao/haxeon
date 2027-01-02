@@ -208,7 +208,8 @@ DEFINE_PRIM(_VOID,__gc_census,_STRING);
 
 extern vbyte *hl_sys_hl_file(void);
 HL_PRIM vstring *HL_NAME(__sys_program_path)(void) {
-  return hx_string_from_platform(hl_sys_hl_file());
+  vbyte *path = hl_sys_hl_file();
+  return hx_string_from_platform(path != NULL ? path : hl_sys_exe_path());
 }
 DEFINE_PRIM(_STRING,__sys_program_path,_NO_ARG);
 

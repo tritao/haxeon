@@ -8,8 +8,6 @@
 #include <hlmodule.h>
 #include <hlc_prelude.h>
 
-HL_API vbyte *hl_sys_exe_path( void );
-
 extern hl_code hlc_code;
 /* The structs of `hlc_code`, zero until the start fills them from the tables `hlc_data_*`. A row's numbers are in the order
  * `CStaticCode.hx` writes them; a type, a name or a run of another table is its position. */
@@ -373,16 +371,8 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_setup.sys_nargs = argc - 1;
 	hl_sys_init();
 	hl_register_thread(&ret);
-	// The program is the executable itself, which programPath() names, as it names the module the JIT runs. A copy outside
-	// the collector's memory, as the JIT's file path is.
-	pchar *program = (pchar*)hl_sys_exe_path();
-	if( program != NULL ) {
-#ifdef HL_WIN
-		hl_setup.file_path = _wcsdup(program);
-#else
-		hl_setup.file_path = strdup(program);
-#endif
-	}
+	// `hl_setup.file_path` stays NULL in AOT builds; `hx___sys_program_path` (native/runtime/files.c) resolves `hl_sys_exe_path()`
+	// lazily on demand so startup skips `readlink` / `GetModuleFileNameW` and string duplication when `programPath()` is unused.
 	hx_set_program_build_id(hlc_build_id);
 	hl_code *code = &hlc_code;
 	hlc_fill_code();
