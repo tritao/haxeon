@@ -88,7 +88,9 @@ class WasmLinearClosureAdapters {
 		// Every semantic signature a closure may have at runtime, which is also every signature cast to.
 		var planned:Map<String, IrType> = [];
 		var signatureTypes:Map<String, Bool> = [];
-		var reachable = IrReachability.withGeneratedRuntimeRoots(program, entry, roots);
+		// Include all virtual targets of reachable MethodCalls so closures/casts inside subclass overrides later retained
+		// by WasmScalarAbi.retainVirtualTargets always have planned adapters and cast helpers.
+		var reachable = virtualReachable(program, entry, roots);
 		WasmClosureAdapterSupport.scanProgramClosures(program, reachable, scalarClosures,
 			{onSignatureType: type -> WasmClosureAdapterSupport.noteClosureSignatureTypes(type, signatureTypes),
 			onCreated: type -> {
@@ -473,6 +475,68 @@ class WasmLinearClosureAdapters {
 		}
 		return builder.finish(WasmClosureAdapterSupport.adapterName(signatureId(targetType)),
 			WasmClosureAdapterSupport.closureResult(targetType), ClosureVarargs(targetType), null, false, Reachable);
+	}
+
+	/**
+	 * Reachable functions from `entry`/`roots`, closed over all virtual targets of reachable `MethodCall`s so
+	 * subclass overrides retained later by `WasmScalarAbi.retainVirtualTargets` have their closure adapters planned.
+	 */
+	static function virtualReachable(program:IrProgram, entry:String, roots:Array<String>):SymbolMap<Bool> {
+		var expandedRoots = roots.copy(),
+			rootSet:Map<String, Bool> = [for (root in expandedRoots) root => true],
+			objects:Map<String, compiler.ir.Ir.IrObject> = [for (object in program.objects) object.name => object],
+			targetsByKey:Map<String, Array<String>> = [];
+		function addTargets(owner:String, object:compiler.ir.Ir.IrObject):Void {
+			for (method in object.methods) {
+				var key = '$owner.${method.name}';
+				var list = targetsByKey.get(key);
+				if (list == null) {
+					list = [];
+					targetsByKey.set(key, list);
+				}
+				if (list.indexOf(method.functionName.name) < 0)
+					list.push(method.functionName.name);
+			}
+		}
+		for (object in program.objects) {
+			var cursor:Null<compiler.ir.Ir.IrObject> = object, seen:Map<String, Bool> = [];
+			while (cursor != null && !seen.exists(cursor.name)) {
+				seen.set(cursor.name, true);
+				addTargets(cursor.name, object);
+				for (iface in cursor.interfaces)
+					addTargets(iface, object);
+				cursor = cursor.base == null ? null : objects.get(cursor.base);
+			}
+		}
+		var reachable = IrReachability.withGeneratedRuntimeRoots(program, entry, expandedRoots),
+			changed = true;
+		while (changed) {
+			changed = false;
+			for (fn in program.functions)
+				if (reachable.exists(fn.symbol.symbolId())) {
+					var body = fn.encodedBody();
+					for (row in body.rows())
+						if (body.opcode(row) == IrOpcode.MethodCall) {
+							var owner = switch IrTypeTools.valueType(body.valueType(body.operand(row, 0))) {
+								case Obj(sym): sym.name();
+								default: null;
+							};
+							if (owner == null)
+								continue;
+							var targets = targetsByKey.get('$owner.${body.symbol(row).name}');
+							if (targets != null)
+								for (target in targets)
+									if (!rootSet.exists(target)) {
+										rootSet.set(target, true);
+										expandedRoots.push(target);
+										changed = true;
+									}
+						}
+				}
+			if (changed)
+				reachable = IrReachability.withGeneratedRuntimeRoots(program, entry, expandedRoots);
+		}
+		return reachable;
 	}
 
 	/** The first 32 hexadecimal digits of the SHA-256 of `text`. */

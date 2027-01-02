@@ -45,9 +45,23 @@ class ProgramProject {
 		// Parents too: the first program makes its cache.
 		if (!HostFiles.exists(directory))
 			HostFiles.createDirectory(directory);
-		HostFiles.writeText(Paths.join([directory, LAST_RUN]), '${Clock.unixTime()}');
+		writeStamp(Paths.join([directory, LAST_RUN]), '${Clock.unixTime()}');
 		prune(root, directory);
 		return directory;
+	}
+
+	static function writeStamp(path:String, text:String):Void {
+		// Write atomically via a unique sibling file so concurrent runs calling `prune` never see a truncated stamp.
+		var temporary = '$path.tmp.${runtime.SystemRandom.next(0x7fffffff)}';
+		HostFiles.writeText(temporary, text);
+		try
+			HostFiles.rename(temporary, path)
+		catch (_:Exception) {
+			try
+				HostFiles.deleteFile(temporary)
+			catch (_:Exception) {}
+			HostFiles.writeText(path, text);
+		}
 	}
 
 	static inline final LAST_RUN = "last-run";
@@ -57,19 +71,23 @@ class ProgramProject {
 
 	/** Removes the builds of programs that have not been used for `UNUSED_SECONDS`, the current one aside. */
 	static function prune(root:String, current:String):Void {
-		var now = Clock.unixTime();
-		for (name in HostFiles.readDirectory(root)) {
+		var now = Clock.unixTime(),
+			entries = try HostFiles.readDirectory(root) catch (_:Exception) [];
+		for (name in entries) {
 			var directory = Paths.join([root, name]);
-			if (directory == current || !HostFiles.isDirectory(directory))
+			if (directory == current)
 				continue;
-			var stamp = Paths.join([directory, LAST_RUN]),
-				lastRun = HostFiles.exists(stamp)
-					? NumberText.parseFloat(HostFiles.readText(stamp))
-					: HostFiles.status(directory).modifiedMilliseconds / 1000;
-			if (Math.isNaN(lastRun) || now - lastRun > UNUSED_SECONDS)
-				try
-					FileTree.removeAll(directory).unwrap()
-				catch (_:Exception) {} // in use by another run, or already gone: the next run tries again
+			try {
+				if (!HostFiles.isDirectory(directory))
+					continue;
+				var stamp = Paths.join([directory, LAST_RUN]),
+					lastRun = HostFiles.exists(stamp) ? NumberText.parseFloat(HostFiles.readText(stamp)) : Math.NaN;
+				// Fall back to the directory's mtime if a concurrent process is still writing or replacing the stamp.
+				if (Math.isNaN(lastRun))
+					lastRun = HostFiles.status(directory).modifiedMilliseconds / 1000;
+				if (!Math.isNaN(lastRun) && now - lastRun > UNUSED_SECONDS)
+					FileTree.removeAll(directory).unwrap();
+			} catch (_:Exception) {} // in use by another run, or already gone: the next run tries again
 		}
 	}
 }
