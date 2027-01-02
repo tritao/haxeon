@@ -96,12 +96,10 @@ phase() {
 	phase_started=$SECONDS
 }
 
-# Why this run leaves program NAME out, or nothing (tests/aot/skips.tsv). HAXEON_AOT_NO_MACOS_SKIPS=1 runs what macOS leaves out.
-macos=0
-if [[ $(uname -s) == Darwin && ${HAXEON_AOT_NO_MACOS_SKIPS:-0} != 1 ]]; then macos=1; fi
+# Why this run leaves program NAME out, or nothing (tests/aot/skips.tsv).
 skip_reason() {
-	awk -F '\t' -v name="$1" -v sanitized="$sanitize" -v macos="$macos" \
-		'$1 == name && ($2 == "all" || ($2 == "sanitized" && sanitized == 1) || ($2 == "macos" && macos == 1)) { sub(/\r$/, "", $3); print $3 }' "$root_dir/tests/aot/skips.tsv"
+	awk -F '\t' -v name="$1" -v sanitized="$sanitize" \
+		'$1 == name && ($2 == "all" || ($2 == "sanitized" && sanitized == 1)) { sub(/\r$/, "", $3); print $3 }' "$root_dir/tests/aot/skips.tsv"
 }
 while IFS= read -r stale; do
 	echo "FAIL: tests/aot/skips.tsv names $stale, which expected-exits.tsv does not"

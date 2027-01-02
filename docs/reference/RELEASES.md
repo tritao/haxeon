@@ -34,10 +34,11 @@ Platforms, as the release workflow builds them:
 | `linux-x86_64` | Supported | Built ahead of time (`bin/haxeon-aot`). |
 | `linux-arm64` | Supported | Built ahead of time (`bin/haxeon-aot`). |
 | `windows-x86_64` | Supported | Built ahead of time with clang-cl against MSVC (`bin/haxeon-aot.exe` and `bin/haxeon-aot.pdb`). |
-| `macos-arm64` | Experimental | Built ahead of time (`bin/haxeon-aot` and `bin/haxeon-aot.dSYM`). |
+| `macos-arm64` | Supported | Built ahead of time (`bin/haxeon-aot` and `bin/haxeon-aot.dSYM`). |
 
 On macOS, the stack traces of a program compiled ahead of time, `haxeon-aot` included, name Haxe functions and lines
-from the `.dSYM` directory beside the executable, so keep the two together. This has not been verified on a Mac yet.
+from the `.dSYM` directory beside the executable, so keep the two together. Verified on `macos-15` arm64 across all
+stack-trace parity programs in both development and release modes.
 
 There is no archive for other systems, such as Intel Macs or Windows on ARM.
 

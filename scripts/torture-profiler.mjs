@@ -142,10 +142,10 @@ function processesNaming(marker) {
 				{ encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
 			)
 		: execFileSync("ps", ["-ax", "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
-	const needle = WINDOWS ? marker.toLowerCase() : marker;
+	const needle = WINDOWS ? marker.replaceAll("\\", "/").toLowerCase() : marker;
 	return output
 		.split(/\r?\n/)
-		.filter((line) => (WINDOWS ? line.toLowerCase() : line).includes(needle) && !line.includes("Get-CimInstance") && Number.parseInt(line, 10) !== process.pid);
+		.filter((line) => (WINDOWS ? line.replaceAll("\\", "/").toLowerCase() : line).includes(needle) && !line.includes("Get-CimInstance") && Number.parseInt(line, 10) !== process.pid);
 }
 
 // ------------------------------------------------------------------------------------------------------------- processes

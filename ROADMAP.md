@@ -106,8 +106,10 @@ point, which no CI step requires.
 - [~] Release archives for Linux x86-64, Linux arm64, Windows x86-64 and macOS arm64, each with the compiler built ahead of
   time ([RELEASES.md](docs/reference/RELEASES.md), `.github/workflows/release.yml`): dry-run `#53225828693` passed 8/8
   across all four platforms and host artifacts; no release is published yet.
-- [ ] Haxe stack traces in programs compiled ahead of time on macOS
-  ([AOT_BACKEND.md](docs/design/AOT_BACKEND.md)); until then the macOS archive is experimental.
+- [x] Haxe stack traces in programs compiled ahead of time on macOS
+  ([AOT_BACKEND.md](docs/design/AOT_BACKEND.md)): all 11 stack-trace AOT parity programs pass on `macos-15` in both
+  development and release modes (`#53245393176`), `tests/aot/skips.tsv` macOS entries retired, and `macos-arm64` graduated
+  to Supported in [RELEASES.md](docs/reference/RELEASES.md).
 - [ ] Signed release archives.
 
 ### F. UI library

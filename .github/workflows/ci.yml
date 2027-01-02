@@ -363,28 +363,6 @@ jobs:
         if: matrix.platform == 'linux-driver-programs' || matrix.platform == 'linux-arm64-driver-programs' || matrix.platform == 'macos-arm64-driver-programs'
         run: scripts/test-driver.sh "$TEST_JOBS" --suite programs
 
-      # The AOT programs whose output depends on stack traces, which tests/aot/skips.tsv leaves out on macOS: macOS AOT
-      # executables capture no frames yet (docs/design/AOT_BACKEND.md), so this step fails and does not fail the job. Once it
-      # passes, remove the macos lines of skips.tsv and this step. In this job, which ends well inside its limit.
-      - name: macOS AOT stack traces (diagnostic, not implemented yet)
-        if: ${{ !cancelled() && matrix.platform == 'macos-arm64-driver-programs' }}
-        continue-on-error: true
-        timeout-minutes: 20
-        env:
-          HAXEON_AOT_NO_MACOS_SKIPS: 1
-        run: |
-          scripts/build-native.sh
-          export HAXEON_NATIVE_READY=1
-          programs=$(awk -F '\t' '$2 == "macos" { print $1 }' tests/aot/skips.tsv)
-          status=0
-          for mode in development release; do
-            echo "::group::$mode"
-            HLC_BUILD_MODE=$mode HAXEON_AOT_OUTPUT_DIR=$PWD/out/aot-stack-traces/$mode bash tests/aot/test-aot-programs.sh -v $programs \
-              || status=1
-            echo "::endgroup::"
-          done
-          exit $status
-
       - name: Wasm parity and runtime suites
         if: matrix.platform == 'linux-wasm'
         run: scripts/test.sh ci --shard wasm

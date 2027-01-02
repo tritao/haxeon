@@ -1,17 +1,5 @@
 # Programs the C backend's parity test leaves out (tests/aot/test-aot-programs.sh); every other program of
 # tests/programs/expected-exits.tsv must do there what it does on HashLink.
-# mode: all = in every run; sanitized = only with --sanitize; macos = on macOS, whose AOT executables capture no stack frames
-# yet (docs/design/AOT_BACKEND.md). ci.yml runs the macos ones anyway, in a step that does not fail the job.
+# mode: all = in every run; sanitized = only with --sanitize.
 # name	mode	reason
 gc-dump-paths	sanitized	A heap dump writes the native stack as it is, AddressSanitizer's poisoned redzones included
-defer-exception-stack	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-rethrow-exception-stack	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-throw-string	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-try-rethrow	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-jit-stack-trace	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-nested-call-stack	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-uncaught-inlined-stack	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-package-stack-trace	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-std-thread	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-std-test	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
-long-frame-names	macos	Its output depends on Haxe stack traces, which macOS AOT executables do not have yet
