@@ -48,6 +48,9 @@ enum abstract IrNativeLowering(Int) from Int to Int {
 	var BitCastI32ToF32 = 12;
 	var FloatFloorInt = 13;
 	var FloatCeilInt = 14;
+	var FloatRoundInt = 15;
+	var FloatIsNaN = 16;
+	var FloatIsFinite = 17;
 
 	/** Maps a `haxeon_runtime` `@:hlNative` symbol and arity to its direct IR opcode lowering. */
 	public static function bySymbol(symbol:String, argCount:Int):IrNativeLowering {
@@ -61,6 +64,9 @@ enum abstract IrNativeLowering(Int) from Int to Int {
 			case "__math_abs": FloatAbs;
 			case "__math_floor": FloatFloorInt;
 			case "__math_ceil": FloatCeilInt;
+			case "__math_round": FloatRoundInt;
+			case "__math_is_nan": FloatIsNaN;
+			case "__math_is_finite": FloatIsFinite;
 			case "__math_ffloor": FloatFloor;
 			case "__math_fceil": FloatCeil;
 			case "__math_ftrunc": FloatTrunc;
@@ -82,6 +88,9 @@ enum abstract IrNativeLowering(Int) from Int to Int {
 			case "__math_abs": FloatAbs;
 			case "__math_floor": FloatFloorInt;
 			case "__math_ceil": FloatCeilInt;
+			case "__math_round": FloatRoundInt;
+			case "__math_is_nan": FloatIsNaN;
+			case "__math_is_finite": FloatIsFinite;
 			case "__math_ffloor": FloatFloor;
 			case "__math_fceil": FloatCeil;
 			case "__math_ftrunc": FloatTrunc;

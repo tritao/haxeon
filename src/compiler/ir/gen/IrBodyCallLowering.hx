@@ -387,15 +387,39 @@ class IrBodyCallLowering {
 				};
 				gen.sameIrType(arg.type, outType) ? builder.floatUnary(floatOp, arg)
 					: builder.call(name, [arg], outType);
-			case FloatFloorInt | FloatCeilInt if (argsCount == 1):
+			case FloatFloorInt | FloatCeilInt | FloatRoundInt if (argsCount == 1):
 				var outType = gen.lowerType(exprType);
 				if (!outType.match(I32))
 					return null;
 				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
 				if (builder.isTerminated())
 					return arg;
+				if (!arg.type.match(F64))
+					return builder.call(name, [arg], outType);
+				switch lowering {
+					case FloatFloorInt: builder.floatToInt(builder.floatUnary(Floor, arg));
+					case FloatCeilInt: builder.floatToInt(builder.floatUnary(Ceil, arg));
+					default: builder.floatToInt(builder.floatUnary(Floor, builder.add(arg, builder.constFloat(0.5))));
+				}
+			case FloatIsNaN if (argsCount == 1):
+				var outType = gen.lowerType(exprType);
+				if (!outType.match(Bool))
+					return null;
+				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				if (builder.isTerminated())
+					return arg;
+				arg.type.match(F64) || arg.type.match(F32)
+					? builder.equal(builder.equal(arg, arg), builder.constBool(false))
+					: builder.call(name, [arg], outType);
+			case FloatIsFinite if (argsCount == 1):
+				var outType = gen.lowerType(exprType);
+				if (!outType.match(Bool))
+					return null;
+				var arg = IrBodyLowering.lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes);
+				if (builder.isTerminated())
+					return arg;
 				arg.type.match(F64)
-					? builder.floatToInt(builder.floatUnary(lowering == FloatFloorInt ? Floor : Ceil, arg))
+					? builder.lessEqual(builder.floatUnary(Abs, arg), builder.constFloat(1.7976931348623157e308))
 					: builder.call(name, [arg], outType);
 			case BitCastF64ToI64 | BitCastI64ToF64 | BitCastF32ToI32 | BitCastI32ToF32 if (argsCount == 1):
 				var outType = gen.lowerType(exprType);

@@ -833,7 +833,6 @@ class WasmGcModuleBuilder {
 				&& !functions.exists(native.name)
 				&& (hasSymbol(addressed, native.name)
 				|| isOutlinedGcNative(native.symbol)
-				|| native.name == "__math_round"
 				|| native.name == "__math_min"
 				|| native.name == "__math_max")) {
 				var functionType = plan.wasmFunctionType(native.arguments, native.result),

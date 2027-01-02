@@ -2077,21 +2077,9 @@ class CFunctionLower {
 				if (out != "")
 					line('${out}float_to_int(${v(body.operand(row, 0))});');
 				return true;
-			case "__math_is_nan":
-				if (out != "")
-					line('${out}(isnan(${v(body.operand(row, 0))}) != 0);');
-				return true;
-			case "__math_is_finite":
-				if (out != "")
-					line('${out}(isfinite(${v(body.operand(row, 0))}) != 0);');
-				return true;
 			case "__math_fma":
 				if (out != "")
 					line('${out}fma(${v(body.operand(row, 0))}, ${v(body.operand(row, 1))}, ${v(body.operand(row, 2))});');
-				return true;
-			case "__math_round":
-				if (out != "")
-					line('${out}float_to_int(floor(${v(body.operand(row, 0))} + 0.5));');
 				return true;
 			case "__math_min":
 				if (out != "") {

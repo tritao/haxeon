@@ -28,7 +28,6 @@ import compiler.ir.IrVerifier;
 class WasmRuntimeSupport {
 	public static inline final FNV1A_OFFSET_BASIS = -2128831035;
 	public static inline final FNV1A_PRIME = 16777619;
-	public static inline final MAX_FINITE_F64 = 1.7976931348623157e308;
 
 	public static function isMathImport(symbol:Null<String>):Bool
 		return switch symbol {
@@ -103,9 +102,6 @@ class WasmRuntimeSupport {
 	public static function scalarMathExpression(symbol:String, arg0:Int, arg1:Int = -1):Null<Array<WasmInstruction>>
 		return switch symbol {
 			case "__std_int_f64": [LocalGet(arg0), I32FromF64];
-			case "__math_round": [LocalGet(arg0), F64Const(0.5), F64Add, F64Floor, I32FromF64];
-			case "__math_is_finite": [LocalGet(arg0), F64Abs, F64Const(MAX_FINITE_F64), F64Le];
-			case "__math_is_nan": [LocalGet(arg0), LocalGet(arg0), F64Eq, I32Eqz];
 			case "__math_min": [LocalGet(arg0), LocalGet(arg1), F64Min];
 			case "__math_max": [LocalGet(arg0), LocalGet(arg1), F64Max];
 			default: null;
@@ -117,7 +113,7 @@ class WasmRuntimeSupport {
 		if (expression == null)
 			return null;
 		var type:WasmFunctionType = switch symbol {
-			case "__std_int_f64", "__math_round", "__math_is_finite", "__math_is_nan":
+			case "__std_int_f64":
 				{parameters: [F64], results: [I32]};
 			case "__math_min", "__math_max":
 				{parameters: [F64, F64], results: [F64]};
@@ -136,8 +132,7 @@ class WasmRuntimeSupport {
 		if (expression == null)
 			return UseDefault;
 		var expectedResult:IrType = switch name {
-			case "__std_int_f64", "__math_round": I32;
-			case "__math_is_finite", "__math_is_nan": Bool;
+			case "__std_int_f64": I32;
 			default: F64;
 		};
 		var expectedArity = binary ? 2 : 1;
