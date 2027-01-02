@@ -208,17 +208,20 @@ class WasmGcTypePlan {
 	final seenArrayElements:Map<Int, Bool> = [];
 	final seenIteratorElements:Map<Int, Bool> = [];
 	final seenValueTypes:Map<Int, Bool> = [];
-	final seenFunctionSignatures:SymbolMap<Bool> = new SymbolMap();
+	final seenRawTypes:Map<Int, Bool> = [];
 	final subtypes:Array<WasmSubtype> = [];
 	final plannedFunctionTypes:SymbolMap<WasmFunctionType> = new SymbolMap();
+	final knownUsesStaticData:Null<Bool>;
 
 	public function new(program:IrProgram, inlineValueFields = false,
 			?scalarSignatures:SymbolMap<WasmScalarSignature>,
 			?scalarClosures:SymbolMap<Bool>, ?scalarVirtuals:SymbolMap<WasmScalarVirtual>,
 			?reachable:SymbolMap<Bool>, ?usedNatives:Map<String, Bool>, ?usedCNatives:SymbolMap<Bool>,
-			?usedGlobals:SymbolMap<Bool>) {
+			?usedGlobals:SymbolMap<Bool>, ?knownTypeIdPlan:compiler.backend.wasm.WasmTypeIdPlan,
+			?knownValues:WasmValueLayout, ?knownUsesStaticData:Null<Bool>) {
 		this.program = program;
-		this.runtimeTypeIds = compiler.backend.wasm.WasmTypeIdPlan.forProgram(program);
+		this.runtimeTypeIds = knownTypeIdPlan != null
+			? knownTypeIdPlan : compiler.backend.wasm.WasmTypeIdPlan.forProgram(program);
 		this.scalarSignatures = scalarSignatures == null ? new SymbolMap() : scalarSignatures;
 		this.scalarClosures = scalarClosures == null ? new SymbolMap() : scalarClosures;
 		this.scalarVirtuals = scalarVirtuals == null ? new SymbolMap() : scalarVirtuals;
@@ -227,13 +230,14 @@ class WasmGcTypePlan {
 		this.usedNatives = usedNatives;
 		this.usedCNatives = usedCNatives;
 		this.usedGlobals = usedGlobals;
+		this.knownUsesStaticData = knownUsesStaticData;
 		var reflectsClasses = usedNatives != null
 			&& (usedNatives.exists("__type_class_create") || usedNatives.exists("__type_class_create_empty"));
 		this.filterNamedTypes = reachable != null && !reflectsClasses;
 		for (object in program.objects) if (object.isValue) leafValueObjects.set(SymbolTable.intern(object.name), true);
 		for (object in program.objects) if (object.base != null)
 			leafValueObjects.remove(SymbolTable.intern(object.base));
-		values = new WasmValueLayout(program);
+		values = knownValues != null ? knownValues : new WasmValueLayout(program);
 		indexDeclarations();
 		planBytePayloads();
 		collectProgramTypes();
@@ -831,7 +835,6 @@ class WasmGcTypePlan {
 						collectType(parameter);
 			for (interfaceDecl in program.interfaces)
 				for (method in interfaceDecl.methods) {
-					addFunctionSignature(method.arguments, method.result);
 					for (argument in method.arguments)
 						collectType(argument);
 					collectType(method.result);
@@ -846,14 +849,12 @@ class WasmGcTypePlan {
 				collectType(IrTypeTools.valueType(field.type));
 		for (native in program.natives)
 			if (nativeFilter == null || nativeFilter.exists(native.name)) {
-				addFunctionSignature(native.arguments, native.result);
 				for (argument in native.arguments)
 					collectType(argument);
 				collectType(native.result);
 			}
 		for (native in program.cNatives)
 			if (cNativeFilter == null || cNativeFilter.exists(SymbolTable.intern(native.name))) {
-				addFunctionSignature(native.arguments, native.result);
 				for (argument in native.arguments)
 					collectType(argument);
 				collectType(native.result);
@@ -865,27 +866,31 @@ class WasmGcTypePlan {
 			drainLiveDeclarations();
 	}
 
+	inline function collectTypeId(typeId:Int):Void {
+		if (!seenRawTypes.exists(typeId)) {
+			seenRawTypes.set(typeId, true);
+			collectType(IrTypeIds.type(typeId));
+		}
+	}
+
 	/** Collects the types `fn` mentions, in the order the type plan numbers them: signature, bindings, then rows. */
 	function collectFunction(fn:IrFunction):Void {
-		var body = fn.encodedBody(),
-			result = IrTypeIds.type(body.result),
-			arguments = [for (index in 0...body.argumentCount()) body.valueType(body.argument(index))];
-		addFunctionSignature(arguments, result);
-		for (argument in arguments)
-			collectType(argument);
-		collectType(result);
+		var body = fn.encodedBody();
+		for (index in 0...body.argumentCount())
+			collectTypeId(body.valueTypeId(body.argument(index)));
+		collectTypeId(body.result);
 		for (binding in 0...body.bindingCount())
-			collectType(body.valueType(body.bindingValue(binding)));
+			collectTypeId(body.valueTypeId(body.bindingValue(binding)));
 		for (row in body.rows()) {
 			var output = body.output(row);
 			if (output.exists())
-				collectType(body.valueType(output));
+				collectTypeId(body.valueTypeId(output));
 			for (index in 0...body.operandCount(row))
-				collectType(body.valueType(body.operand(row, index)));
-			if (body.opcode(row) == IrOpcode.TypeValue)
-				collectType(body.typeOperand(row));
-			if (filterNamedTypes
-				&& (body.opcode(row) == IrOpcode.TypeDescriptor || body.opcode(row) == IrOpcode.NewObject))
+				collectTypeId(body.valueTypeId(body.operand(row, index)));
+			var op = body.opcode(row);
+			if (op == IrOpcode.TypeValue)
+				collectTypeId(body.aux(row));
+			if (filterNamedTypes && (op == IrOpcode.TypeDescriptor || op == IrOpcode.NewObject))
 				markLiveObject(body.symbol(row).name);
 		}
 	}
@@ -916,7 +921,6 @@ class WasmGcTypePlan {
 				recordArrayElement(element);
 				collectType(element);
 			case Function(arguments, result):
-				addFunctionSignature(arguments, result);
 				for (argument in arguments)
 					collectType(argument);
 				collectType(result);
@@ -942,14 +946,6 @@ class WasmGcTypePlan {
 		if (!seenIteratorElements.exists(key)) {
 			seenIteratorElements.set(key, true);
 			iteratorElements.push(element);
-		}
-	}
-
-	function addFunctionSignature(arguments:Array<IrType>, result:IrType):Void {
-		var key = SymbolTable.intern(irFunctionSignatureKey(arguments, result));
-		if (!seenFunctionSignatures.exists(key)) {
-			seenFunctionSignatures.set(key, true);
-			functionSignatures.push({arguments: arguments.copy(), result: result});
 		}
 	}
 
@@ -995,6 +991,8 @@ class WasmGcTypePlan {
 	}
 
 	function usesStaticData():Bool {
+		if (knownUsesStaticData != null)
+			return knownUsesStaticData;
 		for (fn in program.functions) {
 			var body = fn.encodedBody();
 			for (row in body.rows())
@@ -1082,17 +1080,6 @@ class WasmGcTypePlan {
 					default: ValueText.of(vt);
 				}
 		};
-	}
-
-	function reserveFunctionTypes():Void {
-		for (signature in functionSignatures) {
-			var type = wasmFunctionType(signature.arguments, signature.result),
-				key = SymbolTable.intern(wasmFunctionTypeKey(type));
-			if (!functionTypeIndices.exists(key)) {
-				functionTypeIndices.set(key, reserveType());
-				plannedFunctionTypes.set(key, type);
-			}
-		}
 	}
 
 	/** The constructor tag and `(enumId << 1) | isNullary` metadata word (`ENUM_HEADER_FIELDS`). */

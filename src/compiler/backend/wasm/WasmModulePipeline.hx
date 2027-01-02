@@ -141,9 +141,13 @@ class WasmModulePipeline {
 
 	/** Appends the development patch manifests and optional memory-contract custom section shared by both backends. */
 	public static function publishCommonMetadata(module:WasmModule, options:BackendOptions, patchProgram:IrProgram,
-			patchChanged:Null<Array<String>>, tableSlots:Map<String, Int>, contract:Null<MemoryContract>):Void {
+			patchChanged:Null<Array<String>>, tableSlots:Map<String, Int>, contract:Null<MemoryContract>,
+			?targetCache:WasmTargetCache):Void {
 		if (options.developmentMetadata != false) {
-			module.customSections.push({name: "haxeon.patch", bytes: WasmPatch.manifest(patchProgram, patchChanged)});
+			var patchBytes = patchChanged == null && targetCache != null
+				? targetCache.patchManifest(patchProgram, options.checkReuse == true)
+				: WasmPatch.manifest(patchProgram, patchChanged);
+			module.customSections.push({name: "haxeon.patch", bytes: patchBytes});
 			module.customSections.push({name: "haxeon.patch.slots", bytes: WasmPatch.tableManifest(tableSlots)});
 		}
 		if (contract != null)
@@ -192,16 +196,21 @@ class WasmModulePipeline {
 		if (options.wasmLegacyExceptions != true)
 			WasmExceptionLowering.lower(module);
 		stages.afterExceptionLowering(module);
+		var release = options.developmentMetadata == false;
+		// Whole-module size optimizations (constant-call propagation, failure outlining, ICF, index reordering) run in
+		// release builds only. Development builds keep functions at their declared indices with distinct names and can
+		// keep reused cached bodies pre-encoded straight through validation and module encoding unless data-segment
+		// coalescing moves a passive segment.
 		if (unitCache != null)
-			unitCache.finalize(module);
-		if (options.developmentMetadata == false)
-			WasmOptimizer.propagateConstantCalls(module);
-		// One buffer for every encoding of the module's functions: to compare them, then for the module itself.
+			unitCache.finalize(module, release || WasmOptimizer.wouldMovePassiveData(module));
 		var scratch = new std.bytes.BytesBuffer();
-		WasmFailureOutlining.run(module);
-		WasmOptimizer.foldIdenticalFunctions(module, scratch);
+		if (release) {
+			WasmOptimizer.propagateConstantCalls(module);
+			WasmFailureOutlining.run(module);
+			WasmOptimizer.foldIdenticalFunctions(module, scratch);
+		}
 		// Development tools and patches compare a module with the one before it, so it keeps its order.
-		var plan = options.developmentMetadata == false ? new WasmIndexPlan(module) : null;
+		var plan = release ? new WasmIndexPlan(module) : null;
 		WasmOpportunityCensus.report(module, censusTarget, options.irCensus == true, plan);
 		WasmOptimizer.coalesceDataSegments(module);
 		return {

@@ -159,5 +159,81 @@ class WasmBackendSessionMain {
 				'$target: warm edit flipping non-null argument differed from cold build');
 		}
 		println("PASS: Wasm unit cache invalidates when inferred non-null arguments change");
+		devWarmEditReuse();
+	}
+
+	/**
+	 * A development-mode warm edit reuses cached Wasm units and `WasmTargetCache` memos across both `wasm32` and `wasm-gc`
+	 * without decoding untouched cached bodies, matching a cold development build byte-for-byte both normally and under
+	 * `--check-reuse` (including when string literal ids shift).
+	 */
+	static function devWarmEditReuse():Void {
+		var baseHelper = 'class Helper {\n'
+			+ '\tpublic static function apply(x:Null<Int>, f:Int->Int):Int return x == null ? 0 : f(x);\n'
+			+ '\tpublic static function label(n:Int):String return n > 0 ? "alpha" : "beta";\n'
+			+ '}';
+		var baseLeaf = 'class Leaf {\n'
+			+ '\tpublic static function compute(n:Int):Int return Helper.apply(n, v -> v + 1);\n'
+			+ '\tpublic static function tag():String return "gamma";\n'
+			+ '}';
+		var editedLeaf = 'class Leaf {\n'
+			+ '\tpublic static function compute(n:Int):Int return Helper.apply(n, v -> v + 2);\n'
+			+ '\tpublic static function tag():String return "gamma";\n'
+			+ '}';
+		var shiftedLeaf = 'class Leaf {\n'
+			+ '\tpublic static function compute(n:Int):Int return Helper.apply(n, v -> v + 2);\n'
+			+ '\tpublic static function tag():String return "delta";\n'
+			+ '}';
+		var mainSource =
+			'function main():Int return Leaf.compute(20) + Helper.label(1).byteLength() + Leaf.tag().byteLength();';
+		function devCompiler(target:String, checkReuse:Bool = false):Compiler {
+			var result = new Compiler("stdlib");
+			result.livePatching = false;
+			result.developmentMetadata = true;
+			result.configure("wasm-dev-reuse-" + target, "wasm-dev-reuse", BackendTargets.defines(target));
+			if (checkReuse)
+				result.options = new CompileOptions({checkReuse: true});
+			return result;
+		}
+		for (target in ["wasm32", "wasm-gc"]) {
+			var warm = devCompiler(target);
+			warm.update("Helper.hx", baseHelper);
+			warm.update("Leaf.hx", baseLeaf);
+			warm.update("Main.hx", mainSource);
+			warm.compile("Main");
+
+			warm.update("Leaf.hx", editedLeaf);
+			var bodyRes = warm.compile("Main");
+			expect(bodyRes.metrics.linkedFunctions > 0, '$target dev body edit reused no units');
+			var coldBody = devCompiler(target);
+			coldBody.update("Helper.hx", baseHelper);
+			coldBody.update("Leaf.hx", editedLeaf);
+			coldBody.update("Main.hx", mainSource);
+			var coldBodyBytes = coldBody.compile("Main").artifact.wasm().bytes;
+			expect(bodyRes.artifact.wasm().bytes.compare(coldBodyBytes) == 0,
+				'$target dev body edit differed from cold build');
+
+			warm.update("Leaf.hx", shiftedLeaf);
+			var shiftedRes = warm.compile("Main");
+			expect(shiftedRes.metrics.linkedFunctions > 0, '$target dev literal-shift edit reused no units');
+			var coldShifted = devCompiler(target);
+			coldShifted.update("Helper.hx", baseHelper);
+			coldShifted.update("Leaf.hx", shiftedLeaf);
+			coldShifted.update("Main.hx", mainSource);
+			var coldShiftedBytes = coldShifted.compile("Main").artifact.wasm().bytes;
+			expect(shiftedRes.artifact.wasm().bytes.compare(coldShiftedBytes) == 0,
+				'$target dev literal-shift edit differed from cold build');
+
+			var checked = devCompiler(target, true);
+			checked.update("Helper.hx", baseHelper);
+			checked.update("Leaf.hx", baseLeaf);
+			checked.update("Main.hx", mainSource);
+			checked.compile("Main");
+			checked.update("Leaf.hx", editedLeaf);
+			var checkedBytes = checked.compile("Main").artifact.wasm().bytes;
+			expect(checkedBytes.compare(coldBodyBytes) == 0,
+				'$target dev body edit under --check-reuse differed from cold build');
+			println('PASS: Wasm dev warm edit reuse and --check-reuse match cold on $target (reused ${bodyRes.metrics.linkedFunctions})');
+		}
 	}
 }

@@ -36,10 +36,10 @@ private typedef PlaceMethod = {
 /** Rewrites value field places to physical leaf accesses before Wasm type planning. */
 class WasmFlattenValueFields {
 	final program:IrProgram;
-	final declarations:SymbolMap<IrObject>;
-	final values:WasmValueLayout;
-	final objects:IrObjectTable;
-	final originals:SymbolMap<IrFunction>;
+	var declarations:Null<SymbolMap<IrObject>> = null;
+	var values:Null<WasmValueLayout> = null;
+	var objects:Null<IrObjectTable> = null;
+	var originals:Null<SymbolMap<IrFunction>> = null;
 	final methods:Array<PlaceMethod> = [];
 	final requested:Map<String, Bool> = [];
 	final throwsReceiver:(String) -> Bool;
@@ -47,22 +47,63 @@ class WasmFlattenValueFields {
 	/** How many times a rewritten row asked for a place method: a function that asks is rewritten in every build. */
 	var placeRequests = 0;
 
-	public function new(program:IrProgram, ?throwsReceiver:(String) -> Bool) {
+	public function new(program:IrProgram, ?throwsReceiver:(String) -> Bool, ?knownValues:WasmValueLayout) {
 		this.program = program;
-		declarations = new SymbolMap<IrObject>();
-		for (object in program.objects)
-			declarations.set(SymbolTable.intern(object.name), object);
-		objects = IrObjectTable.ofSymbolMap(declarations);
-		values = new WasmValueLayout(program);
-		originals = new SymbolMap<IrFunction>();
-		for (fn in program.functions)
-			originals.set(fn.symbol.symbolId(), fn);
 		this.throwsReceiver = throwsReceiver == null ? _ -> false : throwsReceiver;
+		if (knownValues != null) {
+			values = knownValues;
+			declarations = knownValues.objectMap();
+			objects = knownValues.objectTable();
+		}
+	}
+
+	function ensureTables():Void {
+		if (values == null) {
+			var layout = new WasmValueLayout(program);
+			values = layout;
+			declarations = layout.objectMap();
+			objects = layout.objectTable();
+		}
+	}
+
+	function ensureOriginals():SymbolMap<IrFunction> {
+		var origs = originals;
+		if (origs == null) {
+			origs = new SymbolMap<IrFunction>();
+			for (fn in program.functions)
+				origs.set(fn.symbol.symbolId(), fn);
+			originals = origs;
+		}
+		return origs;
+	}
+
+	inline function requireValues():WasmValueLayout {
+		var v = values;
+		if (v == null) {
+			ensureTables();
+			v = values;
+		}
+		if (v == null)
+			throw new InternalError("Missing WasmValueLayout");
+		return v;
+	}
+
+	inline function requireObjects():IrObjectTable {
+		var o = objects;
+		if (o == null) {
+			ensureTables();
+			o = objects;
+		}
+		if (o == null)
+			throw new InternalError("Missing IrObjectTable");
+		return o;
 	}
 
 	inline function declarationOf(name:String):Null<IrObject> {
+		ensureTables();
+		var decls = declarations;
 		var id = SymbolTable.known(name);
-		return id.isNone() ? null : declarations.get(id);
+		return decls == null || id.isNone() ? null : decls.get(id);
 	}
 
 	/**
@@ -72,17 +113,34 @@ class WasmFlattenValueFields {
 	public function rewrite(?replacements:WasmFunctionMemo, ?flattenings:WasmFunctionMemo):IrProgram {
 		var functions:Array<IrFunction> = [],
 			replaced = new SymbolMap<IrFunction>(),
-			scratch = new compiler.ir.IrPassScratch(),
-			builder = new IrBodyBuilder(),
-			edges = new PhiEdges();
+			scratch:Null<compiler.ir.IrPassScratch> = null,
+			builder:Null<IrBodyBuilder> = null,
+			edges:Null<PhiEdges> = null;
 		for (original in program.functions) {
-			var fn = replacements?.find(original) ?? replace(original, scratch, replacements);
+			var fn = replacements?.find(original);
+			if (fn == null) {
+				if (scratch == null)
+					scratch = new compiler.ir.IrPassScratch();
+				fn = replace(original, scratch, replacements);
+			}
 			replaced.set(original.symbol.symbolId(), fn);
-			functions.push(flattenings?.find(fn) ?? flatten(fn, edges, builder, flattenings));
+			var flat = flattenings?.find(fn);
+			if (flat == null) {
+				if (builder == null)
+					builder = new IrBodyBuilder();
+				if (edges == null)
+					edges = new PhiEdges();
+				flat = flatten(fn, edges, builder, flattenings);
+			}
+			functions.push(flat);
 		}
 		// A place method is the method as scalar replacement left it, its receiver an owner and a path in the owner.
 		var methodIndex = 0;
 		while (methodIndex < methods.length) {
+			if (builder == null)
+				builder = new IrBodyBuilder();
+			if (edges == null)
+				edges = new PhiEdges();
 			var method = methods[methodIndex++],
 				origId = SymbolTable.known(method.original),
 				original = origId.isNone() ? null : replaced.get(origId);
@@ -99,7 +157,8 @@ class WasmFlattenValueFields {
 			var place:FlattenedPlace = {owner: owner, path: method.path, typeName: method.typeName};
 			functions.push(rewriteFunction(null, body, {id: receiver, place: place}, edges, builder));
 		}
-		edges.release();
+		if (edges != null)
+			edges.release();
 		var result = new IrProgram(program.entryPoint);
 		result.natives = program.natives;
 		result.cNatives = program.cNatives;
@@ -114,8 +173,8 @@ class WasmFlattenValueFields {
 
 	function replace(original:IrFunction, scratch:compiler.ir.IrPassScratch,
 			memo:Null<WasmFunctionMemo>):IrFunction {
-		var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, objects, scratch,
-			true);
+		var fn = throwsReceiver(original.name) ? original : IrScalarReplacement.rewriteBody(original, requireObjects(),
+			scratch, true);
 		return memo == null ? fn : memo.keep(original, fn);
 	}
 
@@ -155,7 +214,7 @@ class WasmFlattenValueFields {
 				switch split.opcode(row) {
 					case IrOpcode.NewObject, IrOpcode.ValueInit:
 						fresh.set(out, true);
-					case IrOpcode.FieldGet if (values.isValue(split.valueType(split.output(row)))
+					case IrOpcode.FieldGet if (requireValues().isValue(split.valueType(split.output(row)))
 						&& !aliases.exists(out)):
 						var name = switch split.valueType(split.output(row)) {
 							case Obj(valueSym): var value = valueSym.name();
@@ -200,10 +259,11 @@ class WasmFlattenValueFields {
 
 	/** Whether `body` writes a whole value into a field, which becomes a write of each of its leaves. */
 	function writesValueField(body:IrBody):Bool {
+		var layout = requireValues();
 		for (row in body.rows())
 			if (body.opcode(row) == IrOpcode.FieldSet) {
 				var declared = findField(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-				if (declared != null && values.isValue(declared.type))
+				if (declared != null && layout.isValue(declared.type))
 					return true;
 			}
 		return false;
@@ -246,12 +306,12 @@ class WasmFlattenValueFields {
 					source = aliases.get(value),
 					declared = findField(target == null
 						? body.valueType(object) : Obj(SymbolTable.intern(target.typeName)), field);
-				if (declared != null && values.isValue(declared.type)) {
+				if (declared != null && requireValues().isValue(declared.type)) {
 					if (!fresh.exists(owner))
 						cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
 							IrSymbol.of(IrSymbol.CHECK_FIELD).id, [owner]);
 					var snapshot:Array<{field:String, value:IrValueId}> = [];
-					for (slot in values.leaves(declared.type)) {
+					for (slot in requireValues().leaves(declared.type)) {
 						var loaded = cursor.value("$wasm-gc-copy-field", slot.type),
 							sourceOwner = source == null ? value : source.owner,
 							sourcePath = source == null ? slot.path : source.path.concat(slot.path);
@@ -339,7 +399,7 @@ class WasmFlattenValueFields {
 			return value;
 		var body = cursor.body, type = body.valueType(value), copy = cursor.value("$wasm-gc-place-copy", type);
 		cursor.emit(IrOpcode.ValueInit, copy, 0, []);
-		for (slot in values.leaves(type)) {
+		for (slot in requireValues().leaves(type)) {
 			var leaf = cursor.value("$wasm-gc-place-leaf", slot.type);
 			cursor.emit(IrOpcode.FieldGet, leaf,
 				IrSymbol.of(physical(body.valueType(place.owner), place.path.concat(slot.path))).id, [place.owner]);
@@ -387,9 +447,9 @@ class WasmFlattenValueFields {
 	 * `this`. The class's table names one function for a method, not the copies of it with defaults filled or nullable values split.
 	 */
 	function isPlaceMethod(name:String):Bool {
-		var id = SymbolTable.known(name), fn = id.isNone() ? null : originals.get(id);
+		var origs = ensureOriginals(), id = SymbolTable.known(name), fn = id.isNone() ? null : origs.get(id);
 		return fn != null && fn.arguments.length > 0 && fn.arguments[0].name == "this"
-			&& values.isValue(fn.arguments[0].type);
+			&& requireValues().isValue(fn.arguments[0].type);
 	}
 
 	static function valueName(type:IrType):String
@@ -405,10 +465,10 @@ class WasmFlattenValueFields {
 			throw new InternalError("Empty Wasm GC field path");
 		if (path.length == 1)
 			return path[0];
-		var field = findField(type, path[0]);
-		if (field == null || !values.isValue(IrTypeTools.valueType(field.type)))
+		var field = findField(type, path[0]), layout = requireValues();
+		if (field == null || !layout.isValue(IrTypeTools.valueType(field.type)))
 			throw new InternalError('Invalid Wasm GC field path ${path.join(".")}');
-		for (slot in values.leaves(IrTypeTools.valueType(field.type))) {
+		for (slot in layout.leaves(IrTypeTools.valueType(field.type))) {
 			if (slot.path.length != path.length - 1)
 				continue;
 			var matches = true;

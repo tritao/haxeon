@@ -104,11 +104,13 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 	final closureAdapters:WasmLinearClosureAdapters;
 	final scalarAbi:WasmScalarAbi;
 	final unitStore:Null<compiler.query.StoredBackendUnits>;
+	final targetCache:Null<compiler.backend.wasm.WasmTargetCache>;
 	var unitCache:Null<WasmUnitCache>;
 	final deferredCompaction:Map<Int, Bool> = [];
 
 	function new(lowered:WasmLinearTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
-			target:WasmTargetConfig, unitStore:Null<compiler.query.StoredBackendUnits>) {
+			target:WasmTargetConfig, unitStore:Null<compiler.query.StoredBackendUnits>,
+			targetCache:Null<compiler.backend.wasm.WasmTargetCache>) {
 		program = lowered.program;
 		logicalProgram = lowered.logical;
 		enumDeclarations = lowered.enumDeclarations;
@@ -116,6 +118,7 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 		this.patchChanged = patchChanged;
 		this.target = target;
 		this.unitStore = unitStore;
+		this.targetCache = targetCache;
 		boundaryExportNames = lowered.exports;
 		boundaryExportAdapters = lowered.exportAdapters;
 		closureAdapters = lowered.closureAdapters;
@@ -133,8 +136,10 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 	/** Emits the module of `lowered`, the program as the target layer left it (`WasmLinearTargetIr`). */
 	public static function compile(lowered:WasmLinearTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
 			target:WasmTargetConfig,
-			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation
-		return new WasmLinearModuleBuilder(lowered, options, patchChanged, target, unitStore).compileModule();
+			?unitStore:compiler.query.StoredBackendUnits,
+			?targetCache:compiler.backend.wasm.WasmTargetCache):compiler.backend.wasm.WasmCompilation
+		return new WasmLinearModuleBuilder(lowered, options, patchChanged, target, unitStore,
+			targetCache).compileModule();
 
 	function compileModule():compiler.backend.wasm.WasmCompilation {
 		prepareModule();
@@ -156,7 +161,7 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 					pendingExceptionValue == null ? -1 : pendingExceptionValue,
 					fuelChargeFunction == null ? -1 : fuelChargeFunction,
 					hasHaxeExceptions ? 1 : 0
-				], null, requiredLinear().unitLiterals());
+				], null, requiredLinear().unitLiterals(), targetCache);
 		}
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
@@ -593,7 +598,8 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 				name: WasmRuntimeNeutralProfile.SECTION_NAME,
 				bytes: WasmRuntimeNeutralProfile.sectionBytes()
 			});
-		WasmModulePipeline.publishCommonMetadata(module, options, program, patchChanged, tableSlots, contract);
+		WasmModulePipeline.publishCommonMetadata(module, options, program, patchChanged, tableSlots, contract,
+			targetCache);
 	}
 
 	function requiredFuelFunction():Int {

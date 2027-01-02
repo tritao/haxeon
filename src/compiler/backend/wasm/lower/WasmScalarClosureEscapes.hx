@@ -1,5 +1,6 @@
 package compiler.backend.wasm.lower;
 
+import compiler.backend.wasm.WasmTargetCache;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
@@ -14,13 +15,16 @@ import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
+import compiler.ir.passes.enums.IrEnumTagLowering.IrTagEscapesPass;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.nullability.IrOptionalValueFlow;
 import compiler.ir.passes.objects.IrCheckedDynamicCasts;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
+import std.text.StringBuilder;
 
 /** Adapts scalar closures only at Dynamic and exported host boundaries. */
 class WasmScalarClosureEscapes {
@@ -42,24 +46,87 @@ class WasmScalarClosureEscapes {
 	final generatedNatives:Array<IrNative> = [];
 	final builder = new IrBodyBuilder();
 
+	static function escapeMemoKey(pass:WasmScalarClosureEscapes, scalar:SymbolMap<Bool>, exports:Array<String>):String {
+		var out = new StringBuilder();
+		var scalarNames = [for (id in scalar.keys()) id.name()];
+		std.Comparison.sort(scalarNames);
+		for (name in scalarNames) {
+			out.append("S:");
+			out.append(name);
+			out.append(";");
+		}
+		var enumKeys = [for (k in pass.inlineEnums.keys()) k];
+		std.Comparison.sort(enumKeys);
+		for (k in enumKeys) {
+			out.append("E:");
+			out.append(k);
+			out.append("=");
+			out.append(pass.inlineEnums.get(k) ?? "");
+			out.append(";");
+		}
+		var optKeys = [for (k in pass.optionalComponents.keys()) k];
+		std.Comparison.sort(optKeys);
+		for (k in optKeys) {
+			out.append("O:");
+			out.append(k);
+			out.append("=");
+			out.append(pass.optionalComponents.get(k) ?? "");
+			out.append(";");
+		}
+		var nullKeys = [for (k in pass.nullableResults.keys()) k];
+		std.Comparison.sort(nullKeys);
+		for (k in nullKeys) {
+			var t = pass.nullableResults.get(k);
+			out.append("N:");
+			out.append(k);
+			if (t != null) {
+				out.append("=");
+				out.append('${IrTypeIds.id(t)}');
+			}
+			out.append(";");
+		}
+		for (name in exports) {
+			out.append("X:");
+			out.append(name);
+			out.append(";");
+		}
+		return out.toString();
+	}
+
 	public static function rewrite(program:IrProgram, scalar:SymbolMap<Bool>, exports:Array<String>,
-			exportAdapters:Map<String, String>, ?targetGenerated:Array<IrFunction>):IrProgram {
+			exportAdapters:Map<String, String>, ?targetGenerated:Array<IrFunction>,
+			?cache:WasmTargetCache, checking:Bool = false):IrProgram {
 		var pass = new WasmScalarClosureEscapes(program, scalar),
 			result = new IrProgram(program.entryPoint);
 		// What the target generates besides the escapes is rewritten with them (`WasmGcClosureAdapters.argumentConversions`).
 		if (targetGenerated != null)
 			for (fn in targetGenerated)
 				pass.generatedFunctions.push(fn);
+		var escapeMemo = cache == null ? null : cache.closureEscapes;
+		if (escapeMemo != null)
+			escapeMemo.begin(escapeMemoKey(pass, scalar, exports), checking);
+		var exportSet:Null<Map<String, Bool>> = exports.length > 0 ? [for (name in exports) name => true] : null;
 		result.functions = [for (fn in program.functions) {
-			var rewritten = pass.rewriteFunction(fn);
-			// An exported function with an adapter is reached through it, so it must stay even when nothing calls it.
-			if (exports.indexOf(fn.name) >= 0 && pass.exportAdapter(fn, exportAdapters)) {
-				var body = rewritten.encodedBody();
-				if (body.retention != Reachable)
-					rewritten = IrFunction.ofOwnedBody(body.thawAs(body.name, body.kind, body.result, body.inlineHint,
-						Reachable, pass.builder));
+			var isExport = exportSet != null && exportSet.exists(fn.name);
+			var known = !isExport && escapeMemo != null ? escapeMemo.find(fn) : null;
+			if (known != null) {
+				known;
+			} else {
+				var rewritten = pass.rewriteFunction(fn);
+				// Only cache untouched functions with zero adapter side effects; functions that adapt closures still run
+				// so their adapters, restorations, objects and natives are registered identically.
+				if (!isExport && escapeMemo != null && rewritten == fn)
+					rewritten = escapeMemo.keep(fn, fn);
+				// An exported function with an adapter is reached through it, so it must stay even when nothing calls it.
+				if (isExport && pass.exportAdapter(fn, exportAdapters)) {
+					var body = rewritten.encodedBody();
+					if (body.retention != Reachable)
+						rewritten = IrFunction.ofOwnedBody(body.thawAs(body.name, body.kind, body.result,
+							body.inlineHint,
+							Reachable, pass.builder));
+				}
+				rewritten;
 			}
-			rewritten;
 		}];
 		result.objects = program.objects.copy();
 		result.natives = program.natives.copy();
@@ -112,8 +179,50 @@ class WasmScalarClosureEscapes {
 		result.enums = program.enums;
 		result.staticFields = program.staticFields;
 		result.keepFacts(program);
-		compiler.ir.passes.enums.IrEnumTagLowering.escapes(result);
+		if (cache != null) {
+			var tagMemo = cache.escapedEnumTags;
+			tagMemo.begin(WasmTargetCache.declarations(result), checking);
+			var selected:Array<IrFunction> = [], needsTagPass = false;
+			for (fn in result.functions)
+				if (tagMemo.find(fn) == null) {
+					selected.push(fn);
+					if (!needsTagPass && (checking || mentionsEnumTag(fn)))
+						needsTagPass = true;
+				}
+			if (selected.length > 0) {
+				if (!needsTagPass) {
+					for (fn in selected)
+						tagMemo.keep(fn, fn);
+				} else {
+					var beforeCount = result.functions.length,
+						before = result.functions.copy();
+					IrTagEscapesPass.rewriteProgram(result, selected);
+					for (index in 0...beforeCount) {
+						var original = before[index];
+						if (result.functions[index] == original)
+							tagMemo.keep(original, original);
+					}
+				}
+			}
+		} else {
+			compiler.ir.passes.enums.IrEnumTagLowering.escapes(result);
+		}
 		return result;
+	}
+
+	/** Whether `fn` has any value typed as `EnumTag(_)` (the only functions `IrBodyTagEscapes` can touch). */
+	static function mentionsEnumTag(fn:IrFunction):Bool {
+		var body = fn.encodedBody();
+		for (index in 0...body.valueLimit()) {
+			var value = compiler.ir.IrValueId.of(index);
+			if (body.hasValue(value))
+				switch body.valueType(value) {
+					case EnumTag(_):
+						return true;
+					default:
+				}
+		}
+		return false;
 	}
 
 	inline function isScalar(type:IrType):Bool {

@@ -734,6 +734,38 @@ class WasmOptimizer {
 		return length;
 	}
 
+	/** Whether `coalesceDataSegments(module)` would shift the index of any passive data segment (requiring decoded bodies to remap). */
+	public static function wouldMovePassiveData(module:WasmModule):Bool {
+		var data = module.data;
+		if (data.length <= 1)
+			return false;
+		var mergedCount = 0, index = 0;
+		while (index < data.length) {
+			var first = data[index];
+			if (first.passive == true) {
+				if (mergedCount != index)
+					return true;
+				mergedCount++;
+				index++;
+				continue;
+			}
+			var end = first.offset + first.bytes.length, last = index;
+			while (last + 1 < data.length) {
+				var next = data[last + 1];
+				if (next.passive == true)
+					break;
+				var gap = next.offset - end;
+				if (gap < 0 || gap > 8)
+					break;
+				end = next.offset + next.bytes.length;
+				last++;
+			}
+			mergedCount++;
+			index = last + 1;
+		}
+		return false;
+	}
+
 	/**
 	 * Merges adjacent active data segments (including <= 8-byte alignment gaps) even when the module also carries
 	 * passive data segments, remapping passive segment indices in `memory.init`, `data.drop`, and `array.new_data`.

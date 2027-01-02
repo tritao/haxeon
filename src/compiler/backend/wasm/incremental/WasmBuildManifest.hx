@@ -4,7 +4,6 @@ import compiler.backend.Backend.BackendOptions;
 import compiler.core.WideDigest;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
-import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
@@ -23,7 +22,7 @@ import std.bytes.Bytes;
  * module directly without touching `StoredBackendUnits` or dirtying the query store.
  */
 class WasmBuildManifest {
-	public static inline final FORMAT = "wasm-manifest-v1";
+	public static inline final FORMAT = "wasm-manifest-v2";
 
 	public final format:String;
 	public final digest:BackendUnitFingerprint;
@@ -139,7 +138,7 @@ class WasmBuildManifest {
 		if (options.sources != null)
 			d.string(sourcesKey);
 		d.bool(auditsNoGc);
-		d.bytes(CanonicalIrCodec.encodeTables(ir));
+		WasmIrDigest.digestProgramTables(ir, d);
 		digestOptionalStringMap(d, ir.classIds.parents);
 		digestOptionalSubtrees(d, ir.classIds.subtrees);
 		digestStringMap(d, ir.positionalFingerprints);

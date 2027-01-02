@@ -1,6 +1,9 @@
 package compiler.backend.wasm.runtime;
 
 import compiler.backend.wasm.WasmClosureAdapterSupport;
+import compiler.backend.wasm.WasmTargetCache;
+import compiler.backend.wasm.WasmTargetCache.WasmDynamicCallSite;
+import compiler.backend.wasm.WasmTargetCache.WasmDynamicCallSummary;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -14,6 +17,7 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import std.text.StringBuilder;
 
 /**
  * Normalize calls before either Wasm representation is chosen, without modifying cached frontend IR.
@@ -27,10 +31,36 @@ class WasmDynamicCalls {
 	public static inline final VARARGS_CALL = "__haxeon_varargs_call";
 	static inline final CAPTURE = "__haxeon_varargs_capture";
 
+	@:processWide("read-only empty safe-cast targets list")
+	static final EMPTY_TYPES:Array<IrType> = [];
+	@:processWide("read-only empty dynamic-call sites list")
+	static final EMPTY_SITES:Array<WasmDynamicCallSite> = [];
+
 	public static function callbackType():IrType
 		return Function([Array(Dyn)], Dyn);
 
-	public static function run(program:IrProgram):IrProgram {
+	static function cacheKey(isFunction:String, makers:Map<String, Bool>, enums:Array<IrEnum>):String {
+		var out = new StringBuilder();
+		out.append(isFunction);
+		var makerNames = [for (name in makers.keys()) name];
+		std.Comparison.sort(makerNames);
+		for (name in makerNames) {
+			out.append("|m:");
+			out.append(name);
+		}
+		for (entry in enums) {
+			var storage = entry.inlineStorage;
+			if (storage != null) {
+				out.append("|e:");
+				out.append(entry.name);
+				out.append("=");
+				out.append(storage);
+			}
+		}
+		return out.toString();
+	}
+
+	public static function run(program:IrProgram, ?cache:WasmTargetCache, checking:Bool = false):IrProgram {
 		var result = new IrProgram(program.entryPoint).keepFacts(program);
 		result.objects = program.objects.copy();
 		result.interfaces = program.interfaces;
@@ -50,29 +80,97 @@ class WasmDynamicCalls {
 		for (n in program.natives)
 			if (n.symbol == isFunction)
 				isFunction = n.name;
-		var needsFunctionTest = false, builder = new IrBodyBuilder();
+		var memo = cache == null ? null : cache.dynamicCalls;
+		if (memo != null)
+			memo.begin(cacheKey(isFunction, makers, program.enums), checking);
+		var needsFunctionTest = false, builder:Null<IrBodyBuilder> = null;
 		/** The helper a closure call of `signature` (Dynamic when `dynamicCall`) goes through, made on first use. */
 		function helper(signature:IrType, dynamicCall:Bool):String {
-			var keyId = SymbolTable.intern((dynamicCall ? "dynamic:" : "typed:") + IrTypeIdentity.text(signature)),
+			var sigText = IrTypeIdentity.text(signature),
+				keyId = SymbolTable.intern((dynamicCall ? "dynamic:" : "typed:") + sigText),
 				found = helpers.get(keyId);
 			if (found != null)
 				return found.name;
 			var privateAbi = !dynamicCall
 				&& compiler.ir.passes.scalars.IrScalarArguments.isPrivateClosureType(signature),
 				count = helperCount++,
-				made = callHelper(privateAbi ? "$wasm:closure-check:" + count : "__haxeon_invoke_" + count, signature,
-					dynamicCall, isFunction, privateAbi);
+				baseName = privateAbi ? "$wasm:closure-check:" + count : "__haxeon_invoke_" + count,
+				helperMemo = memo,
+				made = helperMemo == null
+					? callHelper(baseName, signature, dynamicCall, isFunction, privateAbi)
+					: helperMemo.reuseHelper((dynamicCall ? "d:" : "t:") + baseName + ":" + sigText,
+					() -> callHelper(baseName, signature, dynamicCall, isFunction, privateAbi));
 			helpers.set(keyId, made);
 			return made.name;
 		}
+		/** Checks whether replaying `sites` in order would produce the exact same helper names baked into a cached body. */
+		function sitesMatch(sites:Array<WasmDynamicCallSite>):Bool {
+			if (sites.length == 0)
+				return true;
+			var simulatedCount = helperCount,
+				simulatedNew:Null<SymbolMap<String>> = null;
+			for (site in sites) {
+				var sigText = IrTypeIdentity.text(site.signature),
+					keyId = SymbolTable.intern((site.dynamicCall ? "dynamic:" : "typed:") + sigText),
+					existing = helpers.get(keyId),
+					expected:String;
+				if (existing != null) {
+					expected = existing.name;
+				} else {
+					var known = simulatedNew == null ? null : simulatedNew.get(keyId);
+					if (known != null) {
+						expected = known;
+					} else {
+						var privateAbi = !site.dynamicCall
+							&& compiler.ir.passes.scalars.IrScalarArguments.isPrivateClosureType(site.signature),
+							count = simulatedCount++,
+							baseName = privateAbi ? "$wasm:closure-check:" + count : "__haxeon_invoke_" + count;
+						expected = privateAbi
+							? compiler.ir.passes.scalars.IrScalarArguments.PREFIX + baseName : baseName;
+						if (simulatedNew == null)
+							simulatedNew = new SymbolMap<String>();
+						simulatedNew.set(keyId, expected);
+					}
+				}
+				if (expected != site.helperName)
+					return false;
+			}
+			return true;
+		}
 		for (fn in program.functions) {
-			var source = fn.encodedBody(), rewrites = false;
+			if (memo != null) {
+				var cached = memo.find(fn);
+				if (cached != null && sitesMatch(cached.callSites)) {
+					for (target in cached.safeCastTargets)
+						targets.set(IrTypeIdentity.text(target), target);
+					if (cached.usesVarargs)
+						varargs = true;
+					if (cached.needsFunctionTest)
+						needsFunctionTest = true;
+					for (site in cached.callSites) {
+						if (site.dynamicCall)
+							targets.set(IrTypeIdentity.text(site.signature), site.signature);
+						helper(site.signature, site.dynamicCall);
+					}
+					result.functions.push(memo.keep(cached));
+					continue;
+				}
+			}
+			var source = fn.encodedBody(),
+				rewrites = false,
+				fnTargets:Null<Array<IrType>> = null;
 			for (row in source.rows())
 				switch source.opcode(row) {
 					case IrOpcode.SafeCast:
 						var type = source.valueType(source.output(row));
-						if (type.match(Function(_, _)))
+						if (type.match(Function(_, _))) {
 							targets.set(IrTypeIdentity.text(type), type);
+							if (memo != null) {
+								if (fnTargets == null)
+									fnTargets = [];
+								fnTargets.push(type);
+							}
+						}
 					case IrOpcode.CallClosure:
 						rewrites = true;
 					case IrOpcode.Call if (makers.exists(source.symbol(row).name)):
@@ -80,11 +178,29 @@ class WasmDynamicCalls {
 					default:
 				}
 			if (!rewrites) {
-				result.functions.push(fn);
+				if (memo != null) {
+					var summary:WasmDynamicCallSummary = {
+						input: fn,
+						output: fn,
+						safeCastTargets: fnTargets ?? EMPTY_TYPES,
+						callSites: EMPTY_SITES,
+						usesVarargs: false,
+						needsFunctionTest: false
+					};
+					result.functions.push(memo.keep(summary));
+				} else {
+					result.functions.push(fn);
+				}
 				continue;
 			}
 			// A copy keeps value ids but not row numbers, so the rewrite walks the copy.
-			var body = source.thaw(builder), cursor = new IrBodyCursor(body);
+			if (builder == null)
+				builder = new IrBodyBuilder();
+			var body = source.thaw(builder),
+				cursor = new IrBodyCursor(body),
+				fnSites:Null<Array<WasmDynamicCallSite>> = null,
+				fnUsesVarargs = false,
+				fnNeedsFunctionTest = false;
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
@@ -92,6 +208,7 @@ class WasmDynamicCalls {
 					switch body.opcode(row) {
 						case IrOpcode.Call if (makers.exists(body.symbol(row).name)):
 							varargs = true;
+							fnUsesVarargs = true;
 							var capture = cursor.value("wasm-call", Obj(SymbolTable.intern(CAPTURE))),
 								closure = cursor.value("wasm-call", callbackType());
 							cursor.at(block, row);
@@ -111,9 +228,15 @@ class WasmDynamicCalls {
 							], body.valueType(body.output(row))) : closureType;
 							if (dynamicCall) {
 								needsFunctionTest = true;
+								fnNeedsFunctionTest = true;
 								targets.set(IrTypeIdentity.text(signature), signature);
 							}
 							var target = helper(signature, dynamicCall), callee = closure;
+							if (memo != null) {
+								if (fnSites == null)
+									fnSites = [];
+								fnSites.push({signature: signature, dynamicCall: dynamicCall, helperName: target});
+							}
 							if (dynamicCall) {
 								callee = cursor.value("wasm-call", Dyn);
 								cursor.at(block, row);
@@ -126,7 +249,19 @@ class WasmDynamicCalls {
 					row = next;
 				}
 			}
-			result.functions.push(IrFunction.ofOwnedBody(body));
+			var output = IrFunction.ofOwnedBody(body);
+			if (memo != null) {
+				var summary:WasmDynamicCallSummary = {
+					input: fn,
+					output: output,
+					safeCastTargets: fnTargets ?? EMPTY_TYPES,
+					callSites: fnSites ?? EMPTY_SITES,
+					usesVarargs: fnUsesVarargs,
+					needsFunctionTest: fnNeedsFunctionTest
+				};
+				output = memo.keep(summary);
+			}
+			result.functions.push(output);
 		}
 		if (needsFunctionTest && !result.natives.any(n -> n.name == isFunction))
 			result.natives.push({
@@ -145,17 +280,25 @@ class WasmDynamicCalls {
 				fields: [{name: "callback", type: callbackType()}],
 				methods: []
 			});
-			var b = new IrBuilder(),
-				capture = b.argument("capture", Obj(SymbolTable.intern(CAPTURE))),
-				args = b.argument("arguments", Array(Dyn));
-			b.returnValue(b.callClosure(b.fieldGet(capture, "callback", callbackType()), [args], Dyn));
-			result.functions.push(b.finish(VARARGS_TARGET, Dyn, Ordinary));
+			var buildTarget = () -> {
+				var b = new IrBuilder(),
+					capture = b.argument("capture", Obj(SymbolTable.intern(CAPTURE))),
+					args = b.argument("arguments", Array(Dyn));
+				b.returnValue(b.callClosure(b.fieldGet(capture, "callback", callbackType()), [args], Dyn));
+				return b.finish(VARARGS_TARGET, Dyn, Ordinary);
+			};
+			result.functions.push(memo == null ? buildTarget() : memo.reuseHelper("v:" + VARARGS_TARGET, buildTarget));
 			var names = [for (key in targets.keys()) key];
 			std.Comparison.sort(names);
 			for (key in names) {
 				var target = targets.get(key);
-				if (target != null)
-					result.functions.push(varargsAdapter(varargsAdapterName(target), target, program.enums));
+				if (target != null) {
+					var adapterName = varargsAdapterName(target);
+					result.functions.push(memo == null
+						? varargsAdapter(adapterName, target, program.enums)
+						: memo.reuseHelper("va:" + adapterName,
+						() -> varargsAdapter(adapterName, target, program.enums)));
+				}
 			}
 			result.natives.push({
 				name: VARARGS_CALL,

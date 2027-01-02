@@ -50,6 +50,15 @@ class WasmEncoder {
 			customName = module.customName;
 		var output = scratch ?? new BytesBuffer();
 		output.reset();
+		var estimate = 1024 + module.functions.length * 48 + module.types.length * 24;
+		for (fn in module.functions)
+			if (fn.encodedBody != null)
+				estimate += fn.encodedBody.length + 5;
+		for (segment in module.data)
+			estimate += segment.bytes.length + 16;
+		for (section in module.customSections)
+			estimate += section.bytes.length + section.name.byteLength() + 16;
+		output.ensure(estimate);
 		output.writeInt32(0x6D736100); // The magic: a zero byte, then "asm".
 		output.writeInt32(1);
 		var start = beginSection(output, 1);
@@ -309,12 +318,22 @@ class WasmEncoder {
 		var functions = functionsOf(module, plan);
 		var count = functions.length;
 		writeU32(output, count);
-		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		var unencoded = 0;
+		for (fn in functions)
+			if (fn.encodedBody == null || plan != null)
+				unencoded++;
+		var threads = unencoded >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (threads <= 1) {
 			for (fn in functions) {
-				var start = output.length;
-				writeFunctionBody(output, fn, plan);
-				output.insertSize(start);
+				var held = plan == null ? fn.encodedBody : null;
+				if (held != null) {
+					writeU32(output, held.length);
+					output.add(held);
+				} else {
+					var start = output.length;
+					writeFunctionBody(output, fn, plan);
+					output.insertSize(start);
+				}
 			}
 			return;
 		}

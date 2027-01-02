@@ -78,18 +78,24 @@ class WasmScalarAbi {
 	final joinScratch = new IrPassScratch();
 
 	public function new(program:IrProgram, ?exports:Array<String>, planningBoundaries:Bool = false,
-			boundariesAdapted:Bool = false, planClosures:Bool = true) {
+			boundariesAdapted:Bool = false, planClosures:Bool = true, ?knownValues:WasmValueLayout) {
 		this.program = program;
 		this.planningBoundaries = planningBoundaries;
 		this.boundariesAdapted = boundariesAdapted;
-		values = new WasmValueLayout(program);
-		objects = new SymbolMap<IrObject>();
+		values = knownValues != null ? knownValues : new WasmValueLayout(program);
+		objects = values.objectMap();
+		var hasValueObjects = false;
 		for (object in program.objects)
-			objects.set(SymbolTable.intern(object.name), object);
+			if (object.isValue) {
+				hasValueObjects = true;
+				break;
+			}
 		originals = new SymbolMap<IrFunction>();
+		roots = exports == null ? [] : exports.copy();
+		if (!hasValueObjects)
+			return;
 		for (fn in program.functions)
 			originals.set(fn.symbol.symbolId(), fn);
-		roots = exports == null ? [] : exports.copy();
 		var instanceMethods = new SymbolMap<Bool>();
 		for (object in program.objects)
 			if (object.isValue) {
@@ -132,6 +138,12 @@ class WasmScalarAbi {
 					receiverId: -1
 				});
 			}
+		}
+		// Boundary planning only needs `scalarClosures` (which reads `directClones` and `values`, not method clones or virtuals).
+		if (planningBoundaries) {
+			if (planClosures)
+				planScalarClosures();
+			return;
 		}
 		var methodNames:Array<String> = [];
 		for (object in program.objects)
@@ -1124,9 +1136,11 @@ class WasmScalarAbi {
 	}
 
 	/** Check the backend-only scalar call and return operations after physical field rewriting. */
-	public function validate(lowered:IrProgram):Void {
+	public function validate(lowered:IrProgram, ?memo:WasmFunctionMemo):Void {
 		var interfaces:Map<String, IrInterface> = [for (entry in lowered.interfaces) entry.name => entry];
 		for (fn in lowered.functions) {
+			if (memo != null && memo.find(fn) != null)
+				continue;
 			var own = signatures.get(fn.symbol.symbolId()),
 				handles:Map<Int, Array<IrType>> = [];
 			if (own != null) {
@@ -1246,6 +1260,8 @@ class WasmScalarAbi {
 							throw new InternalError('Invalid scalar call result "$name" in ${fn.name}');
 					default:
 				}
+			if (memo != null)
+				memo.keep(fn, fn);
 		}
 	}
 

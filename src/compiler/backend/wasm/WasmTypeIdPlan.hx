@@ -129,7 +129,60 @@ class WasmTypeIdPlan {
 		return true;
 	}
 
+	/** Exact structural equality between two plans (used by `--check-reuse`). */
+	public function sameAs(other:WasmTypeIdPlan):Bool {
+		if (classHashes.length != other.classHashes.length)
+			return false;
+		for (i in 0...classHashes.length)
+			if (classHashes[i] != other.classHashes[i])
+				return false;
+		var leftCount = 0, rightCount = 0;
+		for (key => id in ids) {
+			leftCount++;
+			if (other.ids.get(key) != id)
+				return false;
+		}
+		for (_ in other.ids.keys())
+			rightCount++;
+		return leftCount == rightCount;
+	}
+
+	public static function forProgramWithTypeIds(program:IrProgram, functionTypeIds:Array<Int>):WasmTypeIdPlan {
+		var types = declarationTypes(program);
+		for (id in functionTypeIds)
+			types.push(IrTypeIds.type(id));
+		return new WasmTypeIdPlan(types, program.classIds.ids);
+	}
+
 	public static function forProgram(program:IrProgram):WasmTypeIdPlan {
+		var types = declarationTypes(program);
+		// The values of all bodies share a few types: each is planned once, by its interned id.
+		var seen:Map<Int, Bool> = [];
+		function use(id:Int):Void {
+			if (!seen.exists(id)) {
+				seen.set(id, true);
+				types.push(IrTypeIds.type(id));
+			}
+		}
+		for (fn in program.functions) {
+			var body = fn.encodedBody();
+			for (index in 0...body.argumentCount())
+				use(body.valueTypeId(body.argument(index)));
+			use(body.result);
+			for (row in body.rows()) {
+				var output = body.output(row);
+				if (output.exists())
+					use(body.valueTypeId(output));
+				for (index in 0...body.operandCount(row))
+					use(body.valueTypeId(body.operand(row, index)));
+				if (body.opcode(row) == IrOpcode.TypeValue)
+					use(body.aux(row));
+			}
+		}
+		return new WasmTypeIdPlan(types, program.classIds.ids);
+	}
+
+	static function declarationTypes(program:IrProgram):Array<IrType> {
 		var types:Array<IrType> = [
 			Void,
 			I32,
@@ -179,31 +232,6 @@ class WasmTypeIdPlan {
 			for (argument in native.arguments) types.push(argument);
 			types.push(native.result);
 		}
-		// The values of all bodies share a few types: each is planned once, by its interned id.
-		var seen:Array<Bool> = [];
-		function use(id:Int):Void {
-			while (seen.length <= id)
-				seen.push(false);
-			if (!seen[id]) {
-				seen[id] = true;
-				types.push(IrTypeIds.type(id));
-			}
-		}
-		for (fn in program.functions) {
-			var body = fn.encodedBody();
-			for (index in 0...body.argumentCount())
-				use(body.valueTypeId(body.argument(index)));
-			use(body.result);
-			for (row in body.rows()) {
-				var output = body.output(row);
-				if (output.exists())
-					use(body.valueTypeId(output));
-				for (index in 0...body.operandCount(row))
-					use(body.valueTypeId(body.operand(row, index)));
-				if (body.opcode(row) == IrOpcode.TypeValue)
-					use(IrTypeIds.id(body.typeOperand(row)));
-			}
-		}
-		return new WasmTypeIdPlan(types, program.classIds.ids);
+		return types;
 	}
 }

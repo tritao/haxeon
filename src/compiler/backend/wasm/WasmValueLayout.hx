@@ -15,6 +15,7 @@ import compiler.ir.IrObjectTable;
 /** The scalar storage shape shared by Wasm GC fields and value calling conventions. */
 class WasmValueLayout {
 	final objects:SymbolMap<IrObject>;
+	final table:IrObjectTable;
 	final layout:IrInlineValueLayout;
 
 	/** The leaves of each value type asked for: every field path a pass translates reads them, and the declarations are fixed. */
@@ -24,8 +25,15 @@ class WasmValueLayout {
 		objects = new SymbolMap<IrObject>();
 		for (object in program.objects)
 			objects.set(SymbolTable.intern(object.name), object);
-		layout = new IrInlineValueLayout(IrObjectTable.ofSymbolMap(objects));
+		table = IrObjectTable.ofSymbolMap(objects);
+		layout = new IrInlineValueLayout(table);
 	}
+
+	public inline function objectTable():IrObjectTable
+		return table;
+
+	public inline function objectMap():SymbolMap<IrObject>
+		return objects;
 
 	inline function objectOf(name:String):Null<IrObject> {
 		var id = SymbolTable.known(name);

@@ -45,7 +45,11 @@ class WasmValidator {
 			globals = module.globals,
 			tableMin = module.tableMin,
 			exceptionTagType = module.exceptionTagType;
-		var threads = functions.length >= PARALLEL_MIN_FUNCTIONS
+		var unencoded = 0;
+		for (fn in functions)
+			if (fn.encodedBody == null)
+				unencoded++;
+		var threads = unencoded >= PARALLEL_MIN_FUNCTIONS
 			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (threads <= 1) {
 			for (fn in functions)

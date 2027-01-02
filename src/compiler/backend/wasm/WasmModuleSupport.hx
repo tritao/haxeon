@@ -38,6 +38,7 @@ typedef WasmProgramUsage = {
 	final constructedEnums:Map<String, Bool>;
 	final constStrings:Array<String>;
 	final usesLinearMemory:Bool;
+	final usesStaticData:Bool;
 }
 
 class WasmModuleSupport {
@@ -113,7 +114,8 @@ class WasmModuleSupport {
 			constructedEnums:Map<String, Bool> = [],
 			seenStrings:Map<String, Bool> = [],
 			constStrings:Array<String> = [],
-			usesLinearMemory = false;
+			usesLinearMemory = false,
+			usesStaticData = false;
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
@@ -146,6 +148,8 @@ class WasmModuleSupport {
 						usedGlobals.set(body.symbol(row).symbolId(), true);
 					case IrOpcode.MemoryLoad, IrOpcode.MemoryStore, IrOpcode.SpanGet:
 						usesLinearMemory = true;
+					case IrOpcode.StaticDataAddress:
+						usesStaticData = true;
 					default:
 				}
 		}
@@ -154,7 +158,8 @@ class WasmModuleSupport {
 			constructedObjects: constructedObjects,
 			constructedEnums: constructedEnums,
 			constStrings: constStrings,
-			usesLinearMemory: usesLinearMemory
+			usesLinearMemory: usesLinearMemory,
+			usesStaticData: usesStaticData
 		};
 	}
 
@@ -162,7 +167,7 @@ class WasmModuleSupport {
 	 * Dynamic stringification is an any-subject operation, so any such value may reach it.
 	 */
 	public static function stringifiableEnums(program:IrProgram,
-			reachable:compiler.core.Symbol.SymbolMap<Bool>):Map<String, Bool> {
+			reachable:compiler.core.Symbol.SymbolMap<Bool>, ?knownUsedNatives:Map<String, Bool>):Map<String, Bool> {
 		var roots:Array<Int> = [],
 			result:Map<String, Bool> = [],
 			arbitraryDynamic = false;
@@ -194,7 +199,7 @@ class WasmModuleSupport {
 					if (body.opcode(row) == IrOpcode.ToDyn)
 						roots.push(body.valueTypeId(body.operand(row, 0)));
 			}
-		var used = IrReachability.natives(program, reachable);
+		var used = knownUsedNatives != null ? knownUsedNatives : IrReachability.natives(program, reachable);
 		for (native in program.natives)
 			if (used.exists(native.name) && native.library != "haxeon_runtime") {
 				boundary(native.result);

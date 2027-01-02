@@ -8,10 +8,10 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmHeapType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.WasmTargetCache;
+import compiler.backend.wasm.WasmTargetCache.WasmBodyDigestMemo;
 import compiler.backend.wasm.linear.WasmGcRoots.WasmSafepoint;
 import compiler.core.InternalError;
-import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.query.StoredBackendUnits;
@@ -99,17 +99,19 @@ private typedef PendingWasmUnit = {
  * in the same order, and `finalize` passes the pool the ids of this build.
  */
 class WasmUnitCache {
-	public static inline final LINEAR_FORMAT = "wasm-linear-v6";
-	public static inline final GC_FORMAT = "wasm-gc-v4";
+	public static inline final LINEAR_FORMAT = "wasm-linear-v7";
+	public static inline final GC_FORMAT = "wasm-gc-v5";
 
 	final store:StoredBackendUnits;
 	final format:String;
 	final checkReuse:Bool;
+	final bodyDigests:Null<WasmBodyDigestMemo>;
 	final envFirst:Int;
 	final envSecond:Int;
 	final envThird:Int;
 	final envFourth:Int;
 	final digest = new WideDigest();
+	final bodyDigestScratch = new WideDigest();
 
 	final nextUnits:Map<String, StoredBackendUnit> = [];
 	final pending:Array<PendingWasmUnit> = [];
@@ -133,14 +135,18 @@ class WasmUnitCache {
 	final baseData:Int;
 	final baseElements:Int;
 	final stateDigest = new WideDigest();
-	var stateSizes = "";
+	var stateFunctions = -1;
+	var stateTypes = -1;
+	var stateGlobals = -1;
+	var stateData = -1;
+	var stateElements = -1;
 	var state:Null<WasmUnitState>;
 
 	public function new(store:StoredBackendUnits, format:String, options:BackendOptions, program:IrProgram,
 			module:WasmModule, functions:Map<String, Int>, globals:Map<String, Int>, strings:Map<String, Int>,
 			methods:Map<String, String>, tableSlots:Map<String, Int>, staticDataAddresses:Map<String, Int>,
 			closureTypes:Map<Int, WasmClosureTypes>, extraInts:Array<Int>, ?extraStrings:Map<String, String>,
-			?literals:WasmUnitLiterals) {
+			?literals:WasmUnitLiterals, ?targetCache:WasmTargetCache) {
 		this.module = module;
 		this.literals = literals;
 		baseFunctions = module.functions.length;
@@ -151,6 +157,9 @@ class WasmUnitCache {
 		this.store = store;
 		this.format = format;
 		this.checkReuse = options.checkReuse == true;
+		bodyDigests = targetCache == null ? null : targetCache.bodyDigests;
+		if (bodyDigests != null)
+			bodyDigests.begin(checkReuse);
 
 		digest.reset();
 		digest.string(format);
@@ -161,8 +170,9 @@ class WasmUnitCache {
 		digest.bool(options.wasmLegacyExceptions == true);
 		digest.bool(options.wasmGcAllocationCount == true);
 		digest.bool(options.wasmHostStacks == true);
-		digest.bytes(CanonicalIrCodec.encodeTables(program));
-		var nonNullFields = compiler.ir.analysis.IrNonNullFields.of(program);
+		WasmIrDigest.digestProgramTables(program, digest);
+		var nonNullFields = targetCache == null
+			? compiler.ir.analysis.IrNonNullFields.of(program) : targetCache.nonNullFields(program, checkReuse);
 		digest.int(program.objects.length);
 		for (obj in program.objects) {
 			var names = nonNullFields.namesOf(obj.name);
@@ -241,17 +251,45 @@ class WasmUnitCache {
 	 */
 	public function prepareFingerprints(functions:Array<IrFunction>, functionIndices:Array<Int>):Void {
 		var count = functions.length,
-			threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
-		if (threads <= 1)
-			return;
-		var results:Array<Null<BackendUnitFingerprint>> = [for (_ in 0...count) null];
-		compiler.core.Parallel.forEachWith(count, threads, () -> new WideDigest(), (index, worker) -> {
-			results[index] = digestFunction(worker, functions[index], functionIndices[index], []);
-		}, 16);
+			memo = bodyDigests,
+			misses:Array<Int> = [];
 		for (index in 0...count) {
-			var result = results[index];
-			if (result != null)
-				prepared.set(functionIndices[index], result);
+			var known = memo == null ? null : memo.find(functions[index]);
+			if (known != null)
+				prepared.set(functionIndices[index], digestFunctionWithBody(digest, functions[index],
+					functionIndices[index], known, []));
+			else
+				misses.push(index);
+		}
+		var missCount = misses.length;
+		if (missCount == 0)
+			return;
+		var threads = missCount >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		if (threads <= 1) {
+			for (index in misses) {
+				var fn = functions[index],
+					bodyFp = WasmIrDigest.bodyFingerprint(fn.encodedBody(), bodyDigestScratch);
+				if (memo != null)
+					bodyFp = memo.keep(fn, bodyFp);
+				prepared.set(functionIndices[index], digestFunctionWithBody(digest, fn, functionIndices[index],
+					bodyFp, []));
+			}
+			return;
+		}
+		var bodyResults:Array<Null<BackendUnitFingerprint>> = [for (_ in 0...missCount) null];
+		compiler.core.Parallel.forEachWith(missCount, threads, () -> new WideDigest(), (i, worker) -> {
+			bodyResults[i] = WasmIrDigest.bodyFingerprint(functions[misses[i]].encodedBody(), worker);
+		}, 16);
+		for (i in 0...missCount) {
+			var index = misses[i],
+				fn = functions[index],
+				bodyFp = bodyResults[i];
+			if (bodyFp != null) {
+				if (memo != null)
+					bodyFp = memo.keep(fn, bodyFp);
+				prepared.set(functionIndices[index], digestFunctionWithBody(digest, fn, functionIndices[index],
+					bodyFp, []));
+			}
 		}
 	}
 
@@ -263,16 +301,23 @@ class WasmUnitCache {
 			if (known != null)
 				return known;
 		}
-		return digestFunction(digest, fn, functionIndex, rootPoints);
+		var memo = bodyDigests,
+			bodyFp = memo == null ? null : memo.find(fn);
+		if (bodyFp == null) {
+			bodyFp = WasmIrDigest.bodyFingerprint(fn.encodedBody(), bodyDigestScratch);
+			if (memo != null)
+				bodyFp = memo.keep(fn, bodyFp);
+		}
+		return digestFunctionWithBody(digest, fn, functionIndex, bodyFp, rootPoints);
 	}
 
-	function digestFunction(digest:WideDigest, fn:IrFunction, functionIndex:Int,
-			rootPoints:Array<WasmSafepoint>):BackendUnitFingerprint {
+	function digestFunctionWithBody(digest:WideDigest, fn:IrFunction, functionIndex:Int,
+			bodyFp:BackendUnitFingerprint, rootPoints:Array<WasmSafepoint>):BackendUnitFingerprint {
 		digest.reset();
 		digest.digest(envFirst, envSecond, envThird, envFourth);
 		digest.string(fn.name);
 		digest.int(functionIndex);
-		digest.bytes(IrBodyCodec.encode(fn));
+		digest.digest(bodyFp.first, bodyFp.second, bodyFp.third, bodyFp.fourth);
 		digest.int(rootPoints.length);
 		for (point in rootPoints) {
 			digest.int(point.block);
@@ -299,15 +344,19 @@ class WasmUnitCache {
 	}
 
 	function currentState():WasmUnitState {
-		var sizes = '${module.functions.length},${module.types.length},${module.globals.length},${module.data.length},'
-			+ '${module.tableElements.length}';
+		var fnCount = module.functions.length,
+			typeCount = module.types.length,
+			globalCount = module.globals.length,
+			dataCount = module.data.length,
+			elemCount = module.tableElements.length;
 		var current = state;
-		if (current != null && sizes == stateSizes)
+		if (current != null && fnCount == stateFunctions && typeCount == stateTypes && globalCount == stateGlobals
+			&& dataCount == stateData && elemCount == stateElements)
 			return current;
 		var d = stateDigest;
 		d.reset();
-		d.int(module.functions.length - baseFunctions);
-		for (index in baseFunctions...module.functions.length) {
+		d.int(fnCount - baseFunctions);
+		for (index in baseFunctions...fnCount) {
 			var fn = module.functions[index];
 			d.string(fn.name);
 			digestFunctionType(fn.type, d);
@@ -316,9 +365,9 @@ class WasmUnitCache {
 		WasmEncoder.writeTypeGroups(tables, module.types.slice(baseTypes));
 		WasmEncoder.writeGlobals(tables, module.globals.slice(baseGlobals));
 		d.byteRange(tables.rawBytes(), 0, tables.length);
-		d.int(module.data.length - baseData);
-		d.int(module.tableElements.length - baseElements);
-		for (index in baseElements...module.tableElements.length)
+		d.int(dataCount - baseData);
+		d.int(elemCount - baseElements);
+		for (index in baseElements...elemCount)
 			d.int(module.tableElements[index]);
 		d.finish();
 		var next:WasmUnitState = {
@@ -328,7 +377,11 @@ class WasmUnitCache {
 			fourth: d.fourth
 		};
 		state = next;
-		stateSizes = sizes;
+		stateFunctions = fnCount;
+		stateTypes = typeCount;
+		stateGlobals = globalCount;
+		stateData = dataCount;
+		stateElements = elemCount;
 		return next;
 	}
 
@@ -344,18 +397,20 @@ class WasmUnitCache {
 		var stored = readStored(cached.bytes);
 		if (!sameState(stored.state, mark.state))
 			return null;
-		var ids:Map<Int, Int> = [], moved = false;
-		for (literal in stored.literals) {
+		if (stored.literals.length > 0) {
 			var pool = literals;
 			if (pool == null)
 				throw new InternalError('Cached Wasm unit ${fn.name} has literals its backend does not pool');
-			var id = pool.intern(literal.value);
-			ids.set(literal.id, id);
-			if (id != literal.id)
-				moved = true;
+			var ids:Map<Int, Int> = [], moved = false;
+			for (literal in stored.literals) {
+				var id = pool.intern(literal.value);
+				ids.set(literal.id, id);
+				if (id != literal.id)
+					moved = true;
+			}
+			if (moved)
+				renumbered.push({functionIndex: functionIndex, ids: ids});
 		}
-		if (moved)
-			renumbered.push({functionIndex: functionIndex, ids: ids});
 		nextUnits.set(fn.name, cached);
 		reusedFunctions++;
 		reused.push(functionIndex);
@@ -447,7 +502,7 @@ class WasmUnitCache {
 			passed.push({id: id, value: bytes.getString(at + 8, length)});
 			at += 8 + length;
 		}
-		return {state: state, literals: passed, body: bytes.sub(at, bytes.length - at)};
+		return {state: state, literals: passed, body: std.bytes.Bytes.view(bytes, at, bytes.length - at)};
 	}
 
 	static function callsPool(instruction:WasmInstruction, poolFunction:Int):Bool
@@ -494,11 +549,12 @@ class WasmUnitCache {
 
 	/**
 	 * Finalizes all cacheable lowered functions after post-lowering passes (`WasmExceptionLowering`, `WasmFuelMetering`, GC
-	 * allocation instrumentation) have run, validates `--check-reuse` matches, and records the updated units in `store`. The
-	 * reused functions, which those passes had already run over, are then read back into instructions: the passes left are over
-	 * the whole module, and must do to it what they do to one lowered from scratch.
+	 * allocation instrumentation) have run, validates `--check-reuse` matches, and records the updated units in `store`.
+	 * When `decodeAll` is true (release whole-module passes), every reused function is read back into instructions; when
+	 * false (development builds), only functions whose pooled string literal ids shifted are decoded, leaving untouched
+	 * reused bodies pre-encoded straight through validation and module encoding.
 	 */
-	public function finalize(module:WasmModule):Void {
+	public function finalize(module:WasmModule, decodeAll:Bool = true):Void {
 		var count = pending.length;
 		var threads = count >= PARALLEL_MIN_FUNCTIONS ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
 		if (threads <= 1) {
@@ -531,7 +587,25 @@ class WasmUnitCache {
 				if (WasmEncoder.encodeFunctionBody(decoded).compare(bytes) != 0)
 					throw new InternalError('--check-reuse: Wasm unit ${entry.name} does not read back as it was written');
 			}
-		decodeReused(module);
+		if (decodeAll)
+			decodeReused(module);
+		else
+			decodeRenumbered(module);
+	}
+
+	function decodeRenumbered(module:WasmModule):Void {
+		var pool = literals;
+		if (pool == null || renumbered.length == 0)
+			return;
+		var poolFn = pool.poolFunction();
+		for (entry in renumbered) {
+			var fn = module.functionAt(entry.functionIndex), bytes = fn.encodedBody;
+			if (bytes == null)
+				continue;
+			var decoded = WasmBodyDecoder.decode(fn.name, fn.type, bytes);
+			renumber(decoded.body, poolFn, entry.ids);
+			module.setFunction(entry.functionIndex, decoded);
+		}
 	}
 
 	function decodeReused(module:WasmModule):Void {

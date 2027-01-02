@@ -5,7 +5,6 @@ import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrReachability;
 import compiler.backend.Backend.BackendOptions;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
@@ -47,7 +46,8 @@ class WasmGcModuleBuilder {
 	/** Emits the module of `lowered`, the program as the target layer left it (`WasmGcTargetIr`). */
 	public static function compile(lowered:WasmGcTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
 			scalarAccessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>,
-			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation {
+			?unitStore:compiler.query.StoredBackendUnits,
+			?targetCache:compiler.backend.wasm.WasmTargetCache):compiler.backend.wasm.WasmCompilation {
 		if (options.wasmMemoryStats == true)
 			throw new InternalError("Wasm GC lowering does not export linear-memory allocator statistics");
 		var memoryConfig = WasmModulePipeline.validateMemoryConfig(options),
@@ -98,11 +98,14 @@ class WasmGcModuleBuilder {
 			usedGlobals = usage.usedGlobals;
 		if (usage.usesLinearMemory)
 			requiresLinearMemory = true;
-
 		var stringifiableEnums:Map<String, Bool> = usedNatives.exists("__std_string")
-			? WasmModuleSupport.stringifiableEnums(program, reachable) : [];
+			? WasmModuleSupport.stringifiableEnums(program, reachable, usedNatives) : [];
+		var checking = options.checkReuse == true,
+			typeIdPlan = targetCache == null ? null : targetCache.typeIdPlan(program, checking),
+			cachedValues = targetCache == null ? null : targetCache.valueLayout(program, checking);
 		var plan = new WasmGcTypePlan(program, true, scalarAbi.signatures, scalarAbi.scalarClosures,
-			scalarAbi.scalarVirtuals, reachable, usedNatives, usedCNatives, usedGlobals),
+			scalarAbi.scalarVirtuals, reachable, usedNatives, usedCNatives, usedGlobals, typeIdPlan, cachedValues,
+			usage.usesStaticData),
 			module = new WasmModule(options.debugNames ? "haxeon" : null),
 			globals:Map<String, Int> = [],
 			functions:Map<String, Int> = [],
@@ -272,48 +275,54 @@ class WasmGcModuleBuilder {
 		for (native in program.natives)
 			if (native.symbol == compiler.ir.passes.scalars.IrScalarClosures.RECEIVER_QUERY)
 				receiverQueries.set(SymbolTable.intern(native.name), true);
-		for (fn in program.functions) {
-			var body = fn.encodedBody(), markers:Map<Int, String> = [];
-			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.StaticClosure)
-					markers.set(body.output(row), body.symbol(row).name);
-			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.Call) {
-					var sym = body.symbol(row);
-					if (!receiverQueries.exists(sym.symbolId()))
-						continue;
-					var name = sym.name;
-					var target = body.operandCount(row) == 2 ? markers.get(body.operand(row, 1)) : null;
-					if (target == null)
-						throw new InternalError('Missing static closure marker for $name');
-					var existing = gcContext.closureProbeQueryTargets.get(name);
-					if (existing != null && existing != target)
-						throw new InternalError('Conflicting closure adapter markers for $name');
-					gcContext.closureProbeQueryTargets.set(name, target);
-					gcContext.closureProbeTargets.set(target, true);
-				}
+		if (!receiverQueries.isEmpty()) {
+			for (fn in program.functions) {
+				var body = fn.encodedBody(), markers:Map<Int, String> = [];
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.StaticClosure)
+						markers.set(body.output(row), body.symbol(row).name);
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.Call) {
+						var sym = body.symbol(row);
+						if (!receiverQueries.exists(sym.symbolId()))
+							continue;
+						var name = sym.name;
+						var target = body.operandCount(row) == 2 ? markers.get(body.operand(row, 1)) : null;
+						if (target == null)
+							throw new InternalError('Missing static closure marker for $name');
+						var existing = gcContext.closureProbeQueryTargets.get(name);
+						if (existing != null && existing != target)
+							throw new InternalError('Conflicting closure adapter markers for $name');
+						gcContext.closureProbeQueryTargets.set(name, target);
+						gcContext.closureProbeTargets.set(target, true);
+					}
+			}
 		}
 		// A marker may be elided only when its sole use is its matching receiver query.
-		for (fn in program.functions) {
-			var body = fn.encodedBody(), markers:Map<Int, String> = [], uses:Map<Int, Int> = [];
-			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.StaticClosure
-					&& gcContext.closureProbeTargets.exists(body.symbol(row).name))
-					markers.set(body.output(row), body.symbol(row).name);
-			for (row in body.rows())
-				for (index in 0...body.operandCount(row)) {
-					var input = body.operand(row, index);
-					if (!markers.exists(input))
-						continue;
-					// Only as the second operand of its own query, so never in a terminator or a phi.
-					if (body.opcode(row) != IrOpcode.Call || body.operandCount(row) != 2 || index != 1
-						|| gcContext.closureProbeQueryTargets.get(body.symbol(row).name) != markers.get(input))
-						throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
-					uses.set(input, (uses.get(input) ?? 0) + 1);
-				}
-			for (id in markers.keys())
-				if (uses.get(id) != 1)
-					throw new InternalError('Closure adapter marker is not used exactly once in ${fn.name}');
+		if (!compiler.core.Maps.isEmpty(gcContext.closureProbeTargets)) {
+			for (fn in program.functions) {
+				var body = fn.encodedBody(), markers:Map<Int, String> = [], uses:Map<Int, Int> = [];
+				for (row in body.rows())
+					if (body.opcode(row) == IrOpcode.StaticClosure
+						&& gcContext.closureProbeTargets.exists(body.symbol(row).name))
+						markers.set(body.output(row), body.symbol(row).name);
+				if (compiler.core.Maps.isEmpty(markers))
+					continue;
+				for (row in body.rows())
+					for (index in 0...body.operandCount(row)) {
+						var input = body.operand(row, index);
+						if (!markers.exists(input))
+							continue;
+						// Only as the second operand of its own query, so never in a terminator or a phi.
+						if (body.opcode(row) != IrOpcode.Call || body.operandCount(row) != 2 || index != 1
+							|| gcContext.closureProbeQueryTargets.get(body.symbol(row).name) != markers.get(input))
+							throw new InternalError('Closure adapter marker escapes its receiver query in ${fn.name}');
+						uses.set(input, (uses.get(input) ?? 0) + 1);
+					}
+				for (id in markers.keys())
+					if (uses.get(id) != 1)
+						throw new InternalError('Closure adapter marker is not used exactly once in ${fn.name}');
+			}
 		}
 		if (reflectionTable != null)
 			WasmReflectionTable.fill(reflectionTable.bytes, program, tableSlots, plan.runtimeTypeIds, usedNatives,
@@ -356,7 +365,7 @@ class WasmGcModuleBuilder {
 				scratchAllocator,
 				scratchRestorer
 			].concat(plan.closureSignatureDigest()).concat(plan.enumIdsDigest()), gcContext.closureProbeQueryTargets,
-			gcContext.unitLiterals());
+			gcContext.unitLiterals(), targetCache);
 		var deferredCompaction:Map<Int, Bool> = [];
 		if (unitCache != null) {
 			var bodies:Array<IrFunction> = [], indices:Array<Int> = [];
@@ -393,7 +402,8 @@ class WasmGcModuleBuilder {
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots, plan.objectRootTypeIndex);
 		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
-		WasmModulePipeline.publishCommonMetadata(module, options, lowered.source, patchChanged, tableSlots, contract);
+		WasmModulePipeline.publishCommonMetadata(module, options, lowered.source, patchChanged, tableSlots, contract,
+			targetCache);
 		var init = WasmModuleSupport.hasFunction(program, "__init") ? functions.get("__init") : null;
 		var startInit:Null<Array<WasmInstruction>> = staticDataInit;
 		if (reflectionTable != null)
@@ -472,10 +482,10 @@ class WasmGcModuleBuilder {
 
 	@:allow(compiler.backend.wasm.gc.WasmGcTargetIr)
 	static function validateGcSubset(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
-			preferredEntry:String):Void {
-		var usedNatives = IrReachability.natives(program, reachable),
-			directCNatives = WasmModuleSupport.reachableCNatives(program, reachable),
-			usedCNatives = reachableGcCNatives(program, reachable);
+			preferredEntry:String, usedNatives:Map<String, Bool>, usedCNatives:SymbolMap<Bool>,
+			?cache:compiler.backend.wasm.WasmTargetCache, checking:Bool = false):Void {
+		var directCNatives = usedCNatives.isEmpty() ? usedCNatives : WasmModuleSupport.reachableCNatives(program,
+			reachable);
 		for (native in program.natives)
 			if (usedNatives.exists(native.name) && !isSupportedGcNative(program, native.name)) {
 				throw new InternalError('Wasm GC lowering does not support runtime native "${native.name}" yet');
@@ -507,27 +517,56 @@ class WasmGcModuleBuilder {
 					}
 				}
 			}
-		var declaredFunctions = new SymbolMap<Bool>();
-		for (fn in program.functions)
-			declaredFunctions.set(fn.symbol.symbolId(), true);
-		var declaredCNatives = new SymbolMap<Bool>();
-		for (native in program.cNatives)
-			declaredCNatives.set(SymbolTable.intern(native.name), true);
-		var bodyGraph = new IrBodyGraph();
+		var subsetMemo = cache == null ? null : cache.validatedSubset;
+		if (subsetMemo != null) {
+			var d = new compiler.core.WideDigest();
+			d.int(program.functions.length);
+			for (fn in program.functions)
+				d.string(fn.name);
+			d.int(program.natives.length);
+			for (native in program.natives) {
+				d.string(native.name);
+				d.string(native.symbol);
+			}
+			d.int(program.cNatives.length);
+			for (native in program.cNatives)
+				d.string(native.name);
+			d.finish();
+			subsetMemo.begin(compiler.backend.wasm.WasmTargetCache.digestKey(d), checking);
+		}
+		var declaredFunctions:Null<SymbolMap<Bool>> = null,
+			declaredCNatives:Null<SymbolMap<Bool>> = null,
+			bodyGraph:Null<IrBodyGraph> = null;
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()) || (fn.name == "__entry" && preferredEntry != "__entry"))
 				continue;
+			if (subsetMemo != null && subsetMemo.find(fn) != null)
+				continue;
+			if (declaredFunctions == null) {
+				declaredFunctions = new SymbolMap<Bool>();
+				for (decl in program.functions)
+					declaredFunctions.set(decl.symbol.symbolId(), true);
+				declaredCNatives = new SymbolMap<Bool>();
+				for (native in program.cNatives)
+					declaredCNatives.set(SymbolTable.intern(native.name), true);
+			}
+			if (bodyGraph == null)
+				bodyGraph = new IrBodyGraph();
+			var fns = declaredFunctions, cnats = declaredCNatives;
+			if (fns == null || cnats == null)
+				throw new InternalError("Missing GC subset declaration tables");
 			var body = fn.encodedBody(), graph = bodyGraph.reset(body);
 			for (id in graph.order) {
 				var block = body.blockIndex(id), row = body.firstRow(block);
 				while (row >= 0) {
-					if (!body.opcode(row).isTerminator() && !supportedRow(program, body, row, declaredFunctions,
-						declaredCNatives))
+					if (!body.opcode(row).isTerminator() && !supportedRow(program, body, row, fns, cnats))
 						throw new InternalError('Wasm GC lowering does not support ${body.opcode(row).name()} '
 							+ '${rowTarget(body, row)}in "${fn.name}" yet');
 					row = body.nextRow(row);
 				}
 			}
+			if (subsetMemo != null)
+				subsetMemo.keep(fn, fn);
 		}
 	}
 

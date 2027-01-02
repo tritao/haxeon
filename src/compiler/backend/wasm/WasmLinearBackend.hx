@@ -4,7 +4,6 @@ import compiler.backend.Backend.BackendOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmCompilation;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
-import compiler.backend.wasm.linear.WasmLinearTargetCache;
 import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.lower.IrDynamicErasure;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
@@ -34,20 +33,23 @@ import std.bytes.Bytes;
  * Used by `Wasm32OnlyBackendRegistry` (e.g. `WebLspMain`) so dead backends are pruned naturally by reachability.
  */
 class WasmLinearBackend {
-	static function logical(cache:Null<WasmLinearTargetCache>):IrStageList
+	static function logical(cache:Null<WasmTargetCache>):IrStageList
 		return new IrStageList("wasm-logical", [
 			new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
 			new IrStage("canonical-values",
-				(program, context) -> WasmLinearTargetCache.canonicalValues(program, cache,
+				(program, context) -> WasmTargetCache.canonicalValues(program, cache,
 				context.options.checkReuse)),
 			new IrStage("array-factory", arrayFactory),
 			new IrStage("strip-instrumentation", stripInstrumentation)
 		]);
 
-	static final erased:IrStageList = new IrStageList("wasm-erased", [
-		new IrStage("dynamic-erasure", dynamicErasure),
-		new IrStage("dynamic-calls", dynamicCalls)
-	]);
+	static function erased(cache:Null<WasmTargetCache>):IrStageList
+		return new IrStageList("wasm-erased", [
+			new IrStage("dynamic-erasure",
+				(program, context) -> IrDynamicErasure.run(program, cache, context.options.checkReuse)),
+			new IrStage("dynamic-calls",
+				(program, context) -> WasmDynamicCalls.run(program, cache, context.options.checkReuse))
+		]);
 
 	static function structureAccess(program:IrProgram, context:IrPipelineContext):IrProgram {
 		var pass = new IrStructureAccess(program.objects, context.passScratch, null, true),
@@ -64,12 +66,6 @@ class WasmLinearBackend {
 	static function stripInstrumentation(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.inspect.IrInstrumentation.strip(program);
 
-	static function dynamicErasure(program:IrProgram, context:IrPipelineContext):IrProgram
-		return IrDynamicErasure.run(program);
-
-	static function dynamicCalls(program:IrProgram, context:IrPipelineContext):IrProgram
-		return WasmDynamicCalls.run(program);
-
 	public static function compileWithCache(program:IrProgram, options:BackendOptions,
 			unitCache:Null<StoredBackendUnits>, ?sources:compiler.core.SourceAnchor.SourceAnchors):WasmCompilation {
 		var target = WasmTarget.forBackend(options.target, options.debugNames);
@@ -77,13 +73,12 @@ class WasmLinearBackend {
 			throw new InternalError('WasmLinearBackend only supports linear wasm32, not ${options.target}');
 		var passes = new IrPipelineContext(TargetProfile.wasm, IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
-		var cache = WasmLinearTargetCache.of(unitCache);
+		var cache = WasmTargetCache.of(unitCache, target.referenceModel);
 		program = logical(cache).run(program, passes);
-		program = erased.run(program, passes);
+		program = erased(cache).run(program, passes);
 		program = WasmModulePipeline.narrowErasedSlots(program, options, false);
 		return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, null, cache), options, null,
-			target,
-			unitCache);
+			target, unitCache, cache);
 	}
 }
 

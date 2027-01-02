@@ -1,5 +1,6 @@
 package compiler.backend.wasm.lower;
 
+import compiler.backend.wasm.WasmTargetCache;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction;
@@ -16,47 +17,83 @@ import compiler.ir.IrValueId;
  * (`IrTargetLowering`). Unaffected functions keep their identity for caches.
  */
 class IrDynamicErasure {
-	public static function run(program:IrProgram):IrProgram {
-		if (!mentionsErased(program))
-			return program;
+	public static function run(program:IrProgram, ?cache:WasmTargetCache, checking:Bool = false):IrProgram {
+		var functions:Array<IrFunction>;
+		if (cache != null) {
+			var memo = cache.erased;
+			memo.begin("erase", checking);
+			functions = [];
+			var builder:Null<IrBodyBuilder> = null, anyFunctionChanged = false;
+			for (fn in program.functions) {
+				var known = memo.find(fn);
+				if (known == null) {
+					if (functionMentionsErased(fn)) {
+						if (builder == null)
+							builder = new IrBodyBuilder();
+						known = eraseFunctionBody(fn, builder);
+					} else {
+						known = fn;
+					}
+					known = memo.keep(fn, known);
+				}
+				if (known != fn)
+					anyFunctionChanged = true;
+				functions.push(known);
+			}
+			if (!anyFunctionChanged && !declarationsMentionErased(program))
+				return program;
+		} else {
+			if (!mentionsErased(program))
+				return program;
+			var builder = new IrBodyBuilder();
+			functions = [for (fn in program.functions) eraseFunction(fn, builder)];
+		}
 		var result = new IrProgram(program.entryPoint).keepFacts(program);
-		result.natives = [for (native in program.natives) eraseNative(native)];
-		result.cNatives = [for (native in program.cNatives) eraseCNative(native)];
-		var builder = new IrBodyBuilder();
-		result.functions = [for (fn in program.functions) eraseFunction(fn, builder)];
-		// Payload-width semantics have already been lowered before a nullable field becomes an opaque Dynamic slot.
-		result.objects = [for (object in program.objects)
-			IrObjectTools.withFields(object, [for (field in object.fields)
-			{
-				name: field.name, type: IrTypeTools.erase(field.type),
-				nativeLayout: field.nativeLayout
-			}])];
-		result.interfaces = [for (entry in program.interfaces)
-			{
-				name: entry.name,
-				bases: entry.bases,
-				methods: [for (method in entry.methods)
-					{
-						name: method.name,
-						arguments: [for (argument in method.arguments) IrTypeTools.erase(argument)],
-						result: IrTypeTools.erase(method.result)
-					}]
-			}];
-		result.enums = [for (entry in program.enums)
-			{
-				name: entry.name,
-				isRecursive: entry.isRecursive,
-				inlineStorage: entry.inlineStorage,
-				declaration: entry.declaration,
-				cases: [for (enumCase in entry.cases)
-					{
-						name: enumCase.name, params: [for (type in enumCase.params) IrTypeTools.erase(type)]
-					}]
-			}];
-		result.staticFields = [for (field in program.staticFields)
-			{
-				name: field.name, type: IrTypeTools.erase(IrTypeTools.valueType(field.type))
-			}];
+		result.functions = functions;
+		var buildDecls:() -> compiler.backend.wasm.WasmTargetCache.WasmErasedDeclarations = () -> {
+			natives: [for (native in program.natives) eraseNative(native)],
+			cNatives: [for (native in program.cNatives) eraseCNative(native)],
+			// Payload-width semantics have already been lowered before a nullable field becomes an opaque Dynamic slot.
+			objects: [for (object in program.objects)
+				IrObjectTools.withFields(object, [for (field in object.fields)
+				{
+					name: field.name, type: IrTypeTools.erase(field.type),
+					nativeLayout: field.nativeLayout
+				}])],
+			interfaces: [for (entry in program.interfaces)
+				{
+					name: entry.name,
+					bases: entry.bases,
+					methods: [for (method in entry.methods)
+						{
+							name: method.name,
+							arguments: [for (argument in method.arguments) IrTypeTools.erase(argument)],
+							result: IrTypeTools.erase(method.result)
+						}]
+				}],
+			enums: [for (entry in program.enums)
+				{
+					name: entry.name,
+					isRecursive: entry.isRecursive,
+					inlineStorage: entry.inlineStorage,
+					declaration: entry.declaration,
+					cases: [for (enumCase in entry.cases)
+						{
+							name: enumCase.name, params: [for (type in enumCase.params) IrTypeTools.erase(type)]
+						}]
+				}],
+			staticFields: [for (field in program.staticFields)
+				{
+					name: field.name, type: IrTypeTools.erase(IrTypeTools.valueType(field.type))
+				}]
+		};
+		var decls = cache == null ? buildDecls() : cache.erasedDeclarations(program, checking, buildDecls);
+		result.natives = decls.natives;
+		result.cNatives = decls.cNatives;
+		result.objects = decls.objects;
+		result.interfaces = decls.interfaces;
+		result.enums = decls.enums;
+		result.staticFields = decls.staticFields;
 		return result;
 	}
 
@@ -65,6 +102,10 @@ class IrDynamicErasure {
 		for (fn in program.functions)
 			if (functionMentionsErased(fn))
 				return true;
+		return declarationsMentionErased(program);
+	}
+
+	static function declarationsMentionErased(program:IrProgram):Bool {
 		for (object in program.objects)
 			for (field in object.fields)
 				if (IrTypeTools.erases(IrTypeTools.valueType(field.type)))
@@ -122,6 +163,10 @@ class IrDynamicErasure {
 	static function eraseFunction(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
 		if (!functionMentionsErased(fn))
 			return fn;
+		return eraseFunctionBody(fn, builder);
+	}
+
+	static function eraseFunctionBody(fn:IrFunction, builder:IrBodyBuilder):IrFunction {
 		var body = fn.encodedBody().thaw(builder), erased:Map<Int, Int> = [];
 		// Type ids are shared by every body, so each type is erased once.
 		function erase(typeId:Int):Int {

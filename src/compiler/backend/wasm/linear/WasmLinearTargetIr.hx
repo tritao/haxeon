@@ -2,6 +2,7 @@ package compiler.backend.wasm.linear;
 
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.wasm.WasmNoGcAudit;
+import compiler.backend.wasm.WasmTargetCache;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.lower.WasmFlattenValueFields;
@@ -49,7 +50,7 @@ class WasmLinearTargetIr {
 
 	/** `audited` are the sources the build's `@:noGc` functions are audited against (`WasmNoGcAudit`); null for no audit. */
 	public function new(source:IrProgram, options:BackendOptions, ?audited:SourceAnchors,
-			?cache:WasmLinearTargetCache) {
+			?cache:WasmTargetCache) {
 		var logical = new IrProgram(source.entryPoint);
 		logical.functions = source.functions.copy();
 		logical.objects = source.objects.copy();
@@ -59,17 +60,21 @@ class WasmLinearTargetIr {
 		logical.enums = source.enums;
 		logical.staticFields = source.staticFields;
 		logical.keepFacts(source);
+		var checked = WasmModuleSupport.checksTargetIr(options), checking = options.checkReuse == true;
 		var boundaryExports = WasmModuleSupport.exportedFunctions(logical,
 			options.exports == null ? [] : options.exports),
 			boundaryPlan = new WasmScalarAbi(logical, boundaryExports, true),
 			exportAdapters:Map<String, String> = [];
 		logical = WasmScalarClosureEscapes.rewrite(logical, boundaryPlan.scalarClosures,
-			boundaryExports, exportAdapters);
-		var checked = WasmModuleSupport.checksTargetIr(options), checking = options.checkReuse == true;
+			boundaryExports, exportAdapters, null, cache, checking);
 		// Keep the inline-value Dynamic-boundary invariant while verifying the
 		// explicit closure adapters generated for this target.
-		if (checked)
-			IrVerifier.verify(logical);
+		if (checked) {
+			if (cache == null)
+				IrVerifier.verify(logical);
+			else
+				cache.verify(logical, WasmTargetCache.declarations(logical), checking, cache.verifiedEscapes);
+		}
 		var roots = exportRoots(boundaryExports, exportAdapters);
 		if (WasmModuleSupport.hasFunction(logical, "__init"))
 			roots.push("__init");
@@ -101,14 +106,18 @@ class WasmLinearTargetIr {
 				arguments: [Dyn, TypeRef],
 				result: Bool
 			});
-		if (checked)
-			IrVerifier.verify(logical);
 		// The flatten is checked on its own, before the scalar ABI: what the ABI makes (its result fields) is not IR the verifier
 		// reads, and `abi.validate` checks it instead. That flatten, the ABI and the module's layout each read `logical`, and
 		// none may edit what another reads.
 		logical.freezeBodies();
-		var values = new WasmValueLayout(logical),
-			declarations = cache == null ? "" : WasmLinearTargetCache.declarations(logical);
+		var values = cache != null ? cache.valueLayout(logical, checking) : new WasmValueLayout(logical),
+			declarations = cache == null ? "" : WasmTargetCache.declarations(logical);
+		if (checked) {
+			if (cache == null)
+				IrVerifier.verify(logical);
+			else
+				cache.verify(logical, declarations, checking, cache.verifiedAdapters);
+		}
 		if (checked) {
 			if (cache != null) {
 				cache.checkedReplaced.begin(declarations, checking);
@@ -119,18 +128,19 @@ class WasmLinearTargetIr {
 			if (cache == null)
 				IrVerifier.verify(verified);
 			else
-				cache.verifyFlattened(verified, declarations, checking);
+				cache.verify(verified, declarations, checking, cache.verifiedFlattened);
 		}
-		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true);
+		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true, true, values);
 		if (cache != null) {
-			var key = declarations + WasmLinearTargetCache.plan(abi);
+			var key = declarations + WasmTargetCache.plan(abi);
 			for (memo in [
 				cache.abiBodies,
 				cache.abiDirectClones,
 				cache.abiMethodClones,
 				cache.replaced,
 				cache.flattened,
-				cache.scalarReplaced
+				cache.scalarReplaced,
+				cache.validatedAbi
 			])
 				memo.begin(key, checking);
 		}
@@ -139,7 +149,7 @@ class WasmLinearTargetIr {
 				var id = compiler.core.Symbol.SymbolTable.known(name);
 				var signature = id.isNone() ? null : abi.signatures.get(id);
 				return signature != null && signature.throwsReceiver;
-			}), flattened = fields.rewrite(cache?.replaced, cache?.flattened);
+			}, values), flattened = fields.rewrite(cache?.replaced, cache?.flattened);
 		flattened.objects = valueObjects(logical, values);
 		var physicalObjects =
 			compiler.ir.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
@@ -147,13 +157,13 @@ class WasmLinearTargetIr {
 		var scalarMemo = cache?.scalarReplaced;
 		flattened.functions = [for (fn in flattened.functions)
 			scalarMemo?.find(fn) ?? scalarReplace(fn, abi, physicalObjects, scalarScratch, scalarMemo)];
-		abi.validate(flattened);
+		abi.validate(flattened, cache?.validatedAbi);
 		enumDeclarations = logical.enums;
 		if (options.developmentMetadata == false) {
 			flattened = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(flattened);
 			logical = compiler.ir.passes.enums.IrEnumRuntimeTypes.physical(logical);
 		}
-		runtimeTypeIds = WasmTypeIdPlan.forProgram(flattened);
+		runtimeTypeIds = cache != null ? cache.typeIdPlan(flattened, checking) : WasmTypeIdPlan.forProgram(flattened);
 		preferredEntry = WasmModuleSupport.mainOf(flattened);
 		roots = exportRoots(boundaryExports, exportAdapters);
 		if (WasmModuleSupport.hasFunction(flattened, "__init"))

@@ -21,7 +21,6 @@ import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.gc.WasmGcModuleBuilder;
 import compiler.backend.wasm.gc.WasmGcTargetIr;
 import compiler.backend.wasm.linear.WasmLinearModuleBuilder;
-import compiler.backend.wasm.linear.WasmLinearTargetCache;
 import compiler.backend.wasm.linear.WasmLinearTargetIr;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import runtime.ValueText;
@@ -35,21 +34,24 @@ class WasmBackend implements Backend implements compiler.compilation.WasmBackend
 	 * hand decisions (scalar ABI, closure adapters, field flattening) to its module builder (`WasmLinearTargetIr`,
 	 * `WasmGcTargetIr`), and the builder emits that IR without rewriting it.
 	 */
-	public static function logical(cache:Null<WasmLinearTargetCache>):IrStageList
+	public static function logical(cache:Null<WasmTargetCache>):IrStageList
 		return new IrStageList("wasm-logical", [
 			new IrStage(IrStructureAccess.LATE_STAGE, structureAccess),
 			new IrStage("canonical-values",
-				(program, context) -> WasmLinearTargetCache.canonicalValues(program, cache,
+				(program, context) -> WasmTargetCache.canonicalValues(program, cache,
 				context.options.checkReuse)),
 			new IrStage("array-factory", arrayFactory),
 			new IrStage("strip-instrumentation", stripInstrumentation)
 		]);
 
 	/** After the lane shapes are recorded: Wasm boxes every nullable and holds a shared reference as any Dynamic, and dynamic calls get their adapters. */
-	public static final erased:IrStageList = new IrStageList("wasm-erased", [
-		new IrStage("dynamic-erasure", dynamicErasure),
-		new IrStage("dynamic-calls", dynamicCalls)
-	]);
+	public static function erased(cache:Null<WasmTargetCache>):IrStageList
+		return new IrStageList("wasm-erased", [
+			new IrStage("dynamic-erasure",
+				(program, context) -> IrDynamicErasure.run(program, cache, context.options.checkReuse)),
+			new IrStage("dynamic-calls",
+				(program, context) -> WasmDynamicCalls.run(program, cache, context.options.checkReuse))
+		]);
 
 	/**
 	 * Wasm has no instruction for a structure field access, so each is expanded into the exact-record test, the access in place and
@@ -70,12 +72,6 @@ class WasmBackend implements Backend implements compiler.compilation.WasmBackend
 	/** Profiler probes record nothing on Wasm yet. */
 	static function stripInstrumentation(program:IrProgram, context:IrPipelineContext):IrProgram
 		return compiler.ir.inspect.IrInstrumentation.strip(program);
-
-	static function dynamicErasure(program:IrProgram, context:IrPipelineContext):IrProgram
-		return IrDynamicErasure.run(program);
-
-	static function dynamicCalls(program:IrProgram, context:IrPipelineContext):IrProgram
-		return WasmDynamicCalls.run(program);
 
 	public function new() {}
 
@@ -163,21 +159,20 @@ class WasmBackend implements Backend implements compiler.compilation.WasmBackend
 			passes = new IrPipelineContext(TargetProfile.wasm,
 				target.referenceModel == Gc ? IrValueLaneTarget.WasmGc : IrValueLaneTarget.Wasm32);
 		passes.options = new compiler.CompileOptions({checkReuse: options.checkReuse == true});
-		var cache = target.referenceModel == Linear32 ? WasmLinearTargetCache.of(unitCache) : null;
+		var cache = WasmTargetCache.of(unitCache, target.referenceModel);
 		program = logical(cache).run(program, passes);
 		// Capture lane shapes while nullable element/field types still retain their logical layout.
 		var scalarAccessors = target.referenceModel == Gc
 			? new compiler.backend.wasm.gc.WasmGcValueArrayAccessors(program) : null;
 		if (scalarAccessors != null) program = scalarAccessors.program;
-		program = erased.run(program, passes);
+		program = erased(cache).run(program, passes);
 		program = WasmModulePipeline.narrowErasedSlots(program, options, patchChanged != null);
 		if (scalarAccessors != null)
-			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options, audited), options, patchChanged,
-				scalarAccessors.accesses, unitCache);
+			return WasmGcModuleBuilder.compile(new WasmGcTargetIr(program, options, audited, cache), options,
+				patchChanged, scalarAccessors.accesses, unitCache, cache);
 		if (target.referenceModel == Linear32)
 			return WasmLinearModuleBuilder.compile(new WasmLinearTargetIr(program, options, audited, cache), options,
-				patchChanged,
-				target, unitCache);
+				patchChanged, target, unitCache, cache);
 		throw new InternalError("Wasm backend target " + ValueText.of(options.target) + " is not implemented yet");
 	}
 }
