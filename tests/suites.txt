@@ -224,6 +224,8 @@ ui-showcase                      quick       -- env -u HAXEON_COMPILER_HL bash p
 ui-tests                         wave        -- if [[ -n ${DISPLAY:-} ]]; then scripts/haxeon test --project packages/ui; else xvfb-run -a scripts/haxeon test --project packages/ui; fi
 # The HXON inspector and editor state, on UI's native libraries but without a window.
 package-ui-hxon                  wave        -- scripts/haxeon test --project packages/ui-hxon
+# The headless UI visual recording and journey harness tests.
+package-ui-recording             wave        -- if [[ -n ${DISPLAY:-} ]]; then scripts/haxeon test --project packages/ui-recording; else xvfb-run -a scripts/haxeon test --project packages/ui-recording; fi
 example-builds                   quick       -- python3 tests/integration/check-example-builds.py
 # Adds the warm-edit rebuilds and the reuse comparisons.
 driver-checked                   wave        -- scripts/test-driver.sh {jobs} --check-reuse
