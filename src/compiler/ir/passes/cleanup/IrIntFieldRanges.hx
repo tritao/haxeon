@@ -2,6 +2,7 @@ package compiler.ir.passes.cleanup;
 
 import compiler.core.ErrorStream;
 import compiler.core.HostEnv;
+import compiler.core.RuntimeNativeFlags;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -19,10 +20,10 @@ import std.Int64;
 
 /**
  * Solved whole-program schema, range tables, per-function scan flags, and sparse rewritten outputs
- * held inside `IrIntFieldRangesCache` when the build had at least one `Mod`-containing function.
+ * held inside `IrIntFieldRangesCache` when the build had at least one `Mod`- or `Div`-containing function.
  */
 class IrIntFieldRangesSolved {
-	public var modCount:Int;
+	public var candidateCount:Int;
 	public final objectsIn:Array<IrObject>;
 	public final staticFieldsIn:Array<IrStaticField>;
 	public final hasReflectiveNative:Bool;
@@ -59,7 +60,7 @@ class IrIntFieldRangesSolved {
 	public final rewrittenMap:Map<Int, IrFunction>;
 	public final rewrittenSlots:Map<Int, Int>;
 
-	public function new(modCount:Int, objectsIn:Array<IrObject>, staticFieldsIn:Array<IrStaticField>,
+	public function new(candidateCount:Int, objectsIn:Array<IrObject>, staticFieldsIn:Array<IrStaticField>,
 			hasReflectiveNative:Bool, hasReflectiveDecl:Bool, allInstanceFieldsInvalidated:Bool,
 			objectIndices:SymbolMap<Int>, bases:Array<Int>, fieldNameLookup:Array<SymbolMap<Int>>,
 			slotsByFieldName:SymbolMap<Array<Int>>, globalIndices:SymbolMap<Int>,
@@ -68,7 +69,7 @@ class IrIntFieldRangesSolved {
 			fieldMax:Array<Int>, fieldTrackable:Array<Bool>, globalMin:Array<Int>, globalMax:Array<Int>,
 			globalTrackable:Array<Bool>, fnFlags:Array<Int>, escapeFields:Map<Int, Array<SymbolId>>,
 			rewrittenIndices:Array<Int>, rewrittenMap:Map<Int, IrFunction>, rewrittenSlots:Map<Int, Int>) {
-		this.modCount = modCount;
+		this.candidateCount = candidateCount;
 		this.objectsIn = objectsIn;
 		this.staticFieldsIn = staticFieldsIn;
 		this.hasReflectiveNative = hasReflectiveNative;
@@ -113,7 +114,7 @@ class IrIntFieldRangesCache {
 	/** Un-rewritten input functions from the previous build. */
 	public var functionsIn:Array<IrFunction>;
 
-	/** Solved state when the previous build had `modCount > 0`, or null when `modCount == 0` exited early. */
+	/** Solved state when the previous build had `candidateCount > 0`, or null when `candidateCount == 0` exited early. */
 	public var solved:Null<IrIntFieldRangesSolved>;
 
 	public function new(received:Int, sent:Int, functionsIn:Array<IrFunction>,
@@ -134,8 +135,9 @@ private typedef DependentWriter = {
 
 /**
  * Sound bounded `I32` interval analysis over the final IR program that rewrites
- * `IrOpcode.Mod(a, b)` to `IrOpcode.UnsignedMod(a, b)` whenever `a >= 0` and `b > 0`
- * are provably guaranteed without 32-bit signed overflow.
+ * `IrOpcode.Mod(a, b)` to `IrOpcode.UnsignedMod(a, b)` and `I32` `IrOpcode.Div(a, b)`
+ * to `IrOpcode.UnsignedDiv(a, b)` whenever `a >= 0` and `b > 0` are provably guaranteed
+ * without 32-bit signed overflow.
  *
  * Tracks `I32` instance fields on ordinary managed classes (`nativeLayout == null && !isValue`)
  * and `I32` static fields, seeded with their zero-initialization range `[0, 0]`. Any field
@@ -338,17 +340,20 @@ class IrIntFieldRanges {
 		return a;
 	}
 
-	/** Runs whole-program `I32` range analysis and rewrites provably non-negative `Mod` rows to `UnsignedMod`. */
+	static inline function hasCandidateOp(fn:IrFunction):Bool
+		return fn.mayContain(IrOpcode.Mod) || fn.mayContain(IrOpcode.Div);
+
+	/** Runs whole-program `I32` range analysis and rewrites provably non-negative `Mod`/`Div` rows to unsigned ops. */
 	public static function run(program:IrProgram, ?scratch:IrPassScratch, ?rewrittenIndices:Array<Int>):Int {
 		var functions = program.functions;
-		var hasAnyMod = false;
+		var hasAnyCandidate = false;
 		for (fn in functions) {
-			if (fn.mayContain(IrOpcode.Mod)) {
-				hasAnyMod = true;
+			if (hasCandidateOp(fn)) {
+				hasAnyCandidate = true;
 				break;
 			}
 		}
-		if (!hasAnyMod)
+		if (!hasAnyCandidate)
 			return 0;
 
 		var analysis = fromProgram(program);
@@ -383,18 +388,18 @@ class IrIntFieldRanges {
 		var cache = memos.intFieldRangesCache.active(checks);
 		var prevSolved = cache == null ? null : cache.solved;
 
-		// Fast path 1: previous build had zero `Mod` functions (`prevSolved == null`).
+		// Fast path 1: previous build had zero `Mod`/`Div` functions (`prevSolved == null`).
 		if (cache != null && prevSolved == null && changes != null && changes.previous != 0
 			&& changes.previous == cache.received && changes.current != null && changes.prefix == count) {
 			var dirty = changes.current;
-			var anyNewMod = false;
+			var anyNewCandidate = false;
 			for (idx in dirty) {
-				if (functions[idx].mayContain(IrOpcode.Mod)) {
-					anyNewMod = true;
+				if (hasCandidateOp(functions[idx])) {
+					anyNewCandidate = true;
 					break;
 				}
 			}
-			if (!anyNewMod) {
+			if (!anyNewCandidate) {
 				var prevPos = changes.previousPositions;
 				if (prevPos == null && count == cache.functionsIn.length) {
 					memos.intFieldRangesCache.changeInPlace();
@@ -522,17 +527,17 @@ class IrIntFieldRanges {
 							}
 						}
 
-						// Update cached inputs/flags and rewrite only dirty functions containing `Mod`.
+						// Update cached inputs/flags and rewrite only dirty functions containing `Mod`/`Div`.
 						var total = 0;
 						var builder = scratch.bodyBuilder;
 						for (pos in 0...dirty.length) {
 							var idx = dirty[pos];
 							var newFn = functions[idx], oldFn = cache.functionsIn[idx];
 							if (newFn != oldFn) {
-								if (oldFn.mayContain(IrOpcode.Mod))
-									prevSolved.modCount--;
-								if (newFn.mayContain(IrOpcode.Mod))
-									prevSolved.modCount++;
+								if (hasCandidateOp(oldFn))
+									prevSolved.candidateCount--;
+								if (hasCandidateOp(newFn))
+									prevSolved.candidateCount++;
 								cache.functionsIn[idx] = newFn;
 								prevSolved.fnFlags[idx] = dirtyFlags[pos];
 								var esc = dirtyEscapes[pos];
@@ -541,7 +546,7 @@ class IrIntFieldRanges {
 								else
 									prevSolved.escapeFields.remove(idx);
 							}
-							if (prevSolved.modCount > 0 && newFn.mayContain(IrOpcode.Mod)) {
+							if (prevSolved.candidateCount > 0 && hasCandidateOp(newFn)) {
 								var rw = analysis.rewriteOne(newFn, scratch, memos, builder);
 								if (rw != null) {
 									functions[idx] = rw.kept;
@@ -575,13 +580,13 @@ class IrIntFieldRanges {
 		}
 
 		// General path (cold build, signature edit, structural edit, or dirty edit affecting ranges/escapes).
-		var modCount = 0;
+		var candidateCount = 0;
 		for (fn in functions)
-			if (fn.mayContain(IrOpcode.Mod))
-				modCount++;
+			if (hasCandidateOp(fn))
+				candidateCount++;
 
 		var runNumber = memos.nextRun();
-		if (modCount == 0) {
+		if (candidateCount == 0) {
 			if (changes != null) {
 				if (!checks && cache != null && cache.sent != 0)
 					publishDiff(changes, runNumber, cache, functions);
@@ -637,7 +642,7 @@ class IrIntFieldRanges {
 		}
 
 		if (!checks && functionsInCopy != null) {
-			var nextSolved = new IrIntFieldRangesSolved(modCount, program.objects.copy(),
+			var nextSolved = new IrIntFieldRangesSolved(candidateCount, program.objects.copy(),
 				program.staticFields.copy(), hasRefNative, hasRefDecl, analysis.allInstanceFieldsInvalidated,
 				analysis.objectIndices, analysis.bases, analysis.fieldNameLookup, analysis.slotsByFieldName,
 				analysis.globalIndices, analysis.initialFieldTrackable, analysis.initialGlobalTrackable,
@@ -878,10 +883,7 @@ class IrIntFieldRanges {
 	}
 
 	static inline function isReflectiveWrite(symbol:String):Bool
-		return switch symbol {
-			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field": true;
-			default: false;
-		};
+		return RuntimeNativeFlags.hasAny(symbol, RuntimeNativeFlags.REFLECT_FIELD_WRITE);
 
 	/**
 	 * Scans a single function for escaped writes, `Obj` field writes, and `I32` field/global writes.
@@ -974,8 +976,7 @@ class IrIntFieldRanges {
 						}
 					}
 				} else if (hasCall && op == IrOpcode.Call) {
-					var callee = body.symbol(row).name;
-					if (isReflectiveWrite(callee)) {
+					if (body.symbol(row).hasNativeFlag(RuntimeNativeFlags.REFLECT_FIELD_WRITE)) {
 						if (body.operandCount(row) >= 2) {
 							var nameDef = body.definingRow(body.resolve(body.operand(row, 1)));
 							if (nameDef >= 0 && body.opcode(nameDef) == IrOpcode.ConstString) {
@@ -1460,7 +1461,8 @@ class IrIntFieldRanges {
 					var a = body.resolve(body.operand(row, 0)), b = body.resolve(body.operand(row, 1));
 					if (valIsI32[a] && valIsI32[b] && valHas[a] && valHas[b]) {
 						if (valMin[a] >= 0 && valMin[b] > 0)
-							setRange(out, 0, valMax[a]);
+							setRange(out, Int64.toInt(Int64.div(Int64.ofInt(valMin[a]), Int64.ofInt(valMax[b]))),
+								Int64.toInt(Int64.div(Int64.ofInt(valMax[a]), Int64.ofInt(valMin[b]))));
 						else
 							setTop(out);
 					} else false;
@@ -1571,16 +1573,16 @@ class IrIntFieldRanges {
 		var total = 0;
 		for (i in 0...program.functions.length) {
 			var fn = program.functions[i];
-			if (!fn.mayContain(IrOpcode.Mod))
+			if (!hasCandidateOp(fn))
 				continue;
 			var body = fn.encodedBody();
 			analyzeBody(body);
-			var candidates = findRewritableMods(body);
+			var candidates = findRewritableOps(body);
 			if (candidates.length == 0)
 				continue;
 			var s = scratch != null ? scratch : IrPassScratch.worker();
 			var edited = body.forEditing(s.bodyBuilder);
-			var rewritten = rewriteMods(edited, candidates);
+			var rewritten = rewriteOps(edited, candidates);
 			if (rewritten > 0) {
 				edited.freeze(false);
 				program.functions[i] = IrFunction.ofOwnedBody(edited, fn);
@@ -1600,11 +1602,11 @@ class IrIntFieldRanges {
 			}> {
 		var body = fn.encodedBody();
 		analyzeBody(body);
-		var candidates = findRewritableMods(body);
+		var candidates = findRewritableOps(body);
 		if (candidates.length == 0)
 			return null;
 		var edited = body.forEditing(scratch.bodyBuilder);
-		var rewritten = rewriteMods(edited, candidates);
+		var rewritten = rewriteOps(edited, candidates);
 		if (rewritten <= 0)
 			return null;
 		edited.freeze(false);
@@ -1630,7 +1632,7 @@ class IrIntFieldRanges {
 		var db = memos.database;
 		for (i in 0...functions.length) {
 			var fn = functions[i];
-			if (!fn.mayContain(IrOpcode.Mod))
+			if (!hasCandidateOp(fn))
 				continue;
 			if (reusableCache != null && reusableSolved != null) {
 				var oldIdx = oldIndexOf(i, fn, reusableCache, prevByVersion, isSameLayout);
@@ -1662,13 +1664,14 @@ class IrIntFieldRanges {
 		return total;
 	}
 
-	function findRewritableMods(body:IrBody):Array<Int> {
+	function findRewritableOps(body:IrBody):Array<Int> {
 		var outs:Array<Int> = [];
 		var i32 = body.typeId(I32);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.Mod && body.operandCount(row) == 2) {
+				var op = body.opcode(row);
+				if ((op == IrOpcode.Mod || op == IrOpcode.Div) && body.operandCount(row) == 2) {
 					var out = body.output(row);
 					if (out.exists() && body.valueTypeId(out) == i32) {
 						var a = body.resolve(body.operand(row, 0)), b = body.resolve(body.operand(row, 1));
@@ -1684,7 +1687,7 @@ class IrIntFieldRanges {
 		return outs;
 	}
 
-	static function rewriteMods(body:IrBody, targetOutputs:Array<Int>):Int {
+	static function rewriteOps(body:IrBody, targetOutputs:Array<Int>):Int {
 		var targetSet = new Map<Int, Bool>();
 		for (out in targetOutputs)
 			targetSet.set(out, true);
@@ -1694,15 +1697,17 @@ class IrIntFieldRanges {
 			while (row >= 0) {
 				var next = body.nextRow(row);
 				var out = body.output(row);
-				if (out.exists() && targetSet.exists(out) && body.opcode(row) == IrOpcode.Mod
+				var op = body.opcode(row);
+				if (out.exists() && targetSet.exists(out) && (op == IrOpcode.Mod || op == IrOpcode.Div)
 					&& body.operandCount(row) == 2) {
 					var left = body.resolve(body.operand(row, 0)),
 						right = body.resolve(body.operand(row, 1)),
-						where = body.position(row);
+						where = body.position(row),
+						unsignedOp = op == IrOpcode.Mod ? IrOpcode.UnsignedMod : IrOpcode.UnsignedDiv;
 					body.beginRow();
 					body.pushOperand(left);
 					body.pushOperand(right);
-					var unsignedRow = body.endRow(IrOpcode.UnsignedMod, out, 0, where);
+					var unsignedRow = body.endRow(unsignedOp, out, 0, where);
 					body.removeRow(block, row);
 					body.linkBefore(block, next, unsignedRow);
 					count++;

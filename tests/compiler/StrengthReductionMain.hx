@@ -86,7 +86,8 @@ class StrengthReductionMain {
 		return program;
 	}
 
-	static function lcgProgram(mult:Int, inc:Int, modulus:Int, initVal:Int, reflectWrite:Bool = false):IrProgram {
+	static function lcgProgram(mult:Int, inc:Int, modulus:Int, initVal:Int, reflectWrite:Bool = false,
+			useDiv:Bool = false):IrProgram {
 		var obj:IrObject = {
 			name: "Rng",
 			isValue: false,
@@ -102,7 +103,8 @@ class StrengthReductionMain {
 
 		var bGen = new IrBuilder(), selfGen = bGen.argument("self", Obj(SymbolTable.intern("Rng")));
 		var cur = bGen.fieldGet(selfGen, "rnd", I32);
-		var next = bGen.mod(bGen.add(bGen.mul(cur, bGen.constInt(mult)), bGen.constInt(inc)), bGen.constInt(modulus));
+		var expr = bGen.add(bGen.mul(cur, bGen.constInt(mult)), bGen.constInt(inc));
+		var next = useDiv ? bGen.div(expr, bGen.constInt(modulus)) : bGen.mod(expr, bGen.constInt(modulus));
 		bGen.fieldSet(selfGen, "rnd", next);
 		bGen.returnValue(next);
 		var fGen = bGen.finish("Rng.gen", I32, Ordinary);
@@ -191,6 +193,81 @@ class StrengthReductionMain {
 		expect(IrRows.count(pStatic.functions[1], IrOpcode.UnsignedMod) == 1
 			&& IrRows.count(pStatic.functions[1], IrOpcode.Mod) == 0,
 			"high-slot static field mod becomes UnsignedMod");
+
+		// --- UnsignedDiv rewrites ---
+		// Positive: BitAnd(x, 0xff) / 10 -> UnsignedDiv.
+		var bMaskDiv = new IrBuilder(), xd = bMaskDiv.argument("x", I32);
+		bMaskDiv.returnValue(bMaskDiv.div(bMaskDiv.bitAnd(xd, bMaskDiv.constInt(0xff)), bMaskDiv.constInt(10)));
+		var pMaskDiv = makeProgram([], [bMaskDiv.finish("mask_div", I32, Ordinary)]);
+		expect(IrIntFieldRanges.run(pMaskDiv) == 1, "masked non-negative div rewrites to UnsignedDiv");
+		expect(IrRows.count(pMaskDiv.functions[0], IrOpcode.UnsignedDiv) == 1
+			&& IrRows.count(pMaskDiv.functions[0], IrOpcode.Div) == 0,
+			"mask_div has UnsignedDiv and no signed Div");
+		expect(IrIntFieldRanges.run(pMaskDiv) == 0, "mask_div rewrite is idempotent");
+
+		// Positive: non-negative bounded field / 100 -> UnsignedDiv.
+		var lcgDiv = lcgProgram(1, 29573, 100, 42, false, true);
+		expect(IrIntFieldRanges.run(lcgDiv) == 1, "LCG field div must rewrite to UnsignedDiv");
+		expect(IrRows.count(lcgDiv.functions[1], IrOpcode.UnsignedDiv) == 1
+			&& IrRows.count(lcgDiv.functions[1], IrOpcode.Div) == 0,
+			"LCG div gen has UnsignedDiv and no signed Div");
+
+		// Negative: growing field div (`(rnd * 3877 + 29573) / 100`) overflows int32_t and keeps signed Div.
+		var growingDiv = lcgProgram(3877, 29573, 100, 42, false, true);
+		expect(IrIntFieldRanges.run(growingDiv) == 0, "overflowing growing field div must keep signed Div");
+
+		// Positive: loop-carried non-negative phi `i = (i + 1) / 3` -> UnsignedDiv.
+		var bLoopDiv = new IrBuilder();
+		var entryD = bLoopDiv.currentBlock();
+		var headerD = bLoopDiv.createBlock(), bodyD = bLoopDiv.createBlock(), exitD = bLoopDiv.createBlock();
+		var zeroD = bLoopDiv.constInt(0);
+		var condD = bLoopDiv.argument("cond", Bool);
+		bLoopDiv.jump(headerD);
+		bLoopDiv.select(headerD);
+		var phiD = bLoopDiv.phi(I32, []);
+		var stepD = bLoopDiv.div(bLoopDiv.add(phiD, bLoopDiv.constInt(1)), bLoopDiv.constInt(3));
+		bLoopDiv.branch(condD, bodyD, exitD);
+		bLoopDiv.select(bodyD);
+		bLoopDiv.jump(headerD);
+		bLoopDiv.select(exitD);
+		bLoopDiv.returnValue(stepD);
+		var fnLoopDiv = bLoopDiv.finish("phi_div", I32, Ordinary);
+		var thawedDiv = fnLoopDiv.body.thaw();
+		var phiRowDiv = thawedDiv.firstRow(headerD.id);
+		thawedDiv.addPhiInput(phiRowDiv, entryD.id, IrValueId.of(zeroD.id));
+		thawedDiv.addPhiInput(phiRowDiv, bodyD.id, IrValueId.of(stepD.id));
+		var pLoopDiv = makeProgram([], [IrFunction.ofOwnedBody(thawedDiv.freeze(true), fnLoopDiv)]);
+		expect(IrIntFieldRanges.run(pLoopDiv) == 1, "loop-carried non-negative phi div rewrites to UnsignedDiv");
+		expect(IrRows.count(pLoopDiv.functions[0], IrOpcode.UnsignedDiv) == 1
+			&& IrRows.count(pLoopDiv.functions[0], IrOpcode.Div) == 0,
+			"phi_div has UnsignedDiv and no signed Div");
+
+		// Negative: negative dividend keeps signed Div.
+		var bNegDivend = new IrBuilder(), negX = bNegDivend.argument("x", I32);
+		bNegDivend.returnValue(bNegDivend.div(negX, bNegDivend.constInt(3)));
+		var pNegDivend = makeProgram([], [bNegDivend.finish("neg_divend", I32, Ordinary)]);
+		expect(IrIntFieldRanges.run(pNegDivend) == 0, "unknown-sign dividend must keep signed Div");
+
+		// Negative: divisor <= 0 keeps signed Div.
+		var negDivisor = lcgProgram(3877, 29573, -100, 42, false, true);
+		expect(IrIntFieldRanges.run(negDivisor) == 0, "negative divisor must keep signed Div");
+		var zeroDivisor = lcgProgram(3877, 29573, 0, 42, false, true);
+		expect(IrIntFieldRanges.run(zeroDivisor) == 0, "zero divisor must keep signed Div");
+
+		// Negative: F64 Div stays Div even when operands are non-negative constants.
+		var bF64Div = new IrBuilder();
+		bF64Div.returnValue(bF64Div.div(bF64Div.constFloat(10.0), bF64Div.constFloat(3.0)));
+		var pF64Div = makeProgram([], [bF64Div.finish("f64_div", F64, Ordinary)]);
+		expect(IrIntFieldRanges.run(pF64Div) == 0, "F64 Div must never rewrite to UnsignedDiv");
+		expect(IrRows.count(pF64Div.functions[0], IrOpcode.Div) == 1, "F64 Div retained");
+
+		// Negative: reflectively written field keeps signed Div.
+		var reflDiv = lcgProgram(3877, 29573, 100, 42, true, true);
+		expect(IrIntFieldRanges.run(reflDiv) == 0, "reflectively written field must keep signed Div");
+
+		// Negative: overflowing arithmetic keeps signed Div.
+		var ovfDiv = lcgProgram(100000, 1, 100, 42, false, true);
+		expect(IrIntFieldRanges.run(ovfDiv) == 0, "overflowing LCG must keep signed Div");
 	}
 
 	static function verifyEvenHalf():Void {

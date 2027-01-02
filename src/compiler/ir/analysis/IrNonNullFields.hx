@@ -4,6 +4,7 @@ import compiler.core.ErrorStream;
 import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.core.QualifiedName;
+import compiler.core.RuntimeNativeFlags;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -2368,10 +2369,7 @@ class IrNonNullFields {
 
 	/** Whether `symbol` is a runtime native that writes an object's field by name. */
 	static inline function isReflectiveWrite(symbol:String):Bool
-		return switch symbol {
-			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field": true;
-			default: false;
-		};
+		return RuntimeNativeFlags.hasAny(symbol, RuntimeNativeFlags.REFLECT_FIELD_WRITE);
 
 	/** Whether `symbol` is a runtime native that reads or invokes a method by name. */
 	static inline function isReflectiveRead(symbol:String):Bool

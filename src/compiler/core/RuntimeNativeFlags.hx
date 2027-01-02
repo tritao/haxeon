@@ -53,6 +53,9 @@ class RuntimeNativeFlags {
 	/** Exact match for `__bytes_held` (`StdlibNames.BYTES_HELD`). */
 	public static inline final BYTES_HELD = 1 << 14;
 
+	/** Runtime native that writes or deletes an object's field by name. */
+	public static inline final REFLECT_FIELD_WRITE = 1 << 15;
+
 	/** Classifies `name` into its bitmask of `RuntimeNativeFlags`. */
 	public static function classify(name:String):Int {
 		var len = name.byteLength();
@@ -75,6 +78,8 @@ class RuntimeNativeFlags {
 			return classifyMath(name);
 		if (name.startsWith("__map_"))
 			return MAP_NATIVE;
+		if (name.startsWith("__reflect_"))
+			return classifyReflect(name);
 		return switch name {
 			case "__std_int_f64": PURE_SCALAR_MATH | COPY_ELISION_PURE | NO_GC_OP;
 			case "__int64_to_string": LENGTH_PRESERVING | NON_NULL_RETURN | COPY_ELISION_PURE;
@@ -186,4 +191,12 @@ class RuntimeNativeFlags {
 				0;
 		};
 	}
+
+	static function classifyReflect(name:String):Int
+		return switch name {
+			case "__reflect_set_field", "__reflect_delete_field", "__reflect_object_set_field":
+				REFLECT_FIELD_WRITE;
+			default:
+				0;
+		};
 }
