@@ -164,8 +164,8 @@ class BackendUnitCacheRestartMain {
 			updateAll(warm, SOURCES);
 			warm.compile("Main");
 			// Lines above functions whose bodies stay as they are, then body edits, String literals that change the globals, a
-			// signature edit and the sources as they were. From the second build on, the session keeps what HashLink lowering and
-			// C emission made, so the later ones take most of it again.
+			// signature edit and the sources as they were. From the second build on, the session keeps C emission state and
+			// layout-only HashLink metadata (without lowering HL bytecode), so the later ones reuse most units.
 			var moved = SOURCES.copy(), edited = SOURCES.copy();
 			moved.set("MathA.hx", "\n\n\n" + (SOURCES.get("MathA.hx") ?? ""));
 			edited.set("MathA.hx", moved.get("MathA.hx") ?? "");
@@ -174,15 +174,20 @@ class BackendUnitCacheRestartMain {
 			again.set("MathB.hx", EDITED_MATH_B.replace("+ 19", "+ 23"));
 			literal.set("MathB.hx", EDITED_MATH_B.replace("+ 19", '+ "alpha".byteLength()'));
 			renamed.set("MathB.hx", EDITED_MATH_B.replace("+ 19", '+ "be".byteLength()'));
+			var reusedAny = false;
 			for (sources in [moved, edited, again, edited, literal, renamed, edited, SIG_EDITED_SOURCES, SOURCES]) {
 				var cold = makeCompiler("hlc");
 				updateAll(cold, sources);
 				updateAll(warm, sources);
-				expectSameCFiles(cold.compile("Main").artifact.c().files, warm.compile("Main").artifact.c().files,
+				var warmResult = warm.compile("Main");
+				if (warmResult.metrics.linkedFunctions > 0)
+					reusedAny = true;
+				expectSameCFiles(cold.compile("Main").artifact.c().files, warmResult.artifact.c().files,
 					'hlc session build (checkReuse $checkReuse)');
 			}
-			expect(backendCaches(warm).hlFunctions.loweredLoaded,
-				"hlc: the session kept no HashLink lowering for its next builds");
+			expect(reusedAny, 'hlc: warm session reused no cached C units (checkReuse $checkReuse)');
+			expect(!backendCaches(warm).hlFunctions.loweredLoaded,
+				'hlc: layout-only HLC session should not lower HL bytecode (checkReuse $checkReuse)');
 		}
 	}
 
