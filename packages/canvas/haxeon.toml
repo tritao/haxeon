@@ -3,7 +3,7 @@ rootPackage = "haxeon.canvas"
 [package]
 name = "haxeon-canvas"
 documentation = "required"
-friends = ["haxeon-ui", "haxeon-ui-showcase", "ui-tests"]
+friends = ["canvas-tests", "haxeon-ui", "haxeon-ui-showcase", "ui-tests"]
 
 [dependencies]
 haxeon-gpu = { path = "../gpu" }

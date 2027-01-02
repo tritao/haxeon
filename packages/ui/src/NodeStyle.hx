@@ -264,3 +264,53 @@ struct NodeStyle implements Diffable implements Equatable {
 		return result;
 	}
 }
+
+/** Shared immutable holder for a resolved `NodeStyle`, interned across equal styles and render nodes. */
+internal class NodeStyleBox {
+	static final DefaultNodeStyle:NodeStyle = NodeStyle();
+
+	public function new(public final fingerprint:Int, public final value:NodeStyle) {}
+
+	public static final Default:NodeStyleBox = NodeStyleBox(std.Diff.fingerprint(DefaultNodeStyle), DefaultNodeStyle);
+
+	public static function of(style:NodeStyle):NodeStyleBox {
+		if (sameExact(style, Default.value)) return Default;
+		return NodeStyleBox(std.Diff.fingerprint(style), style);
+	}
+
+	static inline function sameZero(left:Float, right:Float):Bool
+		return left == right ? (left != 0.0 || 1.0 / left == 1.0 / right) : (left != left && right != right);
+
+	static inline function sameAxis(a:LayoutAxis, b:LayoutAxis):Bool
+		return sameZero(a.value, b.value) && sameZero(a.min, b.min) && sameZero(a.max, b.max)
+			&& sameZero(a.growWeight, b.growWeight);
+
+	static inline function sameInsets(a:Insets, b:Insets):Bool
+		return sameZero(a.left, b.left) && sameZero(a.top, b.top)
+			&& sameZero(a.right, b.right) && sameZero(a.bottom, b.bottom);
+
+	static inline function sameColor(a:Color, b:Color):Bool
+		return sameZero(a.red, b.red) && sameZero(a.green, b.green)
+			&& sameZero(a.blue, b.blue) && sameZero(a.alpha, b.alpha);
+
+	static inline function sameRadii(a:CornerRadii, b:CornerRadii):Bool
+		return sameZero(a.topLeft, b.topLeft) && sameZero(a.topRight, b.topRight)
+			&& sameZero(a.bottomRight, b.bottomRight) && sameZero(a.bottomLeft, b.bottomLeft);
+
+	static inline function sameTransform(a:Transform2D, b:Transform2D):Bool
+		return sameZero(a.a, b.a) && sameZero(a.b, b.b) && sameZero(a.c, b.c)
+			&& sameZero(a.d, b.d) && sameZero(a.tx, b.tx) && sameZero(a.ty, b.ty);
+
+	/** Bit-exact equality including signed zero (`-0.0` vs `0.0`) so interned boxes never rewrite `-0.0`. */
+	public static function sameExact(a:NodeStyle, b:NodeStyle):Bool {
+		if (std.Diff.mask(a, b) != 0) return false;
+		return sameAxis(a.width, b.width) && sameAxis(a.height, b.height)
+			&& sameZero(a.aspectRatio, b.aspectRatio) && sameZero(a.rowGap, b.rowGap)
+			&& sameZero(a.columnGap, b.columnGap) && sameZero(a.positionX, b.positionX)
+			&& sameZero(a.positionY, b.positionY) && sameInsets(a.padding, b.padding)
+			&& sameZero(a.childGap, b.childGap) && sameColor(a.background, b.background)
+			&& sameRadii(a.radius, b.radius) && sameTransform(a.transform, b.transform)
+			&& sameZero(a.transformOriginX, b.transformOriginX)
+			&& sameZero(a.transformOriginY, b.transformOriginY);
+	}
+}

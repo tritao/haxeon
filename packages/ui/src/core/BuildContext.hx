@@ -395,7 +395,7 @@ class BuildContext {
 	public function styled(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind, identity:StyleIdentity,
 			?local:LayoutStyle, ?authored:StyleState, ?localTextColor:haxeon.ui.Color, inherit:Bool = true):RenderNode {
 		var computed = resolveStyled(id, identity, local, authored, localTextColor, inherit);
-		var node = createResolvedNode(id, kind, computed.toNodeStyle());
+		var node = createResolvedNodeFromBox(id, kind, computed.toNodeStyleBox());
 		applyStyled(node, identity, computed, authored);
 		return node;
 	}
@@ -420,7 +420,7 @@ class BuildContext {
 			return node;
 		}
 		var computed = resolveStyledLocal(id, identity, local, authored, localTextColor, inherit);
-		var node = createResolvedNode(id, kind, computed.toNodeStyle());
+		var node = createResolvedNodeFromBox(id, kind, computed.toNodeStyleBox());
 		applyStyledFlags(node, identity, computed, authored);
 		return node;
 	}
@@ -788,33 +788,12 @@ class BuildContext {
 		return reserved;
 	}
 
-	static inline final NODE_STYLE_SET_MASK = 2047;
-	final nodeStyleCache:Array<Null<haxeon.ui.core.RenderNode.NodeStyleBox>> = [for (_ in 0...4096) null];
-
-	/** Interns a resolved `NodeStyle` into a shared immutable box (2-way set-associative) so equal nodes share one style allocation. */
+	/** Interns a resolved `NodeStyle` into a shared immutable box (2-way set-associative) shared with `styleResolver`. */
 	@:allow(haxeon.ui.core.RenderNode)
-	function internNodeStyle(style:NodeStyle):haxeon.ui.core.RenderNode.NodeStyleBox {
-		if (style == haxeon.ui.core.RenderNode.NodeStyleBox.Default.value)
-			return haxeon.ui.core.RenderNode.NodeStyleBox.Default;
-		var fp = std.Diff.fingerprint(style);
-		var slot = (fp & NODE_STYLE_SET_MASK) << 1;
-		var first = nodeStyleCache[slot];
-		if (first != null && first.fingerprint == fp && first.value == style) return first;
-		var second = nodeStyleCache[slot + 1];
-		if (second != null && second.fingerprint == fp && second.value == style) {
-			nodeStyleCache[slot] = second;
-			nodeStyleCache[slot + 1] = first;
-			return second;
-		}
-		var made = haxeon.ui.core.RenderNode.NodeStyleBox(fp, style);
-		nodeStyleCache[slot + 1] = first;
-		nodeStyleCache[slot] = made;
-		return made;
-	}
+	inline function internNodeStyle(style:NodeStyle):haxeon.ui.core.RenderNode.NodeStyleBox
+		return styleResolver.internNodeBox(style);
 
-	function clearNodeStyleCache():Void {
-		for (index in 0...nodeStyleCache.length) nodeStyleCache[index] = null;
-	}
+	inline function clearNodeStyleCache():Void {}
 
 	/** Scope ownership is stored only on actual body roots, without an additional render/layout node. */
 	public function createNode(id:NodeId,
@@ -837,10 +816,20 @@ class BuildContext {
 		return node;
 	}
 
-	/** Live text roots keep the same ownership protocol without adding a field to ordinary text leaves. */
-	internal function createLiveTextNode(id:NodeId, style:NodeStyle, value:String):LiveTextNode {
+	/** `createResolvedNode` reusing an already-interned `NodeStyleBox` (e.g. from `ComputedStyle.toNodeStyleBox`). */
+	internal function createResolvedNodeFromBox(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
+			box:haxeon.ui.NodeStyle.NodeStyleBox):RenderNode {
 		var owner = rootOwner(id);
-		var box = internNodeStyle(style);
+		var node = owner != null ? ScopeRootNode(id, kind, null, owner) : RenderNode(id, kind);
+		node.setInitialStyleBox(box);
+		created(node, owner);
+		return node;
+	}
+
+	/** Live text roots keep the same ownership protocol without adding a field to ordinary text leaves. */
+	internal function createLiveTextNodeFromBox(id:NodeId, box:haxeon.ui.NodeStyle.NodeStyleBox,
+			value:String):LiveTextNode {
+		var owner = rootOwner(id);
 		var node:LiveTextNode = owner == null ? LiveTextNode(id, box, value) : ScopeTextRootNode(id, box,
 			value,
 			owner);
@@ -1239,6 +1228,7 @@ class BuildContext {
 		clearComponentScopes();
 		clearCommandFlags();
 		styleResolver.finishTransitions();
+		styleResolver.clearInternCaches();
 		retainedEditCaches.clear();
 		retainedEditCacheIds.truncate(0);
 		retainedEdits.truncate(0);
@@ -1254,6 +1244,7 @@ class BuildContext {
 		clearComponentScopes();
 		clearCommandFlags();
 		styleResolver.finishTransitions();
+		styleResolver.clearInternCaches();
 		retainedEditCaches.clear();
 		retainedEditCacheIds.truncate(0);
 		patchPriors.clear();

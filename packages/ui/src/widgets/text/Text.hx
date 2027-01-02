@@ -258,9 +258,9 @@ struct Text implements View implements Equatable {
 		var identity = roleIdentity(role);
 		var local = color ?? (textStyle != null ? textStyle.color : null);
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
-		var nodeStyle = computed.toNodeStyle();
-		var node = live ? context.createLiveTextNode(id, nodeStyle, value.text)
-			: context.createResolvedNode(id, LayoutVisualKind.Text, nodeStyle);
+		var styleBox = computed.toNodeStyleBox();
+		var node = live ? context.createLiveTextNodeFromBox(id, styleBox, value.text)
+			: context.createResolvedNodeFromBox(id, LayoutVisualKind.Text, styleBox);
 		context.applyStyledFlags(node, identity, computed);
 		node.text = value.text;
 		applyText(context, node, computed, textStyle);

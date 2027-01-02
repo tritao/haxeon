@@ -97,10 +97,11 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 
 	public function body(context:BuildContext, painter:ProgressPainter):ViewRoot {
 		var nodeId = context.rootId("progress");
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var style = defaultStyle(context.theme.tokens);
+		style.assignFrom(this.style);
 		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style);
-		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(nodeId, LayoutVisualKind.Custom, computed.toNodeStyleBox());
 		context.applyStyled(node, identity, computed);
 		var indeterminate = mode == ProgressMode.Indeterminate;
 		// An indeterminate bar has no range to report.

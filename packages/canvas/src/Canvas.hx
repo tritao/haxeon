@@ -23,8 +23,10 @@ class Canvas {
 		update did not draw, so a paint of any size keeps its own and no more. Release with `releaseRetained`. */
 	public var retainRectangles = false;
 	// Rectangles drawn by the current update, and those kept from the previous one that it has not drawn yet.
-	var paintedRects:Null<Map<PaintedRect, {path:Path, paint:Paint}>>;
-	var retainedRects:Null<Map<PaintedRect, {path:Path, paint:Paint}>>;
+	var paintedRects:Null<Map<PaintedRect, RetainedRectEntry>>;
+	var retainedRects:Null<Map<PaintedRect, RetainedRectEntry>>;
+	var paintedRectCount = 0;
+	var retainedRectCount = 0;
 	var wavyCache:Null<WavyUnderlineCache> = null;
 
 	/** An empty canvas whose command buffer starts at `capacity` bytes. */
@@ -226,23 +228,15 @@ class Canvas {
 				entry = retained.get(key);
 				if (entry != null) {
 					retained.remove(key);
+					retainedRectCount--;
 					painted.set(key, entry);
+					paintedRectCount++;
 				}
 			}
 			if (entry == null) {
-				var retainedPath = rectanglePathBuilder.clear().moveTo(rect.x, rect.y).lineTo(rect.x + rect.width,
-					rect.y)
-					.lineTo(rect.x + rect.width, rect.y + rect.height).lineTo(rect.x, rect.y + rect.height)
-					.close().build();
-				var retainedPaint:Paint;
-				try {
-					retainedPaint = SolidPaint.create(color);
-				} catch (error:Exception) {
-					retainedPath.dispose();
-					throw error;
-				}
-				entry = {path: retainedPath, paint: retainedPaint};
+				entry = createRetainedRectEntry(rect, color);
 				painted.set(key, entry);
+				paintedRectCount++;
 			}
 			fill(entry.path, entry.paint);
 			return;
@@ -296,24 +290,47 @@ class Canvas {
 		strokeTransient(build(rectanglePathBuilder.clear(), width).build(), color, 1.0, LineCap.Butt, LineJoin.Miter);
 	}
 
+	function createRetainedRectEntry(rect:Rect, color:Color):RetainedRectEntry {
+		var retainedPath = rectanglePathBuilder.clear().moveTo(rect.x, rect.y).lineTo(rect.x + rect.width, rect.y)
+			.lineTo(rect.x + rect.width, rect.y + rect.height).lineTo(rect.x, rect.y + rect.height)
+			.close().build();
+		try {
+			return RetainedRectEntry(retainedPath, SolidPaint.create(color));
+		} catch (error:Exception) {
+			retainedPath.dispose();
+			throw error;
+		}
+	}
+
+	/** Whether this canvas currently retains any rectangle or wavy-underline resources between updates. */
+	internal inline function hasRetainedState():Bool
+		return paintedRectCount > 0 || retainedRectCount > 0 || wavyCache != null;
+
 	/** Disposes the paths and paints kept by `retainRectangles` (including cached wavy underlines). */
 	public function releaseRetained():Void {
 		disposeRects(paintedRects);
 		disposeRects(retainedRects);
+		paintedRectCount = 0;
+		retainedRectCount = 0;
 		var cache = wavyCache;
-		cache?.dispose();
+		if (cache != null) {
+			cache.dispose();
+			wavyCache = null;
+		}
 	}
 
 	// Keeps what the last update drew for the next one, and disposes what it did not draw.
 	function sweepRetained():Void {
 		var unused = retainedRects;
 		if (unused == null) return;
-		disposeRects(unused);
+		if (retainedRectCount > 0) disposeRects(unused);
 		retainedRects = paintedRects;
 		paintedRects = unused;
+		retainedRectCount = paintedRectCount;
+		paintedRectCount = 0;
 	}
 
-	static function disposeRects(entries:Null<Map<PaintedRect, {path:Path, paint:Paint}>>):Void {
+	static function disposeRects(entries:Null<Map<PaintedRect, RetainedRectEntry>>):Void {
 		if (entries == null) return;
 		for (entry in entries) {
 			entry.path.dispose();
@@ -523,6 +540,11 @@ typedef CompositeMode = NativeKitCanvas.CanvasCompositeMode;
 internal struct PaintedRect implements Hashable {
 
 	public function new(final rect:Rect, final color:Color) {}
+}
+
+/** Path and paint kept for one rectangle when `Canvas.retainRectangles` is enabled. */
+internal class RetainedRectEntry {
+	public function new(public final path:Path, public final paint:Paint) {}
 }
 
 /** End-cap styles used by Canvas.stroke. */

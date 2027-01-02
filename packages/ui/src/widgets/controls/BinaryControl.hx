@@ -120,7 +120,8 @@ struct BinaryControl implements Component implements Equatable {
 
 	function buildControl(context:BuildContext,
 			nodeId:haxeon.ui.core.NodeId):RenderNode {
-		var tokens = context.theme.tokens, style = defaultStyle(context).overriddenBy(this.style);
+		var tokens = context.theme.tokens, style = defaultStyle(context);
+		style.assignFrom(this.style);
 		// The indicator before its label, whatever the caller's style says.
 		style.direction = LayoutDirection.LeftToRight;
 		style.childAlignY = LayoutAlignmentY.Center;
@@ -131,7 +132,7 @@ struct BinaryControl implements Component implements Equatable {
 		if (!enabled) authored |= StyleState.Disabled;
 		var identity = StyleIdentity(toggle ? ToggleType : CheckboxType, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored);
-		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(nodeId, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
@@ -157,8 +158,8 @@ struct BinaryControl implements Component implements Equatable {
 		}
 		var indicatorIdentity = StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
-		var indicator = context.createResolvedNode(context.rootId("indicator"),
-			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyle());
+		var indicator = context.createResolvedNodeFromBox(context.rootId("indicator"),
+			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyleBox());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		if (toggle) {
 			var thumbStyle = LayoutStyle {
@@ -168,8 +169,8 @@ struct BinaryControl implements Component implements Equatable {
 			thumbStyle.radius = CornerRadii.all(context.rem(0.46875));
 			var thumbIdentity = StyleIdentity(ToggleThumbType);
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
-			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,
-				thumbComputed.toNodeStyle());
+			var thumb = context.createResolvedNodeFromBox(context.rootId("thumb"), LayoutVisualKind.Box,
+				thumbComputed.toNodeStyleBox());
 			context.applyStyled(thumb, thumbIdentity, thumbComputed, authored, nodeId);
 			indicator.add(thumb);
 		}

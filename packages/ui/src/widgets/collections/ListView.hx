@@ -572,7 +572,7 @@ private struct ListViewRow implements Component implements Equatable {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		if (selected) authored |= StyleState.Selected;
 		var computed = context.resolveStyledLocal(id, identity, style, authored);
-		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyledFlags(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

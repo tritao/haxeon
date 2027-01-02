@@ -214,8 +214,7 @@ struct Button implements Component implements Equatable {
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
 		var computed = context.resolveStyledLocal(id, identity, style, authored);
-		var resolvedStyle = computed.toNodeStyle();
-		var node = context.createResolvedNode(id, LayoutVisualKind.Box, resolvedStyle);
+		var node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyledFlags(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
@@ -233,7 +232,7 @@ struct Button implements Component implements Equatable {
 			: (computed.has(StyleProperty.TextColor) ? computed.getColor(StyleProperty.TextColor)
 			: context.theme.tokens.textPrimary);
 		var foreground = needsForeground ? context.theme.buttonLabelColor(enabled,
-			resolvedStyle.background, preferredForeground)
+			computed.getColor(StyleProperty.Background), preferredForeground)
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingKey, computed, leading));
 		else if (leadingIcon != null) {

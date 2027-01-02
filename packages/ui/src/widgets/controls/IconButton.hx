@@ -94,7 +94,7 @@ struct IconButton implements Component implements Equatable {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Button.Kind, styleId, IconClasses);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
-		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

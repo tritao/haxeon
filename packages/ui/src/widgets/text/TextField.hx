@@ -502,7 +502,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			computed:ComputedStyle):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Kind, styleId, classes);
-		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

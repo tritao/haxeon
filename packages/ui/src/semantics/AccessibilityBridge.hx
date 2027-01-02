@@ -17,6 +17,7 @@ import nativekit.ffi.NativeKitWindowTypes.AccessibilityNode;
 import nativekit.ffi.NativeKitWindowTypes.AccessibilityNodeBuffer;
 import nativekit.ffi.NativeKitWindowTypes.AccessibilityUpdate;
 import nativekit.ffi.NativeKitWindowTypes.AccessibilityUpdateFlags;
+import std.Hashing;
 import std.bytes.Bytes;
 
 /** Projects Haxe semantics and resolved geometry into NativeKit's virtual tree. */
@@ -35,7 +36,7 @@ internal class AccessibilityBridge implements Disposable {
 	/** The records one `send` passes on, kept so that a frame sending nothing allocates nothing. */
 	final sending:Array<AccessibilitySnapshotNode> = [];
 	// Only synchronous sends borrow this contiguous buffer; roots are cleared immediately after the call.
-	final nativeNodes = new AccessibilityNodeBuffer();
+	final nativeNodes = AccessibilityNodeBuffer();
 	final nativeUpdate = AccessibilityUpdate();
 	var removedIds = EmptyRemovedBytes;
 	var disposed:Bool;
@@ -122,7 +123,7 @@ internal class AccessibilityBridge implements Disposable {
 			}
 		}
 		var update = AccessibilityUpdate();
-		preparePackedUpdate(update, new AccessibilityNodeBuffer(sent.length), sent, focusTarget, coordinateScale);
+		preparePackedUpdate(update, AccessibilityNodeBuffer(sent.length), sent, focusTarget, coordinateScale);
 		return AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
 	}
 
@@ -186,6 +187,7 @@ internal class AccessibilityBridge implements Disposable {
 
 	static function writeBufferedNode(nodes:AccessibilityNodeBuffer, index:Int, item:AccessibilitySnapshotNode,
 			coordinateScale:Float):Void {
+		var box = item.semanticsBox;
 		nodes.set_struct_size(index, AccessibilityNode.byteSize());
 		nodes.set_id(index, item.id);
 		nodes.set_parent_id(index, item.parentId);
@@ -198,32 +200,41 @@ internal class AccessibilityBridge implements Disposable {
 		nodes.set_y(index, item.bounds.y * coordinateScale);
 		nodes.set_width(index, item.bounds.width * coordinateScale);
 		nodes.set_height(index, item.bounds.height * coordinateScale);
-		nodes.set_clip_x(index, item.clip.x * coordinateScale);
-		nodes.set_clip_y(index, item.clip.y * coordinateScale);
-		nodes.set_clip_width(index, item.clip.width * coordinateScale);
-		nodes.set_clip_height(index, item.clip.height * coordinateScale);
-		nodes.set_label(index, item.label);
+		var extra = item.extras;
+		if (extra == null) {
+			nodes.set_clip_x(index, 0.0);
+			nodes.set_clip_y(index, 0.0);
+			nodes.set_clip_width(index, 0.0);
+			nodes.set_clip_height(index, 0.0);
+		} else {
+			nodes.set_clip_x(index, extra.clip.x * coordinateScale);
+			nodes.set_clip_y(index, extra.clip.y * coordinateScale);
+			nodes.set_clip_width(index, extra.clip.width * coordinateScale);
+			nodes.set_clip_height(index, extra.clip.height * coordinateScale);
+		}
+		nodes.set_label(index, box.value.label);
 		nodes.set_value(index, item.value);
 		nodes.set_numeric_value(index, item.numericValue);
-		nodes.set_numeric_minimum(index, item.semantics.numericMinimum);
+		nodes.set_numeric_minimum(index, box.value.numericMinimum);
 		nodes.set_numeric_maximum(index, item.numericMaximum);
 		nodes.set_text_start(index, item.textStart);
 		nodes.set_document_length(index, item.documentLength);
 		nodes.set_selection_start(index, item.selectionStart);
 		nodes.set_selection_end(index, item.selectionEnd);
-		nodes.set_set_size(index, item.semantics.setSize);
-		nodes.set_position_in_set(index, item.semantics.positionInSet);
-		nodes.set_row_count(index, item.semantics.rowCount);
-		nodes.set_column_count(index, item.semantics.columnCount);
-		nodes.set_row_index(index, item.semantics.rowIndex);
-		nodes.set_column_index(index, item.semantics.columnIndex);
-		nodes.set_row_span(index, item.semantics.rowSpan);
-		nodes.set_column_span(index, item.semantics.columnSpan);
-		nodes.set_hierarchy_level(index, item.semantics.hierarchyLevel);
-		nodes.set_orientation(index, item.semantics.orientation);
+		nodes.set_set_size(index, box.value.setSize);
+		nodes.set_position_in_set(index, box.value.positionInSet);
+		nodes.set_row_count(index, box.value.rowCount);
+		nodes.set_column_count(index, box.value.columnCount);
+		nodes.set_row_index(index, box.value.rowIndex);
+		nodes.set_column_index(index, box.value.columnIndex);
+		nodes.set_row_span(index, box.value.rowSpan);
+		nodes.set_column_span(index, box.value.columnSpan);
+		nodes.set_hierarchy_level(index, box.value.hierarchyLevel);
+		nodes.set_orientation(index, box.value.orientation);
 	}
 
 	static function writeNode(node:AccessibilityNode, item:AccessibilitySnapshotNode, coordinateScale:Float):Void {
+		var sem = item.semantics;
 		node.struct_size = AccessibilityNode.byteSize();
 		node.id = item.id;
 		node.parent_id = item.parentId;
@@ -236,29 +247,37 @@ internal class AccessibilityBridge implements Disposable {
 		node.y = item.bounds.y * coordinateScale;
 		node.width = item.bounds.width * coordinateScale;
 		node.height = item.bounds.height * coordinateScale;
-		node.clip_x = item.clip.x * coordinateScale;
-		node.clip_y = item.clip.y * coordinateScale;
-		node.clip_width = item.clip.width * coordinateScale;
-		node.clip_height = item.clip.height * coordinateScale;
-		node.label = item.label;
+		var extra = item.extras;
+		if (extra == null) {
+			node.clip_x = 0.0;
+			node.clip_y = 0.0;
+			node.clip_width = 0.0;
+			node.clip_height = 0.0;
+		} else {
+			node.clip_x = extra.clip.x * coordinateScale;
+			node.clip_y = extra.clip.y * coordinateScale;
+			node.clip_width = extra.clip.width * coordinateScale;
+			node.clip_height = extra.clip.height * coordinateScale;
+		}
+		node.label = sem.label;
 		node.value = item.value;
 		node.numeric_value = item.numericValue;
-		node.numeric_minimum = item.semantics.numericMinimum;
+		node.numeric_minimum = sem.numericMinimum;
 		node.numeric_maximum = item.numericMaximum;
 		node.text_start = item.textStart;
 		node.document_length = item.documentLength;
 		node.selection_start = item.selectionStart;
 		node.selection_end = item.selectionEnd;
-		node.set_size = item.semantics.setSize;
-		node.position_in_set = item.semantics.positionInSet;
-		node.row_count = item.semantics.rowCount;
-		node.column_count = item.semantics.columnCount;
-		node.row_index = item.semantics.rowIndex;
-		node.column_index = item.semantics.columnIndex;
-		node.row_span = item.semantics.rowSpan;
-		node.column_span = item.semantics.columnSpan;
-		node.hierarchy_level = item.semantics.hierarchyLevel;
-		node.orientation = item.semantics.orientation;
+		node.set_size = sem.setSize;
+		node.position_in_set = sem.positionInSet;
+		node.row_count = sem.rowCount;
+		node.column_count = sem.columnCount;
+		node.row_index = sem.rowIndex;
+		node.column_index = sem.columnIndex;
+		node.row_span = sem.rowSpan;
+		node.column_span = sem.columnSpan;
+		node.hierarchy_level = sem.hierarchyLevel;
+		node.orientation = sem.orientation;
 	}
 
 	function ensureLive():Void {
@@ -272,14 +291,18 @@ internal class AccessibilityBridge implements Disposable {
 
 /** Surface-local semantic record ready for projection into NativeKit. */
 internal class AccessibilitySnapshotNode {
+	static final ZeroClip:Rect = Rect(0.0, 0.0, 0.0, 0.0);
+	internal static final EmptySemantics:Semantics = Semantics(AccessibilityRole.Group);
+
 	/** The node's id. */
 	public final id:Int;
 
 	/** Its parent's id, or -1 for the root. */
 	public final parentId:Int;
 
-	/** Its index among its parent's children. */
-	public final childIndex:Int;
+	/** Its index among its parent's children. Assigned in place only before the record is committed. */
+	@:allow(haxeon.ui.semantics.AccessibilityProjection)
+	public private(set) var childIndex:Int;
 
 	/** Its role. */
 	public final role:AccessibilityRole;
@@ -296,45 +319,111 @@ internal class AccessibilitySnapshotNode {
 	/** Its NativeKit node flags (`AccessibilityBridge.RelativeBounds` and the clips). */
 	public final flags:Int;
 
+	/** Shared class pointer to the immutable `Semantics` value (keeps snapshot records ~96 B instead of 320 B). */
+	internal final semanticsBox:SemanticsBox;
+
+	/** Optional clip (or live-reading subclass) holder, null on non-clipping static nodes. */
+	internal final extras:Null<AccessibilitySnapshotClip>;
+
 	/**
 	 * What it and its relative descendants are clipped to, on the axes its clip flags name, relative to its top-left
 	 * corner: its own edges for a node that clips, its parent's for one floating clipped to it.
 	 */
-	public final clip:Rect;
+	public var clip:Rect {
+		get {
+			var extra = extras;
+			return extra == null ? ZeroClip : extra.clip;
+		}
+	}
 
 	/** The semantics it was projected from. */
-	public final semantics:Semantics;
+	@:allow(AccessibilityContract)
+	public var semantics:Semantics {
+		get return semanticsBox.value;
+	}
 
 	/** What those semantics read while the node is shown, if anything. */
-	public final live:Null<LiveSemantics>;
+	public var live:Null<LiveSemantics> {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive() ? (cast extra:AccessibilityLiveReading).live : null;
+		}
+	}
 
 	/** Its label, as projected. */
-	public final label:Null<String>;
+	public var label:Null<String> {
+		get return semanticsBox.value.label;
+	}
 
 	/** Its value, as projected: read from its live source, if it has one, when the record was made. */
-	public final value:Null<String>;
+	public var value:Null<String> {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive()
+				? (cast extra:AccessibilityLiveReading).value : semanticsBox.value.value;
+		}
+	}
 
-	/** Its range's value and maximum, as projected: read from its live source, if it has one. */
-	public final numericValue:Float;
+	/** Its range's value, as projected: read from its live source, if it has one. */
+	public var numericValue:Float {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive()
+				? (cast extra:AccessibilityLiveReading).numericValue : semanticsBox.value.numericValue;
+		}
+	}
 
-	public final numericMaximum:Float;
+	/** Its range's maximum, as projected: read from its live source, if it has one. */
+	public var numericMaximum:Float {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive()
+				? (cast extra:AccessibilityLiveReading).numericMaximum : semanticsBox.value.numericMaximum;
+		}
+	}
 
 	/** The length of the document its value is part of, in code points. */
-	public final documentLength:Int;
+	public var documentLength:Int {
+		get {
+			var extra = extras;
+			if (extra != null && extra.isLive()) return (cast extra:AccessibilityLiveReading).documentLength;
+			var text = semanticsBox.value.value;
+			return text == null ? 0 : text.codePointCount();
+		}
+	}
 
-	/** Where its value starts in that document and what is selected there, read when the value was. */
-	public final textStart:Int;
+	/** Where its value starts in that document, read when the value was. */
+	public var textStart:Int {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive()
+				? (cast extra:AccessibilityLiveReading).textStart : semanticsBox.value.textStart;
+		}
+	}
 
-	public final selectionStart:Int;
-	public final selectionEnd:Int;
+	/** Selection start within the document. */
+	public var selectionStart:Int {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive()
+				? (cast extra:AccessibilityLiveReading).selectionStart : semanticsBox.value.selectionStart;
+		}
+	}
 
-	/** Its value source's revision when the value was read. */
-	final readRevision:Int;
+	/** Selection end within the document. */
+	public var selectionEnd:Int {
+		get {
+			var extra = extras;
+			return extra != null && extra.isLive()
+				? (cast extra:AccessibilityLiveReading).selectionEnd : semanticsBox.value.selectionEnd;
+		}
+	}
 
 	/** A projected node. */
 	public function new(id:Int, parentId:Int, childIndex:Int, role:AccessibilityRole,
 			states:AccessibilityState, actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect,
-			semantics:Semantics, live:Null<LiveSemantics>) {
+			semantics:Null<Semantics>, live:Null<LiveSemantics>,
+			?precomputedBox:SemanticsBox, ?precomputedExtras:AccessibilitySnapshotClip) {
 		this.id = id;
 		this.parentId = parentId;
 		this.childIndex = childIndex;
@@ -343,49 +432,62 @@ internal class AccessibilitySnapshotNode {
 		this.actions = actions;
 		this.bounds = bounds;
 		this.flags = flags;
-		this.clip = clip;
-		this.semantics = semantics;
-		this.live = live;
-		label = semantics.label;
-		// The sources are read now: a record keeps what was sent.
-		var source = live?.value;
-		readRevision = source == null ? 0 : source.value.semanticsValueRevision();
-		value = LiveSemantics.readValue(live, semantics.value);
-		documentLength = LiveSemantics.readDocumentLength(live, value);
-		textStart = LiveSemantics.readTextStart(live, semantics.textStart);
-		selectionStart = LiveSemantics.readSelectionStart(live, semantics.selectionStart);
-		selectionEnd = LiveSemantics.readSelectionEnd(live, semantics.selectionEnd);
-		numericValue = LiveSemantics.readRangeValue(live, semantics.numericValue);
-		numericMaximum = LiveSemantics.readRangeMaximum(live, semantics.numericMaximum);
+		var box = precomputedBox ?? (semantics == null ? SemanticsBox.Empty : SemanticsBox.of(semantics));
+		semanticsBox = box;
+		if (precomputedExtras != null) {
+			extras = precomputedExtras;
+		} else if (live != null) {
+			extras = AccessibilityLiveReading.fromLive(clip, box.value, live);
+		} else if (clip.x != 0.0 || clip.y != 0.0 || clip.width != 0.0 || clip.height != 0.0) {
+			extras = AccessibilitySnapshotClip(clip);
+		} else {
+			extras = null;
+		}
 	}
 
 	/** The fields a difference is likely in, for a verification report. */
 	public function describe():String {
+		var c = clip;
 		return "parent " + parentId + " role " + role + " states " + states + " flags " + flags + " bounds " + bounds.x
-			+ "," + bounds.y + " " + bounds.width + "x" + bounds.height + " clip " + clip.x + "," + clip.y + " "
-			+ clip.width + "x" + clip.height + " label " + label;
+			+ "," + bounds.y + " " + bounds.width + "x" + bounds.height + " clip " + c.x + "," + c.y + " "
+			+ c.width + "x" + c.height + " label " + label;
 	}
 
-	/** This record under another order key among its siblings. */
+	/** This record under another order key among its siblings, preserving previously read live values. */
 	public function withChildIndex(childIndex:Int):AccessibilitySnapshotNode {
 		return AccessibilitySnapshotNode(id, parentId, childIndex, role, states, actions, bounds, flags, clip,
-			semantics, live);
+			null, null, semanticsBox, extras);
 	}
 
 	/** Whether projecting `semantics` and `live` with these values would make this record again. */
 	public function projects(parentId:Int, childIndex:Int, states:AccessibilityState, actions:AccessibilityAction,
-			bounds:Rect, flags:Int, clip:Rect, semantics:Semantics, live:Null<LiveSemantics>):Bool {
-		return this.parentId == parentId && this.flags == flags && std.Equality.equals(this.clip, clip)
-			&& this.childIndex == childIndex && this.states == states && this.actions == actions
-			&& std.Equality.equals(this.bounds, bounds) && this.semantics == semantics && readsAgain(live);
+			bounds:Rect, flags:Int, clip:Rect, semantics:Null<Semantics>, live:Null<LiveSemantics>):Bool {
+		return this.parentId == parentId && this.flags == flags && this.childIndex == childIndex
+			&& this.states == states && this.actions == actions
+			&& std.Equality.equals(this.bounds, bounds) && sameClip(clip)
+			&& semantics != null && semanticsBox.value == semantics && readsAgain(live);
 	}
 
 	/** Whether the native node for `other` would be this one's: then it need not be sent again. */
 	public function sameAs(other:AccessibilitySnapshotNode):Bool {
-		return id == other.id && flags == other.flags && std.Equality.equals(clip, other.clip)
-			&& parentId == other.parentId && childIndex == other.childIndex && role == other.role
+		return childIndex == other.childIndex && sameExceptChildIndex(other);
+	}
+
+	/** Whether `other` agrees with this record in every field except sibling `childIndex`. */
+	internal function sameExceptChildIndex(other:AccessibilitySnapshotNode):Bool {
+		return id == other.id && flags == other.flags && parentId == other.parentId && role == other.role
 			&& states == other.states && actions == other.actions && std.Equality.equals(bounds, other.bounds)
-			&& semantics == other.semantics && sameReadings(other);
+			&& sameClip(other.clip)
+			&& (semanticsBox == other.semanticsBox
+			|| (semanticsBox.hash == other.semanticsBox.hash && semanticsBox.value == other.semanticsBox.value))
+			&& sameReadings(other);
+	}
+
+	inline function sameClip(otherClip:Rect):Bool {
+		var extra = extras;
+		return extra == null
+			? (otherClip.x == 0.0 && otherClip.y == 0.0 && otherClip.width == 0.0 && otherClip.height == 0.0)
+			: std.Equality.equals(extra.clip, otherClip);
 	}
 
 	/**
@@ -393,28 +495,41 @@ internal class AccessibilitySnapshotNode {
 	 * without assembling it; a range is read again, as reading it costs nothing.
 	 */
 	function readsAgain(live:Null<LiveSemantics>):Bool {
-		var read = this.live;
-		if (read == null || live == null)
-			return read == null && live == null;
+		var extra = extras;
+		if (extra == null || !extra.isLive())
+			return live == null;
+		if (live == null)
+			return false;
+		var reading:AccessibilityLiveReading = cast extra;
+		var read = reading.live;
 		if (read.value != live.value || read.range != live.range)
 			return false;
 		var source = live.value;
 		// The selection moves without the value changing.
-		if (source != null && (readRevision != source.value.semanticsValueRevision()
-			|| selectionStart != source.value.semanticsSelectionStart()
-			|| selectionEnd != source.value.semanticsSelectionEnd())) {
+		if (source != null && (reading.readRevision != source.value.semanticsValueRevision()
+			|| reading.selectionStart != source.value.semanticsSelectionStart()
+			|| reading.selectionEnd != source.value.semanticsSelectionEnd())) {
 			return false;
 		}
 		var range = live.range;
-		return range == null || (sameFloat(numericValue, range.value.semanticsRangeValue())
-			&& sameFloat(numericMaximum, range.value.semanticsRangeMaximum()));
+		return range == null || (sameFloat(reading.numericValue, range.value.semanticsRangeValue())
+			&& sameFloat(reading.numericMaximum, range.value.semanticsRangeMaximum()));
 	}
 
 	/** Whether `other` read what this record read. */
 	function sameReadings(other:AccessibilitySnapshotNode):Bool {
-		var read = live, otherRead = other.live;
-		var sameSource = read != null && otherRead != null && read.value != null && read.value == otherRead.value
-			&& readRevision == other.readRevision;
+		var extra = extras, otherExtra = other.extras;
+		var hasLive = extra != null && extra.isLive();
+		var otherHasLive = otherExtra != null && otherExtra.isLive();
+		if (!hasLive && !otherHasLive) return true;
+		var sameSource = false;
+		if (extra != null && otherExtra != null && hasLive && otherHasLive) {
+			var reading:AccessibilityLiveReading = cast extra;
+			var otherReading:AccessibilityLiveReading = cast otherExtra;
+			var read = reading.live, otherRead = otherReading.live;
+			sameSource = read.value != null && read.value == otherRead.value
+				&& reading.readRevision == otherReading.readRevision;
+		}
 		return (sameSource || value == other.value) && documentLength == other.documentLength
 			&& textStart == other.textStart && selectionStart == other.selectionStart
 			&& selectionEnd == other.selectionEnd
@@ -423,6 +538,63 @@ internal class AccessibilitySnapshotNode {
 
 	/** NaN, which a range source may read, equals itself here. */
 	static inline function sameFloat(a:Float, b:Float):Bool return a == b || (a.isNaN() && b.isNaN());
+}
+
+/** Shared immutable heap holder for `Semantics`, interned by `AccessibilityProjection`. */
+internal class SemanticsBox {
+	public static final Empty:SemanticsBox = of(Semantics(AccessibilityRole.Group));
+
+	public function new(public final hash:Int, public final value:Semantics) {}
+
+	public static function of(value:Semantics):SemanticsBox
+		return SemanticsBox(hashSemantics(value), value);
+
+	public static function hashSemantics(s:Semantics):Int {
+		var h = Hashing.mix(17, cast s.role);
+		h = Hashing.mix(h, cast s.states);
+		h = Hashing.mix(h, cast s.actions);
+		var label = s.label;
+		if (label != null) h = Hashing.mix(h, Hashing.hash(label));
+		var value = s.value;
+		if (value != null) h = Hashing.mix(h, Hashing.hash(value));
+		h = Hashing.mix(h, s.rowIndex);
+		h = Hashing.mix(h, s.columnIndex);
+		h = Hashing.mix(h, s.positionInSet);
+		h = Hashing.mix(h, s.setSize);
+		return h;
+	}
+}
+
+/** Compact clip holder attached to clipped accessibility records (~40 B). */
+internal class AccessibilitySnapshotClip {
+	public function new(public final clip:Rect) {}
+
+	public function isLive():Bool return false;
+}
+
+/** Extended snapshot holder for accessibility records that read live text or range sources. */
+internal class AccessibilityLiveReading extends AccessibilitySnapshotClip {
+	function new(clip:Rect, public final live:LiveSemantics, public final value:Null<String>,
+			public final numericValue:Float, public final numericMaximum:Float, public final documentLength:Int,
+			public final textStart:Int, public final selectionStart:Int, public final selectionEnd:Int,
+			public final readRevision:Int) {
+		super(clip);
+	}
+
+	override public function isLive():Bool return true;
+
+	public static function fromLive(clip:Rect, sem:Semantics, live:LiveSemantics):AccessibilityLiveReading {
+		var source = live.value;
+		var rev = source == null ? 0 : source.value.semanticsValueRevision();
+		var val = LiveSemantics.readValue(live, sem.value);
+		var docLen = LiveSemantics.readDocumentLength(live, val);
+		var start = LiveSemantics.readTextStart(live, sem.textStart);
+		var selStart = LiveSemantics.readSelectionStart(live, sem.selectionStart);
+		var selEnd = LiveSemantics.readSelectionEnd(live, sem.selectionEnd);
+		var numVal = LiveSemantics.readRangeValue(live, sem.numericValue);
+		var numMax = LiveSemantics.readRangeMaximum(live, sem.numericMaximum);
+		return AccessibilityLiveReading(clip, live, val, numVal, numMax, docLen, start, selStart, selEnd, rev);
+	}
 }
 
 /** Complete Haxe-owned input for one native accessibility update call. */

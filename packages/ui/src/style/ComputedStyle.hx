@@ -3,8 +3,10 @@ package haxeon.ui.style;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.NodeStyle.NodeStyleBox;
 import haxeon.ui.Transform2D;
 import haxeon.ui.style.Decoration;
+import haxeon.ui.style.PaintStyle.PaintStyleBox;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
 import haxeon.ui.style.StyleProperty.StyleBooleanProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
@@ -34,10 +36,10 @@ class ComputedStyle {
 
 	/** A style with no property set: every property at its default. */
 	public static function empty():ComputedStyle
-		return ComputedStyle(StyleValues(), emptyCodes(), []);
+		return ComputedStyle(NodeStyleBox.Default, PaintStyleBox.defaultInstance(), null, emptyCodes(), []);
 
-	/* `values` is a var because calling a method of a value-type record needs a writable place. */
-	internal function new(internal var values:StyleValues, internal final codes:Bytes,
+	internal function new(internal final nodeBox:NodeStyleBox, internal final paintBox:PaintStyleBox,
+			internal final extras:Null<ComputedStyleExtras>, internal final codes:Bytes,
 			internal final matchingRules:Array<StyleSource>,
 			internal final ruleStates:StyleState = StyleState.empty()) {}
 
@@ -87,31 +89,40 @@ class ComputedStyle {
 
 	/** The decorations. A copy, which the caller may change. */
 	public function getDecorations():Null<DecorationChain> {
-		var result = values.decorations;
+		var result = getDecorationsReadOnly();
 		return result?.copy();
 	}
 
 	/** The decorations. The stored value itself, without a copy: do not change it. */
-	public function getDecorationsReadOnly():Null<DecorationChain> return values.decorations;
+	public function getDecorationsReadOnly():Null<DecorationChain> {
+		var extra = extras;
+		return extra == null ? StyleProperty.Decorations.defaultValue : extra.decorations;
+	}
 
 	/** The effects of `property`. A copy, which the caller may change. */
 	public function getEffects(property:StyleTypedProperty<EffectChain>):Null<EffectChain> {
-		var result = values.effectsOf(property);
+		var result = getEffectsReadOnly(property);
 		return result?.copy();
 	}
 
 	/** The effects of `property`. The stored value itself, without a copy: do not change it. */
-	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):Null<EffectChain>
-		return values.effectsOf(property);
+	public function getEffectsReadOnly(property:StyleTypedProperty<EffectChain>):Null<EffectChain> {
+		var extra = extras;
+		if (extra == null) {
+			return property == StyleProperty.BackdropEffects
+				? StyleProperty.BackdropEffects.defaultValue : StyleProperty.Effects.defaultValue;
+		}
+		return extra.effectsOf(property);
+	}
 
 	/** The mask. A copy, which the caller may change. */
 	public function getMask():Null<Mask> {
-		var result = values.mask;
+		var result = getMaskReadOnly();
 		return result?.copy();
 	}
 
 	/** The mask. The stored value itself, without a copy: do not change it. */
-	public function getMaskReadOnly():Null<Mask> return values.mask;
+	public function getMaskReadOnly():Null<Mask> return extras?.mask;
 
 	/** The rules that matched, in the order they applied. */
 	public function matchingStyleRules():Array<StyleSource> {
@@ -143,17 +154,24 @@ class ComputedStyle {
 	/* `property`'s value for inspection: chains and the mask as copies, which run their copy hooks. */
 	function inspectedValue(property:StylePropertyBase):Dynamic {
 		return switch property.kind {
-			case DecorationsValue: values.decorations?.copy();
+			case DecorationsValue: getDecorations();
 			case EffectsValue:
-				var effects = values.effectsOf(property);
+				var extra = extras;
+				var effects = extra == null
+					? (property == StyleProperty.BackdropEffects
+					? StyleProperty.BackdropEffects.defaultValue : StyleProperty.Effects.defaultValue)
+					: extra.effectsOf(property);
 				effects?.copy();
-			case MaskValue: values.mask?.copy();
+			case MaskValue: getMask();
 			case _: property.declarationIn(this).inspect();
 		};
 	}
 
 	/** The resolved layout and paint subset, as a node holds it. */
-	public inline function toNodeStyle():NodeStyle return values.node;
+	public inline function toNodeStyle():NodeStyle return nodeBox.value;
+
+	/** The shared immutable `NodeStyleBox` held by this computed style. */
+	internal inline function toNodeStyleBox():NodeStyleBox return nodeBox;
 
 	static var cachedInheritedProperties:Null<Array<StylePropertyBase>> = null;
 
@@ -171,16 +189,16 @@ class ComputedStyle {
 
 	/** The font, size, letter spacing, weight and slant it gives text. */
 	public function textStyle():haxeon.ui.TextStyle
-		return haxeon.ui.TextStyle(values.paint.fontSize, TextCodes.fontOf(values.paint.font),
-			values.paint.letterSpacing, haxeon.ui.TextStyle.FontWeight(values.paint.fontWeight),
-			TextCodes.fontStyleOf(values.paint.fontStyle));
+		return haxeon.ui.TextStyle(paintBox.value.fontSize, TextCodes.fontOf(paintBox.value.font),
+			paintBox.value.letterSpacing, haxeon.ui.TextStyle.FontWeight(paintBox.value.fontWeight),
+			TextCodes.fontStyleOf(paintBox.value.fontStyle));
 
 	/** The wrapping, alignment, line height, direction and tab width it gives paragraphs. */
 	public function paragraphStyle():haxeon.ui.TextStyle.ParagraphStyle {
-		var lineHeight = values.paint.lineHeight;
-		return haxeon.ui.TextStyle.ParagraphStyle(TextCodes.wrapOf(values.paint.textWrap),
-			TextCodes.alignmentOf(values.paint.textAlignment), lineHeight > 0.0 ? lineHeight : null,
-			TextCodes.directionOf(values.paint.textDirection), values.paint.tabWidth);
+		var lineHeight = paintBox.value.lineHeight;
+		return haxeon.ui.TextStyle.ParagraphStyle(TextCodes.wrapOf(paintBox.value.textWrap),
+			TextCodes.alignmentOf(paintBox.value.textAlignment), lineHeight > 0.0 ? lineHeight : null,
+			TextCodes.directionOf(paintBox.value.textDirection), paintBox.value.tabWidth);
 	}
 
 	/** A hash of the inherited properties' values and sources: equal for styles whose children inherit alike. */
@@ -250,9 +268,26 @@ internal struct StyleValues {
 		mask = StyleProperty.Mask.defaultValue;
 	}
 
-	public function effectsOf(property:StylePropertyBase):Null<EffectChain>
-		return property == StyleProperty.BackdropEffects ? backdropEffects : effects;
+}
 
+/** Rare non-default decoration, effect, and mask fields stored off `ComputedStyle` when all four are at defaults. */
+internal class ComputedStyleExtras {
+	public function new(public final decorations:Null<DecorationChain>, public final effects:Null<EffectChain>,
+			public final backdropEffects:Null<EffectChain>, public final mask:Null<Mask>) {}
+
+	public static function of(decorations:Null<DecorationChain>, effects:Null<EffectChain>,
+			backdropEffects:Null<EffectChain>, mask:Null<Mask>):Null<ComputedStyleExtras> {
+		if (decorations == StyleProperty.Decorations.defaultValue
+			&& effects == StyleProperty.Effects.defaultValue
+			&& backdropEffects == StyleProperty.BackdropEffects.defaultValue
+			&& mask == null) {
+			return null;
+		}
+		return ComputedStyleExtras(decorations, effects, backdropEffects, mask);
+	}
+
+	public inline function effectsOf(property:StylePropertyBase):Null<EffectChain>
+		return property == StyleProperty.BackdropEffects ? backdropEffects : effects;
 }
 
 /** Value-level difference between two computed styles, classified by impact. */
@@ -304,48 +339,57 @@ class StyleDiff {
 			}
 			return set ? changedWith(impact) : Unchanged;
 		}
-		// The records are read through their styles: copied into locals or arguments, they would be boxed.
+		// The records are read through their boxes: copied into locals or arguments, they would be boxed.
 		var impact:StyleImpact = StyleImpact.None, changed = false;
-		var nodeMask = std.Diff.mask(previous.values.node, current.values.node);
-		if (nodeMask != 0) {
-			if (nodeFields == null) nodeFields = fieldsOf(StyleRecord.Node);
-			var fields = nodeFields;
-			for (index in 0...fields.bits.length) {
-				var property = fields.properties[index];
-				if ((nodeMask & fields.bits[index]) != 0 && differs(property, previous, current)) {
-					changed = true;
-					impact |= property.impact;
+		if (previous.nodeBox != current.nodeBox) {
+			var nodeMask = std.Diff.mask(previous.nodeBox.value, current.nodeBox.value);
+			if (nodeMask != 0) {
+				if (nodeFields == null) nodeFields = fieldsOf(StyleRecord.Node);
+				var fields = nodeFields;
+				for (index in 0...fields.bits.length) {
+					var property = fields.properties[index];
+					if ((nodeMask & fields.bits[index]) != 0 && differs(property, previous, current)) {
+						changed = true;
+						impact |= property.impact;
+					}
 				}
 			}
 		}
-		var paintMask = std.Diff.mask(previous.values.paint, current.values.paint);
-		if (paintMask != 0) {
-			if (paintFields == null) paintFields = fieldsOf(StyleRecord.Paint);
-			var fields = paintFields;
-			for (index in 0...fields.bits.length) {
-				var property = fields.properties[index];
-				if ((paintMask & fields.bits[index]) != 0 && differs(property, previous, current)) {
-					changed = true;
-					impact |= property.impact;
+		if (previous.paintBox != current.paintBox) {
+			var paintMask = std.Diff.mask(previous.paintBox.value, current.paintBox.value);
+			if (paintMask != 0) {
+				if (paintFields == null) paintFields = fieldsOf(StyleRecord.Paint);
+				var fields = paintFields;
+				for (index in 0...fields.bits.length) {
+					var property = fields.properties[index];
+					if ((paintMask & fields.bits[index]) != 0 && differs(property, previous, current)) {
+						changed = true;
+						impact |= property.impact;
+					}
 				}
 			}
 		}
-		if (!sameChain(previous.values.decorations, current.values.decorations)) {
-			changed = true;
-			impact |= StyleProperty.Decorations.impact;
-		}
-		if (!sameEffects(previous.values.effects, current.values.effects)) {
-			changed = true;
-			impact |= StyleProperty.Effects.impact;
-		}
-		if (!sameEffects(previous.values.backdropEffects, current.values.backdropEffects)) {
-			changed = true;
-			impact |= StyleProperty.BackdropEffects.impact;
-		}
-		var beforeMask = previous.values.mask, afterMask = current.values.mask;
-		if (beforeMask != afterMask && (beforeMask == null || afterMask == null || !beforeMask.isEqual(afterMask))) {
-			changed = true;
-			impact |= StyleProperty.Mask.impact;
+		if (previous.extras != current.extras) {
+			if (!sameChain(previous.getDecorationsReadOnly(), current.getDecorationsReadOnly())) {
+				changed = true;
+				impact |= StyleProperty.Decorations.impact;
+			}
+			if (!sameEffects(previous.getEffectsReadOnly(StyleProperty.Effects),
+				current.getEffectsReadOnly(StyleProperty.Effects))) {
+				changed = true;
+				impact |= StyleProperty.Effects.impact;
+			}
+			if (!sameEffects(previous.getEffectsReadOnly(StyleProperty.BackdropEffects),
+				current.getEffectsReadOnly(StyleProperty.BackdropEffects))) {
+				changed = true;
+				impact |= StyleProperty.BackdropEffects.impact;
+			}
+			var beforeMask = previous.getMaskReadOnly(), afterMask = current.getMaskReadOnly();
+			if (beforeMask != afterMask && (beforeMask == null || afterMask == null || !beforeMask.isEqual(afterMask)))
+				{
+				changed = true;
+				impact |= StyleProperty.Mask.impact;
+			}
 		}
 		return changed ? changedWith(impact) : Unchanged;
 	}
@@ -450,8 +494,8 @@ class StyleDiff {
 
 	/* The fields of `property`'s record that differ between `left` and `right`, as `Diff` bits. */
 	static function changedField(property:StylePropertyBase, left:ComputedStyle, right:ComputedStyle):Int
-		return property.record == StyleRecord.Node ? std.Diff.mask(left.values.node, right.values.node)
-			: std.Diff.mask(left.values.paint, right.values.paint);
+		return property.record == StyleRecord.Node ? std.Diff.mask(left.nodeBox.value, right.nodeBox.value)
+			: std.Diff.mask(left.paintBox.value, right.paintBox.value);
 }
 
 /* The fields of a value-type record by their mask bits, each with the property it holds. */

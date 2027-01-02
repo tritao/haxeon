@@ -867,3 +867,65 @@ class ClippedTrapScene implements View {
 @:test function clippedFocusTrapAndResizedAncestor():Void
 	AccessibilityUpdateTests.checkClippedFocusTrapAndResizedAncestor();
 #end
+
+/**
+ * In-place sibling `childIndex` assignment applies only to uncommitted records; previously committed
+ * `AccessibilitySnapshotNode`s remain immutable when renumbered, and `SemanticsBox` / `AccessibilitySnapshotClip`
+ * sharing preserves exact equality and `sameExceptChildIndex`.
+ */
+@:test function snapshotImmutabilityAcrossRenumberingAndInterning():Void {
+	var projection = new AccessibilityProjection();
+	var rootId = new haxeon.ui.core.NodeId(1);
+	var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
+	rootStyle.clipHorizontal = true;
+	var root = new RenderNode(rootId, LayoutVisualKind.Box, rootStyle);
+	root.semantics = new Semantics(AccessibilityRole.List, "Items");
+	var first = new RenderNode(new haxeon.ui.core.NodeId(2), LayoutVisualKind.Box, rootStyle);
+	first.semantics = new Semantics(AccessibilityRole.ListItem, "Same");
+	var second = new RenderNode(new haxeon.ui.core.NodeId(3), LayoutVisualKind.Box, rootStyle);
+	second.semantics = new Semantics(AccessibilityRole.ListItem, "Same");
+	root.add(first);
+	root.add(second);
+	var bounds = new haxeon.ui.Rect(0, 0, 200, 40);
+	for (node in [root, first, second]) {
+		node.resolved = new haxeon.ui.ResolvedLayoutItem(node.id.value, 1, 0, 0, 200, 40, bounds, bounds,
+			Transform2D.identity(), 0);
+	}
+	var nodes = new haxeon.ui.IntNodeMap<RenderNode>(8);
+	nodes.set(1, root);
+	nodes.set(2, first);
+	nodes.set(3, second);
+	projection.update(root, null, null, nodes);
+	var snap1:Array<AccessibilitySnapshotNode> = [];
+	projection.parentFirst(true, snap1);
+	if (snap1.length != 3) throw new Exception('expected 3 projected nodes, got ${snap1.length}');
+	var keptFirst = projection.records.get(2);
+	var keptSecond = projection.records.get(3);
+	if (keptFirst == null || keptSecond == null) throw new Exception("missing projected items");
+	if (@:privateAccess keptFirst.semanticsBox != @:privateAccess keptSecond.semanticsBox)
+		throw new Exception("identical Semantics should share one interned SemanticsBox");
+	if (@:privateAccess keptFirst.extras == null
+		|| @:privateAccess keptFirst.extras != @:privateAccess keptSecond.extras) {
+		throw new Exception("identical clipped rects should share one interned AccessibilitySnapshotClip");
+	}
+	if (keptFirst.childIndex >= keptSecond.childIndex)
+		throw new Exception("initial sibling keys must be strictly ordered");
+	var savedFirstKey = keptFirst.childIndex;
+	var savedSecondKey = keptSecond.childIndex;
+	// Reverse children so existing committed records must be renumbered without mutating the old snapshot objects.
+	root.remove(first);
+	root.remove(second);
+	root.add(second);
+	root.add(first);
+	projection.noteMarks(root);
+	projection.update(root, null, null, nodes);
+	if (keptFirst.childIndex != savedFirstKey || keptSecond.childIndex != savedSecondKey)
+		throw new Exception("previously committed AccessibilitySnapshotNode was mutated on reorder");
+	var updatedFirst = projection.records.get(2);
+	var updatedSecond = projection.records.get(3);
+	if (updatedFirst == null || updatedSecond == null) throw new Exception("missing reordered items");
+	if (updatedSecond.childIndex >= updatedFirst.childIndex)
+		throw new Exception("reordered sibling keys must reflect new order");
+	if (!@:privateAccess keptFirst.sameExceptChildIndex(updatedFirst))
+		throw new Exception("sameExceptChildIndex must match identical records with different childIndex");
+}

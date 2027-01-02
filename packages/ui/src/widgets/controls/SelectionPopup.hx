@@ -123,7 +123,8 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 		dropdownStyle.radius = CornerRadii.all(5.0);
 		var dropdownIdentity = StyleIdentity(Kind, "options");
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
-		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());
+		var dropdown = context.createResolvedNodeFromBox(dropdownId, LayoutVisualKind.Box,
+			dropdownComputed.toNodeStyleBox());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
 		dropdown.anchor = LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
 			flip: true,

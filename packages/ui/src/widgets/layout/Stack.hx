@@ -34,7 +34,9 @@ struct Stack implements View implements Equatable {
 	public function new(layers:Array<StackChild>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		this.layers = layers ?? EmptyLayers;
-		this.style = defaultStyle().overriddenBy(style);
+		var merged = defaultStyle();
+		merged.assignFrom(style);
+		this.style = merged;
 	}
 
 	public function build(context:BuildContext):ViewRoot {

@@ -8,12 +8,15 @@ import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotClip;
 import haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode;
+import haxeon.ui.semantics.AccessibilityBridge.SemanticsBox;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import nativekit.ffi.NativeKitWindowConstants;
+import std.Hashing;
 
 /**
  * The accessibility tree as NativeKit holds it, kept between frames and changed where a frame changed it (ADR 0011,
@@ -59,13 +62,20 @@ internal class AccessibilityProjection {
 	static inline final KeyLimit:Int = OrderKeys.Limit;
 
 	/** What a scroll viewport without semantics of its own is projected as. */
-	static final scrollAreaSemantics:Semantics = Semantics(AccessibilityRole.ScrollArea);
+	static final scrollAreaSemantics:Null<Semantics> = Semantics(AccessibilityRole.ScrollArea);
+	static final ScrollAreaBox:SemanticsBox = SemanticsBox.of(Semantics(AccessibilityRole.ScrollArea));
 
 	/** What scrolled content, or another clip without semantics of its own, is projected as. */
-	static final groupSemantics:Semantics = Semantics(AccessibilityRole.Group);
+	static final groupSemantics:Null<Semantics> = Semantics(AccessibilityRole.Group);
+	static final GroupBox:SemanticsBox = SemanticsBox.of(Semantics(AccessibilityRole.Group));
+
+	static inline final SEMANTICS_SET_MASK = 127;
+	static inline final CLIP_SET_MASK = 63;
 
 	/** The records NativeKit holds, by id. */
 	public final records:IntNodeMap<AccessibilitySnapshotNode> = IntNodeMap(64);
+	final semanticsCache:Array<Null<SemanticsBox>> = [for (_ in 0...256) null];
+	final clipCache:Array<Null<AccessibilitySnapshotClip>> = [for (_ in 0...128) null];
 
 	/** Each projected node's projected children in order, the top level's under `Top`; none for a leaf. */
 	final childrenOf:IntNodeMap<Array<Int>> = IntNodeMap(128);
@@ -444,7 +454,7 @@ internal class AccessibilityProjection {
 				diff = "accessibility node " + id + " is missing from the kept tree";
 				return;
 			}
-			if (!kept.sameAs(record.withChildIndex(kept.childIndex))) {
+			if (!kept.sameExceptChildIndex(record)) {
 				diff = "accessibility node " + id + " differs from a full projection: " + kept.describe() + ", afresh "
 					+ record.describe();
 			}
@@ -983,7 +993,8 @@ internal class AccessibilityProjection {
 
 	/** The record of `node` with these values: `kept` when it would make that again. */
 	function makeRecord(node:RenderNode, parent:Int, key:Int, world:Rect, originX:Float, originY:Float, enabled:Bool,
-			surfaceLocal:Bool, semantics:Semantics, kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
+			surfaceLocal:Bool, semantics:Null<Semantics>,
+			kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
 		var style = node.storedStyle;
 		var floats = floatsClipped(node);
 		var trapped = node == semanticRoot && semanticRoot != root;
@@ -991,7 +1002,8 @@ internal class AccessibilityProjection {
 		var clipsX = floats || style.clipHorizontal || (inheritedClips & ClipsHorizontally != 0);
 		var clipsY = floats || style.clipVertical || (inheritedClips & ClipsVertically != 0);
 		var clips = (clipsX ? ClipsHorizontally : 0) | (clipsY ? ClipsVertically : 0);
-		var states = semantics.states;
+		var sem = semantics ?? AccessibilitySnapshotNode.EmptySemantics;
+		var states = sem.states;
 		if (node.focusable && enabled)
 			states |= AccessibilityState.Focusable;
 		if (!enabled) {
@@ -1000,7 +1012,7 @@ internal class AccessibilityProjection {
 		}
 		if (enabled && node.id.value == focusedValue)
 			states |= AccessibilityState.Focused;
-		var actions = semantics.actions;
+		var actions = sem.actions;
 		if (node.focusable && enabled)
 			actions |= AccessibilityAction.Focus;
 		if (!enabled)
@@ -1123,14 +1135,63 @@ internal class AccessibilityProjection {
 			clipsX ? (right - left).max(0.0) : 0.0, clipsY ? (bottom - top).max(0.0) : 0.0);
 	}
 
-	static function recordAt(node:RenderNode, parent:Int, key:Int, states:AccessibilityState,
-			actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect, semantics:Semantics,
+	function recordAt(node:RenderNode, parent:Int, key:Int, states:AccessibilityState,
+			actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect, semantics:Null<Semantics>,
 			kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
 		// Semantics projected for a scroll or clip without its own read nothing.
 		var live = node.semantics == null ? null : node.liveSemantics;
-		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, clip, semantics, live) ? kept
-			: AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
-			clip, semantics, live);
+		if (kept != null && kept.projects(parent, key, states, actions, bounds, flags, clip, semantics, live))
+			return kept;
+		var sem = semantics ?? AccessibilitySnapshotNode.EmptySemantics;
+		var semBox:SemanticsBox;
+		if (kept != null && kept.semanticsBox.value == sem) semBox = kept.semanticsBox;
+		else if (sem == ScrollAreaBox.value) semBox = ScrollAreaBox;
+		else if (sem == GroupBox.value) semBox = GroupBox;
+		else semBox = internSemantics(sem);
+		var precomputedClip:Null<AccessibilitySnapshotClip> = null;
+		if (live == null && (clip.x != 0.0 || clip.y != 0.0 || clip.width != 0.0 || clip.height != 0.0)) {
+			var keptExtra = kept?.extras;
+			if (keptExtra != null && !keptExtra.isLive() && std.Equality.equals(keptExtra.clip, clip))
+				precomputedClip = keptExtra;
+			else
+				precomputedClip = internClip(clip);
+		}
+		return AccessibilitySnapshotNode(node.id.value, parent, key, sem.role, states, actions, bounds, flags,
+			clip, null, live, semBox, precomputedClip);
+	}
+
+	function internSemantics(value:Semantics):SemanticsBox {
+		var hash = SemanticsBox.hashSemantics(value);
+		var slot = (hash & SEMANTICS_SET_MASK) << 1;
+		var first = semanticsCache[slot];
+		if (first != null && first.hash == hash && first.value == value) return first;
+		var second = semanticsCache[slot + 1];
+		if (second != null && second.hash == hash && second.value == value) {
+			semanticsCache[slot] = second;
+			semanticsCache[slot + 1] = first;
+			return second;
+		}
+		var made = SemanticsBox(hash, value);
+		semanticsCache[slot + 1] = first;
+		semanticsCache[slot] = made;
+		return made;
+	}
+
+	function internClip(clip:Rect):AccessibilitySnapshotClip {
+		var hash = Hashing.hash(clip);
+		var slot = (hash & CLIP_SET_MASK) << 1;
+		var first = clipCache[slot];
+		if (first != null && std.Equality.equals(first.clip, clip)) return first;
+		var second = clipCache[slot + 1];
+		if (second != null && std.Equality.equals(second.clip, clip)) {
+			clipCache[slot] = second;
+			clipCache[slot + 1] = first;
+			return second;
+		}
+		var made = AccessibilitySnapshotClip(clip);
+		clipCache[slot + 1] = first;
+		clipCache[slot] = made;
+		return made;
 	}
 
 	/** The semantics `node` is projected with: its own, a scroll area's or group's for a scroll or clip, or none. */
@@ -1433,7 +1494,12 @@ internal class AccessibilityProjection {
 		for (index in 0...keys.length) {
 			var position = siblings[start + index];
 			var record = output[position];
-			if (record.childIndex != keys[index]) output[position] = record.withChildIndex(keys[index]);
+			var nextKey = keys[index];
+			if (record.childIndex != nextKey) {
+				// Fresh uncommitted records belong solely to `scratch`; set their key in place without cloning.
+				if (records.get(record.id) != record) record.childIndex = nextKey;
+				else output[position] = record.withChildIndex(nextKey);
+			}
 		}
 		return true;
 	}

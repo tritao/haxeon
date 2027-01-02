@@ -71,8 +71,9 @@ struct Card implements View implements Equatable {
 			padding = padding ?? Insets(10.0, 8.0, 10.0, 8.0),
 			childGap
 		};
-		this.style = cardStyle.overriddenBy(style);
-		this.style.direction = LayoutDirection.TopToBottom;
+		cardStyle.assignFrom(style);
+		cardStyle.direction = LayoutDirection.TopToBottom;
+		this.style = cardStyle;
 	}
 
 	public function build(context:BuildContext):ViewRoot {

@@ -2113,18 +2113,8 @@ class RenderNode {
 
 }
 
-/** Shared immutable holder for a resolved `NodeStyle`, interned by `BuildContext` across nodes with equal styles. */
-internal class NodeStyleBox {
-	public function new(public final fingerprint:Int, public final value:NodeStyle) {}
-
-	public static final Default:NodeStyleBox = NodeStyleBox(std.Diff.fingerprint(RenderNode.DefaultNodeStyle),
-		RenderNode.DefaultNodeStyle);
-
-	public static function of(style:NodeStyle):NodeStyleBox {
-		if (style == Default.value) return Default;
-		return NodeStyleBox(std.Diff.fingerprint(style), style);
-	}
-}
+/** Re-exported from `haxeon.ui.NodeStyle.NodeStyleBox`. */
+internal typedef NodeStyleBox = haxeon.ui.NodeStyle.NodeStyleBox;
 
 /** Lazily allocated text fields kept off non-text box nodes. */
 private class RenderNodeTextData {

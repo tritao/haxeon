@@ -199,6 +199,36 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 		throw new Exception("Invalid image bytes must be rejected");
 }
 
+@:test function canvasRetainedStateTracking():Void {
+	var canvas = new Canvas();
+	canvas.retainRectangles = true;
+	var list = DisplayList.create();
+	defer list.dispose();
+	// Non-retained commands leave `hasRetainedState()` false so callers can keep reusing a shared scratch canvas.
+	canvas.drawRectBorder(new Rect(0.0, 0.0, 40.0, 20.0), 1.0, Color.rgba(1.0, 1.0, 1.0, 1.0));
+	canvas.fillRoundedRect(new Rect(2.0, 2.0, 36.0, 16.0), 4.0, Color.rgba(0.2, 0.4, 0.6, 1.0));
+	list.update(canvas);
+	if (canvas.hasRetainedState())
+		throw new Exception("Canvas without retained fillRect/wavy commands must not report retained state");
+	// Retained `fillRect` flips `hasRetainedState()` true and preserves it across one reset (kept in `retainedRects`).
+	canvas.reset();
+	canvas.fillRect(new Rect(4.0, 4.0, 20.0, 10.0), Color.rgba(0.5, 0.5, 0.5, 1.0));
+	list.update(canvas);
+	if (!canvas.hasRetainedState())
+		throw new Exception("Canvas with retained fillRect must report retained state");
+	canvas.reset();
+	if (!canvas.hasRetainedState())
+		throw new Exception("Retained rectangles carried for the next update must still report retained state");
+	// A subsequent reset after an empty paint sweeps all retained rects and clears `hasRetainedState()`.
+	canvas.reset();
+	if (canvas.hasRetainedState())
+		throw new Exception("Canvas after sweeping unused retained rects must report no retained state");
+	canvas.fillRect(new Rect(4.0, 4.0, 20.0, 10.0), Color.rgba(0.5, 0.5, 0.5, 1.0));
+	canvas.releaseRetained();
+	if (canvas.hasRetainedState())
+		throw new Exception("Canvas after releaseRetained must report no retained state");
+}
+
 @:test function rendererLifecycle():Void {
 	var renderer = Renderer.create();
 	var stats = renderer.stats();

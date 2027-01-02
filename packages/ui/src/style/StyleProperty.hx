@@ -135,22 +135,26 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 	// Each enum and chain kind is one property, so a switch by kind names each field once.
 	override internal function declarationIn(style:ComputedStyle):StyleValue
 		return switch kind {
-			case DirectionValue: StyleValue.direction(style.values.node.direction);
-			case AlignXValue: StyleValue.alignX(style.values.node.childAlignX);
-			case AlignYValue: StyleValue.alignY(style.values.node.childAlignY);
-			case DistributionValue: StyleValue.distribution(style.values.node.childDistribution);
-			case PositioningValue: StyleValue.positioning(style.values.node.positioning);
-			case WrapModeValue: StyleValue.wrapMode(style.values.node.wrapMode);
-			case LineDistributionValue: StyleValue.lineDistribution(style.values.node.lineDistribution);
-			case AlignSelfXValue: StyleValue.alignSelfX(style.values.node.alignSelfX);
-			case AlignSelfYValue: StyleValue.alignSelfY(style.values.node.alignSelfY);
-			case GridValue: StyleValue.grid(style.values.node.grid);
-			case GridItemValue: StyleValue.gridItem(style.values.node.gridItem);
-			case DecorationsValue: StyleValue.decorations(style.values.decorations ?? DecorationChain.empty());
-			case EffectsValue: StyleValue.effectProperty(cast this,
-				(slot == StyleProperty.BackdropEffects.slot ? style.values.backdropEffects : style.values.effects)
-				?? EffectChain.empty());
-			case MaskValue: StyleValue.mask(style.values.mask);
+			case DirectionValue: StyleValue.direction(style.nodeBox.value.direction);
+			case AlignXValue: StyleValue.alignX(style.nodeBox.value.childAlignX);
+			case AlignYValue: StyleValue.alignY(style.nodeBox.value.childAlignY);
+			case DistributionValue: StyleValue.distribution(style.nodeBox.value.childDistribution);
+			case PositioningValue: StyleValue.positioning(style.nodeBox.value.positioning);
+			case WrapModeValue: StyleValue.wrapMode(style.nodeBox.value.wrapMode);
+			case LineDistributionValue: StyleValue.lineDistribution(style.nodeBox.value.lineDistribution);
+			case AlignSelfXValue: StyleValue.alignSelfX(style.nodeBox.value.alignSelfX);
+			case AlignSelfYValue: StyleValue.alignSelfY(style.nodeBox.value.alignSelfY);
+			case GridValue: StyleValue.grid(style.nodeBox.value.grid);
+			case GridItemValue: StyleValue.gridItem(style.nodeBox.value.gridItem);
+			case DecorationsValue: StyleValue.decorations(style.getDecorationsReadOnly() ?? DecorationChain.empty());
+			case EffectsValue:
+				var extra = style.extras;
+				var value = extra == null
+					? (slot == StyleProperty.BackdropEffects.slot
+					? StyleProperty.BackdropEffects.defaultValue : StyleProperty.Effects.defaultValue)
+					: (slot == StyleProperty.BackdropEffects.slot ? extra.backdropEffects : extra.effects);
+				StyleValue.effectProperty(cast this, value ?? EffectChain.empty());
+			case MaskValue: StyleValue.mask(style.getMaskReadOnly());
 			case _: throw Exception('Style property $name has a value kind of its own class');
 		};
 
@@ -308,12 +312,12 @@ class StyleProperty {
 
 	/** The box's width: fixed, fit to content, grow, or a percentage. Fits by default. */
 	public static final Width:StyleAxisProperty = StyleAxisProperty("width", \StyleBuilder.values.node.width,
-		\ComputedStyle.values.node.width, StyleRecord.Node, std.Diff.bit(\NodeStyle.width), LayoutAxis.fit(), false,
+		\ComputedStyle.nodeBox.value.width, StyleRecord.Node, std.Diff.bit(\NodeStyle.width), LayoutAxis.fit(), false,
 		StyleImpact.Layout);
 
 	/** The box's height: fixed, fit to content, grow, or a percentage. Fits by default. */
 	public static final Height:StyleAxisProperty = StyleAxisProperty("height", \StyleBuilder.values.node.height,
-		\ComputedStyle.values.node.height, StyleRecord.Node, std.Diff.bit(\NodeStyle.height), LayoutAxis.fit(),
+		\ComputedStyle.nodeBox.value.height, StyleRecord.Node, std.Diff.bit(\NodeStyle.height), LayoutAxis.fit(),
 		false, StyleImpact.Layout);
 
 	/** Whether children are laid out top to bottom (the default) or left to right. */
@@ -346,7 +350,7 @@ class StyleProperty {
 
 	/** Width over height the box keeps; 0, the default, keeps none. */
 	public static final AspectRatio:StyleNumberProperty = StyleNumberProperty("aspectRatio",
-		\StyleBuilder.values.node.aspectRatio, \ComputedStyle.values.node.aspectRatio, StyleRecord.Node,
+		\StyleBuilder.values.node.aspectRatio, \ComputedStyle.nodeBox.value.aspectRatio, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.aspectRatio), 0.0, false, StyleImpact.Layout);
 
 	/** Whether children wrap onto further lines when they overflow. No wrapping by default. */
@@ -361,12 +365,12 @@ class StyleProperty {
 
 	/** Space between wrapped lines or grid rows, in logical pixels; `ChildGap` when zero. */
 	public static final RowGap:StyleLengthProperty = StyleLengthProperty("rowGap", \StyleBuilder.values.node.rowGap,
-		\ComputedStyle.values.node.rowGap, StyleRecord.Node, std.Diff.bit(\NodeStyle.rowGap), 0.0, false,
+		\ComputedStyle.nodeBox.value.rowGap, StyleRecord.Node, std.Diff.bit(\NodeStyle.rowGap), 0.0, false,
 		StyleImpact.Layout);
 
 	/** Space between children on a wrapped line or grid columns, in logical pixels; `ChildGap` when zero. */
 	public static final ColumnGap:StyleLengthProperty = StyleLengthProperty("columnGap",
-		\StyleBuilder.values.node.columnGap, \ComputedStyle.values.node.columnGap, StyleRecord.Node,
+		\StyleBuilder.values.node.columnGap, \ComputedStyle.nodeBox.value.columnGap, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.columnGap), 0.0, false, StyleImpact.Layout);
 
 	/** How the box aligns horizontally in its grid cell; as its parent aligns its children by default. */
@@ -394,142 +398,142 @@ class StyleProperty {
 
 	/** The left edge of a placed box, within its parent. */
 	public static final PositionX:StyleLengthProperty = StyleLengthProperty("positionX",
-		\StyleBuilder.values.node.positionX, \ComputedStyle.values.node.positionX, StyleRecord.Node,
+		\StyleBuilder.values.node.positionX, \ComputedStyle.nodeBox.value.positionX, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.positionX), 0.0, false, StyleImpact.Layout);
 
 	/** The top edge of a placed box, within its parent. */
 	public static final PositionY:StyleLengthProperty = StyleLengthProperty("positionY",
-		\StyleBuilder.values.node.positionY, \ComputedStyle.values.node.positionY, StyleRecord.Node,
+		\StyleBuilder.values.node.positionY, \ComputedStyle.nodeBox.value.positionY, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.positionY), 0.0, false, StyleImpact.Layout);
 
 	/** Stacking order among siblings: higher draws on top and takes the pointer first. */
 	public static final ZIndex:StyleIntegerProperty = StyleIntegerProperty("zIndex",
-		\StyleBuilder.values.node.zIndex, \ComputedStyle.values.node.zIndex, StyleRecord.Node,
+		\StyleBuilder.values.node.zIndex, \ComputedStyle.nodeBox.value.zIndex, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.zIndex), 0, false, StyleImpact.Paint | StyleImpact.HitGeometry);
 
 	/** Whether the box paints above ordinary content, within the nearest enclosing overlay; needs absolute positioning. */
 	public static final Overlay:StyleBooleanProperty = StyleBooleanProperty("overlay",
-		\StyleBuilder.values.node.overlay, \ComputedStyle.values.node.overlay, StyleRecord.Node,
+		\StyleBuilder.values.node.overlay, \ComputedStyle.nodeBox.value.overlay, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.overlay), false, false, StyleImpact.Paint | StyleImpact.HitGeometry);
 
 	/** Whether the parent's clip applies to the box. True by default. */
 	public static final ClipToParent:StyleBooleanProperty = StyleBooleanProperty("clipToParent",
-		\StyleBuilder.values.node.clipToParent, \ComputedStyle.values.node.clipToParent, StyleRecord.Node,
+		\StyleBuilder.values.node.clipToParent, \ComputedStyle.nodeBox.value.clipToParent, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.clipToParent), true, false, StyleImpact.Paint | StyleImpact.HitGeometry);
 
 	/** Space between the box's edges and its children. */
 	public static final Padding:StyleInsetsProperty = StyleInsetsProperty("padding",
-		\StyleBuilder.values.node.padding, \ComputedStyle.values.node.padding, StyleRecord.Node,
+		\StyleBuilder.values.node.padding, \ComputedStyle.nodeBox.value.padding, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.padding), Insets(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Layout);
 
 	/** Space between consecutive children, in logical pixels. */
 	public static final ChildGap:StyleLengthProperty = StyleLengthProperty("childGap",
-		\StyleBuilder.values.node.childGap, \ComputedStyle.values.node.childGap, StyleRecord.Node,
+		\StyleBuilder.values.node.childGap, \ComputedStyle.nodeBox.value.childGap, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.childGap), 0.0, false, StyleImpact.Layout);
 
 	/** The box's fill. Transparent by default. */
 	public static final Background:StyleColorProperty = StyleColorProperty("background",
-		\StyleBuilder.values.node.background, \ComputedStyle.values.node.background, StyleRecord.Node,
+		\StyleBuilder.values.node.background, \ComputedStyle.nodeBox.value.background, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.background), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** The box's corner radii, which its background, border and clip follow. Square by default. */
 	public static final Radius:StyleRadiiProperty = StyleRadiiProperty("radius", \StyleBuilder.values.node.radius,
-		\ComputedStyle.values.node.radius, StyleRecord.Node, std.Diff.bit(\NodeStyle.radius), CornerRadii.all(0.0),
+		\ComputedStyle.nodeBox.value.radius, StyleRecord.Node, std.Diff.bit(\NodeStyle.radius), CornerRadii.all(0.0),
 		false,
 		StyleImpact.Paint);
 
 	/** Whether children are clipped at the box's left and right edges. */
 	public static final ClipHorizontal:StyleBooleanProperty = StyleBooleanProperty("clipHorizontal",
-		\StyleBuilder.values.node.clipHorizontal, \ComputedStyle.values.node.clipHorizontal, StyleRecord.Node,
+		\StyleBuilder.values.node.clipHorizontal, \ComputedStyle.nodeBox.value.clipHorizontal, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.clipHorizontal), false, false, StyleImpact.Paint | StyleImpact.HitGeometry);
 
 	/** Whether children are clipped at the box's top and bottom edges. */
 	public static final ClipVertical:StyleBooleanProperty = StyleBooleanProperty("clipVertical",
-		\StyleBuilder.values.node.clipVertical, \ComputedStyle.values.node.clipVertical, StyleRecord.Node,
+		\StyleBuilder.values.node.clipVertical, \ComputedStyle.nodeBox.value.clipVertical, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.clipVertical), false, false, StyleImpact.Paint | StyleImpact.HitGeometry);
 
 	/** Whether the box and its children are drawn and hit tested; hidden, it still takes its place in layout. True by default. */
 	public static final Visible:StyleBooleanProperty = StyleBooleanProperty("visible",
-		\StyleBuilder.values.node.visible, \ComputedStyle.values.node.visible, StyleRecord.Node,
+		\StyleBuilder.values.node.visible, \ComputedStyle.nodeBox.value.visible, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.visible), true, false, StyleImpact.Paint | StyleImpact.HitGeometry);
 
 	/** A 2D transform applied when compositing, around the transform origin; layout is unaffected. */
 	public static final Transform:StyleTransformProperty = StyleTransformProperty("transform",
-		\StyleBuilder.values.node.transform, \ComputedStyle.values.node.transform, StyleRecord.Node,
+		\StyleBuilder.values.node.transform, \ComputedStyle.nodeBox.value.transform, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.transform), Transform2D.identity(), false,
 		StyleImpact.Composite | StyleImpact.HitGeometry);
 
 	/** The transform origin's horizontal position, as a fraction of the width. 0.5 by default. */
 	public static final TransformOriginX:StyleNumberProperty = StyleNumberProperty("transformOriginX",
-		\StyleBuilder.values.node.transformOriginX, \ComputedStyle.values.node.transformOriginX, StyleRecord.Node,
+		\StyleBuilder.values.node.transformOriginX, \ComputedStyle.nodeBox.value.transformOriginX, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.transformOriginX), 0.5, false, StyleImpact.Composite | StyleImpact.HitGeometry,
 		true);
 
 	/** The transform origin's vertical position, as a fraction of the height. 0.5 by default. */
 	public static final TransformOriginY:StyleNumberProperty = StyleNumberProperty("transformOriginY",
-		\StyleBuilder.values.node.transformOriginY, \ComputedStyle.values.node.transformOriginY, StyleRecord.Node,
+		\StyleBuilder.values.node.transformOriginY, \ComputedStyle.nodeBox.value.transformOriginY, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.transformOriginY), 0.5, false, StyleImpact.Composite | StyleImpact.HitGeometry,
 		true);
 
 	/** Inherited typography/paint inputs are computed here and applied by text widgets. */
 	public static final TextColor:StyleColorProperty = StyleColorProperty("textColor",
-		\StyleBuilder.values.paint.textColor, \ComputedStyle.values.paint.textColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.textColor, \ComputedStyle.paintBox.value.textColor, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.textColor), Color.rgba(1.0, 1.0, 1.0, 1.0), true, StyleImpact.Paint);
 
 	/** The text size, in logical pixels; inherited. */
 	public static final FontSize:StyleLengthProperty = StyleLengthProperty("fontSize",
-		\StyleBuilder.values.paint.fontSize, \ComputedStyle.values.paint.fontSize, StyleRecord.Paint,
+		\StyleBuilder.values.paint.fontSize, \ComputedStyle.paintBox.value.fontSize, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.fontSize), 16.0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** Extra space between letters, in logical pixels; inherited. */
 	public static final LetterSpacing:StyleLengthProperty = StyleLengthProperty("letterSpacing",
-		\StyleBuilder.values.paint.letterSpacing, \ComputedStyle.values.paint.letterSpacing, StyleRecord.Paint,
+		\StyleBuilder.values.paint.letterSpacing, \ComputedStyle.paintBox.value.letterSpacing, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.letterSpacing), 0.0, true, StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** The font family, as `TextCodes.font` numbers it; inherited. `FontFamily.Default` by default. */
 	public static final Font:StyleIntegerProperty = StyleIntegerProperty("font",
-		\StyleBuilder.values.paint.font, \ComputedStyle.values.paint.font, StyleRecord.Paint,
+		\StyleBuilder.values.paint.font, \ComputedStyle.paintBox.value.font, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.font), 0, true, StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** The weight, from 100 to 900, matched to the family's faces; inherited. 400 (regular) by default. */
 	public static final FontWeight:StyleIntegerProperty = StyleIntegerProperty("fontWeight",
-		\StyleBuilder.values.paint.fontWeight, \ComputedStyle.values.paint.fontWeight, StyleRecord.Paint,
+		\StyleBuilder.values.paint.fontWeight, \ComputedStyle.paintBox.value.fontWeight, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.fontWeight), 400, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** The slant, as `TextCodes.fontStyle` numbers it; inherited. Upright by default. */
 	public static final FontStyle:StyleIntegerProperty = StyleIntegerProperty("fontStyle",
-		\StyleBuilder.values.paint.fontStyle, \ComputedStyle.values.paint.fontStyle, StyleRecord.Paint,
+		\StyleBuilder.values.paint.fontStyle, \ComputedStyle.paintBox.value.fontStyle, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.fontStyle), 0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** How lines break, as `TextCodes.wrap` numbers it; inherited. Wrapping at words, then characters, by default. */
 	public static final TextWrap:StyleIntegerProperty = StyleIntegerProperty("textWrap",
-		\StyleBuilder.values.paint.textWrap, \ComputedStyle.values.paint.textWrap, StyleRecord.Paint,
+		\StyleBuilder.values.paint.textWrap, \ComputedStyle.paintBox.value.textWrap, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.textWrap), 2, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** How lines align, as `TextCodes.alignment` numbers it; inherited. Start by default. */
 	public static final TextAlignment:StyleIntegerProperty = StyleIntegerProperty("textAlignment",
-		\StyleBuilder.values.paint.textAlignment, \ComputedStyle.values.paint.textAlignment, StyleRecord.Paint,
+		\StyleBuilder.values.paint.textAlignment, \ComputedStyle.paintBox.value.textAlignment, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.textAlignment), 0, true, StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** The distance between baselines, in logical pixels, or 0 for the font's own; inherited. 0 by default. */
 	public static final LineHeight:StyleLengthProperty = StyleLengthProperty("lineHeight",
-		\StyleBuilder.values.paint.lineHeight, \ComputedStyle.values.paint.lineHeight, StyleRecord.Paint,
+		\StyleBuilder.values.paint.lineHeight, \ComputedStyle.paintBox.value.lineHeight, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.lineHeight), 0.0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** The base direction of paragraphs, as `TextCodes.direction` numbers it; inherited. Auto by default. */
 	public static final TextDirection:StyleIntegerProperty = StyleIntegerProperty("textDirection",
-		\StyleBuilder.values.paint.textDirection, \ComputedStyle.values.paint.textDirection, StyleRecord.Paint,
+		\StyleBuilder.values.paint.textDirection, \ComputedStyle.paintBox.value.textDirection, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.textDirection), 0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** Tab stops, in space advances, or 0 for the shaper's; inherited. 0 by default. */
 	public static final TabWidth:StyleIntegerProperty = StyleIntegerProperty("tabWidth",
-		\StyleBuilder.values.paint.tabWidth, \ComputedStyle.values.paint.tabWidth, StyleRecord.Paint,
+		\StyleBuilder.values.paint.tabWidth, \ComputedStyle.paintBox.value.tabWidth, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.tabWidth), 0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
@@ -538,18 +542,18 @@ class StyleProperty {
 	 * inherited. None by default.
 	 */
 	public static final TextDecorationLine:StyleIntegerProperty = StyleIntegerProperty("textDecorationLine",
-		\StyleBuilder.values.paint.textDecorationLine, \ComputedStyle.values.paint.textDecorationLine,
+		\StyleBuilder.values.paint.textDecorationLine, \ComputedStyle.paintBox.value.textDecorationLine,
 		StyleRecord.Paint, std.Diff.bit(\PaintStyle.textDecorationLine), 0, false, StyleImpact.Paint);
 
 	/** The color of a span's lines; text spans only. Transparent by default, which draws them in the glyphs' color. */
 	public static final TextDecorationColor:StyleColorProperty = StyleColorProperty("textDecorationColor",
-		\StyleBuilder.values.paint.textDecorationColor, \ComputedStyle.values.paint.textDecorationColor,
+		\StyleBuilder.values.paint.textDecorationColor, \ComputedStyle.paintBox.value.textDecorationColor,
 		StyleRecord.Paint, std.Diff.bit(\PaintStyle.textDecorationColor), Color.rgba(0.0, 0.0, 0.0, 0.0), false,
 		StyleImpact.Paint);
 
 	/** The color a span of text is marked with behind its glyphs; text spans only. Transparent, no mark, by default. */
 	public static final TextMark:StyleColorProperty = StyleColorProperty("textMark",
-		\StyleBuilder.values.paint.textMark, \ComputedStyle.values.paint.textMark, StyleRecord.Paint,
+		\StyleBuilder.values.paint.textMark, \ComputedStyle.paintBox.value.textMark, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.textMark), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint);
 
 	/** Whether only rules for text spans (`StyleType.TextSpan`) may set `property`: a span's lines and mark. */
@@ -558,37 +562,37 @@ class StyleProperty {
 
 	/** The border's color. */
 	public static final BorderColor:StyleColorProperty = StyleColorProperty("borderColor",
-		\StyleBuilder.values.paint.borderColor, \ComputedStyle.values.paint.borderColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.borderColor, \ComputedStyle.paintBox.value.borderColor, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.borderColor), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** The border's width, in logical pixels; 0 draws none. */
 	public static final BorderWidth:StyleLengthProperty = StyleLengthProperty("borderWidth",
-		\StyleBuilder.values.paint.borderWidth, \ComputedStyle.values.paint.borderWidth, StyleRecord.Paint,
+		\StyleBuilder.values.paint.borderWidth, \ComputedStyle.paintBox.value.borderWidth, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.borderWidth), 0.0, false, StyleImpact.Paint, true);
 
 	/** The box shadow's color; transparent draws none. */
 	public static final ShadowColor:StyleColorProperty = StyleColorProperty("shadowColor",
-		\StyleBuilder.values.paint.shadowColor, \ComputedStyle.values.paint.shadowColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.shadowColor, \ComputedStyle.paintBox.value.shadowColor, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowColor), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** How far the shadow is moved right. */
 	public static final ShadowOffsetX:StyleLengthProperty = StyleLengthProperty("shadowOffsetX",
-		\StyleBuilder.values.paint.shadowOffsetX, \ComputedStyle.values.paint.shadowOffsetX, StyleRecord.Paint,
+		\StyleBuilder.values.paint.shadowOffsetX, \ComputedStyle.paintBox.value.shadowOffsetX, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowOffsetX), 0.0, false, StyleImpact.Paint, true);
 
 	/** How far the shadow is moved down. */
 	public static final ShadowOffsetY:StyleLengthProperty = StyleLengthProperty("shadowOffsetY",
-		\StyleBuilder.values.paint.shadowOffsetY, \ComputedStyle.values.paint.shadowOffsetY, StyleRecord.Paint,
+		\StyleBuilder.values.paint.shadowOffsetY, \ComputedStyle.paintBox.value.shadowOffsetY, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowOffsetY), 0.0, false, StyleImpact.Paint, true);
 
 	/** UI-facing blur radius. The native renderer converts it to Gaussian sigma. */
 	public static final ShadowBlur:StyleLengthProperty = StyleLengthProperty("shadowBlur",
-		\StyleBuilder.values.paint.shadowBlur, \ComputedStyle.values.paint.shadowBlur, StyleRecord.Paint,
+		\StyleBuilder.values.paint.shadowBlur, \ComputedStyle.paintBox.value.shadowBlur, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowBlur), 0.0, false, StyleImpact.Paint, true);
 
 	/** How far the shadow grows beyond the box before blurring. */
 	public static final ShadowSpread:StyleLengthProperty = StyleLengthProperty("shadowSpread",
-		\StyleBuilder.values.paint.shadowSpread, \ComputedStyle.values.paint.shadowSpread, StyleRecord.Paint,
+		\StyleBuilder.values.paint.shadowSpread, \ComputedStyle.paintBox.value.shadowSpread, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowSpread), 0.0, false, StyleImpact.Paint, true);
 
 	/** Ordered post-layout geometry and image decorations. */
@@ -598,7 +602,7 @@ class StyleProperty {
 
 	/** How opaque the box and its children are, from 0 to 1, applied as one layer. */
 	public static final Opacity:StyleNumberProperty = StyleNumberProperty("opacity",
-		\StyleBuilder.values.paint.opacity, \ComputedStyle.values.paint.opacity, StyleRecord.Paint,
+		\StyleBuilder.values.paint.opacity, \ComputedStyle.paintBox.value.opacity, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.opacity), 1.0, false, StyleImpact.Composite, true);
 
 	/** Ordered post-layout filters applied to this node and its descendants. */
@@ -616,31 +620,32 @@ class StyleProperty {
 
 	/** Paint inputs used by the retained custom progress renderer. */
 	public static final ProgressTrackColor:StyleColorProperty = StyleColorProperty("progressTrackColor",
-		\StyleBuilder.values.paint.progressTrackColor, \ComputedStyle.values.paint.progressTrackColor,
+		\StyleBuilder.values.paint.progressTrackColor, \ComputedStyle.paintBox.value.progressTrackColor,
 		StyleRecord.Paint, std.Diff.bit(\PaintStyle.progressTrackColor), Color.rgba(0.19, 0.21, 0.25, 1.0), false,
 		StyleImpact.Paint, true);
 
 	/** The filled part of a progress bar. */
 	public static final ProgressFillColor:StyleColorProperty = StyleColorProperty("progressFillColor",
-		\StyleBuilder.values.paint.progressFillColor, \ComputedStyle.values.paint.progressFillColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.progressFillColor, \ComputedStyle.paintBox.value.progressFillColor,
+		StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.progressFillColor), Color.rgba(0.22, 0.52, 0.84, 1.0), false, StyleImpact.Paint,
 		true);
 
 	/** Paint inputs used by the retained custom slider renderer. */
 	public static final SliderTrackColor:StyleColorProperty = StyleColorProperty("sliderTrackColor",
-		\StyleBuilder.values.paint.sliderTrackColor, \ComputedStyle.values.paint.sliderTrackColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.sliderTrackColor, \ComputedStyle.paintBox.value.sliderTrackColor, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.sliderTrackColor), Color.rgba(0.16, 0.18, 0.22, 1.0), false, StyleImpact.Paint,
 		true);
 
 	/** The part of a slider's track before the thumb. */
 	public static final SliderFillColor:StyleColorProperty = StyleColorProperty("sliderFillColor",
-		\StyleBuilder.values.paint.sliderFillColor, \ComputedStyle.values.paint.sliderFillColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.sliderFillColor, \ComputedStyle.paintBox.value.sliderFillColor, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.sliderFillColor), Color.rgba(0.22, 0.48, 0.86, 1.0), false, StyleImpact.Paint,
 		true);
 
 	/** A slider's thumb. */
 	public static final SliderThumbColor:StyleColorProperty = StyleColorProperty("sliderThumbColor",
-		\StyleBuilder.values.paint.sliderThumbColor, \ComputedStyle.values.paint.sliderThumbColor, StyleRecord.Paint,
+		\StyleBuilder.values.paint.sliderThumbColor, \ComputedStyle.paintBox.value.sliderThumbColor, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.sliderThumbColor), Color.rgba(0.96, 0.97, 0.99, 1.0), false, StyleImpact.Paint,
 		true);
 

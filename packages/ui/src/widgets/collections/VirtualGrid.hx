@@ -324,7 +324,7 @@ private struct VirtualGridCell implements View implements Equatable {
 				var authored = selected ? StyleState.Selected : StyleState.empty();
 				var resolved = context.resolveStyledLocal(id, identity, style, authored);
 				computed = resolved;
-				node = context.createResolvedNode(id, LayoutVisualKind.Box, resolved.toNodeStyle());
+				node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, resolved.toNodeStyleBox());
 				context.applyStyledFlags(node, identity, resolved, authored);
 			} else {
 				node = context.createNode(id, LayoutVisualKind.Box, style);

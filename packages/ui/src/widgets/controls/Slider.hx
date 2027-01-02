@@ -127,13 +127,14 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 
 	public function body(context:BuildContext, state:SliderState):ViewRoot {
 		var nodeId = context.rootId("slider");
-		var style = defaultStyle(context).overriddenBy(this.style);
+		var style = defaultStyle(context);
+		style.assignFrom(this.style);
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
 		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
-		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(nodeId, LayoutVisualKind.Custom, computed.toNodeStyleBox());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;

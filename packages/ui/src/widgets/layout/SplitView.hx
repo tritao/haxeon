@@ -119,8 +119,12 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		this.collapsed = collapsed;
 		this.onResize = onResize == null ? null : Handler(onResize);
 		this.onCollapsedChanged = onCollapsedChanged == null ? null : Handler(onCollapsedChanged);
-		this.style = defaultStyle().overriddenBy(style);
-		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
+		var merged = defaultStyle();
+		merged.assignFrom(style);
+		this.style = merged;
+		var mergedDivider = defaultDividerStyle();
+		mergedDivider.assignFrom(dividerStyle);
+		this.dividerStyle = mergedDivider;
 	}
 
 	public function kind():StyleType
@@ -159,8 +163,8 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			var dividerId = context.id("divider");
 			var dividerIdentity = StyleIdentity(DividerType);
 			var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
-			var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
-				dividerComputed.toNodeStyle());
+			var divider = context.createResolvedNodeFromBox(dividerId, LayoutVisualKind.Box,
+				dividerComputed.toNodeStyleBox());
 			context.applyStyled(divider, dividerIdentity, dividerComputed);
 			if (dividerHairline) {
 				var color = divider.style.background;

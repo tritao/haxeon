@@ -31,20 +31,21 @@ struct Align implements View implements Equatable {
 		if (child == null) throw Exception("Align requires a child view");
 		this.child = Child(child);
 		this.styleId = styleId;
-		this.style = defaultStyle().overriddenBy(style);
-		this.style.childAlignX = alignmentX;
-		this.style.childAlignY = alignmentY;
+		var merged = defaultStyle();
+		merged.assignFrom(style);
+		merged.childAlignX = alignmentX;
+		merged.childAlignY = alignmentY;
 		// Alignment covers the cross axis; center the child on the main axis too
 		// so this widget keeps its two-dimensional centering contract for both
 		// row and column parents.
-		this.style.childDistribution = LayoutDistribution.Center;
+		merged.childDistribution = LayoutDistribution.Center;
+		this.style = merged;
 	}
 
 	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child.view);
 
-	static function defaultStyle():LayoutStyle {
-		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-		return result;
+	static inline function defaultStyle():LayoutStyle {
+		return LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 	}
 }

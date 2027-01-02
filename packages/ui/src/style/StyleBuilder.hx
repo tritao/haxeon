@@ -5,10 +5,13 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LengthUnit;
+import haxeon.ui.NodeStyle.NodeStyleBox;
 import haxeon.ui.Transform2D;
+import haxeon.ui.style.ComputedStyle.ComputedStyleExtras;
 import haxeon.ui.style.ComputedStyle.StyleSource;
 import haxeon.ui.style.ComputedStyle.StyleValues;
 import haxeon.ui.style.Decoration;
+import haxeon.ui.style.PaintStyle.PaintStyleBox;
 import haxeon.ui.style.StyleProperty.StyleAxisProperty;
 import haxeon.ui.style.StyleProperty.StyleBooleanProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
@@ -17,6 +20,7 @@ import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
 import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleRadiiProperty;
+import haxeon.ui.style.StyleProperty.StyleRecord;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 import std.bytes.Bytes;
@@ -27,8 +31,16 @@ import std.bytes.Bytes;
  */
 class StyleBuilder {
 	internal var values:StyleValues;
+	var baseNodeBox:NodeStyleBox;
+	var basePaintBox:PaintStyleBox;
+	var baseExtras:Null<ComputedStyleExtras>;
+	var nodeDirty:Bool = false;
+	var paintDirty:Bool = false;
+	var extrasDirty:Bool = false;
 	var codes:Bytes;
 	var matchingRules:Array<StyleSource>;
+	var scratchCodes:Null<Bytes> = null;
+	var scratchRules:Null<Array<StyleSource>> = null;
 	/* Whether a style holds `codes`, so a change copies them first. */
 	var codesShared:Bool;
 	/* Whether a style holds `matchingRules`. */
@@ -50,32 +62,139 @@ class StyleBuilder {
 
 	/** A builder starting from `from`'s values, or from none. */
 	public function new(?from:ComputedStyle) {
+		values = StyleValues();
 		if (from == null) {
-			values = StyleValues();
+			baseNodeBox = NodeStyleBox.Default;
+			basePaintBox = PaintStyleBox.defaultInstance();
+			baseExtras = null;
 			codes = ComputedStyle.emptyCodes();
 			matchingRules = [];
 			parentFontSize = values.paint.fontSize;
 		} else {
-			values = from.values;
+			values.node = from.nodeBox.value;
+			values.paint = from.paintBox.value;
+			var extra = from.extras;
+			if (extra != null) {
+				values.decorations = extra.decorations;
+				values.effects = extra.effects;
+				values.backdropEffects = extra.backdropEffects;
+				values.mask = extra.mask;
+			}
+			baseNodeBox = from.nodeBox;
+			basePaintBox = from.paintBox;
+			baseExtras = from.extras;
 			codes = from.codes;
 			matchingRules = from.matchingRules;
-			parentFontSize = from.values.paint.fontSize;
+			parentFontSize = from.paintBox.value.fontSize;
 		}
 		codesShared = from != null;
 		rulesShared = from != null;
+	}
+
+	inline function copyFrom(from:ComputedStyle):Void {
+		values.node = from.nodeBox.value;
+		values.paint = from.paintBox.value;
+		var extra = from.extras;
+		if (extra == null) {
+			values.decorations = StyleProperty.Decorations.defaultValue;
+			values.effects = StyleProperty.Effects.defaultValue;
+			values.backdropEffects = StyleProperty.BackdropEffects.defaultValue;
+			values.mask = null;
+		} else {
+			values.decorations = extra.decorations;
+			values.effects = extra.effects;
+			values.backdropEffects = extra.backdropEffects;
+			values.mask = extra.mask;
+		}
+	}
+
+	/** Reinitializes this builder from `from`, using reusable scratch buffers owned by `StyleResolver`. */
+	internal function resetFrom(from:ComputedStyle, scratchCodes:Bytes, scratchRules:Array<StyleSource>):Void {
+		copyFrom(from);
+		baseNodeBox = from.nodeBox;
+		basePaintBox = from.paintBox;
+		baseExtras = from.extras;
+		nodeDirty = false;
+		paintDirty = false;
+		extrasDirty = false;
+		codes = from.codes;
+		matchingRules = from.matchingRules;
+		this.scratchCodes = scratchCodes;
+		this.scratchRules = scratchRules;
+		codesShared = true;
+		rulesShared = true;
+		tokens = null;
+		rootSize = -1.0;
+		parentFontSize = from.paintBox.value.fontSize;
+		emLow = 0;
+		emHigh = 0;
+		remLow = 0;
+		remHigh = 0;
+	}
+
+	/** Drops transient references after a resolver cascade so no theme tokens or chains linger on a reused builder. */
+	internal function clearScratch(from:ComputedStyle):Void {
+		tokens = null;
+		values.node.grid = null;
+		values.decorations = null;
+		values.effects = null;
+		values.backdropEffects = null;
+		values.mask = null;
+		baseNodeBox = from.nodeBox;
+		basePaintBox = from.paintBox;
+		baseExtras = null;
+		codes = from.codes;
+		matchingRules = from.matchingRules;
+		scratchCodes = null;
+		scratchRules = null;
+		codesShared = true;
+		rulesShared = true;
 	}
 
 	/** The style of the values set so far, its lengths in ems and rems resolved to pixels. */
 	public function build():ComputedStyle {
 		resolveFontSize();
 		resolveLengths();
+		var builtNode = nodeDirty ? NodeStyleBox.of(values.node) : baseNodeBox;
+		var builtPaint = paintDirty ? PaintStyleBox.of(values.paint) : basePaintBox;
+		var builtExtras = extrasDirty
+			? ComputedStyleExtras.of(values.decorations, values.effects, values.backdropEffects, values.mask)
+			: baseExtras;
+		var builtCodes = codesShared ? codes : (scratchCodes != null ? codes.sub(0, codes.length) : codes);
+		var builtRules = rulesShared ? matchingRules : (scratchRules != null ? matchingRules.copy() : matchingRules);
+		baseNodeBox = builtNode;
+		basePaintBox = builtPaint;
+		baseExtras = builtExtras;
+		nodeDirty = false;
+		paintDirty = false;
+		extrasDirty = false;
+		codes = builtCodes;
+		matchingRules = builtRules;
 		codesShared = true;
 		rulesShared = true;
-		return ComputedStyle(values, codes, matchingRules);
+		return ComputedStyle(builtNode, builtPaint, builtExtras, builtCodes, builtRules);
+	}
+
+	/** Builds a computed style through `resolver`'s intern caches for node/paint boxes, codes, and rule lists. */
+	internal function buildWith(resolver:StyleResolver):ComputedStyle {
+		resolveFontSize();
+		resolveLengths();
+		var builtNode = nodeDirty ? resolver.internNodeBox(values.node) : baseNodeBox;
+		var builtPaint = paintDirty ? resolver.internPaintBox(values.paint) : basePaintBox;
+		var builtExtras = extrasDirty
+			? ComputedStyleExtras.of(values.decorations, values.effects, values.backdropEffects, values.mask)
+			: baseExtras;
+		var builtCodes = codesShared ? codes : resolver.internCodes(codes);
+		var builtRules = rulesShared ? matchingRules : resolver.internRules(matchingRules);
+		codesShared = true;
+		rulesShared = true;
+		return ComputedStyle(builtNode, builtPaint, builtExtras, builtCodes, builtRules);
 	}
 
 	/** Records that `property`'s value, just written, is an amount of `unit`. */
 	internal function markUnit(property:StylePropertyBase, unit:LengthUnit):Void {
+		if (property.record == StyleRecord.Node) nodeDirty = true;
+		else if (property.record == StyleRecord.Paint) paintDirty = true;
 		if (unit == LengthUnit.Px) return;
 		var slot = property.slot;
 		if (unit == LengthUnit.Em) {
@@ -121,6 +240,7 @@ class StyleBuilder {
 		var property = StyleProperty.FontSize, unit = unitAt(property.slot);
 		if (unit == LengthUnit.Px) return;
 		clearUnit(property.slot);
+		paintDirty = true;
 		property.writePath.set(this, property.writePath.get(this) * unitSize(unit, parentFontSize));
 	}
 
@@ -134,6 +254,8 @@ class StyleBuilder {
 			if (unit == LengthUnit.Px) continue;
 			clearUnit(slot);
 			var size = unitSize(unit, fontSize), property = properties[slot];
+			if (property.record == StyleRecord.Node) nodeDirty = true;
+			else if (property.record == StyleRecord.Paint) paintDirty = true;
 			switch property.kind {
 				case NumberValue:
 					var number:StyleNumberProperty = cast property;
@@ -209,7 +331,14 @@ class StyleBuilder {
 	internal function recordMatch(source:StyleSource):Void {
 		if (source == null) return;
 		if (rulesShared) {
-			matchingRules = matchingRules.copy();
+			var scratch = scratchRules;
+			if (scratch != null) {
+				scratch.truncate(0);
+				for (item in matchingRules) scratch.push(item);
+				matchingRules = scratch;
+			} else {
+				matchingRules = matchingRules.copy();
+			}
 			rulesShared = false;
 		}
 		matchingRules.push(source);
@@ -331,9 +460,20 @@ class StyleBuilder {
 
 	/* Records where `property`'s value came from, copying the codes first if a style holds them. */
 	function mark(property:StylePropertyBase, code:Int):Void {
+		switch property.record {
+			case Node: nodeDirty = true;
+			case Paint: paintDirty = true;
+			case Own: extrasDirty = true;
+		}
 		if (hasUnits()) clearUnit(property.slot);
 		if (codesShared) {
-			codes = codes.sub(0, codes.length);
+			var scratch = scratchCodes;
+			if (scratch != null) {
+				scratch.blit(0, codes, 0, codes.length);
+				codes = scratch;
+			} else {
+				codes = codes.sub(0, codes.length);
+			}
 			codesShared = false;
 		}
 		codes.setUInt16(property.slot * 2, code);

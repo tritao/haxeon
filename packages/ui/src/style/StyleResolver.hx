@@ -9,13 +9,18 @@ import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LengthUnit;
+import haxeon.ui.NodeStyle;
+import haxeon.ui.NodeStyle.NodeStyleBox;
 import haxeon.ui.Transform2D;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.style.PaintStyle;
+import haxeon.ui.style.PaintStyle.PaintStyleBox;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleSheet;
+import std.bytes.Bytes;
 
 /** Deterministic framework/inheritance/theme/application/scoped/state/local cascade. */
 internal class StyleResolver {
@@ -24,6 +29,14 @@ internal class StyleResolver {
 	static inline final GenerationEntries:Int = MaxCacheEntries >> 1;
 	static final LocalTextSource = StyleSource("local", "text", -1, "local");
 	static final LocalWidgetSource = StyleSource("local", "widget", -1, "local");
+	static final EmptyLocalStyle:LayoutStyle = LayoutStyle();
+	static final EmptyRules:Array<StyleSource> = [];
+	static inline final NODE_BOX_SET_MASK = 2047;
+	static inline final PAINT_BOX_SET_MASK = 127;
+	static inline final LOCAL_BOX_SET_MASK = 255;
+	static inline final CODES_SET_MASK = 127;
+	static inline final RULES_SET_MASK = 127;
+	static inline final MAX_POOLED_ENTRIES = 512;
 
 	final frameworkSource:StyleSource;
 	/**
@@ -31,6 +44,16 @@ internal class StyleResolver {
 	 * and copies it, at its full size, on its first change.
 	 */
 	final defaultStyle:ComputedStyle;
+	final scratchBuilder:StyleBuilder;
+	final scratchCodes:Bytes;
+	final scratchRules:Array<StyleSource> = [];
+	var scratchInUse:Bool = false;
+	final nodeBoxCache:Array<Null<NodeStyleBox>> = [for (_ in 0...4096) null];
+	final paintBoxCache:Array<Null<PaintStyleBox>> = [for (_ in 0...256) null];
+	final localBoxCache:Array<Null<LocalStyleBox>> = [for (_ in 0...512) null];
+	final codesCache:Array<Null<InternedCodes>> = [for (_ in 0...256) null];
+	final rulesCache:Array<Null<InternedRules>> = [for (_ in 0...256) null];
+	final entryPool:Array<StyleResolverCacheEntry> = [];
 	final scheduler:Null<AnimationScheduler>;
 	/**
 	 * Each transitioning value, as a signal: a resolution reads it, so a transition's step rebuilds only what resolved
@@ -129,6 +152,8 @@ internal class StyleResolver {
 		for (property in StyleProperty.all())
 			defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
 		defaultStyle = defaultBuilder.build();
+		scratchBuilder = defaultStyle.edit();
+		scratchCodes = Bytes.alloc(StylePropertyBase.slotCount() * 2);
 		this.scheduler = scheduler;
 		animatedValues = Map();
 		targets = Map();
@@ -155,10 +180,174 @@ internal class StyleResolver {
 
 	/** Drops resolved styles while retaining animation state and counters. */
 	public function clearCache():Void {
+		recycleMap(youngCache);
+		recycleMap(oldCache);
 		youngCache.clear();
 		oldCache.clear();
 		youngCacheCount = 0;
 		oldCacheCount = 0;
+	}
+
+	function recycleMap(cache:IntNodeMap<Array<StyleResolverCacheEntry>>):Void {
+		if (entryPool.length >= MAX_POOLED_ENTRIES) return;
+		cache.forEachValue(bucket -> {
+			for (entry in bucket) {
+				if (entryPool.length >= MAX_POOLED_ENTRIES) break;
+				entry.reset();
+				entryPool.push(entry);
+			}
+		});
+	}
+
+	/** Clears bounded interning tables and entry pool (called on `releaseRetained` / `dispose`). */
+	internal function clearInternCaches():Void {
+		for (index in 0...nodeBoxCache.length) nodeBoxCache[index] = null;
+		for (index in 0...paintBoxCache.length) paintBoxCache[index] = null;
+		for (index in 0...localBoxCache.length) localBoxCache[index] = null;
+		for (index in 0...codesCache.length) codesCache[index] = null;
+		for (index in 0...rulesCache.length) rulesCache[index] = null;
+		entryPool.truncate(0);
+	}
+
+	/** Interns an immutable `LayoutStyle` snapshot (2-way set-associative) using its precomputed `localHash`. */
+	function internLocalBox(localHash:Int, local:LayoutStyle):LocalStyleBox {
+		var slot = (localHash & LOCAL_BOX_SET_MASK) << 1;
+		var first = localBoxCache[slot];
+		if (first != null && first.fingerprint == localHash && first.value.assigned == local.assigned
+			&& sameLayoutStyle(first.value, local)) {
+			return first;
+		}
+		var second = localBoxCache[slot + 1];
+		if (second != null && second.fingerprint == localHash && second.value.assigned == local.assigned
+			&& sameLayoutStyle(second.value, local)) {
+			localBoxCache[slot] = second;
+			localBoxCache[slot + 1] = first;
+			return second;
+		}
+		var made = LocalStyleBox(localHash, local);
+		localBoxCache[slot + 1] = first;
+		localBoxCache[slot] = made;
+		return made;
+	}
+
+	/** Interns a resolved `NodeStyle` into a shared immutable `NodeStyleBox` (2-way set-associative). */
+	internal function internNodeBox(style:NodeStyle):NodeStyleBox {
+		if (NodeStyleBox.sameExact(style, NodeStyleBox.Default.value)) return NodeStyleBox.Default;
+		var fp = std.Diff.fingerprint(style);
+		var slot = (fp & NODE_BOX_SET_MASK) << 1;
+		var first = nodeBoxCache[slot];
+		if (first != null && first.fingerprint == fp && NodeStyleBox.sameExact(first.value, style)) return first;
+		var second = nodeBoxCache[slot + 1];
+		if (second != null && second.fingerprint == fp && NodeStyleBox.sameExact(second.value, style)) {
+			nodeBoxCache[slot] = second;
+			nodeBoxCache[slot + 1] = first;
+			return second;
+		}
+		var made = NodeStyleBox(fp, style);
+		nodeBoxCache[slot + 1] = first;
+		nodeBoxCache[slot] = made;
+		return made;
+	}
+
+	/** Interns a resolved `PaintStyle` into a shared immutable `PaintStyleBox` (2-way set-associative). */
+	internal function internPaintBox(style:PaintStyle):PaintStyleBox {
+		var def = PaintStyleBox.defaultInstance();
+		if (PaintStyleBox.sameExact(style, def.value)) return def;
+		var fp = std.Diff.fingerprint(style);
+		var slot = (fp & PAINT_BOX_SET_MASK) << 1;
+		var first = paintBoxCache[slot];
+		if (first != null && first.fingerprint == fp && PaintStyleBox.sameExact(first.value, style)) return first;
+		var second = paintBoxCache[slot + 1];
+		if (second != null && second.fingerprint == fp && PaintStyleBox.sameExact(second.value, style)) {
+			paintBoxCache[slot] = second;
+			paintBoxCache[slot + 1] = first;
+			return second;
+		}
+		var made = PaintStyleBox(fp, style);
+		paintBoxCache[slot + 1] = first;
+		paintBoxCache[slot] = made;
+		return made;
+	}
+
+	/** Interns immutable property-provenance `codes` bytes so equivalent cascades share one `Bytes`. */
+	internal function internCodes(bytes:Bytes):Bytes {
+		var hash = hashCodes(bytes);
+		var slot = (hash & CODES_SET_MASK) << 1;
+		var first = codesCache[slot];
+		if (first != null && first.hash == hash && sameBytes(first.bytes, bytes)) return first.bytes;
+		var second = codesCache[slot + 1];
+		if (second != null && second.hash == hash && sameBytes(second.bytes, bytes)) {
+			codesCache[slot] = second;
+			codesCache[slot + 1] = first;
+			return second.bytes;
+		}
+		var copy = bytes.sub(0, bytes.length);
+		codesCache[slot + 1] = first;
+		codesCache[slot] = InternedCodes(hash, copy);
+		return copy;
+	}
+
+	/** Interns immutable matched-rule arrays so equivalent cascades share one `Array<StyleSource>`. */
+	internal function internRules(rules:Array<StyleSource>):Array<StyleSource> {
+		if (rules.length == 0) return EmptyRules;
+		var hash = hashRules(rules);
+		var slot = (hash & RULES_SET_MASK) << 1;
+		var first = rulesCache[slot];
+		if (first != null && first.hash == hash && sameRules(first.rules, rules)) return first.rules;
+		var second = rulesCache[slot + 1];
+		if (second != null && second.hash == hash && sameRules(second.rules, rules)) {
+			rulesCache[slot] = second;
+			rulesCache[slot + 1] = first;
+			return second.rules;
+		}
+		var copy = rules.copy();
+		rulesCache[slot + 1] = first;
+		rulesCache[slot] = InternedRules(hash, copy);
+		return copy;
+	}
+
+	static function hashCodes(bytes:Bytes):Int {
+		var hash = -2128831035;
+		var len = bytes.length;
+		var offset = 0;
+		while (offset + 4 <= len) {
+			hash = (hash ^ bytes.getInt32(offset)) * 16777619;
+			offset += 4;
+		}
+		while (offset < len) {
+			hash = (hash ^ bytes.get(offset)) * 16777619;
+			offset++;
+		}
+		return hash;
+	}
+
+	static function sameBytes(left:Bytes, right:Bytes):Bool {
+		var len = left.length;
+		if (len != right.length) return false;
+		var offset = 0;
+		while (offset + 4 <= len) {
+			if (left.getInt32(offset) != right.getInt32(offset)) return false;
+			offset += 4;
+		}
+		while (offset < len) {
+			if (left.get(offset) != right.get(offset)) return false;
+			offset++;
+		}
+		return true;
+	}
+
+	static function hashRules(rules:Array<StyleSource>):Int {
+		var hash = -2128831035;
+		for (rule in rules) hash = (hash ^ StyleSource.codeOf(rule)) * 16777619;
+		return hash;
+	}
+
+	static function sameRules(left:Array<StyleSource>, right:Array<StyleSource>):Bool {
+		if (left.length != right.length) return false;
+		for (index in 0...left.length) {
+			if (left[index] != right[index]) return false;
+		}
+		return true;
 	}
 
 	/**
@@ -205,9 +394,9 @@ internal class StyleResolver {
 					&& entry.states == target.states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
-					&& (local == null || local.assigned == 0 ? !entry.hasLocal
-					: entry.hasLocal && local.assigned == entry.local.assigned
-					&& sameLayoutStyle(local, entry.local))) {
+					&& (local == null || local.assigned == 0 ? entry.localBox == null
+					: entry.localBox != null && local.assigned == entry.localBox.value.assigned
+					&& sameLayoutStyle(local, entry.localBox.value))) {
 					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
 						cacheHitCount++;
 						return entry.style;
@@ -215,7 +404,8 @@ internal class StyleResolver {
 					// Its transitions have moved on since it was stored; the cascade below replaces it once they settle.
 					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
 					youngCacheCount--;
-					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
+					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application,
+						local != null && local.assigned != 0, localHash, local ?? EmptyLocalStyle,
 						environment, localTextColor, scoped);
 				}
 			}
@@ -231,9 +421,9 @@ internal class StyleResolver {
 						&& entry.states == target.states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
-						&& (local == null || local.assigned == 0 ? !entry.hasLocal
-						: entry.hasLocal && local.assigned == entry.local.assigned
-						&& sameLayoutStyle(local, entry.local))) {
+						&& (local == null || local.assigned == 0 ? entry.localBox == null
+						: entry.localBox != null && local.assigned == entry.localBox.value.assigned
+						&& sameLayoutStyle(local, entry.localBox.value))) {
 						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
 						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
 						oldCacheCount--;
@@ -247,7 +437,8 @@ internal class StyleResolver {
 				}
 			}
 		}
-		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
+		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application,
+			local != null && local.assigned != 0, localHash, local ?? EmptyLocalStyle, environment,
 			localTextColor, scoped);
 	}
 
@@ -282,9 +473,9 @@ internal class StyleResolver {
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
-					&& (local == null || local.assigned == 0 ? !entry.hasLocal
-					: entry.hasLocal && local.assigned == entry.local.assigned
-					&& sameLayoutStyle(local, entry.local))) {
+					&& (local == null || local.assigned == 0 ? entry.localBox == null
+					: entry.localBox != null && local.assigned == entry.localBox.value.assigned
+					&& sameLayoutStyle(local, entry.localBox.value))) {
 					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
 						cacheHitCount++;
 						return entry.style;
@@ -293,7 +484,8 @@ internal class StyleResolver {
 					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
 					youngCacheCount--;
 					var target = StyleTarget.ofIdentity(identity, states);
-					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
+					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application,
+						local != null && local.assigned != 0, localHash, local ?? EmptyLocalStyle,
 						environment, localTextColor, scoped);
 				}
 			}
@@ -310,9 +502,9 @@ internal class StyleResolver {
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
-						&& (local == null || local.assigned == 0 ? !entry.hasLocal
-						: entry.hasLocal && local.assigned == entry.local.assigned
-						&& sameLayoutStyle(local, entry.local))) {
+						&& (local == null || local.assigned == 0 ? entry.localBox == null
+						: entry.localBox != null && local.assigned == entry.localBox.value.assigned
+						&& sameLayoutStyle(local, entry.localBox.value))) {
 						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
 						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
 						oldCacheCount--;
@@ -327,7 +519,8 @@ internal class StyleResolver {
 			}
 		}
 		var target = StyleTarget.ofIdentity(identity, states);
-		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
+		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application,
+			local != null && local.assigned != 0, localHash, local ?? EmptyLocalStyle, environment,
 			localTextColor, scoped);
 	}
 
@@ -364,9 +557,9 @@ internal class StyleResolver {
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 					&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
-					&& (!hasLocal ? !entry.hasLocal
-					: entry.hasLocal && local.assigned == entry.local.assigned
-					&& sameLayoutStyle(local, entry.local))) {
+					&& (!hasLocal ? entry.localBox == null
+					: entry.localBox != null && local.assigned == entry.localBox.value.assigned
+					&& sameLayoutStyle(local, entry.localBox.value))) {
 					if (entry.transitions == null || transitionsSettled(entry.transitions)) {
 						cacheHitCount++;
 						return entry.style;
@@ -375,8 +568,8 @@ internal class StyleResolver {
 					removeEntry(youngCache, cacheFingerprint, youngBucket, index);
 					youngCacheCount--;
 					var target = StyleTarget.ofIdentity(identity, states);
-					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local,
-						environment, localTextColor, scoped);
+					return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, hasLocal,
+						localHash, local, environment, localTextColor, scoped);
 				}
 			}
 		}
@@ -392,9 +585,9 @@ internal class StyleResolver {
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
 						&& (entry.scoped == scoped || StyleScope.same(entry.scoped, scoped))
-						&& (!hasLocal ? !entry.hasLocal
-						: entry.hasLocal && local.assigned == entry.local.assigned
-						&& sameLayoutStyle(local, entry.local))) {
+						&& (!hasLocal ? entry.localBox == null
+						: entry.localBox != null && local.assigned == entry.localBox.value.assigned
+						&& sameLayoutStyle(local, entry.localBox.value))) {
 						var settled = entry.transitions == null || transitionsSettled(entry.transitions);
 						removeEntry(oldCache, cacheFingerprint, oldBucket, index);
 						oldCacheCount--;
@@ -409,16 +602,29 @@ internal class StyleResolver {
 			}
 		}
 		var target = StyleTarget.ofIdentity(identity, states);
-		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, local, environment,
-			localTextColor, scoped);
+		return resolveMiss(target, cacheFingerprint, useIdentity, parent, theme, application, hasLocal, localHash,
+			local, environment, localTextColor, scoped);
 	}
 
 	function resolveMiss(target:StyleTarget, cacheFingerprint:Int, identityKeyed:Bool, parent:Null<ComputedStyle>,
-			theme:Null<StyleSheet>, application:Null<StyleSheet>, local:Null<LayoutStyle>,
+			theme:Null<StyleSheet>, application:Null<StyleSheet>, hasLocal:Bool, localHash:Int, local:LayoutStyle,
 			environment:Null<StyleEnvironment>, localTextColor:Null<Color>, scoped:Null<StyleScope>):ComputedStyle {
 		cacheMissCount++;
 
-		var result = defaultStyle.edit();
+		var useScratch = !scratchInUse;
+		var result:StyleBuilder;
+		if (useScratch) {
+			scratchInUse = true;
+			result = scratchBuilder;
+			result.resetFrom(defaultStyle, scratchCodes, scratchRules);
+		} else {
+			result = defaultStyle.edit();
+		}
+		defer if (useScratch) {
+			result.clearScratch(defaultStyle);
+			scratchRules.truncate(0);
+			scratchInUse = false;
+		}
 		result.tokens = tokens;
 		result.rootSize = tokens.rootFontSize * (environment == null ? 1.0 : environment.textScale);
 
@@ -441,11 +647,11 @@ internal class StyleResolver {
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
 		applyScoped(result, target, scoped, false, environment, false);
-		var ownsBackground = StyleRule.assignsBackground(local);
+		var ownsBackground = hasLocal && (local.assigned & std.Diff.bit(\LayoutStyle.background)) != 0;
 		applySheet(result, target, theme, true, "theme-state", environment, ownsBackground);
 		applySheet(result, target, application, true, "application-state", environment, ownsBackground);
 		applyScoped(result, target, scoped, true, environment, ownsBackground);
-		applyLocal(result, local);
+		if (hasLocal) applyLocalValue(result, local);
 		// The font size first, with its transition, so the lengths in ems follow it as it animates; the other
 		// transitions interpolate pixels.
 		result.resolveFontSize();
@@ -453,12 +659,20 @@ internal class StyleResolver {
 		result.resolveLengths();
 		transitions = applyTransitions(result, target, theme, application, scoped, false, transitions);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
-		var style = result.build();
+		var style = result.buildWith(this);
 		// A style caught mid-animation depends on scheduler time and is not kept.
 		if (transitions == null || transitions.settled) {
-			var entry = StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions,
-				identityKeyed, scoped);
-			if (local != null && local.assigned != 0) entry.keepLocal(local);
+			var localBox = hasLocal ? internLocalBox(localHash, local) : null;
+			var pooled = entryPool.pop();
+			var entry:StyleResolverCacheEntry;
+			if (pooled != null) {
+				pooled.rebind(target, target.states, parent, style, localTextColor, transitions, identityKeyed, scoped,
+					localBox);
+				entry = pooled;
+			} else {
+				entry = StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions,
+					identityKeyed, scoped, localBox);
+			}
 			storeEntry(cacheFingerprint, entry);
 		}
 		return style;
@@ -468,6 +682,7 @@ internal class StyleResolver {
 	function storeEntry(fingerprint:Int, entry:StyleResolverCacheEntry):Void {
 		if (youngCacheCount >= GenerationEntries) {
 			var dropped = oldCache;
+			recycleMap(dropped);
 			dropped.clear();
 			oldCache = youngCache;
 			oldCacheCount = youngCacheCount;
@@ -946,8 +1161,7 @@ internal class StyleResolver {
 	public static private(set) var localFieldsHandled:Int = LocalAllGroups;
 
 	/** Applies the fields the widget's style assigned, over the theme's and stylesheet's rules. */
-	function applyLocal(result:StyleBuilder, local:Null<LayoutStyle>):Void {
-		if (local == null) return;
+	function applyLocalValue(result:StyleBuilder, local:LayoutStyle):Void {
 		var changed = local.assigned;
 		if (changed == 0) return;
 		var source = LocalWidgetSource;
@@ -1184,33 +1398,61 @@ internal class StyleResolverTransitions {
 
 /**
  * A cached computed style with what it was resolved from: the target and its states, a parent with the inherited values
- * it was resolved under, a snapshot of the local style, and the local text color.
+ * it was resolved under, an optional snapshot of the local style, and the local text color.
  */
 internal class StyleResolverCacheEntry {
 	/** The transition state `style` holds for, or null when no transition applies. */
-	public final transitions:Null<StyleResolverTransitions>;
+	public var transitions:Null<StyleResolverTransitions>;
 	/** Whether this entry was cached with key/ID sensitivity. */
-	public final identityKeyed:Bool;
+	public var identityKeyed:Bool;
 	/** The scoped sheets it was resolved under, or null for none. */
-	public final scoped:Null<StyleScope>;
-	public private(set) var hasLocal:Bool = false;
-	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
-	public private(set) var local:LayoutStyle = LayoutStyle();
+	public var scoped:Null<StyleScope>;
+	/** Boxed snapshot of the local style when `local.assigned != 0`; null when no local fields were set. */
+	public private(set) var localBox:Null<LocalStyleBox> = null;
 
-	public function new(public final target:StyleTarget, public final states:StyleState,
-			public final parent:Null<ComputedStyle>, public final style:ComputedStyle,
-			public final localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>,
-			identityKeyed:Bool = false,
-			?scoped:StyleScope) {
+	public function new(public var target:StyleTarget, public var states:StyleState,
+			public var parent:Null<ComputedStyle>, public var style:ComputedStyle,
+			public var localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>,
+			identityKeyed:Bool = false, ?scoped:StyleScope, ?localBox:LocalStyleBox) {
 		this.scoped = scoped;
 		this.transitions = transitions;
 		this.identityKeyed = identityKeyed;
+		this.localBox = localBox;
 	}
 
-	public function keepLocal(local:LayoutStyle):Void {
-		this.local = local;
-		hasLocal = true;
+	public function rebind(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
+			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>, identityKeyed:Bool,
+			scoped:Null<StyleScope>, localBox:Null<LocalStyleBox>):Void {
+		this.target = target;
+		this.states = states;
+		this.parent = parent;
+		this.style = style;
+		this.localTextColor = localTextColor;
+		this.transitions = transitions;
+		this.identityKeyed = identityKeyed;
+		this.scoped = scoped;
+		this.localBox = localBox;
 	}
+
+	public function reset():Void {
+		parent = null;
+		localTextColor = null;
+		transitions = null;
+		scoped = null;
+		localBox = null;
+	}
+}
+
+private class LocalStyleBox {
+	public function new(public final fingerprint:Int, public final value:LayoutStyle) {}
+}
+
+private class InternedCodes {
+	public function new(public final hash:Int, public final bytes:Bytes) {}
+}
+
+private class InternedRules {
+	public function new(public final hash:Int, public final rules:Array<StyleSource>) {}
 }
 
 /** One property transition requested by a stylesheet. */

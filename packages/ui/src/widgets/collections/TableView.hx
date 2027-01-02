@@ -518,7 +518,7 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 		var id = context.rootId("table-header-cell");
 		var identity = StyleIdentity(TableView.HeaderCellType);
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty());
-		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyledFlags(node, identity, computed);
 		node.focusable = true;
 		var semantics = Semantics(AccessibilityRole.ColumnHeader, column.label,

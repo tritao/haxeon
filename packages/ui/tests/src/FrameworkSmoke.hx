@@ -5538,7 +5538,7 @@ class FrameworkSmoke {
 			for (i in 0...rects) canvas.fillRect(new Rect(i, 0, 1, 1), color);
 			canvas.fillRect(new Rect(0, 0, 1, 1), color);
 		}
-		function count(entries:Null<Map<haxeon.canvas.Canvas.PaintedRect, {path:Path, paint:Paint}>>):Int {
+		function count(entries:Null<Map<haxeon.canvas.Canvas.PaintedRect, haxeon.canvas.Canvas.RetainedRectEntry>>):Int {
 			var n = 0;
 			if (entries != null) {
 				for (_ in entries) n++;

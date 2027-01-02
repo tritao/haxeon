@@ -35,7 +35,8 @@ struct SizedBox implements View implements Equatable {
 			width = width ?? LayoutAxis.grow(),
 			height = height ?? LayoutAxis.fit()
 		};
-		this.style = box.overriddenBy(style);
+		box.assignFrom(style);
+		this.style = box;
 	}
 
 	public function build(context:BuildContext):ViewRoot

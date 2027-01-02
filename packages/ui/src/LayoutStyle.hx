@@ -307,11 +307,17 @@ struct LayoutStyle implements Diffable implements Equatable {
 	 * caller sets only what it means and the defaults keep the rest. The result has both styles' fields assigned, so all of them
 	 * override the theme, as the defaults alone do.
 	 */
-	public function overriddenBy(overrides:Null<LayoutStyle>):LayoutStyle {
+	public inline function overriddenBy(overrides:Null<LayoutStyle>):LayoutStyle {
 		var result = this;
-		if (overrides != null)
+		if (overrides != null && overrides.assigned != 0)
 			std.Diff.assign(result, overrides, overrides.assigned);
 		return result;
+	}
+
+	/** Copies every field assigned in `overrides` onto this style in place. */
+	public inline function assignFrom(overrides:Null<LayoutStyle>):Void {
+		if (overrides != null && overrides.assigned != 0)
+			std.Diff.assign(this, overrides, overrides.assigned);
 	}
 
 }

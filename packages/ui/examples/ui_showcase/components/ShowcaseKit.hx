@@ -61,13 +61,17 @@ import haxeon.ui.widgets.text.TextField;
 			enabled:Bool = true,
 			?leadingIcon:IconName,
 			?style:LayoutStyle,
-			?accessibilityLabel:String):Button return Button(label,
-		buttonStyle(explorer).overriddenBy(style),
-		action,
-		enabled:,
-		selected:,
-		leadingIcon:,
-		accessibilityLabel:);
+			?accessibilityLabel:String):Button {
+		var merged = buttonStyle(explorer);
+		merged.assignFrom(style);
+		return Button(label,
+			merged,
+			action,
+			enabled:,
+			selected:,
+			leadingIcon:,
+			accessibilityLabel:);
+	}
 
 	/** The showcase's button size, in rems so it follows the text. */
 	public static function buttonStyle(explorer:UiExplorer):LayoutStyle {

@@ -143,7 +143,9 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		this.items = items == null ? [] : items.copy();
 		this.selectedKey = selectedKey ?? "";
 		this.selectionMode = selectionMode ?? TabsSelectionMode.Local;
-		this.style = defaultStyle().overriddenBy(style);
+		var merged = defaultStyle();
+		merged.assignFrom(style);
+		this.style = merged;
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.onTabDragStart = onTabDragStart == null ? null : Handler(onTabDragStart);
 		this.onTabDragMove = onTabDragMove == null ? null : Handler(onTabDragMove);
@@ -199,8 +201,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		};
 
 		var rootIdentity = StyleIdentity(Kind, styleId);
-		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
-		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
+		var rootComputed = context.resolveStyledLocal(rootId, rootIdentity, style);
+		var root = context.createResolvedNodeFromBox(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyleBox());
 		context.applyStyled(root, rootIdentity, rootComputed);
 		root.semantics = Semantics(AccessibilityRole.TabList, "Tabs",
 			orientation: AccessibilityOrientation.Horizontal);

@@ -31,9 +31,17 @@ internal class CustomPaintCache {
 		node.paintContent(canvas);
 	};
 
+	static inline final MAX_POOLED_CANVASES = 128;
+
 	final entries:IntNodeMap<PaintEntry> = IntNodeMap(64);
 	/** Nodes whose painter read a value that changed since it painted. */
 	final staleIds:Array<Int> = [];
+	// Shared scratch canvas for painters without retained rects/waves; promoted to an entry only when needed.
+	var scratchCanvas:Null<Canvas> = null;
+	// Composite painters never retain rectangles, so one shared scratch canvas serves every entry.
+	var scratchCompositeCanvas:Null<Canvas> = null;
+	// Recycled `Canvas` instances (cleared & released) kept for entries that need `retainRectangles`.
+	final canvasPool:Array<Canvas> = [];
 
 	/** Called when a painter's read changes, to ask for a frame. */
 	public var onStale:Null<() -> Void> = null;
@@ -106,11 +114,10 @@ internal class CustomPaintCache {
 					}
 				}
 			} else {
-				var canvas = entry.canvas;
+				var ownedCanvas = entry.canvas;
+				var canvas = ownedCanvas;
 				if (canvas == null) {
-					canvas = Canvas();
-					canvas.retainRectangles = true;
-					entry.canvas = canvas;
+					canvas = acquireScratchCanvas();
 				}
 				canvas.reset();
 				var geometry:ResolvedLayoutItem = cast resolved;
@@ -122,6 +129,10 @@ internal class CustomPaintCache {
 					entry.paint(canvas, node, geometry, paintContent);
 				} catch (error:Exception) {
 					ResolvedLayoutItem.placementReads = null;
+					if (ownedCanvas == null) {
+						canvas.reset();
+						canvas.releaseRetained();
+					}
 					throw error;
 				}
 				ResolvedLayoutItem.placementReads = null;
@@ -132,7 +143,26 @@ internal class CustomPaintCache {
 					list = DisplayList.create();
 					entry.list = list;
 				}
-				canvas.update(list);
+				try {
+					canvas.update(list);
+				} catch (error:Exception) {
+					if (ownedCanvas == null) {
+						canvas.reset();
+						canvas.releaseRetained();
+					}
+					throw error;
+				}
+				if (ownedCanvas == null) {
+					if (canvas.hasRetainedState()) {
+						entry.canvas = canvas;
+						scratchCanvas = canvasPool.pop();
+					}
+				} else if (!canvas.hasRetainedState()) {
+					canvas.reset();
+					canvas.releaseRetained();
+					entry.canvas = null;
+					recycleCanvas(canvas);
+				}
 				if (onPaint != null && node != uninspected) onPaint(nodeId, PlatformClock.now() - inspectionStarted);
 				entry.hasCommands = list.info().commandCount > 0;
 				if (entry.hasCommands) {
@@ -167,9 +197,46 @@ internal class CustomPaintCache {
 		for (nodeId in stale) {
 			unbind(session, nodeId);
 			var removed = entries.get(nodeId);
-			removed?.release();
+			if (removed != null) {
+				var recycled = removed.releaseAndTakeCanvas();
+				if (recycled != null) recycleCanvas(recycled);
+			}
 			entries.remove(nodeId);
 		}
+	}
+
+	function acquireScratchCanvas():Canvas {
+		var canvas = scratchCanvas;
+		if (canvas != null) return canvas;
+		var pooled = canvasPool.pop();
+		if (pooled != null) {
+			pooled.retainRectangles = true;
+			scratchCanvas = pooled;
+			return pooled;
+		}
+		var created = Canvas();
+		created.retainRectangles = true;
+		scratchCanvas = created;
+		return created;
+	}
+
+	function recycleCanvas(canvas:Canvas):Void {
+		if (canvasPool.length < MAX_POOLED_CANVASES) canvasPool.push(canvas);
+	}
+
+	function clearCanvasPool():Void {
+		var scratch = scratchCanvas;
+		if (scratch != null) {
+			scratch.reset();
+			scratch.releaseRetained();
+			scratchCanvas = null;
+		}
+		var composite = scratchCompositeCanvas;
+		if (composite != null) {
+			composite.reset();
+			scratchCompositeCanvas = null;
+		}
+		canvasPool.truncate(0);
 	}
 
 	function updateComposite(session:LayoutSession, entry:PaintEntry, node:RenderNode, width:Float,
@@ -186,12 +253,13 @@ internal class CustomPaintCache {
 		var compositeList = entry.compositeList;
 		if (compositeList == null || !canReuseComposite(entry, node, width, height)) {
 			rebuilt = true;
-			var compositeCanvas = entry.compositeCanvas;
+			var compositeCanvas = scratchCompositeCanvas;
 			if (compositeCanvas == null) {
 				compositeCanvas = Canvas();
-				entry.compositeCanvas = compositeCanvas;
+				scratchCompositeCanvas = compositeCanvas;
 			}
 			compositeCanvas.reset();
+			defer compositeCanvas.reset();
 			node.paintComposite(compositeCanvas);
 			if (compositeList == null) {
 				compositeList = DisplayList.create();
@@ -217,6 +285,7 @@ internal class CustomPaintCache {
 			entry.inputs = -1;
 			entry.compositeKey = null;
 		});
+		clearCanvasPool();
 	}
 
 	/** Whether a painter read a value that changed since it painted. */
@@ -251,6 +320,7 @@ internal class CustomPaintCache {
 		entries.clear();
 		entryIds.truncate(0);
 		staleIds.truncate(0);
+		clearCanvasPool();
 	}
 
 	/** Matches the render traversal's eligibility checks. */
@@ -320,7 +390,6 @@ internal class CustomPaintCache {
 	public var revision = 0;
 	public var hasCommands = false;
 	public var bound = false;
-	public var compositeCanvas:Null<Canvas>;
 	public var compositeList:Null<DisplayList>;
 	public var compositeKey:Null<String>;
 	public var compositeWidth = -1.0;
@@ -369,18 +438,24 @@ internal class CustomPaintCache {
 	}
 
 	public function release():Void {
+		releaseAndTakeCanvas();
+	}
+
+	public function releaseAndTakeCanvas():Null<Canvas> {
 		clearDependencies();
 		placements.truncate(0);
 		var canvas = this.canvas;
+		this.canvas = null;
 		if (canvas != null) {
 			canvas.reset();
 			canvas.releaseRetained();
 		}
 		var list = this.list;
+		this.list = null;
 		list?.dispose();
-		var compositeCanvas = this.compositeCanvas;
-		compositeCanvas?.reset();
 		var compositeList = this.compositeList;
+		this.compositeList = null;
 		compositeList?.dispose();
+		return canvas;
 	}
 }

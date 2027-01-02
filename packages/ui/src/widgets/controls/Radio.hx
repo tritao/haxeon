@@ -98,14 +98,15 @@ struct Radio implements Component implements Equatable {
 	// Hover and press change only how the option looks: they rerun this scope, and the panel around it stays cached.
 
 	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.NodeId):RenderNode {
-		var style = defaultStyle(context).overriddenBy(this.style);
+		var style = defaultStyle(context);
+		style.assignFrom(this.style);
 		// The indicator, its dot and its mark take the row's states.
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
 		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
-		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
+		var node = context.createResolvedNodeFromBox(nodeId, LayoutVisualKind.Box, computed.toNodeStyleBox());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
@@ -123,8 +124,8 @@ struct Radio implements Component implements Equatable {
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
 		var indicatorIdentity = StyleIdentity(IndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
-		var indicator = context.createResolvedNode(context.rootId("indicator"),
-			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
+		var indicator = context.createResolvedNodeFromBox(context.rootId("indicator"),
+			LayoutVisualKind.Box, indicatorComputed.toNodeStyleBox());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		var dotStyle = LayoutStyle {
 			width = LayoutAxis.fixed(context.rem(0.75)),
@@ -136,7 +137,8 @@ struct Radio implements Component implements Equatable {
 		dotStyle.childDistribution = LayoutDistribution.Center;
 		var dotIdentity = StyleIdentity(DotType);
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
-		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
+		var dot = context.createResolvedNodeFromBox(context.rootId("dot"), LayoutVisualKind.Box,
+			dotComputed.toNodeStyleBox());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
 		var markStyle = LayoutStyle {
 			width = LayoutAxis.fixed(context.rem(0.375)),
@@ -145,7 +147,8 @@ struct Radio implements Component implements Equatable {
 		markStyle.radius = CornerRadii.all(context.rem(0.1875));
 		var markIdentity = StyleIdentity(MarkType);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
-		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());
+		var mark = context.createResolvedNodeFromBox(context.rootId("mark"), LayoutVisualKind.Box,
+			markComputed.toNodeStyleBox());
 		context.applyStyled(mark, markIdentity, markComputed, authored, nodeId);
 		dot.add(mark);
 		indicator.add(dot);

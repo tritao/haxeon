@@ -167,3 +167,61 @@ function describeStyle(style:ComputedStyle):String {
 	}
 	Expect.that(cached.cacheHits > 0, "the cached resolver served hits");
 }
+
+/**
+ * Reusing the resolver's scratch builder, interning node/paint/local boxes, codes and rule lists, and pooling evicted
+ * cache entries must preserve 100% immutability of resolved styles, keep signed zeros intact, and drop all pooled state
+ * on `clearInternCaches`.
+ */
+@:test function reusedScratchBuilderAndInternedBoxesPreserveImmutability():Void {
+	var sheetA = new StyleSheet("SheetA");
+	sheetA.rule(StyleSelector.widget(Button.Kind), [
+		StyleValue.background(Color.rgba(0.2, 0.4, 0.6, 1.0)),
+		StyleValue.opacity(0.85)
+	]);
+	var sheetB = new StyleSheet("SheetB");
+	sheetB.rule(StyleSelector.widget(Button.Kind), [
+		StyleValue.background(Color.rgba(0.8, 0.2, 0.2, 1.0)),
+		StyleValue.opacity(0.85)
+	]);
+	var resolver = new StyleResolver();
+	var local1 = new LayoutStyle();
+	local1.padding = new Insets(4.0, 6.0, 4.0, 6.0);
+	var local2 = new LayoutStyle();
+	local2.padding = new Insets(4.0, 6.0, 4.0, 6.0);
+	var first = resolver.resolve(new StyleTarget(Button.Kind, "btn-1"), null, null, sheetA, local1);
+	var firstDesc = describeStyle(first);
+	// Force a cache wipe by switching sheets, then resolve a different style using the same scratch builder & pooled entries.
+	var second = resolver.resolve(new StyleTarget(Button.Kind, "btn-2"), null, null, sheetB, local2);
+	Expect.equal(describeStyle(first), firstDesc);
+	Expect.that(first.getColor(StyleProperty.Background).red == 0.2
+		&& second.getColor(StyleProperty.Background).red == 0.8,
+		"reusing scratch builder never mutates an earlier ComputedStyle");
+	// Both styles have identical PaintStyle (only opacity=0.85 changed) so they share one interned PaintStyleBox.
+	Expect.that(@:privateAccess first.paintBox == @:privateAccess second.paintBox,
+		"identical PaintStyle values share one interned PaintStyleBox across sheet switches");
+	// Switching back to sheetA resolves again and reuses the interned NodeStyleBox, codes, and rules.
+	var third = resolver.resolve(new StyleTarget(Button.Kind, "btn-1"), null, null, sheetA, local1);
+	Expect.equal(describeStyle(third), firstDesc);
+	Expect.that(@:privateAccess first.nodeBox == @:privateAccess third.nodeBox,
+		"identical NodeStyle values share one interned NodeStyleBox across sheet switches");
+	Expect.that(@:privateAccess first.codes == @:privateAccess third.codes,
+		"identical provenance codes share one interned Bytes across sheet switches");
+	Expect.that(@:privateAccess first.matchingRules == @:privateAccess third.matchingRules,
+		"identical matched rule lists share one interned array across sheet switches");
+	// `assignFrom` matches `overriddenBy` including explicit default overrides.
+	var base = new LayoutStyle();
+	base.childGap = 12.0;
+	base.padding = new Insets(8.0, 8.0, 8.0, 8.0);
+	var over = new LayoutStyle();
+	over.childGap = 0.0;
+	var expected = base.overriddenBy(over);
+	var inPlace = base;
+	inPlace.assignFrom(over);
+	Expect.that(inPlace == expected && inPlace.childGap == 0.0 && inPlace.padding.left == 8.0,
+		"LayoutStyle.assignFrom matches overriddenBy");
+	// Clearing intern caches drops all pooled entries cleanly.
+	resolver.clearCache();
+	@:privateAccess resolver.clearInternCaches();
+	Expect.equal(@:privateAccess resolver.entryPool.length, 0);
+}
