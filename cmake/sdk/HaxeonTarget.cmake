@@ -96,7 +96,8 @@ endif()
 # nomerge for it); line tables and inline records for the stack traces (-g1, CodeView in each object with MSVC) but not the
 # variables and types a debugger shows; generated functions not exported; the generated code's warnings off. No floating-point
 # contraction: GCC's GNU C fuses `a*b + c` into one rounding wherever the target has FMA (arm64, x86-64-v3), even across
-# statements, and the JIT rounds twice.
+# statements, and the JIT rounds twice. No math errno: Haxeon's math functions never read C `errno`, so GCC and Clang can emit
+# single IEEE-754 instructions like `sqrtsd` instead of branching to `sqrt@PLT` on negative inputs (keeping exact NaN/-0/Inf).
 # With GCC, no SLP vectorization and, on AArch64, fewer load pairs: both join neighbouring fields into one wider load, which
 # can span fields that separate stores have just written. Such a load cannot take them from the store buffer and waits for
 # them to reach memory; code that updates the fields of the same objects over and over (nbody) pays that on every pass.
@@ -105,11 +106,11 @@ if(MSVC)
   set(HAXEON_C_MODULE_OPTIONS /Z7 /w)
   if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
     list(APPEND HAXEON_C_MODULE_OPTIONS -gline-tables-only /clang:-fwrapv /clang:-fno-strict-aliasing
-      /clang:-fno-optimize-sibling-calls /clang:-ffp-contract=off)
+      /clang:-fno-optimize-sibling-calls /clang:-ffp-contract=off /clang:-fno-math-errno)
   endif()
 else()
   set(HAXEON_C_MODULE_OPTIONS -g1 -fwrapv -fno-strict-aliasing -fno-optimize-sibling-calls -ffp-contract=off
-    -fvisibility=hidden -w)
+    -fno-math-errno -fvisibility=hidden -w)
   # By compiler rather than by trying it, which every fresh build tree of a program would pay for.
   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     list(APPEND HAXEON_C_MODULE_OPTIONS -fno-crossjumping -fno-tree-slp-vectorize)

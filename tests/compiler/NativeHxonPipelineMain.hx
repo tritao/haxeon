@@ -708,7 +708,13 @@ hxon = { target = "demo" }
 		]);
 
 		// What the stack capture and Haxe arithmetic rely on, which both files could lose together.
-		for (flag in ["-fwrapv", "-fno-strict-aliasing", "-fno-optimize-sibling-calls", "-ffp-contract=off"]) {
+		for (flag in [
+			"-fwrapv",
+			"-fno-strict-aliasing",
+			"-fno-optimize-sibling-calls",
+			"-ffp-contract=off",
+			"-fno-math-errno"
+		]) {
 			expect(NativeCompilerSpec.AOT_GNU_FLAGS.indexOf(flag) >= 0, 'AOT flags keep $flag');
 			expect(NativeCompilerSpec.AOT_CLANG_CL_FLAGS.indexOf("/clang:" + flag) >= 0, 'clang-cl flags keep $flag');
 		}

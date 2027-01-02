@@ -1834,8 +1834,9 @@ class CFunctionLower {
 	function lowerArithmetic(row:Int, opcode:IrOpcode):Void {
 		var output = body.output(row),
 			type = typeOf(output),
+			divisor = body.operand(row, 1),
 			left = v(body.operand(row, 0)),
-			right = v(body.operand(row, 1)),
+			right = v(divisor),
 			kind = types.kind(type);
 		var float = kind == HlType.F32 || kind == HlType.F64, wide = kind == HlType.I64, bits = wide ? 63 : 31;
 		var signed = wide ? "int64" : "int", unsigned = wide ? "uint64" : "unsigned";
@@ -1849,6 +1850,8 @@ class CFunctionLower {
 			case IrOpcode.Mul: wrapping(signed, unsigned, left, " * ", right);
 			case IrOpcode.Div if (float): out.add(left).add(" / ").add(right);
 			// HashLink's integer division by 0 or -1 never traps (`hl2c`, the JIT's OSDiv).
+			case IrOpcode.Div if (safeConstantDivisor(divisor, false)):
+				out.add(left).add(" / ").add(right);
 			case IrOpcode.Div:
 				out.add("(")
 					.add(right)
@@ -1867,6 +1870,8 @@ class CFunctionLower {
 					.add(")");
 			case IrOpcode.Mod if (kind == HlType.F32): out.add("fmodf(").add(left).add(",").add(right).add(")");
 			case IrOpcode.Mod if (float): out.add("fmod(").add(left).add(",").add(right).add(")");
+			case IrOpcode.Mod if (safeConstantDivisor(divisor, false)):
+				out.add(left).add(" % ").add(right);
 			case IrOpcode.Mod:
 				out.add("(")
 					.add(right)
@@ -1932,13 +1937,31 @@ class CFunctionLower {
 	function unsignedCType(type:Int):String
 		return types.kind(type) == HlType.I64 ? "uint64" : "unsigned";
 
+	/** Whether `operand` is a constant integer that cannot trap a division or remainder (non-zero, and not `-1` if signed). */
+	function safeConstantDivisor(operand:IrValueId, unsigned:Bool):Bool {
+		var def = body.definingRow(operand);
+		if (def < 0)
+			return false;
+		return switch body.opcode(def) {
+			case IrOpcode.ConstInt:
+				var value = body.aux(def);
+				value != 0 && (unsigned || value != -1);
+			case IrOpcode.ConstInt64:
+				var hi = body.auxInt(def, 0), lo = body.auxInt(def, 1);
+				(hi != 0 || lo != 0) && (unsigned || hi != -1 || lo != -1);
+			default:
+				false;
+		};
+	}
+
 	/** An unsigned comparison, division or remainder; as the JIT's OUDiv and OUMod, a zero divisor gives 0. */
 	function lowerUnsigned(row:Int, opcode:IrOpcode):Void {
 		var output = body.output(row),
 			operand = body.operand(row, 0),
+			divisor = body.operand(row, 1),
 			reading = unsignedCType(typeOf(operand)),
 			left = v(operand),
-			right = v(body.operand(row, 1));
+			right = v(divisor);
 		set(output);
 		switch opcode {
 			case IrOpcode.UnsignedLess:
@@ -1946,11 +1969,9 @@ class CFunctionLower {
 			case IrOpcode.UnsignedLessEqual:
 				out.add("(").add(reading).add(")").add(left).add(" <= (").add(reading).add(")").add(right);
 			case IrOpcode.UnsignedDiv:
-				out.add("((")
-					.add(reading)
-					.add(")")
-					.add(right)
-					.add(" == 0) ? 0 : (")
+				if (!safeConstantDivisor(divisor, true))
+					out.add("((").add(reading).add(")").add(right).add(" == 0) ? 0 : ");
+				out.add("(")
 					.add(cTypeOf(typeOf(output)))
 					.add(")((")
 					.add(reading)
@@ -1962,11 +1983,9 @@ class CFunctionLower {
 					.add(right)
 					.add(")");
 			default:
-				out.add("((")
-					.add(reading)
-					.add(")")
-					.add(right)
-					.add(" == 0) ? 0 : (")
+				if (!safeConstantDivisor(divisor, true))
+					out.add("((").add(reading).add(")").add(right).add(" == 0) ? 0 : ");
+				out.add("(")
 					.add(cTypeOf(typeOf(output)))
 					.add(")((")
 					.add(reading)

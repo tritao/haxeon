@@ -25,7 +25,8 @@ class NativeCompilerSpec {
 		"/clang:-fwrapv",
 		"/clang:-fno-strict-aliasing",
 		"/clang:-fno-optimize-sibling-calls",
-		"/clang:-ffp-contract=off"
+		"/clang:-ffp-contract=off",
+		"/clang:-fno-math-errno"
 	];
 
 	/** `HAXEON_C_MODULE_OPTIONS` with GCC, Clang or Zig. */
@@ -35,6 +36,7 @@ class NativeCompilerSpec {
 		"-fno-strict-aliasing",
 		"-fno-optimize-sibling-calls",
 		"-ffp-contract=off",
+		"-fno-math-errno",
 		"-fvisibility=hidden",
 		"-w"
 	];
