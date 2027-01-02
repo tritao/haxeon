@@ -6,21 +6,31 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 
 class ImportOrderMain {
-	static final modules:Map<String, AstProgram> = [
-		"kit.Shapes" => parse("Shapes.hx",
-			"package kit; class Circle { public function new() {} } class Square { public function new() {} }"),
-		"other.Circle" => parse("Circle.hx", "package other; class Circle { public function new() {} }")
-	];
+	static var cachedModules:Null<Map<String, AstProgram>> = null;
+
+	static function modules():Map<String, AstProgram> {
+		var existing = cachedModules;
+		if (existing != null)
+			return existing;
+		var built:Map<String, AstProgram> = [
+			"kit.Shapes" => parse("Shapes.hx",
+				"package kit; class Circle { public function new() {} } class Square { public function new() {} }"),
+			"other.Circle" => parse("Circle.hx", "package other; class Circle { public function new() {} }")
+		];
+		cachedModules = built;
+		return built;
+	}
 
 	static function parse(name:String, text:String):AstProgram
 		return new Parser(new Lexer(new SourceFile(name, text)).tokenize()).parseProgram();
 
 	static function resolve(path:String):Null<ImportTarget> {
+		var map = modules();
 		var parts = path.split(".");
 		for (count in 0...parts.length) {
 			var module = parts.slice(0, parts.length - count).join(".");
-			if (modules.exists(module))
-				return {program: modules.get(module), member: count == 0 ? null : parts[parts.length - count]};
+			if (map.exists(module))
+				return {program: map.get(module), member: count == 0 ? null : parts[parts.length - count]};
 		}
 		return null;
 	}

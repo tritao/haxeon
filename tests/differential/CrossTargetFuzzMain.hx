@@ -772,8 +772,7 @@ class CrossTargetFuzzMain {
 		sb.append('\t// Array of nested structs with in-place nested field mutation.\n');
 		sb.append('\tvar frames:Array<Frame> = [f0, fNull];\n');
 		sb.append('\tframes[0].origin.x += 5;\n');
-		sb.append('\tvar frame0 = frames[0];\n');
-		sb.append('\tvar frameIso = (f0.origin.x != frame0.origin.x) ? 2048 : 0;\n');
+		sb.append('\tvar frameIso = (f0.origin.x != frames[0].origin.x) ? 2048 : 0;\n');
 		sb.append('\tvar arr:Array<Vec2> = [for (i in 0...$arrLen) new Vec2(i + $delta, i * 2 - 1)];\n');
 		sb.append('\tarr.push(v0);\n');
 		sb.append('\tvar popped = arr.pop();\n');
@@ -785,7 +784,7 @@ class CrossTargetFuzzMain {
 		sb.append('\tvar genCopy = identityGen(f0);\n');
 		sb.append('\tgenCopy.origin.y += 99;\n');
 		sb.append('\tvar iso = f0.origin.y != genCopy.origin.y ? 128 : 0;\n');
-		sb.append('\tvar sum = eq1 + eq2 + eq3 + eqDyn + fEq + nvEq + frameIso + hasFirst + removed + iso + idxOf + optIdx + f0.digest() + frame0.digest() + fNull.digest() + (popped != null ? popped.score() : 0);\n');
+		sb.append('\tvar sum = eq1 + eq2 + eq3 + eqDyn + fEq + nvEq + frameIso + hasFirst + removed + iso + idxOf + optIdx + f0.digest() + frames[0].digest() + fNull.digest() + (popped != null ? popped.score() : 0);\n');
 		sb.append('\treturn Trace.step("structs", sum & 0x7FFFFFFF);\n');
 		sb.append('}\n\n');
 	}

@@ -115,17 +115,8 @@ class WasmLinearDynamicArrays {
 		if (hasWrite) {
 			result.push(WasmArraySemantics.MSG_CANT_CAST);
 			result.push(WasmArraySemantics.MSG_TO);
-			result.push("null");
-			result.push("Object");
-			if (WasmLinearValueArrays.uses(program, usedNatives))
-				result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
 		}
-		if (hasConcat) {
-			result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
-			result.push(WasmArraySemantics.MSG_ARROW);
-			result.push("Object");
-		}
-		if (hasCheckCast) {
+		if (hasWrite || hasCheckCast) {
 			result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
 			result.push(WasmArraySemantics.MSG_ARROW);
 			result.push("Dynamic");
@@ -133,6 +124,11 @@ class WasmLinearDynamicArrays {
 			result.push(WasmArraySemantics.MSG_IS);
 			result.push(WasmArraySemantics.MSG_CLOSE_PAREN);
 			result.push("null");
+			result.push("Object");
+		}
+		if (hasConcat) {
+			result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
+			result.push(WasmArraySemantics.MSG_ARROW);
 			result.push("Object");
 		}
 		return result;

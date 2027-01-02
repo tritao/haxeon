@@ -2,7 +2,7 @@
 	"about": "scripts/perf-guard.py, codegen part: curated strict-null-safe Haxeon generated-code benchmarks under tests/perf/codegen/ (numeric, trees, dispatch, closures, collections) compiled in release mode with --ir-census for both HashLink (--target=hl) and Wasm-GC (--target=wasm-gc) using checkout-independent relative paths. Each HL binary is executed to verify its exact deterministic checksum and capture exact single-threaded runtime allocations/bytes (std.memory.Collector) plus local median runtime (_ms). All bytecode, opcode, register, local, and allocation metrics are deterministic and machine-independent (enforced in CI); _runtime_ms is guarded locally and printed without failing under --machine-independent. Measured on Linux x86-64; scripts/perf-guard.py --update writes metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason).",
 	"metrics": {
 		"codegen_numeric_hl_bytes": {
-			"value": 10664,
+			"value": 10203,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for numeric (tight numeric loops (N-body gravity + spectral-norm float arrays)); path-independent and bit-for-bit deterministic."
 		},
@@ -13,10 +13,9 @@
 			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_numeric_hl_registers": {
-			"value": 174,
+			"value": 167,
 			"tolerance": 0.03,
-			"why": "Total HL registers allocated across all functions in numeric (EMITTED_CENSUS); guards register pressure.",
-			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
+			"why": "Total HL registers allocated across all functions in numeric (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_numeric_hl_max_bytes": {
 			"value": 461,
@@ -39,7 +38,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in numeric; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_numeric_hl_call_ops": {
-			"value": 45,
+			"value": 43,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in numeric; guards inlining and devirtualization."
 		},
@@ -54,7 +53,7 @@
 			"why": "Deterministic runtime heap bytes allocated during numeric runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_numeric_wasm_gc_bytes": {
-			"value": 5299,
+			"value": 5045,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for numeric; deterministic across machines."
 		},
@@ -74,17 +73,18 @@
 			"why": "Median local HashLink JIT runtime in ms for numeric (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_trees_hl_bytes": {
-			"value": 9269,
+			"value": 8203,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for trees (recursive tree allocation and traversal (class nodes, Null<Int> Merkle nodes, structural record nodes)); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_trees_hl_opcodes": {
-			"value": 423,
+			"value": 469,
 			"tolerance": 0.03,
-			"why": "Total lowered HL opcodes across all functions in trees (EMITTED_CENSUS); guards instruction bloat."
+			"why": "Total lowered HL opcodes across all functions in trees (EMITTED_CENSUS); guards instruction bloat.",
+			"raise_reason": "Wave 40 bounded 1-level self-inlining trades +46 tree opcodes for -10.4% total HL bytes and -2.2% Wasm-GC bytes"
 		},
 		"codegen_trees_hl_registers": {
-			"value": 138,
+			"value": 133,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in trees (EMITTED_CENSUS); guards register pressure."
 		},
@@ -109,7 +109,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in trees; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_trees_hl_call_ops": {
-			"value": 58,
+			"value": 56,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in trees; guards inlining and devirtualization."
 		},
@@ -144,7 +144,7 @@
 			"why": "Median local HashLink JIT runtime in ms for trees (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_dispatch_hl_bytes": {
-			"value": 10146,
+			"value": 8912,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for dispatch (closed-enum ADT matching, polymorphic interface dispatch across 4 implementors, and structural record updates); path-independent and bit-for-bit deterministic."
 		},
@@ -155,7 +155,7 @@
 			"raise_reason": "counted-loop bounds versioning (30afb860e7) emits a checked and an unchecked copy of a loop: bisected, the commit before it matches the previous value within tolerance"
 		},
 		"codegen_dispatch_hl_registers": {
-			"value": 135,
+			"value": 123,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in dispatch (EMITTED_CENSUS); guards register pressure."
 		},
@@ -181,7 +181,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in dispatch; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_dispatch_hl_call_ops": {
-			"value": 55,
+			"value": 51,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in dispatch; guards inlining and devirtualization."
 		},
@@ -196,7 +196,7 @@
 			"why": "Deterministic runtime heap bytes allocated during dispatch runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_dispatch_wasm_gc_bytes": {
-			"value": 3712,
+			"value": 3582,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for dispatch; deterministic across machines."
 		},
@@ -216,7 +216,7 @@
 			"why": "Median local HashLink JIT runtime in ms for dispatch (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_closures_hl_bytes": {
-			"value": 9366,
+			"value": 8099,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for closures (capturing higher-order map/filter/fold pipelines, escaping closures, and instance-method closures); path-independent and bit-for-bit deterministic."
 		},
@@ -226,7 +226,7 @@
 			"why": "Total lowered HL opcodes across all functions in closures (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_closures_hl_registers": {
-			"value": 120,
+			"value": 109,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in closures (EMITTED_CENSUS); guards register pressure."
 		},
@@ -252,7 +252,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in closures; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_closures_hl_call_ops": {
-			"value": 41,
+			"value": 37,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in closures; guards inlining and devirtualization."
 		},
@@ -267,7 +267,7 @@
 			"why": "Deterministic runtime heap bytes allocated during closures runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_closures_wasm_gc_bytes": {
-			"value": 3306,
+			"value": 3171,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for closures; deterministic across machines."
 		},
@@ -288,7 +288,7 @@
 			"why": "Median local HashLink JIT runtime in ms for closures (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_collections_hl_bytes": {
-			"value": 16762,
+			"value": 15695,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for collections (IntMap LRU cache + doubly-linked list, StringMap aggregation, Bytes buffer transform, and Array sorting); path-independent and bit-for-bit deterministic."
 		},
@@ -361,10 +361,9 @@
 			"why": "Median local HashLink JIT runtime in ms for collections (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_total_hl_bytes": {
-			"value": 57041,
+			"value": 51112,
 			"tolerance": 0.02,
-			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard).",
-			"raise_reason": "BA1 stdlib iterator methods and BA2 unsafe stdlib source lines added ~1.3 KB total HL metadata across the 5 codegen fixtures (opcodes +0.28%, Wasm-GC -1.96%)"
+			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard)."
 		},
 		"codegen_total_hl_opcodes": {
 			"value": 3874,
@@ -378,7 +377,7 @@
 			"why": "Sum of ToDyn + SafeCast + DynGet opcodes across all 5 codegen workloads; zero tolerance catches accidental boxing regressions."
 		},
 		"codegen_total_wasm_gc_bytes": {
-			"value": 29541,
+			"value": 28901,
 			"tolerance": 0.02,
 			"why": "Sum of serialized release Wasm-GC module bytes across all 5 codegen workloads (regression guard)."
 		}
