@@ -27,6 +27,19 @@ import std.text.Format;
 class HlcUnsupported extends InternalError {}
 
 /**
+ * One deferred collection operation recorded by a worker thread during parallel `CModule.collectFunctions` so the main
+ * thread can replay interning and recording in exact slot order with zero table contention.
+ */
+enum CStagedCollectOp {
+	StageType(id:Int);
+	StageHeader(kind:compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader);
+	StageText(value:String);
+	StageEnumConstant(name:String, constructor:Int);
+	StageAllocation(id:Int);
+	StageCallErrorIfDyn(id:Int);
+}
+
+/**
  * Lowers one function's IR body to C (docs/design/AOT_BACKEND.md). Each SSA value is a C local of its HashLink register type;
  * phis are assigned on the edges into their block; names resolve through the HashLink assembly's symbol table, as `HlLower`
  * resolves them, so both backends agree on every slot, field and type. What both backends decide alike, such as which rows
@@ -131,6 +144,11 @@ class CFunctionLower {
 
 	final valueArrayAccesses = new ValueArrayAccessSymbols();
 
+	/** Active staged collection sink while running `collectStaged` on a worker thread; null on the main thread. */
+	var stagedOps:Null<Array<CStagedCollectOp>> = null;
+
+	var stagedSeenTypes:Null<Map<Int, Bool>> = null;
+
 	public function new(module:CModule) {
 		this.module = module;
 		this.types = module.types;
@@ -147,8 +165,67 @@ class CFunctionLower {
 	 * names by itself: String literals, enum constants, structure records and field names, type values, the call error of a
 	 * dynamic closure call, inline allocations and the Bytes header.
 	 */
+	/**
+	 * Records what `collect` would intern for `source` into `ops` without touching `module.symbols` or `module.code.types`,
+	 * so collection can run on several threads and be replayed on the main thread in exact slot order.
+	 */
+	public function collectStaged(source:IrBody, ops:Array<CStagedCollectOp>, seenTypes:Map<Int, Bool>):Void {
+		seenTypes.clear();
+		stagedOps = ops;
+		stagedSeenTypes = seenTypes;
+		try {
+			collect(source, 0);
+			stagedOps = null;
+			stagedSeenTypes = null;
+		} catch (error:Exception) {
+			stagedOps = null;
+			stagedSeenTypes = null;
+			throw error;
+		}
+	}
+
+	inline function emitCollectTypeId(id:Int):Int {
+		var ops = stagedOps;
+		if (ops != null) {
+			var seen = stagedSeenTypes;
+			if (seen != null && !seen.exists(id)) {
+				seen.set(id, true);
+				ops.push(StageType(id));
+			}
+			return 0;
+		}
+		return module.collectTypeById(id);
+	}
+
+	inline function emitCollectType(type:IrType):Int
+		return emitCollectTypeId(compiler.ir.IrTypeIds.id(type));
+
+	inline function emitCollectString(value:String):Void {
+		var ops = stagedOps;
+		if (ops != null)
+			ops.push(StageText(value));
+		else
+			module.collectStringConstant(value);
+	}
+
+	inline function emitCollectEnumConstant(name:String, constructor:Int):Void {
+		var ops = stagedOps;
+		if (ops != null)
+			ops.push(StageEnumConstant(name, constructor));
+		else
+			module.collectEnumConstant(name, constructor);
+	}
+
+	inline function emitCollectHeader(kind:compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Void {
+		var ops = stagedOps;
+		if (ops != null)
+			ops.push(StageHeader(kind));
+		else
+			module.collectRuntimeHeader(kind);
+	}
+
 	function collectScalarLocalType(type:IrType):Int {
-		scalarLocalTypes.push(module.collectType(type));
+		scalarLocalTypes.push(emitCollectType(type));
 		return scalarLocalTypes.length - 1;
 	}
 
@@ -180,7 +257,7 @@ class CFunctionLower {
 		}
 		var key = module.view.typedInterfaceKey(body.name);
 		if (key != null)
-			module.collectType(IrType.Abstract(compiler.core.Symbol.SymbolTable.intern(key)));
+			emitCollectType(IrType.Abstract(compiler.core.Symbol.SymbolTable.intern(key)));
 		for (block in 0...body.blockCount()) {
 			if (!reachable[block])
 				continue;
@@ -196,7 +273,7 @@ class CFunctionLower {
 	function collectValue(value:IrValueId):Int {
 		var known = valueTypes[value];
 		if (known < 0) {
-			known = module.collectTypeById(body.valueTypeId(value));
+			known = emitCollectTypeId(body.valueTypeId(value));
 			valueTypes[value] = known;
 		}
 		return known;
@@ -214,18 +291,29 @@ class CFunctionLower {
 				collectValue(body.operand(row, index));
 		switch opcode {
 			case IrOpcode.ConstString:
-				module.collectStringConstant(body.string(row));
+				emitCollectString(body.string(row));
 			case IrOpcode.TypeValue:
 				collectTypeValue(body.typeOperand(row));
 			case IrOpcode.CallClosure:
-				if (types.kind(collectValue(body.operand(row, 0))) == HlType.Dyn)
+				var callee = body.operand(row, 0);
+				var ops = stagedOps;
+				if (ops != null) {
+					collectValue(callee);
+					ops.push(StageCallErrorIfDyn(body.valueTypeId(callee)));
+				} else if (types.kind(collectValue(callee)) == HlType.Dyn)
 					module.collectStringConstant(HlLoweringDecisions.CALL_ERROR);
 			case IrOpcode.NewObject, IrOpcode.ValueInit:
 				var output = body.output(row);
 				if (module.inlineAllocation && scalarLocals.get(output) == null) {
-					var type = collectValue(output);
-					if (types.kind(type) == HlType.Obj)
-						module.collectAllocation(type, body.valueTypeId(output));
+					var ops = stagedOps;
+					if (ops != null) {
+						collectValue(output);
+						ops.push(StageAllocation(body.valueTypeId(output)));
+					} else {
+						var type = collectValue(output);
+						if (types.kind(type) == HlType.Obj)
+							module.collectAllocation(type, body.valueTypeId(output));
+					}
 				}
 			case IrOpcode.NewArray:
 				var element = switch body.valueType(body.output(row)) {
@@ -242,20 +330,20 @@ class CFunctionLower {
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
 				switch body.valueType(body.operand(row, 0)) {
 					case Structure(shape):
-						module.collectType(IrType.Obj(shape));
-						module.collectStringConstant(IrStructureAccess.fieldName(body, row));
+						emitCollectType(IrType.Obj(shape));
+						emitCollectString(IrStructureAccess.fieldName(body, row));
 					default:
 				}
 			case IrOpcode.MakeEnum:
 				if (HlLoweringDecisions.isEnumConstant(body, row))
-					module.collectEnumConstant(body.symbol(row).name, body.auxInt(row, 1));
+					emitCollectEnumConstant(body.symbol(row).name, body.auxInt(row, 1));
 			case IrOpcode.Call:
 				var base = fastPathBase(body.symbol(row).name);
 				switch HlLoweringDecisions.classifyCall(base, body.symbol(row).intrinsic()) {
 					case BytesGet, BytesSet:
-						module.collectRuntimeHeader(BytesHeader);
+						emitCollectHeader(BytesHeader);
 					case Plain, StringEqual if (isDirectBytesCall(base)):
-						module.collectRuntimeHeader(BytesHeader);
+						emitCollectHeader(BytesHeader);
 					default:
 				}
 			default:
@@ -272,7 +360,7 @@ class CFunctionLower {
 		else
 			switch type {
 				case Virtual(_):
-				default: module.collectType(type);
+				default: emitCollectType(type);
 			}
 	}
 

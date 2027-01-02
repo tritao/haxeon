@@ -1220,11 +1220,41 @@ class CModule {
 		return true;
 	}
 
+	/** Interns again the staged operations collected on a worker thread, in exact order. */
+	function replayStaged(staged:Array<CFunctionLower.CStagedCollectOp>, ops:Null<Array<CCollectOp>>):Void {
+		if (ops != null) {
+			recordedTypes.clear();
+			recorded = ops;
+		} else {
+			recorded = null;
+		}
+		for (op in staged)
+			switch op {
+				case StageType(id):
+					collectTypeById(id);
+				case StageHeader(kind):
+					collectRuntimeHeader(kind);
+				case StageText(value):
+					collectStringConstant(value);
+				case StageEnumConstant(name, constructor):
+					collectEnumConstant(name, constructor);
+				case StageAllocation(id):
+					var type = collectTypeById(id);
+					if (types.kind(type) == HlType.Obj)
+						collectAllocation(type, id);
+				case StageCallErrorIfDyn(id):
+					var type = collectTypeById(id);
+					if (types.kind(type) == HlType.Dyn)
+						collectStringConstant(compiler.backend.hl.lower.HlLoweringDecisions.CALL_ERROR);
+			}
+		recorded = null;
+	}
+
 	/**
 	 * Interns everything the functions use, in slot order (`CFunctionLower.collect`): a frozen function the last build
-	 * collected, under the same declarations, interns again what it did then without decoding a packed or stored body. Also
-	 * finds the source each function comes from, and, on a session that has built before, makes the records the next build
-	 * compares with.
+	 * collected, under the same declarations, interns again what it did then without decoding a packed or stored body. When
+	 * enough functions need fresh collection, worker threads stage their collection ops and source anchors in parallel, and
+	 * the main thread replays them into the module tables in exact slot order.
 	 */
 	function collectFunctions(functions:Array<compiler.ir.IrFunction>, functionSlots:Array<Int>,
 			previous:Null<CEmitState>, sameAsPrev:Null<Array<Bool>>, sameDeclarations:Bool, warm:Bool,
@@ -1233,6 +1263,109 @@ class CModule {
 				paths:Array<String>,
 				collector:Null<CFunctionLower>
 			} {
+		var threads = functions.length >= PARALLEL_MIN_FUNCTIONS
+			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+		var dirtyIndices:Null<Array<Int>> = null;
+		var prevRecords:Null<Array<Null<CFunctionRecord>>> = null;
+		var prevOps:Null<Array<Null<Array<CCollectOp>>>> = null;
+		if (threads > 1) {
+			dirtyIndices = [];
+			prevRecords = [];
+			prevRecords.resize(functions.length);
+			prevOps = [];
+			prevOps.resize(functions.length);
+			for (index in 0...functions.length) {
+				var fn = functions[index],
+					frozen = fn.bodyFrozen(),
+					last = previous == null ? null : previous.functions.get(fn.name);
+				var unchanged = last != null && (sameAsPrev != null ? sameAsPrev[index]
+					: (last.fn == fn && last.frozen && frozen));
+				if (!unchanged)
+					last = null;
+				prevRecords[index] = last;
+				var before = last != null && sameDeclarations ? last.ops : null;
+				prevOps[index] = before;
+				if (before == null || checkReuse)
+					dirtyIndices.push(index);
+			}
+		}
+		if (dirtyIndices != null && prevRecords != null && prevOps != null
+			&& dirtyIndices.length >= PARALLEL_MIN_FUNCTIONS && threads > 1) {
+			if (threads > dirtyIndices.length)
+				threads = dirtyIndices.length;
+			// Ensure `pureCalls` is initialized before worker threads construct `CFunctionLower`.
+			var _ = pureCalls;
+			var stagedOps:Array<Null<Array<CFunctionLower.CStagedCollectOp>>> = [];
+			stagedOps.resize(dirtyIndices.length);
+			var stagedSources:Array<Null<CFunctionSource>> = [];
+			stagedSources.resize(dirtyIndices.length);
+			var module = this;
+			var dirtyPosOf:Array<Int> = [];
+			dirtyPosOf.resize(functions.length);
+			for (i in 0...functions.length)
+				dirtyPosOf[i] = -1;
+			for (pos in 0...dirtyIndices.length)
+				dirtyPosOf[dirtyIndices[pos]] = pos;
+			compiler.core.Parallel.forEachWith(dirtyIndices.length, threads, () -> ({
+				lower: new CFunctionLower(module),
+				seenTypes: new Map<Int, Bool>()
+			}), (dirtyPos, worker) -> {
+				var index = dirtyIndices[dirtyPos];
+				var fn = functions[index];
+				var last = prevRecords[index];
+				var ops:Array<CFunctionLower.CStagedCollectOp> = [];
+				var decodedBody = fn.encodedBody();
+				try
+					worker.lower.collectStaged(decodedBody, ops, worker.seenTypes)
+				catch (error:CFunctionLower.HlcUnsupported)
+					throw error
+				catch (error:InternalError)
+					throw new InternalError('C backend, collecting ${decodedBody.name}: ${error.message}');
+				stagedOps[dirtyPos] = ops;
+				stagedSources[dirtyPos] = module.functionSource(fn, decodedBody, last, warm);
+			}, 1);
+			var records:Array<CFunctionRecord> = [], paths:Array<String> = [];
+			for (index in 0...functions.length) {
+				var fn = functions[index],
+					frozen = fn.bodyFrozen(),
+					last = prevRecords[index],
+					before = prevOps[index],
+					dirtyPos = dirtyPosOf[index];
+				var ops:Null<Array<CCollectOp>> = null;
+				var source:CFunctionSource;
+				if (dirtyPos < 0 && before != null) {
+					collectAgain(before);
+					ops = before;
+					source = functionSource(fn, null, last, warm);
+				} else {
+					var staged = stagedOps[dirtyPos];
+					var stagedSource = stagedSources[dirtyPos];
+					if (staged == null || stagedSource == null)
+						throw new InternalError('C backend: missing staged collection for ${fn.name}');
+					if (warm)
+						ops = [];
+					replayStaged(staged, ops);
+					if (before != null && ops != null && !CModuleReuse.sameOps(before, ops))
+						throw new InternalError('--check-reuse: kept HLC collection of ${fn.name} differs from a fresh one');
+					source = stagedSource;
+				}
+				paths.push(source.file);
+				if (warm) {
+					if (last != null && last.ops == ops && last.source == source && last.fn == fn
+						&& last.frozen == frozen)
+						records.push(last);
+					else {
+						var rec = new CFunctionRecord(fn, frozen, source, ops);
+						if (last != null && last.ops == ops && last.source == source) {
+							rec.interfaceKey = last.interfaceKey;
+							rec.fingerprint = last.fingerprint;
+						}
+						records.push(rec);
+					}
+				}
+			}
+			return {records: warm ? records : null, paths: paths, collector: null};
+		}
 		var collector:Null<CFunctionLower> = null,
 			records:Array<CFunctionRecord> = [],
 			paths:Array<String> = [];
