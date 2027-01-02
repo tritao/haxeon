@@ -450,6 +450,35 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		var liveTargets = [for (target in virtual.targets) if (plan.hasObjectType(target.typeName)) target];
 		if (liveTargets.length == 0)
 			return [Unreachable];
+		if (liveTargets.length == 1) {
+			var target = liveTargets[0],
+				type = plan.objectType(target.typeName),
+				functionIndex = gc.functions.get(target.clone);
+			if (functionIndex == null)
+				throw new InternalError('Missing scalar virtual target "${target.clone}"');
+			var body:Array<WasmInstruction> = [
+				LocalGet(receiverLocal),
+				RefCast({nullable: false, heap: Type(type)})
+			];
+			var argumentIndex = 0;
+			for (argument in virtual.signature.arguments) {
+				if (plan.values.isValue(argument)) {
+					for (_ in plan.scalarValueTypes(argument))
+						body.push(LocalGet(argumentLocals[argumentIndex++]));
+				} else {
+					body = body.concat(virtualArgument(arguments[argumentIndex], argument,
+						argumentLocals[argumentIndex]));
+					argumentIndex++;
+				}
+			}
+			body.push(Call(functionIndex));
+			var resultIndex = resultLocals.length - 1;
+			while (resultIndex >= 0) {
+				body.push(LocalSet(resultLocals[resultIndex]));
+				resultIndex--;
+			}
+			return body;
+		}
 		var body:Array<WasmInstruction> = [];
 		for (index in 0...liveTargets.length) {
 			var target = liveTargets[index],
@@ -1317,6 +1346,27 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		// No live class in the program implements the interface, so no receiver can reach this call; trap like Wasm32.
 		if (liveTargets.length == 0)
 			return [Unreachable];
+		if (liveTargets.length == 1) {
+			var target = liveTargets[0],
+				objectType = plan.objectType(target.typeName);
+			if (target.argumentTypes.length != argumentLocals.length + 1)
+				throw new InternalError('Wasm GC interface target "${target.typeName}" has an incompatible argument count');
+			var instructions:Array<WasmInstruction> = [
+				LocalGet(receiverLocal),
+				RefCast({nullable: false, heap: Type(objectType)})
+			];
+			for (argumentIndex in 0...argumentLocals.length)
+				instructions = instructions.concat(virtualArgument(arguments[argumentIndex],
+					target.argumentTypes[argumentIndex + 1],
+					argumentLocals[argumentIndex]));
+			instructions.push(Call(target.functionIndex));
+			if ((switch (output.type) {
+				case Void: false;
+				default: true;
+			}))
+				instructions = instructions.concat(virtualResult(output, target.resultType, destination));
+			return instructions;
+		}
 		var instructions:Array<WasmInstruction> = [];
 		for (index in 0...liveTargets.length) {
 			var target = liveTargets[index],

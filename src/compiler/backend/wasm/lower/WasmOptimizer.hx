@@ -153,6 +153,12 @@ class WasmOptimizer {
 				default: null;
 			}];
 		var globalTypes = [for (global in module.globals) global.type];
+		var checkNullableFunc = -1;
+		for (index in 0...count)
+			if (module.functions[index].name == "$checked-dynamic-cast:check-nullable") {
+				checkNullableFunc = importCount + index;
+				break;
+			}
 		// Made once, not for every function.
 		var functionTypeOf:(Int) -> WasmFunctionType = index -> functionTypes[index],
 			structFieldsOf:(Int) -> Null<Array<WasmFieldType>> = index -> structFields[index],
@@ -163,6 +169,8 @@ class WasmOptimizer {
 			optimizeScratch(scratch);
 			var locals = compactScratch(fn.locals, fn.type.parameters.length, scratch, functionTypeOf, structFieldsOf,
 				callIndirectTypeOf);
+			if (dropRedundantChecks(scratch, checkNullableFunc))
+				optimizeScratch(scratch);
 			return new WasmFunction(fn.name, fn.type, locals, scratch.result());
 		}
 		if (threads <= 1) {
@@ -314,6 +322,200 @@ class WasmOptimizer {
 					}
 				default:
 			}
+	}
+
+	/**
+	 * Eliminates dominated redundant `$checked-dynamic-cast:check-nullable(local, constTypeId)` calls and
+	 * redundant `local.get x; ref.is_null; if (void) { ...; unreachable } end` checks.
+	 *
+	 * Preserves facts across loops only for locals that are never written inside the loop body, and intersects
+	 * branch facts conservatively on `if`/`else`/`end`.
+	 */
+	static function dropRedundantChecks(scratch:WasmBodyScratch, checkNullableFunc:Int):Bool {
+		var body = scratch.body, len = body.length, changed = false;
+		if (len < 3)
+			return false;
+		var checkedCasts = new Map<Int, Int>(),
+			nonNull = new Map<Int, Bool>(),
+			scopes:Array<{
+				kind:Int, // 0 = block, 1 = loop, 2 = if-then, 3 = if-else
+				savedChecks:Map<Int, Int>,
+				savedNonNull:Map<Int, Bool>,
+				thenChecks:Null<Map<Int, Int>>,
+				thenNonNull:Null<Map<Int, Bool>>
+			}> = [];
+		function copyChecks(src:Map<Int, Int>):Map<Int, Int> {
+			var dst = new Map<Int, Int>();
+			for (k => v in src)
+				dst.set(k, v);
+			return dst;
+		}
+		function copyFlags(src:Map<Int, Bool>):Map<Int, Bool> {
+			var dst = new Map<Int, Bool>();
+			for (k => v in src)
+				dst.set(k, v);
+			return dst;
+		}
+		function killWrittenInLoop(start:Int):Void {
+			var depth = 1, i = start + 1;
+			while (i < len && depth > 0) {
+				switch body[i] {
+					case Block(_) | Loop(_) | If(_) | TryTable(_, _): depth++;
+					case End: depth--;
+					case LocalSet(local) | LocalTee(local):
+						checkedCasts.remove(local);
+						nonNull.remove(local);
+					default:
+				}
+				i++;
+			}
+		}
+		function intersectChecks(a:Map<Int, Int>, b:Map<Int, Int>):Map<Int, Int> {
+			var out = new Map<Int, Int>();
+			for (k => v in a)
+				if (b.get(k) == v)
+					out.set(k, v);
+			return out;
+		}
+		function intersectFlags(a:Map<Int, Bool>, b:Map<Int, Bool>):Map<Int, Bool> {
+			var out = new Map<Int, Bool>();
+			for (k => _ in a)
+				if (b.exists(k))
+					out.set(k, true);
+			return out;
+		}
+		function isAlwaysNonNull(ins:WasmInstruction):Bool
+			return switch ins {
+				case StructNew(_) | StructNewDefault(_) | ArrayNew(_) | ArrayNewDefault(_) | ArrayNewData(_, _): true;
+				default: false;
+			};
+		var index = 0;
+		while (index < len) {
+			var ins = body[index];
+			// Pattern 1: [LocalGet(local), I32Const(typeId), Call(checkNullableFunc)]
+			if (checkNullableFunc >= 0 && index + 2 < len) {
+				switch [ins, body[index + 1], body[index + 2]] {
+					case [LocalGet(local), I32Const(typeId), Call(callee)] if (callee == checkNullableFunc):
+						if (checkedCasts.get(local) == typeId) {
+							body[index] = Nop;
+							body[index + 1] = Nop;
+							body[index + 2] = Nop;
+							changed = true;
+						} else {
+							checkedCasts.set(local, typeId);
+						}
+						index += 3;
+						continue;
+					default:
+				}
+			}
+			// Pattern 2: [LocalGet(local), RefIsNull, If(null), ... (no else/nesting), Unreachable, End]
+			if (index + 4 < len) {
+				switch [ins, body[index + 1], body[index + 2]] {
+					case [LocalGet(local), RefIsNull, If(null)]:
+						var end = index + 3, valid = true;
+						while (end < len && end - index <= 8) {
+							switch body[end] {
+								case End: break;
+								case Else | Block(_) | Loop(_) | If(_) | TryTable(_, _):
+									valid = false;
+									break;
+								default:
+							}
+							end++;
+						}
+						if (valid && end < len && end > index + 3 && body[end] == End && body[end - 1] == Unreachable) {
+							if (nonNull.exists(local)) {
+								for (k in index...(end + 1))
+									body[k] = Nop;
+								changed = true;
+							} else {
+								nonNull.set(local, true);
+							}
+							index = end + 1;
+							continue;
+						}
+					default:
+				}
+			}
+			// Pattern 3: [LocalGet(local), RefCast({nullable: false})] proves local non-null afterwards.
+			if (index + 1 < len) {
+				switch [ins, body[index + 1]] {
+					case [LocalGet(local), RefCast(target)] if (!target.nullable):
+						nonNull.set(local, true);
+					default:
+				}
+			}
+			switch ins {
+				case Block(_) | TryTable(_, _):
+					scopes.push({
+						kind: 0,
+						savedChecks: copyChecks(checkedCasts),
+						savedNonNull: copyFlags(nonNull),
+						thenChecks: null,
+						thenNonNull: null
+					});
+				case Loop(_):
+					scopes.push({
+						kind: 1,
+						savedChecks: copyChecks(checkedCasts),
+						savedNonNull: copyFlags(nonNull),
+						thenChecks: null,
+						thenNonNull: null
+					});
+					// Kill facts only for locals modified inside this loop; invariant locals keep dominating facts.
+					killWrittenInLoop(index);
+				case If(_):
+					scopes.push({
+						kind: 2,
+						savedChecks: copyChecks(checkedCasts),
+						savedNonNull: copyFlags(nonNull),
+						thenChecks: null,
+						thenNonNull: null
+					});
+				case Else:
+					if (scopes.length > 0) {
+						var top = scopes[scopes.length - 1];
+						top.kind = 3;
+						top.thenChecks = checkedCasts;
+						top.thenNonNull = nonNull;
+						checkedCasts = copyChecks(top.savedChecks);
+						nonNull = copyFlags(top.savedNonNull);
+					}
+				case End:
+					if (scopes.length > 0) {
+						var top = scopes.pop();
+						if (top != null) {
+							var thenChecks = top.thenChecks, thenNonNull = top.thenNonNull;
+							if (top.kind == 3 && thenChecks != null && thenNonNull != null) {
+								checkedCasts = intersectChecks(thenChecks, checkedCasts);
+								nonNull = intersectFlags(thenNonNull, nonNull);
+							} else if (top.kind == 2) {
+								checkedCasts = intersectChecks(top.savedChecks, checkedCasts);
+								nonNull = intersectFlags(top.savedNonNull, nonNull);
+							} else if (top.kind == 1) {
+								checkedCasts = intersectChecks(top.savedChecks, checkedCasts);
+								nonNull = intersectFlags(top.savedNonNull, nonNull);
+							} else {
+								// Branches to a block can skip straight-line facts added inside it.
+								checkedCasts = intersectChecks(top.savedChecks, checkedCasts);
+								nonNull = intersectFlags(top.savedNonNull, nonNull);
+							}
+						}
+					}
+				case LocalSet(local) | LocalTee(local):
+					checkedCasts.remove(local);
+					if (index > 0 && isAlwaysNonNull(body[index - 1]))
+						nonNull.set(local, true);
+					else
+						nonNull.remove(local);
+				case Unreachable | Return | Br(_) | Throw(_):
+				// Dead until next Else/End; keep facts empty so nothing bogus propagates if merged.
+				default:
+			}
+			index++;
+		}
+		return changed;
 	}
 
 	static function writes(instruction:WasmInstruction, local:Int):Bool
