@@ -10,6 +10,7 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmRuntimeSupport;
+import compiler.backend.wasm.WasmScalarLoweringSupport;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.ir.IrInstructions;
@@ -426,20 +427,10 @@ class WasmLinearRuntime {
 			builder.i32Const(0);
 			builder.return_();
 		});
-		for (instruction in readNumberBox(module, value, kind, integer, number))
-			builder.emit(instruction);
-		builder.localGet(kind);
-		builder.i32Const(WasmNumberBoxes.FLOAT);
-		builder.emit(I32Eq);
-		builder.if_(builder -> {
-			builder.localGet(number);
-			builder.emit(I32FromF64);
-			builder.return_();
-		});
+		builder.emitAll(readNumberBox(module, value, kind, integer, number));
 		builder.localGet(kind);
 		builder.if_(builder -> {
-			builder.localGet(integer);
-			builder.emit(I32WrapI64);
+			builder.emitAll(WasmNumberBoxes.emitToNumeric(I32, kind, integer, number));
 			builder.return_();
 		});
 		builder.localGet(value);
@@ -494,28 +485,15 @@ class WasmLinearRuntime {
 				if (test.length > 4)
 					test.push(I32Or);
 			}
-			return test.concat([If(null)]);
+			return test;
 		}
-		function found(found:Int):Array<WasmInstruction>
-			return [I32Const(found), LocalSet(kind)];
-		return [I32Const(WasmNumberBoxes.NONE), LocalSet(kind), LocalGet(value), If(null)].concat(family(I32))
-			.concat([LocalGet(value), I32Load(WasmLayout.DYN_PAYLOAD_OFFSET), I64ExtendI32S, LocalSet(integer)])
-			.concat(found(WasmNumberBoxes.INTEGER))
-			.concat([Else])
-			.concat(family(I64))
-			.concat([LocalGet(value), I64Load(WasmLayout.DYN_PAYLOAD_OFFSET), LocalSet(integer)])
-			.concat(found(WasmNumberBoxes.INTEGER))
-			.concat([
-				LocalGet(value), I32Load(0), I32Const(module.runtimeTypeId(U64)), I32Eq, LocalGet(integer), I64Const(0),
-				I64LtS,
-				I32And, If(null)
-			])
-			.concat(found(WasmNumberBoxes.UNSIGNED))
-			.concat([End, Else])
-			.concat(family(F64))
-			.concat([LocalGet(value), F64Load(WasmLayout.DYN_PAYLOAD_OFFSET), LocalSet(number)])
-			.concat(found(WasmNumberBoxes.FLOAT))
-			.concat([End, End, End, End]);
+		return [I32Const(WasmNumberBoxes.NONE), LocalSet(kind), LocalGet(value), If(null)]
+			.concat(WasmNumberBoxes.emitReadBox(kind, integer, number, family(I32),
+			[LocalGet(value), I32Load(WasmLayout.DYN_PAYLOAD_OFFSET)], family(I64),
+			[LocalGet(value), I64Load(WasmLayout.DYN_PAYLOAD_OFFSET)],
+			[LocalGet(value), I32Load(0), I32Const(module.runtimeTypeId(U64)), I32Eq], family(F64),
+			[LocalGet(value), F64Load(WasmLayout.DYN_PAYLOAD_OFFSET)]))
+			.concat([End]);
 	}
 
 	/** Pushes whether the box type id that `pushId` pushes is one of `ids`. */
@@ -764,23 +742,8 @@ class WasmLinearRuntime {
 				builder.i32Const(1);
 				builder.return_();
 			});
-			builder.emitAll([LocalGet(typeId), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU]);
-			builder.if_(builder -> {
-				builder.emitAll([
-					LocalGet(classId), LocalGet(tested), I32Sub, LocalGet(tested), I32Const(4), I32Mul,
-					I32Load(module.classSubtreeEnds), LocalGet(tested), I32Sub, I32LtU
-				]);
-				builder.return_();
-			});
-			for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(program, module)) {
-				builder.emitAll([LocalGet(typeId), I32Const(test.typeId), I32Eq]);
-				builder.if_(builder -> {
-					builder.emitAll(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges));
-					builder.return_();
-				});
-			}
-			builder.i32Const(0);
-			builder.return_();
+			builder.emitAll(WasmScalarLoweringSupport.emitClassSubtreeTests(program, module, classId, typeId, tested,
+				count, t -> [LocalGet(t), I32Const(4), I32Mul, I32Load(module.classSubtreeEnds)]));
 		});
 	}
 

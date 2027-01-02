@@ -92,7 +92,7 @@ class WasmLinearStrings {
 
 	/** WasmStringSearch over linear memory: a string's bytes are at their addresses. */
 	static function addStringSearch(module:WasmModule, name:String, symbol:String):Int {
-		var offsets = symbol == "__string_byte_matches_at" ? 2 : 1,
+		var offsets = WasmStringSearch.offsetCount(symbol),
 			builder = new WasmFunctionBuilder(name, {parameters: [for (_ in 0...2 + offsets) I32], results: [I32]}),
 			locals = 0;
 		function local():Int {
@@ -123,11 +123,7 @@ class WasmLinearStrings {
 				I32Add,
 				LocalSet(string.start)
 			]);
-		builder.emitAll(switch symbol {
-			case "__string_byte_find": WasmStringSearch.find(scan, 2);
-			case "__string_byte_find_last": WasmStringSearch.findLast(scan, 2);
-			default: WasmStringSearch.matchesAt(scan, 2, 3);
-		});
+		builder.emitAll(WasmStringSearch.emit(symbol, scan));
 		return module.addFunction(builder.finish());
 	}
 

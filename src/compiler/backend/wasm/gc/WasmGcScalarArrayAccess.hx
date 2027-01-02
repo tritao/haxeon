@@ -49,27 +49,11 @@ class WasmGcScalarArrayAccess {
 		b.emitAll(failures(IndexOutOfBounds));
 		b.emit(End);
 		if (spec == null) {
-			b.emitAll([LocalGet(2), I32Const(0), I32LtS, LocalGet(2), I32Const(7), I32And, I32Or]);
 			b.emit(variableWidth ? LocalGet(3) : I32Const(access.fixedWidthBits));
 			b.emit(LocalSet(width));
-			b.emitAll(WasmArraySemantics.validScalarWidth(width).concat([
-				I32Eqz,
-				I32Or,
-				LocalGet(2),
-				I64ExtendI32U,
-				LocalGet(width),
-				I64ExtendI32U,
-				I64Add,
-				LocalGet(wrapper),
-				StructGet(w, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD),
-				I64ExtendI32U,
-				I64LeS,
-				I32Eqz,
-				I32Or
-			]).concat(WasmArraySemantics.extraScalarWidthViolation(width, suffix)));
-			b.emit(If(null));
-			b.emitAll(failures(InvalidValueArrayLayout));
-			b.emit(End);
+			b.emitAll(WasmArraySemantics.emitScalarAccessBoundsCheck(width, suffix,
+				[LocalGet(wrapper), StructGet(w, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD)],
+				failures(InvalidValueArrayLayout), false));
 		} else b.emitAll([I32Const(spec.widthBits), LocalSet(width)]);
 		if (write && !clear) {
 			b.emit(LocalGet(spec != null ? 2 : variableWidth ? 4 : 3));

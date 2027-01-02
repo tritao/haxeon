@@ -48,6 +48,66 @@ class WasmNumberBoxes {
 			default: [core];
 		};
 
+	/**
+	 * Shared number-box decoder into `(kind, integer, number)` locals: tests I32, I64 (marking negative U64 bits as
+	 * `UNSIGNED`), and F64 box families.
+	 */
+	public static function emitReadBox(kind:Int, integer:Int, number:Int, isI32:Array<WasmInstruction>,
+			loadI32:Array<WasmInstruction>, isI64:Array<WasmInstruction>, loadI64:Array<WasmInstruction>,
+			isU64:Array<WasmInstruction>, isF64:Array<WasmInstruction>,
+			loadF64:Array<WasmInstruction>):Array<WasmInstruction>
+		return isI32.concat([If(null)])
+			.concat(loadI32)
+			.concat([I64ExtendI32S, LocalSet(integer), I32Const(INTEGER), LocalSet(kind), Else])
+			.concat(isI64)
+			.concat([If(null)])
+			.concat(loadI64)
+			.concat([LocalTee(integer), I64Const(0), I64LtS])
+			.concat(isU64)
+			.concat([
+				I32And,
+				If(WasmValueType.I32),
+				I32Const(UNSIGNED),
+				Else,
+				I32Const(INTEGER),
+				End,
+				LocalSet(kind),
+				Else
+			])
+			.concat(isF64)
+			.concat([If(null)])
+			.concat(loadF64)
+			.concat([LocalSet(number), I32Const(FLOAT), LocalSet(kind), End, End, End]);
+
+	/** Converts a decoded number in `(kind, integer, number)` to `target` (`I32`, `I64`, or `F64`) on the stack. */
+	public static function emitToNumeric(target:IrType, kind:Int, integer:Int, number:Int):Array<WasmInstruction>
+		return switch target {
+			case F64: asFloat(kind, integer, number);
+			case I64: [
+				LocalGet(kind),
+				I32Const(FLOAT),
+				I32Eq,
+				If(WasmValueType.I64),
+				LocalGet(number),
+				I64FromF64,
+				Else,
+				LocalGet(integer),
+				End
+			];
+			default: [
+				LocalGet(kind),
+				I32Const(FLOAT),
+				I32Eq,
+				If(WasmValueType.I32),
+				LocalGet(number),
+				I32FromF64,
+				Else,
+				LocalGet(integer),
+				I32WrapI64,
+				End
+			];
+		};
+
 	/** The number a box reader read into `kind`, `integer` and `number`, as an f64: an integer past the Int64 range unsigned. */
 	public static function asFloat(kind:Int, integer:Int, number:Int):Array<WasmInstruction>
 		return [

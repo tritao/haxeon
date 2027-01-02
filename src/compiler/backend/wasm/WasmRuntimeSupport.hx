@@ -276,6 +276,56 @@ class WasmRuntimeSupport {
 				Return
 			]);
 
+	/**
+	 * Shared binary-search loop over `count` sorted entries for `targetLocal`. `loadKeyAtMid` reads the entry key at
+	 * `midLocal` onto the stack (stored into `keyLocal`). `onMatch` runs when `keyLocal == targetLocal` and is
+	 * responsible for exiting the loop (`Return` or `Br(2)` / enclosing block branch).
+	 */
+	public static function emitBinarySearchLoop(targetLocal:Int, lowLocal:Int, highLocal:Int, midLocal:Int,
+			keyLocal:Int, count:Int, loadKeyAtMid:Array<WasmInstruction>,
+			onMatch:Array<WasmInstruction>):Array<WasmInstruction>
+		return [
+			I32Const(0),
+			LocalSet(lowLocal),
+			I32Const(count),
+			LocalSet(highLocal),
+			Block(null),
+			Loop(null),
+			LocalGet(lowLocal),
+			LocalGet(highLocal),
+			I32LtS,
+			I32Eqz,
+			BrIf(1),
+			LocalGet(lowLocal),
+			LocalGet(highLocal),
+			I32Add,
+			I32Const(1),
+			I32ShrU,
+			LocalSet(midLocal)
+		].concat(loadKeyAtMid).concat([
+			LocalTee(keyLocal),
+			LocalGet(targetLocal),
+			I32Eq,
+			If(null)
+		]).concat(onMatch).concat([
+			End,
+			LocalGet(keyLocal),
+			LocalGet(targetLocal),
+			I32LtS,
+			If(null),
+			LocalGet(midLocal),
+			I32Const(1),
+			I32Add,
+			LocalSet(lowLocal),
+			Else,
+			LocalGet(midLocal),
+			LocalSet(highLocal),
+			End,
+			Br(0),
+			End,
+			End
+		]);
+
 	/** Inheritance depth of each object class in `program`, for base-first or derived-first dispatch ordering. */
 	public static function objectInheritanceDepth(program:IrProgram):(String) -> Int {
 		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];

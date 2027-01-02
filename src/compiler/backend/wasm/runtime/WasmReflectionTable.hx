@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.Symbol.SymbolMap;
@@ -138,49 +139,9 @@ class WasmReflectionTable {
 	public static function emitBinarySearch(idLocal:Int, lowLocal:Int, highLocal:Int, middleLocal:Int, keyLocal:Int,
 			count:Int, loadKeyAtMiddle:Array<WasmInstruction>, foundValue:Array<WasmInstruction>,
 			notFoundValue:WasmInstruction):Array<WasmInstruction>
-		return [
-			I32Const(0),
-			LocalSet(lowLocal),
-			I32Const(count),
-			LocalSet(highLocal),
-			Block(null),
-			Loop(null),
-			LocalGet(lowLocal),
-			LocalGet(highLocal),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(lowLocal),
-			LocalGet(highLocal),
-			I32Add,
-			I32Const(1),
-			I32ShrU,
-			LocalSet(middleLocal)
-		].concat(loadKeyAtMiddle).concat([
-			LocalSet(keyLocal),
-			LocalGet(keyLocal),
-			LocalGet(idLocal),
-			I32Eq,
-			If(null)
-		]).concat(foundValue).concat([
-			Return,
-			End,
-			LocalGet(keyLocal),
-			LocalGet(idLocal),
-			I32LtS,
-			If(null),
-			LocalGet(middleLocal),
-			I32Const(1),
-			I32Add,
-			LocalSet(lowLocal),
-			Else,
-			LocalGet(middleLocal),
-			LocalSet(highLocal),
-			End,
-			Br(0),
-			End,
-			End,
-			notFoundValue,
-			Return
-		]);
+		return WasmRuntimeSupport.emitBinarySearchLoop(idLocal, lowLocal, highLocal, middleLocal, keyLocal, count,
+			loadKeyAtMiddle, foundValue.concat([Return])).concat([
+				notFoundValue,
+				Return
+			]);
 }

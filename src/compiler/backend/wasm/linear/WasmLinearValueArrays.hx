@@ -30,10 +30,8 @@ class WasmLinearValueArrays {
 			if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.bind(context.functions, native)) continue;
 			var fn = native.symbol == "__value_array_retype" ? retype(context.module, native, retypeAllocator,
 				failure) : build(context.module, native, failure, context.allocatorFunction);
-			if (WasmArraySemantics.needsValueArrayForwardResolution(native.symbol)) {
-				var prefix = resolveForward(0);
-				for (index in 0...prefix.length) fn.body.insert(index, prefix[index]);
-			}
+			if (WasmArraySemantics.needsValueArrayForwardResolution(native.symbol))
+				WasmArraySemantics.prependInstructions(fn.body, resolveForward(0));
 			context.functions.set(native.name, context.module.addFunction(fn));
 		}
 	}
@@ -163,8 +161,7 @@ class WasmLinearValueArrays {
 			I32Eqz,
 			If(null)
 		]).concat(mismatch).concat([End]));
-		for (arg in [6, 7, 8])
-			b.emitAll([LocalGet(arg), I32Eqz, If(null)].concat(invalidLayout).concat([End]));
+		b.emitAll(WasmArraySemantics.emitCheckNonNullArgs([6, 7, 8], arg -> [LocalGet(arg), I32Eqz], invalidLayout));
 		b.emitAll([LocalGet(0), I32Load(WasmLayout.ARRAY_LENGTH_OFFSET), LocalSet(size)]);
 		b.emitAll(WasmArraySemantics.retypeValidateLoop(index, size, loadDynamicElement, [
 			LocalGet(8),
@@ -173,16 +170,7 @@ class WasmLinearValueArrays {
 			I32Load(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET),
 			CallIndirect(accept)
 		], mismatch));
-		b.emitAll([
-			LocalGet(size),
-			LocalGet(1),
-			LocalGet(2),
-			LocalGet(3),
-			LocalGet(4),
-			LocalGet(5),
-			Call(allocator),
-			LocalSet(candidate)
-		]);
+		b.emitAll(WasmArraySemantics.emitCallValueArrayAllocator(size, allocator, candidate));
 		for (pair in [
 			{offset: WasmLayout.VALUE_ARRAY_READ_BRIDGE_OFFSET, arg: 6},
 			{offset: WasmLayout.VALUE_ARRAY_WRITE_BRIDGE_OFFSET, arg: 7},
@@ -278,33 +266,10 @@ class WasmLinearValueArrays {
 		}
 		builder.emit(variableWidth ? LocalGet(3) : I32Const(access.fixedWidthBits));
 		builder.localSet(width);
+		builder.emitAll(WasmArraySemantics.emitScalarAccessBoundsCheck(width, suffix,
+			[LocalGet(0), I32Load(WasmLayout.VALUE_ARRAY_SCALAR_STRIDE_OFFSET)],
+			failure.instructions(InvalidValueArrayLayout, builder.type.results), true));
 		builder.emitAll([
-			LocalGet(2),
-			I32Const(0),
-			I32LtS,
-			LocalGet(2),
-			I32Const(7),
-			I32And,
-			I32Or
-		].concat(WasmArraySemantics.validScalarWidth(width)).concat([
-			I32Eqz,
-			I32Or,
-			LocalGet(2),
-			I64ExtendI32S,
-			LocalGet(width),
-			I64ExtendI32S,
-			I64Add,
-			LocalGet(0),
-			I32Load(WasmLayout.VALUE_ARRAY_SCALAR_STRIDE_OFFSET),
-			I64ExtendI32U,
-			I64LeS,
-			I32Eqz,
-			I32Or
-		]).concat(WasmArraySemantics.extraScalarWidthViolation(width, suffix)));
-		builder.emit(If(null));
-		failure.emit(builder, InvalidValueArrayLayout);
-		builder.emitAll([
-			End,
 			LocalGet(0),
 			I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
 			LocalGet(1),
@@ -413,16 +378,14 @@ class WasmLinearValueArrays {
 			End
 		]);
 		for (pair in [{cap: oldCapacity, dest: oldPayload}, {cap: capacity, dest: payload}]) {
-			b.emitAll(alignedBytesI64([
+			b.emitAll(WasmArraySemantics.emitCheckedScaledWords([
 				LocalGet(pair.cap),
 				I64ExtendI32U,
 				LocalGet(0),
 				I32Load(WasmLayout.VALUE_ARRAY_SCALAR_STRIDE_OFFSET),
 				I64ExtendI32U,
 				I64Mul
-			]).concat([LocalSet(total)])
-				.concat(WasmArraySemantics.checkMaxI64(total, MAX_LINEAR_BYTES, tooLarge))
-				.concat([LocalGet(total), I32WrapI64, LocalSet(pair.dest)]));
+			], null, 4, total, MAX_LINEAR_BYTES, tooLarge, pair.dest));
 		}
 		b.emitAll([
 			LocalGet(payload),
@@ -441,29 +404,11 @@ class WasmLinearValueArrays {
 			End
 		])
 			.concat(WasmArraySemantics.checkMaxI64(total, MAX_LINEAR_BYTES, tooLarge))
-			.concat([
-				LocalGet(total),
-				I32WrapI64,
-				LocalSet(scalarBytes),
-				LocalGet(capacity),
-				I64ExtendI32U,
-				LocalGet(0),
-				I32Load(WasmLayout.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET),
-				I64ExtendI32U,
-				I64Mul,
-				I64Const(4),
-				I64Mul,
-				LocalSet(total)
-			])
-			.concat(WasmArraySemantics.checkMaxI64(total, MAX_LINEAR_BYTES, tooLarge))
-			.concat([
-				LocalGet(total),
-				I32WrapI64,
-				LocalSet(refBytes),
-				LocalGet(scalarBytes),
-				Call(allocator),
-				LocalSet(scalar)
-			])
+			.concat([LocalGet(total), I32WrapI64, LocalSet(scalarBytes)])
+			.concat(WasmArraySemantics.emitCheckedRefLaneSize(capacity,
+			[LocalGet(0), I32Load(WasmLayout.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET)], 4, total, MAX_LINEAR_BYTES,
+			tooLarge, refBytes))
+			.concat([LocalGet(scalarBytes), Call(allocator), LocalSet(scalar)])
 			.concat(clearScalarScanFlag(scalar))
 			.concat([
 				LocalGet(refBytes),
@@ -561,24 +506,10 @@ class WasmLinearValueArrays {
 			.concat(alignedBytesI64([LocalGet(capacity), I64ExtendI32U]))
 			.concat([I64Add, LocalSet(total), End])
 			.concat(WasmArraySemantics.checkMaxI64(total, MAX_LINEAR_BYTES, tooLarge))
+			.concat([LocalGet(total), I32WrapI64, LocalSet(scalarBytes)])
+			.concat(WasmArraySemantics.emitCheckedRefLaneSize(capacity, [LocalGet(3)], 4, total, MAX_LINEAR_BYTES,
+			tooLarge, refBytes))
 			.concat([
-				LocalGet(total),
-				I32WrapI64,
-				LocalSet(scalarBytes),
-				LocalGet(capacity),
-				I64ExtendI32U,
-				LocalGet(3),
-				I64ExtendI32U,
-				I64Mul,
-				I64Const(4),
-				I64Mul,
-				LocalSet(total)
-			])
-			.concat(WasmArraySemantics.checkMaxI64(total, MAX_LINEAR_BYTES, tooLarge))
-			.concat([
-				LocalGet(total),
-				I32WrapI64,
-				LocalSet(refBytes),
 				I32Const(WasmLayout.VALUE_ARRAY_HEADER_SIZE),
 				Call(allocator),
 				LocalSet(header),

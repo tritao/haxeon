@@ -299,35 +299,21 @@ class WasmLinearDynamicArrays {
 			builder.localGet(array);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 			builder.localSet(source);
-			builder.i32Const(0);
-			builder.localSet(index);
-			builder.block(builder -> {
-				builder.loop(builder -> {
-					builder.localGet(index);
-					builder.localGet(length);
-					builder.emit(I32LtS);
-					builder.i32Eqz();
-					builder.emit(BrIf(1));
-					builder.localGet(target);
-					builder.localGet(source);
-					builder.localGet(index);
-					builder.i32Const(4);
-					builder.emit(I32Mul);
-					builder.i32Add();
-					builder.emit(I32Load(0));
-					builder.call(builder.functionRef(check));
-					builder.i32Eqz();
-					builder.if_(builder -> {
-						builder.i32Const(0);
-						builder.return_();
-					});
-					builder.localGet(index);
-					builder.i32Const(1);
-					builder.i32Add();
-					builder.localSet(index);
-					builder.emit(Br(0));
-				});
-			});
+			builder.emitAll(WasmArraySemantics.countedLoop(index, [LocalGet(length)], [
+				LocalGet(target),
+				LocalGet(source),
+				LocalGet(index),
+				I32Const(4),
+				I32Mul,
+				I32Add,
+				I32Load(0),
+				Call(check),
+				I32Eqz,
+				If(null),
+				I32Const(0),
+				Return,
+				End
+			]));
 			builder.i32Const(1);
 			builder.return_();
 		});
@@ -1058,7 +1044,7 @@ class WasmLinearDynamicArrays {
 			I32Eq
 		]);
 		builder.if_(builder -> {
-			isOneOf(builder, target, [I32, I64, F32, F64, Bool, I8, U8, I16, U16, U32, U64]);
+			isOneOf(builder, target, WasmArraySemantics.SCALAR_ELEMENT_TYPES);
 			builder.if_(builder -> raiseMismatch(builder, elementType, target));
 		});
 		builder.localGet(elementType);
@@ -1113,30 +1099,19 @@ class WasmLinearDynamicArrays {
 				digits = intToString(),
 				allocator = context.allocatorFunction;
 			function forEachElement(builder:WasmFunctionBuilder, body:(WasmFunctionBuilder) -> Void):Void {
-				builder.i32Const(0);
-				builder.localSet(index);
-				builder.block(builder -> {
-					builder.loop(builder -> {
-						builder.localGet(index);
-						builder.localGet(length);
-						builder.emit(I32LtS);
-						builder.i32Eqz();
-						builder.emit(BrIf(1));
-						builder.localGet(source);
-						builder.localGet(index);
-						builder.i32Const(4);
-						builder.emit(I32Mul);
-						builder.i32Add();
-						builder.emit(I32Load(0));
-						builder.localSet(value);
-						body(builder);
-						builder.localGet(index);
-						builder.i32Const(1);
-						builder.i32Add();
-						builder.localSet(index);
-						builder.emit(Br(0));
-					});
-				});
+				var start = builder.body.length;
+				builder.emitAll([
+					LocalGet(source),
+					LocalGet(index),
+					I32Const(4),
+					I32Mul,
+					I32Add,
+					I32Load(0),
+					LocalSet(value)
+				]);
+				body(builder);
+				var loopBody = builder.body.splice(start, builder.body.length - start);
+				builder.emitAll(WasmArraySemantics.countedLoop(index, [LocalGet(length)], loopBody));
 			}
 			builder.localGet(array);
 			builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
@@ -1353,18 +1328,11 @@ class WasmLinearDynamicArrays {
 			var at = builder.local("value-position", I32);
 			emitValueArrayGuard(builder, array, builder -> {
 				emitValueArrayAcceptsCheck(builder, array, value);
-				if (operation == "push") builder.emitAll([
-					LocalGet(array),
-					I32Load(WasmLayout.ARRAY_LENGTH_OFFSET),
-					LocalSet(at)
-				]);
-				else if (operation == "unshift") builder.emitAll([I32Const(0), LocalSet(at)]);
-				else {
-					// A capture is not narrowed in the closure that reads it; a local of its own is.
-					var index = position;
-					if (index == null) throw new InternalError("Positioned array insertion requires an index");
-					builder.emitAll([LocalGet(index), LocalSet(at)]);
-				}
+				var posIndex = position;
+				if (operation != "push" && operation != "unshift" && posIndex == null)
+					throw new InternalError("Positioned array insertion requires an index");
+				builder.emitAll(WasmArraySemantics.emitDynamicValueArrayPosition(operation,
+					[LocalGet(array), I32Load(WasmLayout.ARRAY_LENGTH_OFFSET)], posIndex == null ? -1 : posIndex, at));
 				// Each inserts: a push is an insert at the end, since a store never lengthens the array (ADR 0031).
 				builder.emitAll([LocalGet(array), LocalGet(at), LocalGet(value), I32Const(1)]);
 				emitValueArrayBridgeCall(builder, array, WasmLayout.VALUE_ARRAY_WRITE_BRIDGE_OFFSET,
@@ -1467,20 +1435,10 @@ class WasmLinearDynamicArrays {
 				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
 				I32Const(WasmLayout.VALUE_ARRAY_MARKER),
 				I32Eq,
-				If(null),
-				LocalGet(array)
-			]);
-			if (first) builder.emitAll([
-				I32Const(0),
-				I32Const(1),
-				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Splice))),
-				Drop
-			]);
-			else builder.emitAll([
-				LocalGet(index),
-				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Resize)))
-			]);
-			builder.emitAll([LocalGet(value), Return, End]);
+				If(null)
+			].concat(WasmArraySemantics.emitDynamicValueArrayTakeTail(first, array, index, value,
+				concrete(IrValueLaneRuntime.name(IrValueLaneRole.Splice)),
+				concrete(IrValueLaneRuntime.name(IrValueLaneRole.Resize)))).concat([End]));
 		}
 		if (first) {
 			builder.localGet(array);
@@ -1564,44 +1522,19 @@ class WasmLinearDynamicArrays {
 			hasInline = builder.local("has-inline", I32),
 			read = box();
 		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.Concat))) {
+			function isValueArray(local:Int):Array<WasmInstruction>
+				return [
+					LocalGet(local),
+					I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
+					I32Const(WasmLayout.VALUE_ARRAY_MARKER),
+					I32Eq
+				];
 			builder.emitAll(WasmLinearValueArrays.resolveForward(left));
 			builder.emitAll(WasmLinearValueArrays.resolveForward(right));
-			builder.emitAll([
-				LocalGet(left),
-				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
-				I32Const(WasmLayout.VALUE_ARRAY_MARKER),
-				I32Eq,
-				LocalGet(right),
-				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
-				I32Const(WasmLayout.VALUE_ARRAY_MARKER),
-				I32Eq,
-				I32Or,
-				LocalSet(hasInline),
-				LocalGet(left),
-				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
-				I32Const(WasmLayout.VALUE_ARRAY_MARKER),
-				I32Eq,
-				LocalGet(right),
-				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
-				I32Const(WasmLayout.VALUE_ARRAY_MARKER),
-				I32Eq,
-				I32And,
-				If(null)
-			]);
-			builder.emitAll([
-				LocalGet(left),
-				LocalGet(right),
-				Call(concrete(IrValueLaneRuntime.storageName(IrLaneStorageOperation.Compatible)))
-			]);
-			builder.emitAll([
-				If(null),
-				LocalGet(left),
-				LocalGet(right),
-				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Concat))),
-				Return,
-				End,
-				End
-			]);
+			builder.emitAll(isValueArray(left).concat(isValueArray(right)).concat([I32Or, LocalSet(hasInline)]));
+			builder.emitAll(WasmArraySemantics.emitCompatibleValueArrayConcat(left, right, isValueArray,
+				concrete(IrValueLaneRuntime.storageName(IrLaneStorageOperation.Compatible)),
+				concrete(IrValueLaneRuntime.name(IrValueLaneRole.Concat))));
 		}
 		loadElementType(builder, left);
 		loadElementType(builder, right);
@@ -1623,40 +1556,27 @@ class WasmLinearDynamicArrays {
 		builder.call(builder.functionRef(concrete("__array_alloc_ref")));
 		builder.localSet(result);
 		function copyFrom(source:WasmLocalRef, offset:Null<WasmLocalRef>):Void {
-			builder.i32Const(0);
-			builder.localSet(index);
-			builder.block(builder -> {
-				builder.loop(builder -> {
-					builder.localGet(index);
-					builder.localGet(source);
-					builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
-					builder.emit(I32LtS);
-					builder.i32Eqz();
-					builder.emit(BrIf(1));
-					builder.localGet(source);
-					builder.localGet(index);
-					builder.call(builder.functionRef(read));
-					builder.localSet(boxed);
-					builder.localGet(result);
-					builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
-					builder.localGet(index);
-					var offsetLocal = offset;
-					if (offsetLocal != null) {
-						builder.localGet(offsetLocal);
-						builder.i32Add();
-					}
-					builder.i32Const(4);
-					builder.emit(I32Mul);
-					builder.i32Add();
-					builder.localGet(boxed);
-					builder.emit(I32Store(0));
-					builder.localGet(index);
-					builder.i32Const(1);
-					builder.i32Add();
-					builder.localSet(index);
-					builder.emit(Br(0));
-				});
-			});
+			var offsetLocal = offset,
+				slotOffset:Array<WasmInstruction> = offsetLocal == null ? [LocalGet(index)] : [
+					LocalGet(index),
+					LocalGet(offsetLocal),
+					I32Add
+				];
+			builder.emitAll(WasmArraySemantics.countedLoop(index,
+				[LocalGet(source), I32Load(WasmLayout.ARRAY_LENGTH_OFFSET)], [
+					LocalGet(source),
+					LocalGet(index),
+					Call(read),
+					LocalSet(boxed),
+					LocalGet(result),
+					I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET)
+				].concat(slotOffset).concat([
+					I32Const(4),
+					I32Mul,
+					I32Add,
+					LocalGet(boxed),
+					I32Store(0)
+				])));
 		}
 		copyFrom(left, null);
 		copyFrom(right, leftLength);
@@ -1673,47 +1593,26 @@ class WasmLinearDynamicArrays {
 			leftVal = builder.local("leftVal", I32),
 			rightVal = builder.local("rightVal", I32);
 		emitValueArrayLaneDispatch(builder, array, [array], IrValueLaneRole.Reverse);
-		builder.i32Const(0);
-		builder.localSet(left);
-		builder.localGet(array);
-		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
-		builder.i32Const(1);
-		builder.i32Sub();
-		builder.localSet(right);
-		builder.block(builder -> {
-			builder.loop(builder -> {
-				builder.localGet(left);
-				builder.localGet(right);
-				builder.emit(I32LtS);
-				builder.i32Eqz();
-				builder.emit(BrIf(1));
-				builder.localGet(array);
-				builder.localGet(left);
-				builder.call(builder.functionRef(box()));
-				builder.localSet(leftVal);
-				builder.localGet(array);
-				builder.localGet(right);
-				builder.call(builder.functionRef(box()));
-				builder.localSet(rightVal);
-				builder.localGet(array);
-				builder.localGet(left);
-				builder.localGet(rightVal);
-				builder.call(builder.functionRef(concrete("__array_set_any")));
-				builder.localGet(array);
-				builder.localGet(right);
-				builder.localGet(leftVal);
-				builder.call(builder.functionRef(concrete("__array_set_any")));
-				builder.localGet(left);
-				builder.i32Const(1);
-				builder.i32Add();
-				builder.localSet(left);
-				builder.localGet(right);
-				builder.i32Const(1);
-				builder.i32Sub();
-				builder.localSet(right);
-				builder.emit(Br(0));
-			});
-		});
+		var boxFn = box(), setAnyFn = concrete("__array_set_any");
+		builder.emitAll(WasmArraySemantics.emitReverseLoop(left, right,
+			[LocalGet(array), I32Load(WasmLayout.ARRAY_LENGTH_OFFSET)], [
+				LocalGet(array),
+				LocalGet(left),
+				Call(boxFn),
+				LocalSet(leftVal),
+				LocalGet(array),
+				LocalGet(right),
+				Call(boxFn),
+				LocalSet(rightVal),
+				LocalGet(array),
+				LocalGet(left),
+				LocalGet(rightVal),
+				Call(setAnyFn),
+				LocalGet(array),
+				LocalGet(right),
+				LocalGet(leftVal),
+				Call(setAnyFn)
+			]));
 		return module.addFunction(builder.finish());
 	}
 

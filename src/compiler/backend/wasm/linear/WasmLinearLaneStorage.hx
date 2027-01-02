@@ -1,12 +1,12 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
-import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneRuntime;
@@ -20,13 +20,7 @@ class WasmLinearLaneStorage {
 			if (operation == null)
 				continue;
 			if (allocator < 0) {
-				var alloc:IrNative = {
-					name: "$lane-storage:allocate",
-					library: "haxeon_runtime",
-					symbol: "__value_array_alloc",
-					arguments: [I32, TypeRef, I32, I32, I32, Bool],
-					result: Array(Dyn)
-				};
+				var alloc = WasmArraySemantics.valueArrayAllocNative("$lane-storage:allocate");
 				allocator = context.module.addFunction(WasmLinearValueArrays.allocate(context.module, alloc,
 					context.allocatorFunction, failure));
 			}
@@ -43,7 +37,7 @@ class WasmLinearLaneStorage {
 					failure));
 				default:
 			}
-			for (i in 0...prefix.length) fn.body.insert(i, prefix[i]);
+			WasmArraySemantics.prependInstructions(fn.body, prefix);
 			context.functions.set(native.name, context.module.addFunction(fn));
 		}
 	}
@@ -87,21 +81,16 @@ class WasmLinearLaneStorage {
 				b.emitAll([LocalGet(0), LocalGet(1), I32Store(WasmLayout.ARRAY_LENGTH_OFFSET)]);
 				b.emitAll(WasmLinearValueArrays.syncForwardLength());
 			case IrLaneStorageOperation.Compatible:
-				b.emit(I32Const(1));
-				for (offset in [
+				var offsets = [
 					WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET,
 					WasmLayout.VALUE_ARRAY_SCALAR_STRIDE_OFFSET,
 					WasmLayout.VALUE_ARRAY_REFERENCE_STRIDE_OFFSET,
 					WasmLayout.VALUE_ARRAY_VALIDITY_OFFSET
-				])
-					b.emitAll([LocalGet(0), I32Load(offset), LocalGet(1), I32Load(offset), I32Eq, I32And]);
+				];
+				b.emitAll(WasmArraySemantics.emitFieldEqualityChain(offsets.length,
+					i -> [LocalGet(0), I32Load(offsets[i]), LocalGet(1), I32Load(offsets[i])]));
 			case IrLaneStorageOperation.Fail:
-				for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length) {
-					b.emitAll([LocalGet(0), I32Const(code), I32Eq, If(null)]);
-					failure.emit(b, WasmRuntimeFailure.LANE_FAILURES[code]);
-					b.emit(End);
-				}
-				failure.emit(b, InvalidLaneFailure);
+				b.emitAll(WasmArraySemantics.emitLaneFailDispatch(code -> failure.instructions(code, b.type.results)));
 			case IrLaneStorageOperation.ClearScalars, IrLaneStorageOperation.ClearReferences,
 				IrLaneStorageOperation.CopyScalars, IrLaneStorageOperation.CopyReferences:
 				var scalar = operation == IrLaneStorageOperation.ClearScalars

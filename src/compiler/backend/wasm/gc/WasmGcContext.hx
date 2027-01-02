@@ -270,27 +270,8 @@ class WasmGcContext {
 	/** Emits an O(1) lookup of `classIdLocal` in the shared dense class-name table into `outputLocal`. */
 	public function emitClassNameLookup(classIdLocal:Int, entryLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var table = ensureClassNameTable();
-		if (table == null)
-			return [];
-		var read:WasmInstruction = table.narrow ? ArrayGetUnsigned(table.arrayType) : ArrayGet(table.arrayType);
-		return [
-			LocalGet(classIdLocal),
-			I32Const(table.count),
-			I32LtU,
-			If(null),
-			GlobalGet(table.global),
-			LocalGet(classIdLocal),
-			read,
-			LocalTee(entryLocal),
-			If(null),
-			LocalGet(entryLocal),
-			I32Const(1),
-			I32Sub,
-			Call(stringPoolFunction()),
-			LocalSet(outputLocal),
-			End,
-			End
-		];
+		return table == null ? [] : emitDenseNameLookup(classIdLocal, entryLocal, outputLocal, table.global,
+			table.count, table.arrayType, table.narrow);
 	}
 
 	/**
@@ -345,17 +326,20 @@ class WasmGcContext {
 	/** Emits an O(1) lookup of `enumIdLocal` in the shared dense enum-name table into `outputLocal`. */
 	public function emitEnumNameLookup(enumIdLocal:Int, entryLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var table = ensureEnumNameTable();
-		if (table == null)
-			return [];
-		var read:WasmInstruction = table.narrow ? ArrayGetUnsigned(table.arrayType) : ArrayGet(table.arrayType);
+		return table == null ? [] : emitDenseNameLookup(enumIdLocal, entryLocal, outputLocal, table.global,
+			table.count, table.arrayType, table.narrow);
+	}
+
+	function emitDenseNameLookup(idLocal:Int, entryLocal:Int, outputLocal:Int, global:Int, count:Int, arrayType:Int,
+			narrow:Bool):Array<WasmInstruction>
 		return [
-			LocalGet(enumIdLocal),
-			I32Const(table.count),
+			LocalGet(idLocal),
+			I32Const(count),
 			I32LtU,
 			If(null),
-			GlobalGet(table.global),
-			LocalGet(enumIdLocal),
-			read,
+			GlobalGet(global),
+			LocalGet(idLocal),
+			narrow ? ArrayGetUnsigned(arrayType) : ArrayGet(arrayType),
 			LocalTee(entryLocal),
 			If(null),
 			LocalGet(entryLocal),
@@ -366,7 +350,6 @@ class WasmGcContext {
 			End,
 			End
 		];
-	}
 
 	/**
 	 * Dense passive `i32` table mapping `enumId -> runtimeTypeIds.id(Enum(name))`, shared by O(1) enum type tests
@@ -476,33 +459,13 @@ class WasmGcContext {
 			high = allocateLocal(I32),
 			mid = allocateLocal(I32),
 			key = allocateLocal(I32);
-		return [
-			I32Const(0),
-			LocalSet(low),
-			I32Const(count),
-			LocalSet(high),
-			Block(null),
-			Loop(null),
-			LocalGet(low),
-			LocalGet(high),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(low),
-			LocalGet(high),
-			I32Add,
-			I32Const(1),
-			I32ShrU,
-			LocalSet(mid),
+		return compiler.backend.wasm.WasmRuntimeSupport.emitBinarySearchLoop(typeIdLocal, low, high, mid, key, count, [
 			GlobalGet(global),
 			LocalGet(mid),
 			I32Const(1),
 			I32Shl,
-			ArrayGet(arrayType),
-			LocalTee(key),
-			LocalGet(typeIdLocal),
-			I32Eq,
-			If(null),
+			ArrayGet(arrayType)
+		], [
 			GlobalGet(global),
 			LocalGet(mid),
 			I32Const(1),
@@ -512,24 +475,8 @@ class WasmGcContext {
 			ArrayGet(arrayType),
 			Call(stringPoolFunction()),
 			LocalSet(outputLocal),
-			Br(2),
-			End,
-			LocalGet(key),
-			LocalGet(typeIdLocal),
-			I32LtS,
-			If(null),
-			LocalGet(mid),
-			I32Const(1),
-			I32Add,
-			LocalSet(low),
-			Else,
-			LocalGet(mid),
-			LocalSet(high),
-			End,
-			Br(0),
-			End,
-			End
-		];
+			Br(2)
+		]);
 	}
 
 	/**
@@ -588,53 +535,10 @@ class WasmGcContext {
 			high = allocateLocal(I32),
 			mid = allocateLocal(I32),
 			key = allocateLocal(I32);
-		return [
-			I32Const(0),
-			LocalSet(outputLocal),
-			I32Const(0),
-			LocalSet(low),
-			I32Const(count),
-			LocalSet(high),
-			Block(null),
-			Loop(null),
-			LocalGet(low),
-			LocalGet(high),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(low),
-			LocalGet(high),
-			I32Add,
-			I32Const(1),
-			I32ShrU,
-			LocalSet(mid),
-			GlobalGet(global),
-			LocalGet(mid),
-			ArrayGet(arrayType),
-			LocalTee(key),
-			LocalGet(idLocal),
-			I32Eq,
-			If(null),
-			I32Const(1),
-			LocalSet(outputLocal),
-			Br(2),
-			End,
-			LocalGet(key),
-			LocalGet(idLocal),
-			I32LtS,
-			If(null),
-			LocalGet(mid),
-			I32Const(1),
-			I32Add,
-			LocalSet(low),
-			Else,
-			LocalGet(mid),
-			LocalSet(high),
-			End,
-			Br(0),
-			End,
-			End
-		];
+		return [I32Const(0), LocalSet(outputLocal)]
+			.concat(compiler.backend.wasm.WasmRuntimeSupport.emitBinarySearchLoop(idLocal, low, high, mid, key, count,
+			[GlobalGet(global), LocalGet(mid), ArrayGet(arrayType)],
+			[I32Const(1), LocalSet(outputLocal), Br(2)]));
 	}
 
 	/** Returns an immutable `(array i8)` type outside the recursive group. */

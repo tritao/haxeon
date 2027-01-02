@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
@@ -42,48 +43,18 @@ class WasmLinearTables {
 			onFound:(WasmLocalRef) -> Void):Void {
 		if (count <= 0)
 			return;
-		builder.i32Const(0);
-		builder.localSet(low);
-		builder.i32Const(count);
-		builder.localSet(high);
-		builder.block(builder -> builder.loop(builder -> {
-			builder.localGet(low);
-			builder.localGet(high);
-			builder.emit(I32LtS);
-			builder.i32Eqz();
-			builder.emit(BrIf(1));
-			builder.localGet(low);
-			builder.localGet(high);
-			builder.i32Add();
-			builder.i32Const(1);
-			builder.emit(I32ShrU);
-			builder.localTee(mid);
-			builder.i32Const(3);
-			builder.emit(I32Shl);
-			builder.i32Const(table);
-			builder.i32Add();
-			builder.localTee(row);
-			builder.emit(I32Load(0));
-			builder.localTee(key);
-			builder.localGet(target);
-			builder.emit(I32Eq);
-			builder.if_(builder -> {
-				onFound(row);
-				builder.emit(Br(2));
-			});
-			builder.localGet(key);
-			builder.localGet(target);
-			builder.emit(I32LtS);
-			builder.ifElse(builder -> {
-				builder.localGet(mid);
-				builder.i32Const(1);
-				builder.i32Add();
-				builder.localSet(low);
-			}, builder -> {
-				builder.localGet(mid);
-				builder.localSet(high);
-			});
-			builder.emit(Br(0));
-		}));
+		var matchStart = builder.body.length;
+		onFound(row);
+		var onMatch = builder.body.splice(matchStart, builder.body.length - matchStart);
+		onMatch.push(Br(2));
+		builder.emitAll(WasmRuntimeSupport.emitBinarySearchLoop(target, low, high, mid, key, count, [
+			LocalGet(mid),
+			I32Const(3),
+			I32Shl,
+			I32Const(table),
+			I32Add,
+			LocalTee(row),
+			I32Load(0)
+		], onMatch));
 	}
 }

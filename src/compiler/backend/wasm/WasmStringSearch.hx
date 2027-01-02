@@ -22,6 +22,25 @@ typedef WasmStringScan = {
  * allocates nothing.
  */
 class WasmStringSearch {
+	/** Whether `symbol` is one of `std.text.Storage`'s byte-search primitives. */
+	public static function isSearch(symbol:String):Bool
+		return switch symbol {
+			case "__string_byte_find" | "__string_byte_find_last" | "__string_byte_matches_at": true;
+			default: false;
+		};
+
+	/** Number of extra `i32` offset/length arguments taken after `(text, needle)` for search `symbol`. */
+	public static inline function offsetCount(symbol:String):Int
+		return symbol == "__string_byte_matches_at" ? 2 : 1;
+
+	/** Emits the search body for `symbol` over `scan` with extra arguments starting at local 2. */
+	public static function emit(symbol:String, scan:WasmStringScan):Array<WasmInstruction>
+		return switch symbol {
+			case "__string_byte_find": find(scan, 2);
+			case "__string_byte_find_last": findLast(scan, 2);
+			default: matchesAt(scan, 2, 3);
+		};
+
 	/** Returns where the needle first starts at the offset in `from` or after it, or -1. */
 	public static function find(scan:WasmStringScan, from:Int):Array<WasmInstruction> {
 		var at = scan.local(), last = scan.local(), first = scan.local();

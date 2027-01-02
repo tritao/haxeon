@@ -3,10 +3,10 @@ package compiler.backend.wasm.gc;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.passes.values.IrValueLaneRuntime;
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmFunction;
-import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.gc.WasmGcValueArrays.WasmGcFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -24,13 +24,7 @@ class WasmGcLaneStorage {
 		if (primitives.length == 0) return;
 		var read = WasmGcScalarRange.byteHelpers(module, plan, false),
 			write = WasmGcScalarRange.byteHelpers(module, plan, true),
-			alloc:IrNative = {
-				name: "$lane-storage-internal:allocate",
-				library: "haxeon_runtime",
-				symbol: "__value_array_alloc",
-				arguments: [I32, TypeRef, I32, I32, I32, Bool],
-				result: Array(Dyn)
-			},
+			alloc = WasmArraySemantics.valueArrayAllocNative("$lane-storage-internal:allocate"),
 			allocator = module.addFunction(WasmGcValueArrays.allocate(plan, alloc, fail));
 		for (primitive in primitives) {
 			var native = primitive.native, fn = switch primitive.operation {
@@ -50,7 +44,7 @@ class WasmGcLaneStorage {
 						.concat(fail(NotValueArray)).concat([End]);
 				default:
 			}
-			for (i in 0...prefix.length) fn.body.insert(i, prefix[i]);
+			WasmArraySemantics.prependInstructions(fn.body, prefix);
 			functions.set(native.name, module.addFunction(fn));
 		}
 	}
@@ -81,24 +75,24 @@ class WasmGcLaneStorage {
 			case IrLaneStorageOperation.PublishLength: setField(b, plan, WasmGcTypePlan.arrayLengthFieldIndex(), 1);
 				b.emitAll(WasmGcValueArrays.syncForwardLength(plan));
 			case IrLaneStorageOperation.Fail:
-				for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length)
-					b.emitAll([LocalGet(0), I32Const(code), I32Eq,
-						If(null)].concat(fail(WasmRuntimeFailure.LANE_FAILURES[code]))
-						.concat([End]));
-				b.emitAll(fail(InvalidLaneFailure));
+				b.emitAll(WasmArraySemantics.emitLaneFailDispatch(fail));
 			case IrLaneStorageOperation.Compatible:
-				b.emit(I32Const(1));
-				for (index in [
+				var fields = [
 					WasmGcTypePlan.arrayElementTypeFieldIndex(),
 					WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD,
 					WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD,
 					WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD,
 					WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD
-				]) {
-					field(b, plan, index);
-					field(b, plan, index, 1);
-					b.emitAll([I32Eq, I32And]);
-				}
+				];
+				var wrapper = plan.valueArrayWrapperTypeIndex;
+				b.emitAll(WasmArraySemantics.emitFieldEqualityChain(fields.length, i -> [
+					LocalGet(0),
+					RefCast({nullable: false, heap: Type(wrapper)}),
+					StructGet(wrapper, fields[i]),
+					LocalGet(1),
+					RefCast({nullable: false, heap: Type(wrapper)}),
+					StructGet(wrapper, fields[i])
+				]));
 			case IrLaneStorageOperation.ReadValidity: b.emitAll(WasmGcValueArrays.initialized(plan));
 			case IrLaneStorageOperation.WriteValidity: bitmapWrite(b, plan);
 			case IrLaneStorageOperation.ClearScalars, IrLaneStorageOperation.CopyScalars,

@@ -3,6 +3,7 @@ package compiler.backend.wasm.linear;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.wasm.WasmNoGcAudit;
 import compiler.backend.wasm.WasmTargetCache;
+import compiler.backend.wasm.WasmTargetIrSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmValueLayout;
 import compiler.backend.wasm.lower.WasmFlattenValueFields;
@@ -14,7 +15,7 @@ import compiler.core.SourceAnchor.SourceAnchors;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrVerifier;
+import compiler.ir.IrPassScratch;
 import compiler.ir.analysis.IrReachability;
 
 /**
@@ -69,15 +70,10 @@ class WasmLinearTargetIr {
 			boundaryExports, exportAdapters, null, cache, checking);
 		// Keep the inline-value Dynamic-boundary invariant while verifying the
 		// explicit closure adapters generated for this target.
-		if (checked) {
-			if (cache == null)
-				IrVerifier.verify(logical);
-			else
-				cache.verify(logical, WasmTargetCache.declarations(logical), checking, cache.verifiedEscapes);
-		}
-		var roots = exportRoots(boundaryExports, exportAdapters);
-		if (WasmModuleSupport.hasFunction(logical, "__init"))
-			roots.push("__init");
+		if (checked)
+			WasmTargetIrSupport.verify(logical, cache, cache == null ? "" : WasmTargetCache.declarations(logical),
+				checking, cache?.verifiedEscapes);
+		var roots = WasmTargetIrSupport.entryRoots(logical, boundaryExports, exportAdapters);
 		var entry = WasmModuleSupport.mainOf(logical);
 		var originalCount = logical.functions.length,
 			adapters = WasmLinearClosureAdapters.generate(logical, boundaryPlan.scalarClosures, entry, roots),
@@ -112,51 +108,32 @@ class WasmLinearTargetIr {
 		logical.freezeBodies();
 		var values = cache != null ? cache.valueLayout(logical, checking) : new WasmValueLayout(logical),
 			declarations = cache == null ? "" : WasmTargetCache.declarations(logical);
-		if (checked) {
-			if (cache == null)
-				IrVerifier.verify(logical);
-			else
-				cache.verify(logical, declarations, checking, cache.verifiedAdapters);
-		}
+		if (checked)
+			WasmTargetIrSupport.verify(logical, cache, declarations, checking, cache?.verifiedAdapters);
 		if (checked) {
 			if (cache != null) {
 				cache.checkedReplaced.begin(declarations, checking);
 				cache.checkedFlattened.begin(declarations, checking);
 			}
 			var verified = new WasmFlattenValueFields(logical).rewrite(cache?.checkedReplaced, cache?.checkedFlattened);
-			verified.objects = valueObjects(logical, values);
-			if (cache == null)
-				IrVerifier.verify(verified);
-			else
-				cache.verify(verified, declarations, checking, cache.verifiedFlattened);
+			verified.objects = WasmTargetIrSupport.valueObjects(logical, values);
+			WasmTargetIrSupport.verify(verified, cache, declarations, checking, cache?.verifiedFlattened);
 		}
-		var abi = new WasmScalarAbi(logical, exportRoots(boundaryExports, exportAdapters), false, true, true, values);
-		if (cache != null) {
-			var key = declarations + WasmTargetCache.plan(abi);
-			for (memo in [
-				cache.abiBodies,
-				cache.abiDirectClones,
-				cache.abiMethodClones,
-				cache.replaced,
-				cache.flattened,
-				cache.scalarReplaced,
-				cache.validatedAbi
-			])
-				memo.begin(key, checking);
-		}
+		var abi = new WasmScalarAbi(logical, WasmTargetIrSupport.exportRoots(boundaryExports, exportAdapters), false,
+			true, true, values);
+		if (cache != null)
+			WasmTargetIrSupport.beginAbiMemos(cache, declarations + WasmTargetCache.plan(abi), checking, true);
 		var rewritten = abi.rewrite(cache?.abiBodies, cache?.abiDirectClones, cache?.abiMethodClones),
-			fields = new WasmFlattenValueFields(rewritten, name -> {
-				var id = compiler.core.Symbol.SymbolTable.known(name);
-				var signature = id.isNone() ? null : abi.signatures.get(id);
-				return signature != null && signature.throwsReceiver;
-			}, values), flattened = fields.rewrite(cache?.replaced, cache?.flattened);
-		flattened.objects = valueObjects(logical, values);
-		var physicalObjects =
-			compiler.ir.IrObjectTable.of([for (object in flattened.objects) object.name => object]);
-		var scalarScratch = new compiler.ir.IrPassScratch();
+			fields = new WasmFlattenValueFields(rewritten, WasmTargetIrSupport.throwsReceiverPredicate(abi), values),
+			flattened = fields.rewrite(cache?.replaced, cache?.flattened);
+		flattened.objects = WasmTargetIrSupport.valueObjects(logical, values);
+		var physicalObjects = WasmTargetIrSupport.objectTable(flattened.objects);
+		var scalarScratch = new IrPassScratch();
 		var scalarMemo = cache?.scalarReplaced;
-		flattened.functions = [for (fn in flattened.functions)
-			scalarMemo?.find(fn) ?? scalarReplace(fn, abi, physicalObjects, scalarScratch, scalarMemo)];
+		flattened.functions = [
+			for (fn in flattened.functions)
+				WasmTargetIrSupport.scalarReplace(fn, abi, physicalObjects, scalarScratch, scalarMemo)
+		];
 		abi.validate(flattened, cache?.validatedAbi);
 		enumDeclarations = logical.enums;
 		if (options.developmentMetadata == false) {
@@ -165,10 +142,8 @@ class WasmLinearTargetIr {
 		}
 		runtimeTypeIds = cache != null ? cache.typeIdPlan(flattened, checking) : WasmTypeIdPlan.forProgram(flattened);
 		preferredEntry = WasmModuleSupport.mainOf(flattened);
-		roots = exportRoots(boundaryExports, exportAdapters);
-		if (WasmModuleSupport.hasFunction(flattened, "__init"))
-			roots.push("__init");
-		var reachable = retainedReachable(flattened, roots, abi, fields, adapters);
+		roots = WasmTargetIrSupport.entryRoots(flattened, boundaryExports, exportAdapters);
+		var reachable = retainedReachable(flattened, preferredEntry, roots, abi, fields, adapters);
 		usedCNatives = WasmModuleSupport.reachableCNatives(flattened, reachable);
 		usedNatives = IrReachability.natives(flattened, reachable);
 		WasmValueLaneRuntime.attach(flattened, reachable, usedNatives);
@@ -184,63 +159,37 @@ class WasmLinearTargetIr {
 		fieldLowering = fields;
 	}
 
-	static function scalarReplace(fn:compiler.ir.IrFunction, abi:WasmScalarAbi,
-			objects:compiler.ir.IrObjectTable, scratch:compiler.ir.IrPassScratch,
-			memo:Null<compiler.backend.wasm.WasmFunctionMemo>):compiler.ir.IrFunction {
-		var signature = abi.signatures.get(fn.symbol.symbolId()),
-			made = signature != null && signature.throwsReceiver
-				? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects, scratch, true);
-		return memo == null ? made : memo.keep(fn, made);
-	}
-
-	static function exportRoots(exports:Array<String>, adapters:Map<String, String>):Array<String>
-		return [for (name in exports) adapters.get(name) ?? name];
-
-	/** The objects with their value fields laid out in place, as the flattened program and the module read them. */
-	static function valueObjects(logical:IrProgram, values:WasmValueLayout):Array<compiler.ir.Ir.IrObject>
-		return [for (object in logical.objects) compiler.ir.Ir.IrObjectTools.withFields(object,
-			values.fields(object.fields))];
-
 	/**
 	 * What the module reaches from its roots, with what the target layer's rewrites keep alive: the originals a scalar-ABI or
 	 * place-method clone stands for, the virtual targets of scalar dispatch and the closure cast a reachable cast calls.
 	 */
-	static function retainedReachable(program:IrProgram, roots:Array<String>, abi:WasmScalarAbi,
-			fields:WasmFlattenValueFields, adapters:WasmLinearClosureAdapters):compiler.core.Symbol.SymbolMap<Bool> {
-		var preferredEntry = WasmModuleSupport.mainOf(program),
-			reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
-		var plannedFunctions:Map<String, Bool> = [],
+	static function retainedReachable(program:IrProgram, preferredEntry:String, roots:Array<String>,
+			abi:WasmScalarAbi, fields:WasmFlattenValueFields,
+			adapters:WasmLinearClosureAdapters):compiler.core.Symbol.SymbolMap<Bool> {
+		var plannedFunctions:Map<String, Bool> = [for (fn in program.functions) fn.name => true],
 			rootSet:Map<String, Bool> = [];
-		for (fn in program.functions)
-			plannedFunctions.set(fn.name, true);
-		var changed = true;
-		while (changed) {
-			changed = abi.retainOriginals(reachable, roots);
-			if (fields.retainOriginals(reachable, roots))
-				changed = true;
-			if (abi.retainVirtualTargets(program, reachable, roots))
-				changed = true;
-			for (root in roots)
-				rootSet.set(root, true);
-			for (fn in program.functions)
-				if (reachable.exists(fn.symbol.symbolId())) {
-					var body = fn.encodedBody();
-					for (row in body.rows())
-						if (body.opcode(row) == IrOpcode.SafeCast) {
-							var type = body.valueType(body.output(row));
-							if (type.match(Function(_, _))) {
-								var name = adapters.castName(type);
-								if (plannedFunctions.exists(name) && !rootSet.exists(name)) {
-									roots.push(name);
-									rootSet.set(name, true);
-									changed = true;
+		return WasmTargetIrSupport.retainedReachable(program, preferredEntry, roots, abi, fields,
+			(prog, reachable, currentRoots) -> {
+				var added = false;
+				for (root in currentRoots)
+					rootSet.set(root, true);
+				for (fn in prog.functions)
+					if (reachable.exists(fn.symbol.symbolId())) {
+						var body = fn.encodedBody();
+						for (row in body.rows())
+							if (body.opcode(row) == IrOpcode.SafeCast) {
+								var type = body.valueType(body.output(row));
+								if (type.match(Function(_, _))) {
+									var name = adapters.castName(type);
+									if (plannedFunctions.exists(name) && !rootSet.exists(name)) {
+										currentRoots.push(name);
+										rootSet.set(name, true);
+										added = true;
+									}
 								}
 							}
-						}
-				}
-			if (changed)
-				reachable = IrReachability.withGeneratedRuntimeRoots(program, preferredEntry, roots);
-		}
-		return reachable;
+					}
+				added;
+			});
 	}
 }

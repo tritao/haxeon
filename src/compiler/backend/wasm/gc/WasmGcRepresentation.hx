@@ -16,6 +16,7 @@ import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmScalarLoweringSupport;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmRepresentation.WasmAggregateRepresentation;
@@ -27,7 +28,6 @@ import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.core.StdlibNames;
-import compiler.backend.wasm.lower.WasmScalarLocals.WasmScalarLocal;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 
 /**
@@ -190,19 +190,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			If(null),
 			LocalGet(valueLocal),
 			RefCast({nullable: false, heap: Type(root)}),
-			StructGet(root, 0),
-			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
-			I32Sub,
-			LocalTee(outputLocal),
-			I32Const(plan.runtimeTypeIds.classHashes.length),
-			I32LtU,
-			I32Eqz,
-			If(null),
-			I32Const(-1),
-			LocalSet(outputLocal),
-			End,
-			End
-		];
+			StructGet(root, 0)
+		].concat(WasmScalarLoweringSupport.emitObjectClassIdClamp(outputLocal,
+			plan.runtimeTypeIds.classHashes.length)).concat([End]);
 	}
 
 	public function referenceIdentity(argumentLocals:Array<Int>, outputLocal:Int):Array<WasmInstruction> {
@@ -286,20 +276,14 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function runtimeFunction(name:String):Int
 		return WasmModuleSupport.requiredFunctionIndex(gc.functions, name);
 
-	public function hasScalarCall(name:String):Bool {
-		var id = compiler.core.Symbol.SymbolTable.known(name);
-		return !id.isNone() && plan.scalarSignatures.exists(id);
-	}
+	public function hasScalarCall(name:String):Bool
+		return WasmScalarLoweringSupport.hasScalarCall(plan.scalarSignatures, name);
 
-	public function hasScalarClosure(type:IrType):Bool {
-		var id = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
-		return !id.isNone() && plan.scalarClosures.exists(id);
-	}
+	public function hasScalarClosure(type:IrType):Bool
+		return WasmScalarLoweringSupport.hasScalarClosure(plan.scalarClosures, type);
 
-	public function hasScalarVirtual(receiver:IrType, method:String):Bool {
-		var id = compiler.core.Symbol.SymbolTable.known(WasmScalarAbi.virtualKey(receiver, method));
-		return !id.isNone() && plan.scalarVirtuals.exists(id);
-	}
+	public function hasScalarVirtual(receiver:IrType, method:String):Bool
+		return WasmScalarLoweringSupport.hasScalarVirtual(plan.scalarVirtuals, receiver, method);
 
 	/** Turn an uncaught method exception into receiver state plus the original exception. */
 	public function scalarExceptionWrapper(ir:IrBody, body:Array<WasmInstruction>, locals:Map<Int, Int>,
@@ -310,43 +294,27 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			return null;
 		if (tag == null)
 			throw new InternalError('Scalar method "${ir.name}" has no exception tag');
-		var receiver:Null<IrValue> = scalarReceiver(ir, signature.receiverId);
+		var receiver = WasmScalarLoweringSupport.scalarReceiver(ir, signature.receiverId);
 		if (receiver == null)
 			throw new InternalError('Scalar method "${ir.name}" has no receiver state');
-		var candidate = functionState().scalarLocals.get(receiver),
-			fields = plan.physicalFields(requireObjectName(receiver.type)),
+		var receiverName = requireObjectName(receiver.type),
 			exception = allocateLocal(valueType(Dyn)),
-			result:Array<WasmInstruction> = [Try(null)];
-		for (instruction in body)
-			result.push(instruction);
-		result.push(Catch(tag));
-		result.push(LocalSet(exception));
-		for (field in fields) {
-			if (candidate == null) {
-				result.push(LocalGet(scalarValueLocal(locals, receiver.id)));
-				result.push(StructGet(plan.objectType(requireObjectName(receiver.type)),
-					plan.objectFieldIndex(requireObjectName(receiver.type), field.name)));
-			} else
-				result.push(LocalGet(scalarFieldLocal(candidate, field.name)));
-		}
-		if ((switch (signature.result) {
-			case Void: false;
-			default: true;
-		})) {
+			zeroResult:Array<WasmInstruction> = [];
+		if (!signature.result.match(Void)) {
 			if (plan.values.isValue(signature.result))
 				for (slot in plan.values.leaves(signature.result))
 					for (instruction in zeroValue(slot.type))
-						result.push(instruction);
+						zeroResult.push(instruction);
 			else
 				for (instruction in zeroValue(signature.result))
-					result.push(instruction);
+					zeroResult.push(instruction);
 		}
-		result.push(LocalGet(exception));
-		result.push(I32Const(1));
-		result.push(Return);
-		result.push(End);
-		result.push(Unreachable);
-		return result;
+		var exceptionResult = WasmScalarLoweringSupport.emitScalarExceptionResult(ir, signature,
+			functionState().scalarLocals, plan.physicalFields(receiverName), exception, (recv, field) -> [
+				LocalGet(WasmScalarLoweringSupport.requiredValueLocal(locals, recv.id)),
+				StructGet(plan.objectType(receiverName), plan.objectFieldIndex(receiverName, field.name))
+			], zeroResult);
+		return WasmScalarLoweringSupport.emitScalarExceptionWrapper(body, tag, exception, [], exceptionResult);
 	}
 
 	public function scalarCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
@@ -360,16 +328,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		body.push(Call(functionIndex));
 		if (signature.mutatesReceiver || plan.values.isValue(signature.result)) {
 			var locals:Array<Int> = [for (type in plan.scalarResultTypes(signature)) allocateLocal(type)];
-			var index = locals.length - 1;
-			while (index >= 0) {
-				body.push(LocalSet(locals[index]));
-				index--;
-			}
+			WasmScalarLoweringSupport.appendStoreLocalsReverse(body, locals);
 			functionState().scalarResults.set(output.id, locals);
-		} else if ((switch (output.type) {
-			case Void: false;
-			default: true;
-		}))
+		} else if (!output.type.match(Void))
 			body.push(LocalSet(outputLocal));
 		return body;
 	}
@@ -385,49 +346,24 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			for (part in plan.scalarValueTypes(resultType))
 				resultLocals.push(allocateLocal(part));
 			functionState().scalarResults.set(output.id, resultLocals);
-		} else if ((switch (resultType) {
-			case Void: false;
-			default: true;
-		}))
+		} else if (!resultType.match(Void))
 			resultLocals.push(outputLocal);
-		var body:Array<WasmInstruction> = [
+		var closureTarget:Array<WasmInstruction> = [
 			LocalGet(closureLocal),
 			StructGet(plan.closureTypeIndex, 0),
 			I32Const(1),
-			I32And,
-			If(null)
+			I32ShrU
 		];
-		for (local in argumentLocals)
-			body.push(LocalGet(local));
-		body = body.concat([
+		return WasmScalarLoweringSupport.emitScalarClosureCall([
 			LocalGet(closureLocal),
 			StructGet(plan.closureTypeIndex, 0),
 			I32Const(1),
-			I32ShrU,
-			CallIndirect(staticType)
-		]);
-		var index = resultLocals.length - 1;
-		while (index >= 0) {
-			body.push(LocalSet(resultLocals[index]));
-			index--;
-		}
-		body = body.concat([Else, LocalGet(closureLocal), StructGet(plan.closureTypeIndex, 1)]);
-		for (local in argumentLocals)
-			body.push(LocalGet(local));
-		body = body.concat([
+			I32And
+		], closureTarget, [
 			LocalGet(closureLocal),
-			StructGet(plan.closureTypeIndex, 0),
-			I32Const(1),
-			I32ShrU,
-			CallIndirect(instanceType)
-		]);
-		index = resultLocals.length - 1;
-		while (index >= 0) {
-			body.push(LocalSet(resultLocals[index]));
-			index--;
-		}
-		body.push(End);
-		return body;
+			StructGet(plan.closureTypeIndex, 1)
+		], closureTarget, staticType,
+			instanceType, argumentLocals, resultLocals);
 	}
 
 	public function scalarVirtualCall(receiver:IrValue, method:String, receiverLocal:Int, output:IrValue,
@@ -472,11 +408,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				}
 			}
 			body.push(Call(functionIndex));
-			var resultIndex = resultLocals.length - 1;
-			while (resultIndex >= 0) {
-				body.push(LocalSet(resultLocals[resultIndex]));
-				resultIndex--;
-			}
+			WasmScalarLoweringSupport.appendStoreLocalsReverse(body, resultLocals);
 			return body;
 		}
 		var body:Array<WasmInstruction> = [];
@@ -505,11 +437,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				}
 			}
 			body.push(Call(functionIndex));
-			var resultIndex = resultLocals.length - 1;
-			while (resultIndex >= 0) {
-				body.push(LocalSet(resultLocals[resultIndex]));
-				resultIndex--;
-			}
+			WasmScalarLoweringSupport.appendStoreLocalsReverse(body, resultLocals);
 			body = body.concat(index < liveTargets.length - 1 ? [Else] : [Else, Unreachable]);
 		}
 		for (_ in liveTargets)
@@ -518,60 +446,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	/** Use mutable scalar locals for nonescaping value places even across handler edges. */
-	public function scalarLocal(ir:IrBody, row:Int, locals:Map<Int, Int>):Null<Array<WasmInstruction>> {
-		return switch ir.opcode(row) {
-			case IrOpcode.ValueInit:
-				var out = ir.value(ir.output(row));
-				var candidate = functionState().scalarLocals.get(out);
-				if (candidate == null) null;
-				else {
-					var body:Array<WasmInstruction> = [];
-					for (field in candidate.declarations) {
-						for (instruction in zeroValue(field.type))
-							body.push(instruction);
-						body.push(LocalSet(scalarFieldLocal(candidate, field.name)));
-					}
-					body;
-				}
-			case IrOpcode.FieldGet:
-				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
-				var candidate = functionState().scalarLocals.get(owner);
-				if (candidate == null) null;
-				else if (name == compiler.ir.IrSymbol.CHECK_FIELD) [];
-				else [
-					LocalGet(scalarFieldLocal(candidate, name)),
-					LocalSet(scalarValueLocal(locals, out.id))
-				];
-			case IrOpcode.FieldSet:
-				var owner = ir.value(ir.operand(row, 0)),
-					name = ir.symbol(row).name,
-					value = ir.value(ir.operand(row, 1));
-				var candidate = functionState().scalarLocals.get(owner);
-				if (candidate == null) null;
-				else {
-					var body:Array<WasmInstruction> = [LocalGet(scalarValueLocal(locals, value.id))];
-					WasmGcAggregates.appendFieldNarrowing(body, plan.objectField(candidate.typeName, name));
-					body.push(LocalSet(scalarFieldLocal(candidate, name)));
-					body;
-				}
-			default: null;
-		};
-	}
-
-	static function scalarFieldLocal(candidate:WasmScalarLocal,
-			name:String):Int {
-		var local = candidate.fields.get(name);
-		if (local == null)
-			throw new InternalError('Missing scalar Wasm GC field "$name"');
-		return local;
-	}
-
-	static function scalarValueLocal(locals:Map<Int, Int>, id:Int):Int {
-		var local = locals.get(id);
-		if (local == null)
-			throw new InternalError('Missing scalar Wasm GC value $id');
-		return local;
-	}
+	public function scalarLocal(ir:IrBody, row:Int, locals:Map<Int, Int>):Null<Array<WasmInstruction>>
+		return WasmScalarLoweringSupport.lowerScalarLocal(functionState().scalarLocals, ir, row, locals, zeroValue,
+			(candidate, name) -> plan.objectField(candidate.typeName, name));
 
 	/**
 	 * `value` as a Dynamic. A sized number (an array element's type, held in its compute type) boxes at its width, in its
@@ -818,7 +695,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
 			rightLocal:Int):Array<WasmInstruction> {
-		if (isClosureType(left.type) || isClosureType(right.type))
+		if (WasmScalarLoweringSupport.isClosureType(left.type) || WasmScalarLoweringSupport.isClosureType(right.type))
 			return identity(leftLocal).concat(identity(rightLocal)).concat([RefEq, LocalSet(output)]);
 		return switch left.type {
 			case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes:
@@ -850,13 +727,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				throw new InternalError("An integer storage type is only an array element");
 		};
 	}
-
-	static function isClosureType(type:IrType):Bool
-		return switch type {
-			case Function(_, _): true;
-			case Nullable(inner): isClosureType(inner);
-			default: false;
-		};
 
 	/** Pushes a value's identity as an eqref: an adapted closure's original (`WasmClosureIdentity`), else the value. */
 	function identity(local:Int):Array<WasmInstruction> {
@@ -989,23 +859,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			var box = plan.boxedPrimitiveType(core);
 			return [LocalGet(valueLocal), RefCast({nullable: false, heap: Type(box)}), StructGet(box, 0)];
 		}
-		return [I32Const(WasmNumberBoxes.NONE),
-			LocalSet(kind)].concat(test(I32)).concat([If(null)]).concat(payload(I32))
-			.concat([I64ExtendI32S, LocalSet(integer), I32Const(WasmNumberBoxes.INTEGER), LocalSet(kind), Else])
-			.concat(test(I64))
-			.concat([If(null)])
-			.concat(payload(I64))
-			.concat([LocalTee(integer), I64Const(0), I64LtS])
-			.concat(test(U64))
-			.concat([
-				I32And, If(WasmValueType.I32), I32Const(WasmNumberBoxes.UNSIGNED), Else,
-				I32Const(WasmNumberBoxes.INTEGER), End,
-				LocalSet(kind), Else
-			])
-			.concat(test(F64))
-			.concat([If(null)])
-			.concat(payload(F64))
-			.concat([LocalSet(number), I32Const(WasmNumberBoxes.FLOAT), LocalSet(kind), End, End, End]);
+		return [I32Const(WasmNumberBoxes.NONE), LocalSet(kind)].concat(WasmNumberBoxes.emitReadBox(kind, integer,
+			number, test(I32), payload(I32), test(I64), payload(I64), test(U64), test(F64), payload(F64)));
 	}
 
 	/** The three locals a box reader reads into (`readNumberBox`): the kind, the i64 and the f64. */
@@ -1021,20 +876,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	 */
 	function dynamicNumber(valueLocal:Int, outputLocal:Int, target:IrType):Array<WasmInstruction> {
 		var read = numberLocals(), bool = plan.boxedPrimitiveType(Bool);
-		var result:WasmValueType = valueType(target);
-		var numeric:Array<WasmInstruction> = switch target {
-			case F64: WasmNumberBoxes.asFloat(read.kind, read.integer, read.number);
-			case I64: [
-				LocalGet(read.kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(result), LocalGet(read.number),
-				I64FromF64, Else,
-				LocalGet(read.integer), End
-			];
-			default: [
-				LocalGet(read.kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(result), LocalGet(read.number),
-				I32FromF64, Else,
-				LocalGet(read.integer), I32WrapI64, End
-			];
-		};
+		var numeric = WasmNumberBoxes.emitToNumeric(target, read.kind, read.integer, read.number);
 		var zero:WasmInstruction = switch target {
 			case F64: F64Const(0);
 			case I64: I64Const(0);
@@ -1155,26 +997,21 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				classId = allocateLocal(I32),
 				tested = allocateLocal(I32);
 			body = body.concat([
-				LocalGet(rawId), I32Const(base), I32Sub, LocalTee(classId), I32Const(count), I32LtU, If(null),
-				LocalGet(typeLocal), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU, If(null),
-				LocalGet(classId), LocalGet(tested), I32Sub, GlobalGet(staticData), LocalGet(tested),
-				I32Const(gc.module.classSubtreeEnds >> 2), I32Add, ArrayGet(plan.staticDataTypeIndex), LocalGet(tested),
-				I32Sub, I32LtU,
-				Return,
-				End
-			]);
-			for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module)) {
-				body.push(LocalGet(typeLocal));
-				body.push(I32Const(test.typeId));
-				body.push(I32Eq);
-				body.push(If(null));
-				compiler.backend.wasm.WasmModuleSupport.appendClassIdIn(body, classId, test.ranges);
-				body.push(Return);
-				body.push(End);
-			}
-			body.push(I32Const(0));
-			body.push(Return);
-			body.push(End);
+				LocalGet(rawId),
+				I32Const(base),
+				I32Sub,
+				LocalTee(classId),
+				I32Const(count),
+				I32LtU,
+				If(null)
+			]).concat(WasmScalarLoweringSupport.emitClassSubtreeTests(plan.program, gc.module, classId, typeLocal,
+				tested, count, t -> [
+					GlobalGet(staticData),
+					LocalGet(t),
+					I32Const(gc.module.classSubtreeEnds >> 2),
+					I32Add,
+					ArrayGet(plan.staticDataTypeIndex)
+				])).concat([End]);
 		}
 		body.push(End);
 		return body;
@@ -2064,18 +1901,4 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				name;
 			default: throw new InternalError('Wasm GC field access requires an object reference, got ${IrTypeIdentity.text(type)}');
 		};
-
-	/** The value object `ir` makes with id `id` (a scalar method's receiver state), or null when it makes none. */
-	static function scalarReceiver(ir:IrBody, id:Int):Null<IrValue> {
-		for (block in 0...ir.blockCount()) {
-			var row = ir.firstRow(block);
-			while (row >= 0) {
-				if (ir.opcode(row) == IrOpcode.ValueInit && (ir.output(row):Int) == id)
-					return ir.value(ir.output(row));
-				row = ir.nextRow(row);
-			}
-		}
-		return null;
-	}
-
 }

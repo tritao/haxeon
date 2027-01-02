@@ -38,14 +38,11 @@ class WasmGcStrings {
 
 	/** Whether `symbol` is one of std.text.Storage's searches, which `addSearch` makes a function of. */
 	static function isSearch(symbol:String):Bool
-		return switch symbol {
-			case "__string_byte_find" | "__string_byte_find_last" | "__string_byte_matches_at": true;
-			default: false;
-		};
+		return WasmStringSearch.isSearch(symbol);
 
 	/** WasmStringSearch over the strings' byte arrays, whose fields it reads once. */
 	static function addSearch(module:WasmModule, plan:WasmGcTypePlan, native:IrNative):Int {
-		var offsets = native.symbol == "__string_byte_matches_at" ? 2 : 1,
+		var offsets = WasmStringSearch.offsetCount(native.symbol),
 			arguments:Array<IrType> = offsets == 2 ? [Bytes, Bytes, I32, I32] : [Bytes, Bytes, I32],
 			result:IrType = offsets == 2 ? Bool : I32;
 		WasmRuntimeSupport.expectSignature(new IrValue(-1, "searchResult", native.result),
@@ -94,11 +91,7 @@ class WasmGcStrings {
 				LocalSet(string.length),
 				End
 			]);
-		body = body.concat(switch native.symbol {
-			case "__string_byte_find": WasmStringSearch.find(scan, 2);
-			case "__string_byte_find_last": WasmStringSearch.findLast(scan, 2);
-			default: WasmStringSearch.matchesAt(scan, 2, 3);
-		});
+		body = body.concat(WasmStringSearch.emit(native.symbol, scan));
 		return module.addFunction(new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result),
 			locals, body));
 	}
@@ -754,33 +747,13 @@ class WasmGcStrings {
 				high = representation.allocateLocal(I32),
 				mid = representation.allocateLocal(I32),
 				keyLocal = representation.allocateLocal(I32);
-			for (ins in [
-				I32Const(0),
-				LocalSet(low),
-				I32Const(sparseCount),
-				LocalSet(high),
-				Block(null),
-				Loop(null),
-				LocalGet(low),
-				LocalGet(high),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(low),
-				LocalGet(high),
-				I32Add,
-				I32Const(1),
-				I32ShrU,
-				LocalSet(mid),
+			for (ins in WasmRuntimeSupport.emitBinarySearchLoop(typeIdLocal, low, high, mid, keyLocal, sparseCount, [
 				GlobalGet(sparseGlobal),
 				LocalGet(mid),
 				I32Const(1),
 				I32Shl,
-				ArrayGet(sparseArrayType),
-				LocalTee(keyLocal),
-				LocalGet(typeIdLocal),
-				I32Eq,
-				If(null),
+				ArrayGet(sparseArrayType)
+			], [
 				LocalGet(valueLocal),
 				GlobalGet(sparseGlobal),
 				LocalGet(mid),
@@ -791,24 +764,8 @@ class WasmGcStrings {
 				ArrayGet(sparseArrayType),
 				CallIndirect(thunkTypeIndex),
 				LocalSet(outputLocal),
-				Br(guardSparse ? 4 : 3),
-				End,
-				LocalGet(keyLocal),
-				LocalGet(typeIdLocal),
-				I32LtS,
-				If(null),
-				LocalGet(mid),
-				I32Const(1),
-				I32Add,
-				LocalSet(low),
-				Else,
-				LocalGet(mid),
-				LocalSet(high),
-				End,
-				Br(0),
-				End,
-				End
-			])
+				Br(guardSparse ? 4 : 3)
+			]))
 				body.push(ins);
 		}
 		for (ins in gc.emitSparseObjectNameLookup(typeIdLocal, sparseNames, representation.allocateLocal, outputLocal))

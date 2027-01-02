@@ -163,11 +163,8 @@ class WasmGcDynamicArrays {
 		}))
 			helper.body.push(LocalGet(local));
 		helper.body.push(Return);
-		if (name == "$value-array:runtime:get") {
-			var prefix = WasmGcValueArrays.resolveForward(plan, 0);
-			for (index in 0...prefix.length)
-				helper.body.insert(index, prefix[index]);
-		}
+		if (name == "$value-array:runtime:get")
+			WasmArraySemantics.prependInstructions(helper.body, WasmGcValueArrays.resolveForward(plan, 0));
 		var index = module.addFunction(new WasmFunction(name, plan.wasmFunctionType(arguments, result), helper.locals,
 			helper.body));
 		functions.set(name, index);
@@ -481,19 +478,10 @@ class WasmGcDynamicArrays {
 
 	/** Counted loop over `0 ... length`; `index` holds the position inside `each`. */
 	function forEach(index:Int, length:Int, each:() -> Void):Void {
-		push([
-			I32Const(0),
-			LocalSet(index),
-			Block(null),
-			Loop(null),
-			LocalGet(index),
-			LocalGet(length),
-			I32LtS,
-			I32Eqz,
-			BrIf(1)
-		]);
+		var start = body.length;
 		each();
-		push([LocalGet(index), I32Const(1), I32Add, LocalSet(index), Br(0), End, End]);
+		var loopBody = body.splice(start, body.length - start);
+		push(WasmArraySemantics.countedLoop(index, [LocalGet(length)], loopBody));
 	}
 
 	/** Lowers a runtime operation inline, or calls the module function that implements it, such as Std.string. */
@@ -801,26 +789,8 @@ class WasmGcDynamicArrays {
 				RefCast({nullable: false, heap: Type(boxType)}),
 				StructGet(boxType, 0)
 			];
-		var target = plan.valueType(element), source = plan.valueType(box);
-		var convert:Array<WasmInstruction> = switch [source, target] {
-			case [I32, I32]: (switch (element) {
-					case Bool: true;
-					default: false;
-				}) ? [I32Eqz, I32Eqz] : [];
-			case [I64, I32]: [I32WrapI64];
-			case [F64, I32]: [I32FromF64];
-			case [I32, I64]: [I64ExtendI32S];
-			case [I64, I64]: [];
-			case [F64, I64]: [I64FromF64];
-			case [I32, F64]: [F64ConvertI32S];
-			case [I64, F64]: [F64ConvertI64S];
-			case [F64, F64]: [];
-			case [I32, F32]: [F64ConvertI32S, F32DemoteF64];
-			case [I64, F32]: [F64ConvertI64S, F32DemoteF64];
-			case [F64, F32]: [F32DemoteF64];
-			default: throw new InternalError('Unsupported Wasm GC dynamic array conversion from $box to $element');
-		};
-		return load.concat(convert);
+		return load.concat(WasmArraySemantics.numericConversion(plan.valueType(box), plan.valueType(element),
+			element.match(Bool)));
 	}
 
 	function isBox(valueLocal:Int, box:IrType):Array<WasmInstruction>
@@ -1229,6 +1199,24 @@ class WasmGcDynamicArrays {
 		return result;
 	}
 
+	function raiseRetypeElementMismatch(target:Int, index:Int, valueLocal:Int):Void {
+		var indexText = allocateLocal(plan.valueType(Bytes)),
+			intString = functions.get(StdlibNames.WASM_STRINGS_INT_TO_STRING);
+		if (intString != null)
+			push([LocalGet(index), Call(intString), LocalSet(indexText)]);
+		else
+			push([Unreachable]);
+		raise(concatenate([
+			literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH + "Dynamic" + WasmArraySemantics.MSG_ARROW),
+			typeName(target),
+			literal(WasmArraySemantics.MSG_ELEMENT_PREFIX),
+			indexText,
+			literal(WasmArraySemantics.MSG_IS),
+			valueTypeName(valueLocal),
+			literal(WasmArraySemantics.MSG_CLOSE_PAREN)
+		]), ElementTypeMismatch);
+	}
+
 	/**
 	 * Retype dynamic storage `array` in place to any reference element type `target` sharing `(array (mut anyref))`:
 	 * validate every element via `__haxeon_array_accepts_ref`, adopt nested array elements when needed, then set the
@@ -1255,21 +1243,7 @@ class WasmGcDynamicArrays {
 				I32Eqz,
 				If(null)
 			]);
-			var indexText = allocateLocal(plan.valueType(Bytes)),
-				intString = functions.get(StdlibNames.WASM_STRINGS_INT_TO_STRING);
-			if (intString != null)
-				push([LocalGet(index), Call(intString), LocalSet(indexText)]);
-			else
-				push([Unreachable]);
-			raise(concatenate([
-				literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH + "Dynamic" + WasmArraySemantics.MSG_ARROW),
-				typeName(target),
-				literal(WasmArraySemantics.MSG_ELEMENT_PREFIX),
-				indexText,
-				literal(WasmArraySemantics.MSG_IS),
-				valueTypeName(valueLocal),
-				literal(WasmArraySemantics.MSG_CLOSE_PAREN)
-			]), ElementTypeMismatch);
+			raiseRetypeElementMismatch(target, index, valueLocal);
 			body.push(End);
 		});
 		var seenNested:Map<Int, Bool> = [];
@@ -1347,9 +1321,8 @@ class WasmGcDynamicArrays {
 				RefTest({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),
 				If(null)
 			]);
-			var scalars:Array<IrType> = [I32, I64, F32, F64, Bool, I8, U8, I16, U16, U32, U64];
 			push(sharedRepresentation.gc.emitSparseIdSetTest(target,
-				[for (scalar in scalars) typeId(scalar)],
+				[for (scalar in WasmArraySemantics.SCALAR_ELEMENT_TYPES) typeId(scalar)],
 				allocateLocal, isScalar));
 			push([LocalGet(isScalar), If(null)]);
 			raiseMismatch(current, target);
@@ -1418,25 +1391,7 @@ class WasmGcDynamicArrays {
 		eachValue(() -> {
 			accepts(element, valueLocal, ok);
 			push([LocalGet(ok), I32Eqz, If(null)]);
-			var indexText = allocateLocal(plan.valueType(Bytes)),
-				intString = functions.get(StdlibNames.WASM_STRINGS_INT_TO_STRING);
-			if (intString != null)
-				push([
-					LocalGet(index),
-					Call(intString),
-					LocalSet(indexText)
-				]);
-			else
-				push([Unreachable]);
-			raise(concatenate([
-				literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH + "Dynamic" + WasmArraySemantics.MSG_ARROW),
-				typeName(target),
-				literal(WasmArraySemantics.MSG_ELEMENT_PREFIX),
-				indexText,
-				literal(WasmArraySemantics.MSG_IS),
-				valueTypeName(valueLocal),
-				literal(WasmArraySemantics.MSG_CLOSE_PAREN)
-			]), ElementTypeMismatch);
+			raiseRetypeElementMismatch(target, index, valueLocal);
 			body.push(End);
 		});
 		push([LocalGet(source), ArrayLen, ArrayNewDefault(storageType), LocalSet(converted)]);
@@ -1558,13 +1513,9 @@ class WasmGcDynamicArrays {
 				If(null)
 			]);
 			emitValueArrayAcceptsCheck(array, valueLocal);
-			if (operation == "push")
-				push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(position)]));
-			else
-				push(operation == "unshift" ? [I32Const(0), LocalSet(position)] : [
-					LocalGet(extra[0]),
-					LocalSet(position)
-				]);
+			push(WasmArraySemantics.emitDynamicValueArrayPosition(operation,
+				loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()), extra.length > 0 ? extra[0] : -1,
+				position));
 			// Each inserts: a push is an insert at the end, since a store never lengthens the array (ADR 0031).
 			push([
 				LocalGet(array),
@@ -1731,24 +1682,12 @@ class WasmGcDynamicArrays {
 				LocalGet(array),
 				LocalGet(position),
 				Call(WasmModuleSupport.requiredFunctionIndex(functions, "$value-array:runtime:get")),
-				LocalSet(saved),
-				LocalGet(array)
+				LocalSet(saved)
 			]);
-			if (operation == "pop")
-				push([
-					LocalGet(position),
-					Call(WasmModuleSupport.requiredFunctionIndex(functions,
-						IrValueLaneRuntime.name(IrValueLaneRole.Resize)))
-				]);
-			else
-				push([
-					I32Const(0),
-					I32Const(1),
-					Call(WasmModuleSupport.requiredFunctionIndex(functions,
-						IrValueLaneRuntime.name(IrValueLaneRole.Splice))),
-					Drop
-				]);
-			push([LocalGet(saved), Return, End]);
+			push(WasmArraySemantics.emitDynamicValueArrayTakeTail(operation != "pop", array, position, saved,
+				WasmModuleSupport.requiredFunctionIndex(functions, IrValueLaneRuntime.name(IrValueLaneRole.Splice)),
+				WasmModuleSupport.requiredFunctionIndex(functions, IrValueLaneRuntime.name(IrValueLaneRole.Resize))));
+			body.push(End);
 		}
 		var current = elementType(array);
 		dispatchCallsWithDefault(operation, current, readGroupKey, plan.usesSharedAnyStorage, Dyn, "ref",
@@ -1793,36 +1732,13 @@ class WasmGcDynamicArrays {
 				index = allocateLocal(I32),
 				length = allocateLocal(I32),
 				boxed = allocateLocal(plan.valueType(Dyn));
-			push([
-				LocalGet(left),
-				RefTest({nullable: false, heap: Type(wrapper)}),
-				LocalGet(right),
-				RefTest({nullable: false, heap: Type(wrapper)}),
-				I32Or,
-				If(null),
-				LocalGet(left),
-				RefTest({nullable: false, heap: Type(wrapper)}),
-				LocalGet(right),
-				RefTest({nullable: false, heap: Type(wrapper)}),
-				I32And,
-				If(null)
-			]);
-			push([
-				LocalGet(left),
-				LocalGet(right),
-				Call(WasmModuleSupport.requiredFunctionIndex(functions,
-					IrValueLaneRuntime.storageName(IrLaneStorageOperation.Compatible)))
-			]);
-			push([
-				If(null),
-				LocalGet(left),
-				LocalGet(right),
-				Call(WasmModuleSupport.requiredFunctionIndex(functions,
-					IrValueLaneRuntime.name(IrValueLaneRole.Concat))),
-				Return,
-				End,
-				End
-			]);
+			function isValueArray(local:Int):Array<WasmInstruction>
+				return [LocalGet(local), RefTest({nullable: false, heap: Type(wrapper)})];
+			push(isValueArray(left).concat(isValueArray(right)).concat([I32Or, If(null)]));
+			push(WasmArraySemantics.emitCompatibleValueArrayConcat(left, right, isValueArray,
+				WasmModuleSupport.requiredFunctionIndex(functions,
+				IrValueLaneRuntime.storageName(IrLaneStorageOperation.Compatible)),
+				WasmModuleSupport.requiredFunctionIndex(functions, IrValueLaneRuntime.name(IrValueLaneRole.Concat))));
 			push(loadField(left, WasmGcTypePlan.arrayLengthFieldIndex()).concat([I64ExtendI32U]));
 			push(loadField(right, WasmGcTypePlan.arrayLengthFieldIndex()).concat([
 				I64ExtendI32U,
@@ -1936,44 +1852,25 @@ class WasmGcDynamicArrays {
 			leftVal = allocateLocal(plan.valueType(element)),
 			rightVal = allocateLocal(plan.valueType(element));
 		push(loadStorage(array, element).concat([LocalSet(storage)]));
-		push([I32Const(0), LocalSet(left)]);
-		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([
-			I32Const(1),
-			I32Sub,
-			LocalSet(right),
-			Loop(null),
-			LocalGet(left),
-			LocalGet(right),
-			I32LtS,
-			If(null),
-			LocalGet(storage),
-			LocalGet(left),
-			plan.arrayElementGet(element),
-			LocalSet(leftVal),
-			LocalGet(storage),
-			LocalGet(right),
-			plan.arrayElementGet(element),
-			LocalSet(rightVal),
-			LocalGet(storage),
-			LocalGet(left),
-			LocalGet(rightVal),
-			ArraySet(storageType),
-			LocalGet(storage),
-			LocalGet(right),
-			LocalGet(leftVal),
-			ArraySet(storageType),
-			LocalGet(left),
-			I32Const(1),
-			I32Add,
-			LocalSet(left),
-			LocalGet(right),
-			I32Const(1),
-			I32Sub,
-			LocalSet(right),
-			Br(1),
-			End,
-			End
-		]));
+		push(WasmArraySemantics.emitReverseLoop(left, right,
+			loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()), [
+				LocalGet(storage),
+				LocalGet(left),
+				plan.arrayElementGet(element),
+				LocalSet(leftVal),
+				LocalGet(storage),
+				LocalGet(right),
+				plan.arrayElementGet(element),
+				LocalSet(rightVal),
+				LocalGet(storage),
+				LocalGet(left),
+				LocalGet(rightVal),
+				ArraySet(storageType),
+				LocalGet(storage),
+				LocalGet(right),
+				LocalGet(leftVal),
+				ArraySet(storageType)
+			]));
 	}
 
 	/** copy, slice and splice operate on storage without converting elements. */

@@ -67,7 +67,7 @@ class WasmGcValueArrays {
 			if (WasmArraySemantics.needsValueArrayForwardResolution(native.symbol)) {
 				var prefix = resolveForward(plan, 0);
 				if (native.symbol == "__value_array_concat") prefix = prefix.concat(resolveForward(plan, 1));
-				for (index in 0...prefix.length) fn.body.insert(index, prefix[index]);
+				WasmArraySemantics.prependInstructions(fn.body, prefix);
 			}
 			functions.set(native.name, module.addFunction(fn));
 		}
@@ -235,9 +235,9 @@ class WasmGcValueArrays {
 			]);
 		}
 		body = body.concat([LocalGet(readKind), I32Const(0), I32LtS, If(null)])
-			.concat(fail(ElementTypeMismatch)).concat([End]).concat(sourceElement(false));
-		for (i in [6, 7, 8])
-			body = body.concat([LocalGet(i), RefIsNull, If(null)]).concat(fail(InvalidValueArrayLayout)).concat([End]);
+			.concat(fail(ElementTypeMismatch)).concat([End]).concat(sourceElement(false))
+			.concat(WasmArraySemantics.emitCheckNonNullArgs([6, 7, 8], i -> [LocalGet(i), RefIsNull],
+			fail(InvalidValueArrayLayout)));
 		body = body.concat(fieldAt(base, WasmGcTypePlan.arrayLengthFieldIndex(), 0)).concat([LocalSet(length)])
 			.concat(WasmArraySemantics.retypeValidateLoop(index, length, loadElement, [
 				LocalGet(8),
@@ -247,16 +247,7 @@ class WasmGcValueArrays {
 				I32ShrU,
 				CallIndirect(acceptSignature)
 			], fail(ElementTypeMismatch)))
-			.concat([
-				LocalGet(length),
-				LocalGet(1),
-				LocalGet(2),
-				LocalGet(3),
-				LocalGet(4),
-				LocalGet(5),
-				Call(allocator),
-				LocalSet(candidate)
-			]);
+			.concat(WasmArraySemantics.emitCallValueArrayAllocator(length, allocator, candidate));
 		for (pair in [
 			{field: WasmGcTypePlan.VALUE_ARRAY_READ_BRIDGE_FIELD, arg: 6},
 			{field: WasmGcTypePlan.VALUE_ARRAY_WRITE_BRIDGE_FIELD, arg: 7},
@@ -420,12 +411,9 @@ class WasmGcValueArrays {
 			]);
 		// Compute rounded payload words and validate both new lane sizes before allocating.
 		for (pair in [{cap: oldCap, out: oldPayload}, {cap: newCap, out: newPayload}]) {
-			body = body.concat(WasmArraySemantics.ceilWordsI64([LocalGet(pair.cap), I64ExtendI32U]
+			body = body.concat(WasmArraySemantics.emitCheckedScaledWords([LocalGet(pair.cap), I64ExtendI32U]
 				.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD))
-				.concat([I64ExtendI32U, I64Mul]), wordBits))
-				.concat([LocalSet(total)])
-				.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
-				.concat([LocalGet(total), I32WrapI64, LocalSet(pair.out)]);
+				.concat([I64ExtendI32U, I64Mul]), wordBits, 1, total, MAX_GC_ELEMENTS, tooLarge, pair.out));
 		}
 		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([If(null)])
 			.concat(WasmArraySemantics.ceilWordsI64([LocalGet(newCap), I64ExtendI32U], wordBits))
@@ -441,11 +429,9 @@ class WasmGcValueArrays {
 				End
 			])
 			.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
-			.concat([LocalGet(newCap), I64ExtendI32U])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
-			.concat([I64ExtendI32U, I64Mul, LocalSet(total)])
-			.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
-			.concat([LocalGet(total), I32WrapI64, LocalSet(refCount)])
+			.concat(WasmArraySemantics.emitCheckedRefLaneSize(newCap,
+			field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD), 1, total, MAX_GC_ELEMENTS, tooLarge,
+			refCount))
 			.concat(field(w, WasmGcTypePlan.arrayDataFieldIndex())).concat([LocalSet(oldData)])
 			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD)).concat([LocalSet(oldRef)]);
 		// Reference-only arrays use the inherited data lane. Mixed arrays keep the reference lane lazy.

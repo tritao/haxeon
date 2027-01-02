@@ -102,6 +102,9 @@ class WasmArraySemantics {
 	/** Canonical boxed primitive families checked by dynamic-array encode/diagnostic paths. */
 	public static final PRIMITIVE_BOX_TYPES:Array<IrType> = [I32, Bool, I64, F64];
 
+	/** Unboxed scalar element types that a value-array cannot be cast to in `__array_check_cast`. */
+	public static final SCALAR_ELEMENT_TYPES:Array<IrType> = [I32, I64, F32, F64, Bool, I8, U8, I16, U16, U32, U64];
+
 	public static inline final TYPE_NAME_HELPER = "__haxeon_array_type_name";
 	public static inline final CAST_MESSAGE_HELPER = "__haxeon_array_cast_message";
 	public static inline final VALUE_TYPE_NAME_HELPER = "__haxeon_value_type_name";
@@ -578,4 +581,208 @@ class WasmArraySemantics {
 				End,
 				End
 			]);
+
+	/** Prepends `prefix` instructions to the start of `body` in order. */
+	public static function prependInstructions(body:Array<WasmInstruction>, prefix:Array<WasmInstruction>):Void {
+		for (index in 0...prefix.length)
+			body.insert(index, prefix[index]);
+	}
+
+	/** Emits the lane-failure dispatch table shared by `WasmGcLaneStorage` and `WasmLinearLaneStorage`. */
+	public static function emitLaneFailDispatch(emitFailure:(WasmRuntimeFailure) -> Array<WasmInstruction>):Array<WasmInstruction> {
+		var body:Array<WasmInstruction> = [];
+		for (code in 0...WasmRuntimeFailure.LANE_FAILURES.length)
+			body = body.concat([LocalGet(0), I32Const(code), I32Eq, If(null)])
+				.concat(emitFailure(WasmRuntimeFailure.LANE_FAILURES[code]))
+				.concat([End]);
+		return body.concat(emitFailure(InvalidLaneFailure));
+	}
+
+	/** Emits `1 & (pair_0_eq) & (pair_1_eq) & ...` for `count` field comparisons. */
+	public static function emitFieldEqualityChain(count:Int,
+			loadPair:(Int) -> Array<WasmInstruction>):Array<WasmInstruction> {
+		var body:Array<WasmInstruction> = [I32Const(1)];
+		for (index in 0...count)
+			body = body.concat(loadPair(index)).concat([I32Eq, I32And]);
+		return body;
+	}
+
+	/** Traps with `onNull` if any argument local in `args` satisfies `isNull(arg)`. */
+	public static function emitCheckNonNullArgs(args:Array<Int>, isNull:(Int) -> Array<WasmInstruction>,
+			onNull:Array<WasmInstruction>):Array<WasmInstruction> {
+		var body:Array<WasmInstruction> = [];
+		for (arg in args)
+			body = body.concat(isNull(arg)).concat([If(null)]).concat(onNull).concat([End]);
+		return body;
+	}
+
+	/** Calls `__value_array_alloc(lengthLocal, arg1..arg5)` and stores the result in `candidateLocal`. */
+	public static function emitCallValueArrayAllocator(lengthLocal:Int, allocator:Int,
+			candidateLocal:Int):Array<WasmInstruction>
+		return [
+			LocalGet(lengthLocal),
+			LocalGet(1),
+			LocalGet(2),
+			LocalGet(3),
+			LocalGet(4),
+			LocalGet(5),
+			Call(allocator),
+			LocalSet(candidateLocal)
+		];
+
+	/**
+	 * Validates dynamic scalar access arguments (`arg2` bit offset, `widthLocal`, and stride bounds) for
+	 * `__value_array_{read,write,clear}_*`, running `onInvalid` when any check fails.
+	 */
+	public static function emitScalarAccessBoundsCheck(widthLocal:Int, suffix:String,
+			loadStride:Array<WasmInstruction>, onInvalid:Array<WasmInstruction>,
+			signedOffsetExtend:Bool):Array<WasmInstruction>
+		return [
+			LocalGet(2),
+			I32Const(0),
+			I32LtS,
+			LocalGet(2),
+			I32Const(7),
+			I32And,
+			I32Or
+		].concat(validScalarWidth(widthLocal)).concat([
+			I32Eqz,
+			I32Or,
+			LocalGet(2),
+			signedOffsetExtend ? I64ExtendI32S : I64ExtendI32U,
+			LocalGet(widthLocal),
+			signedOffsetExtend ? I64ExtendI32S : I64ExtendI32U,
+			I64Add
+		]).concat(loadStride).concat([
+			I64ExtendI32U,
+			I64LeS,
+			I32Eqz,
+			I32Or
+		]).concat(extraScalarWidthViolation(widthLocal, suffix)).concat([If(null)]).concat(onInvalid).concat([End]);
+
+	/** Wasm numeric conversion instructions from boxed `source` scalar to `target` scalar. */
+	public static function numericConversion(source:WasmValueType, target:WasmValueType,
+			normalizeBool:Bool = false):Array<WasmInstruction>
+		return switch [source, target] {
+			case [I32, I32]: normalizeBool ? [I32Eqz, I32Eqz] : [];
+			case [I64, I32]: [I32WrapI64];
+			case [F64, I32]: [I32FromF64];
+			case [I32, I64]: [I64ExtendI32S];
+			case [I64, I64]: [];
+			case [F64, I64]: [I64FromF64];
+			case [I32, F64]: [F64ConvertI32S];
+			case [I64, F64]: [F64ConvertI64S];
+			case [F64, F64]: [];
+			case [I32, F32]: [F64ConvertI32S, F32DemoteF64];
+			case [I64, F32]: [F64ConvertI64S, F32DemoteF64];
+			case [F64, F32]: [F32DemoteF64];
+			default: throw new InternalError('Unsupported Wasm dynamic array numeric conversion from $source to $target');
+		};
+
+	/** Two-pointer in-place array reverse loop (`left = 0; right = length - 1; while (left < right) { swap; left++; right--; }`). */
+	public static function emitReverseLoop(leftLocal:Int, rightLocal:Int, loadLength:Array<WasmInstruction>,
+			swapBody:Array<WasmInstruction>):Array<WasmInstruction>
+		return [I32Const(0), LocalSet(leftLocal)].concat(loadLength).concat([
+			I32Const(1),
+			I32Sub,
+			LocalSet(rightLocal),
+			Block(null),
+			Loop(null),
+			LocalGet(leftLocal),
+			LocalGet(rightLocal),
+			I32LtS,
+			I32Eqz,
+			BrIf(1)
+		]).concat(swapBody).concat([
+			LocalGet(leftLocal),
+			I32Const(1),
+			I32Add,
+			LocalSet(leftLocal),
+			LocalGet(rightLocal),
+			I32Const(1),
+			I32Sub,
+			LocalSet(rightLocal),
+			Br(0),
+			End,
+			End
+		]);
+
+	/** Computes insertion position for dynamic `push` (`length`), `unshift` (`0`), or `insert` (`positionedLocal`). */
+	public static function emitDynamicValueArrayPosition(operation:String, loadLength:Array<WasmInstruction>,
+			positionedLocal:Int, targetLocal:Int):Array<WasmInstruction>
+		return if (operation == "push")
+			loadLength.concat([LocalSet(targetLocal)]);
+	else if (operation == "unshift")
+		[I32Const(0), LocalSet(targetLocal)];
+	else
+		[LocalGet(positionedLocal), LocalSet(targetLocal)];
+
+	/** Tail of dynamic `pop` / `shift` on a value array: removes first/last slot via `Splice` or `Resize` and returns `savedLocal`. */
+	public static function emitDynamicValueArrayTakeTail(first:Bool, arrayLocal:Int, positionLocal:Int,
+			savedLocal:Int, spliceFn:Int, resizeFn:Int):Array<WasmInstruction>
+		return [LocalGet(arrayLocal)].concat(first ? [
+			I32Const(0),
+			I32Const(1),
+			Call(spliceFn),
+			Drop
+		] : [
+			LocalGet(positionLocal),
+			Call(resizeFn)
+		]).concat([
+			LocalGet(savedLocal),
+			Return
+		]);
+
+	/**
+	 * Fast path for dynamic `concat` when both `leftLocal` and `rightLocal` are compatible value arrays: returns the
+	 * lane `Concat` result directly.
+	 */
+	public static function emitCompatibleValueArrayConcat(leftLocal:Int, rightLocal:Int,
+			isValueArray:(Int) -> Array<WasmInstruction>, compatibleFn:Int, concatFn:Int):Array<WasmInstruction>
+		return isValueArray(leftLocal)
+			.concat(isValueArray(rightLocal))
+			.concat([
+				I32And,
+				If(null),
+				LocalGet(leftLocal),
+				LocalGet(rightLocal),
+				Call(compatibleFn),
+				If(null),
+				LocalGet(leftLocal),
+				LocalGet(rightLocal),
+				Call(concatFn),
+				Return,
+				End,
+				End
+			]);
+
+	/**
+	 * Computes `ceil(countExpr / wordBits) * unitScale` into `totalLocal` (i64), traps with `onTooLarge` if it exceeds
+	 * `maxSize`, and stores the wrapped `i32` into `outLocal`.
+	 */
+	public static function emitCheckedScaledWords(countExpr:Array<WasmInstruction>,
+			wordBitsExpr:Null<Array<WasmInstruction>>, unitScale:Int, totalLocal:Int, maxSize:Int,
+			onTooLarge:Array<WasmInstruction>, outLocal:Int):Array<WasmInstruction> {
+		var expr = ceilWordsI64(countExpr, wordBitsExpr);
+		if (unitScale != 1)
+			expr = expr.concat([I64Const(unitScale), I64Mul]);
+		return expr.concat([LocalSet(totalLocal)])
+			.concat(checkMaxI64(totalLocal, maxSize, onTooLarge))
+			.concat([LocalGet(totalLocal), I32WrapI64, LocalSet(outLocal)]);
+	}
+
+	/**
+	 * Computes `capLocal * loadStride * unitScale` in i64 into `totalLocal`, traps with `onTooLarge` if it exceeds
+	 * `maxSize`, and stores the wrapped `i32` into `outLocal`.
+	 */
+	public static function emitCheckedRefLaneSize(capLocal:Int, loadStride:Array<WasmInstruction>, unitScale:Int,
+			totalLocal:Int, maxSize:Int, onTooLarge:Array<WasmInstruction>, outLocal:Int):Array<WasmInstruction> {
+		var expr:Array<WasmInstruction> = [LocalGet(capLocal), I64ExtendI32U].concat(loadStride)
+			.concat([I64ExtendI32U, I64Mul]);
+		if (unitScale != 1)
+			expr = expr.concat([I64Const(unitScale), I64Mul]);
+		return expr.concat([LocalSet(totalLocal)])
+			.concat(checkMaxI64(totalLocal, maxSize, onTooLarge))
+			.concat([LocalGet(totalLocal), I32WrapI64, LocalSet(outLocal)]);
+	}
 }

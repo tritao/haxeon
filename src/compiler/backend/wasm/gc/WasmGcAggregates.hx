@@ -244,30 +244,9 @@ class WasmGcAggregates {
 				valueLocal) : nativeFieldSet(field, objectName, objectLocal, valueLocal);
 		var fieldIndex = plan.objectFieldIndex(objectName, fieldName);
 		var body:Array<WasmInstruction> = [LocalGet(objectLocal), LocalGet(valueLocal)];
-		appendFieldNarrowing(body, field);
+		compiler.backend.wasm.WasmScalarLoweringSupport.appendFieldNarrowing(body, field);
 		body.push(StructSet(typeIndex, fieldIndex));
 		return body;
-	}
-
-	static function appendFieldNarrowing(body:Array<WasmInstruction>, field:IrObjectField):Void {
-		var native = compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout),
-			held = IrTypeTools.valueType(field.type);
-		if (held.match(F32))
-			return; // A Float32 is already at its storage width.
-		if (native != null) {
-			var bits = switch held {
-				case I32: 32;
-				case I64: 64;
-				default: 0;
-			};
-			if (bits > 0 && native.size > 0 && native.size * 8 < bits) {
-				var shift = bits - native.size * 8;
-				body.push(bits == 64 ? I64Const(shift) : I32Const(shift));
-				body.push(bits == 64 ? I64Shl : I32Shl);
-				body.push(bits == 64 ? I64Const(shift) : I32Const(shift));
-				body.push(bits == 64 ? (native.signed ? I64ShrS : I64ShrU) : (native.signed ? I32ShrS : I32ShrU));
-			}
-		}
 	}
 
 	function nativeFieldGet(field:IrObjectField, destination:Int, objectName:String,
