@@ -1,5 +1,6 @@
 package compiler.ir.passes;
 
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyGraph;
@@ -325,10 +326,31 @@ class IrLoopScalarPromotion {
 				var sym = body.symbol(row);
 				IrEffectQueries.isBytesHeld(body, row)
 					|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym)
-					|| sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL);
+					|| sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
+					|| isSafeBytesAccessCall(body, graph, blockId, row, sym, isReceiver);
 			default:
 				false;
 		};
+	}
+
+	/**
+	 * Whether `Call` at `row` is a non-allocating, field-preserving `Bytes` runtime operation (`__bytes_get*`,
+	 * `__bytes_try_set*`, `__bytes_try_blit`, `__bytes_length`, `__bytes_compare`) that cannot read or write any
+	 * Haxe object field.
+	 */
+	static function isSafeBytesAccessCall(body:IrBody, graph:IrBodyGraph, blockId:Int, row:Int, sym:IrSymbol,
+			isReceiver:Bool):Bool {
+		if (!sym.hasNativeFlag(RuntimeNativeFlags.BYTES_ACCESS) || !sym.hasNativeFlag(RuntimeNativeFlags.NO_GC_OP))
+			return false;
+		// When the enclosing function has no `try` handler (checked in `run`), a null `Bytes` trap would propagate to
+		// the caller, so require every `Bytes` operand to be provably non-null unless we know no field write escapes.
+		for (i in 0...body.operandCount(row)) {
+			var operand = body.resolve(body.operand(row, i));
+			if (body.valueType(operand).match(ManagedBytes | Nullable(ManagedBytes))
+				&& !IrLoopMemorySafety.isProvenNonNullAt(body, graph, operand, blockId, isReceiver))
+				return false;
+		}
+		return true;
 	}
 
 	static function throughHeld(body:IrBody, pointer:IrValueId):Bool {

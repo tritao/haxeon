@@ -277,7 +277,7 @@ class BytesStructCalls {
 			last = b.emitBinary(KSub, length, intId(b, size, span), TInt, span),
 			outside = b.emitBinary(KOr, b.emitBinary(KLess, positionId, intId(b, 0, span), TBool, span),
 				b.emitBinary(KLess, last, positionId, TBool, span), TBool, span),
-			thrown = b.emitCallIds(StdlibNames.BYTES_OUTSIDE_BOUNDS, 0, 0, TVoid, span);
+			thrown = b.emitNoReturnId(b.emitCallIds(StdlibNames.BYTES_OUTSIDE_BOUNDS, 0, 0, TVoid, span), span);
 		var thenMark = b.markStmts();
 		b.pushStmt(b.emitExpressionStmtId(thrown, span));
 		var thenStart = b.commitStmts(thenMark);

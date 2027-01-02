@@ -425,7 +425,8 @@ class WasmGcModuleBuilder {
 		}
 		var compiled = WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction,
 			release ? null : unitCache, plan.runtimeTypeIds, "wasm-gc",
-			new WasmGcModuleStages(release, plan.arrayWrapperTypeIndex, options.wasmGcAllocationCount == true));
+			new WasmGcModuleStages(release, plan.arrayWrapperTypeIndex, plan.bytesTypeIndex,
+			plan.managedBytesTypeIndex, options.wasmGcAllocationCount == true));
 		return {
 			artifact: compiled.artifact,
 			runtimeTypeIds: compiled.runtimeTypeIds,
@@ -1719,17 +1720,22 @@ class WasmGcModuleBuilder {
 private class WasmGcModuleStages implements WasmModuleStages {
 	final release:Bool;
 	final arrayWrapper:Int;
+	final bytesType:Int;
+	final managedBytesType:Int;
 	final countAllocations:Bool;
 
-	public function new(release:Bool, arrayWrapper:Int, countAllocations:Bool) {
+	public function new(release:Bool, arrayWrapper:Int, bytesType:Int, managedBytesType:Int,
+			countAllocations:Bool) {
 		this.release = release;
 		this.arrayWrapper = arrayWrapper;
+		this.bytesType = bytesType;
+		this.managedBytesType = managedBytesType;
 		this.countAllocations = countAllocations;
 	}
 
 	public function afterCompaction(module:WasmModule):Void {
 		if (release)
-			WasmGcArrayStorageHoisting.run(module, arrayWrapper);
+			WasmGcArrayStorageHoisting.run(module, arrayWrapper, bytesType, managedBytesType);
 	}
 
 	public function afterExceptionLowering(module:WasmModule):Void {

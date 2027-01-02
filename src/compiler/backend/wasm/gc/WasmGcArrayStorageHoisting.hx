@@ -32,14 +32,16 @@ import compiler.backend.wasm.lower.WasmOptimizer;
  */
 class WasmGcArrayStorageHoisting {
 	/** `wrapper` is the type every `Array` shares, or -1 for a module without arrays. */
-	public static function run(module:WasmModule, wrapper:Int):Void {
-		if (wrapper < 0)
+	public static function run(module:WasmModule, wrapper:Int, bytesType:Int = -1,
+			managedBytesType:Int = -1):Void {
+		if (wrapper < 0 && bytesType < 0 && managedBytesType < 0)
 			return;
 		// The walk of the wrapper's subtypes reads only flattened types.
 		module.ensureFlattened();
-		var wrappers = wrapperTypes(module, wrapper),
+		var wrappers = wrapper >= 0 ? wrapperTypes(module, wrapper) : new Map<Int, Bool>(),
 			failing = failingFunctions(module),
-			replacing = replacingFunctions(module, wrappers, failing),
+			replacing = wrapper >= 0 ? replacingFunctions(module, wrappers, failing) : new Map<Int, Bool>(),
+			immutableBytes = immutableBytesTypes(module, bytesType, managedBytesType),
 			importCount = module.imports.length,
 			functionTypes = [for (i in 0...module.functionCount()) module.functionType(i)],
 			structFields:Array<Null<Array<WasmFieldType>>> = [for (i in 0...module.knownTypeCount())
@@ -56,22 +58,115 @@ class WasmGcArrayStorageHoisting {
 			structFieldsOf:(Int) -> Null<Array<WasmFieldType>> = index -> structFields[index],
 			callIndirectTypeOf:(Int) -> Null<WasmFunctionType> = index -> callIndirectTypes[index],
 			// By loader key (`paramType:wrapType:storage`), the function that loads storage, added on first use.
-			loaders:Map<String, Int> = [];
+			loaders:Map<String, Int> = [],
+			bytesLoaders:Map<String, Int> = [];
 		function loader(paramType:Int, wrapType:Int, storage:Int):Int {
 			var key = '$paramType:$wrapType:$storage', index = loaders.get(key);
 			if (index == null)
 				loaders.set(key, index = module.addFunction(loadFunction(paramType, wrapType, storage)));
 			return index;
 		}
+		function bytesLoader(type:Int, field:Int, resultType:WasmValueType):Int {
+			var key = '$type:$field', index = bytesLoaders.get(key);
+			if (index == null)
+				bytesLoaders.set(key, index = module.addFunction(loadBytesFieldFunction(type, field, resultType)));
+			return index;
+		}
 		for (index in 0...module.functions.length) {
 			var fn = module.functions[index];
 			if (fn.encodedBody != null)
 				continue;
-			var rewritten = hoist(fn, wrapper, replacing, wrappers, failing, loader, functionTypeOf, structFieldsOf,
-				callIndirectTypeOf);
+			var rewritten = hoist(fn, wrapper, replacing, wrappers, failing, immutableBytes, loader, bytesLoader,
+				functionTypeOf, structFieldsOf, callIndirectTypeOf);
 			if (rewritten != null)
 				module.setFunction(importCount + index, rewritten);
 		}
+	}
+
+	/**
+	 * Returns the subset of `[bytesType, managedBytesType]` whose header fields (`0 = data`, `1 = offset`, `2 = length`)
+	 * are never written by any `struct.set` in the module.
+	 */
+	static function immutableBytesTypes(module:WasmModule, bytesType:Int,
+			managedBytesType:Int):Map<Int, Bool> {
+		var result:Map<Int, Bool> = [];
+		if (bytesType >= 0)
+			result.set(bytesType, true);
+		if (managedBytesType >= 0)
+			result.set(managedBytesType, true);
+		if (!result.iterator().hasNext())
+			return result;
+		for (fn in module.functions) {
+			if (fn.encodedBody != null) {
+				result.clear();
+				return result;
+			}
+			for (instruction in fn.body)
+				switch instruction {
+					case StructSet(type, field) if (field <= 2 && result.exists(type)):
+						result.remove(type);
+					default:
+				}
+		}
+		return result;
+	}
+
+	static function bytesFieldResultType(type:Int, field:Int,
+			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>):Null<WasmValueType> {
+		if (structFields == null)
+			return null;
+		var fields = structFields(type);
+		if (fields == null || field >= fields.length)
+			return null;
+		return switch fields[field].type {
+			case Value(Ref(refType)) if (field == 0):
+				switch refType.heap {
+					case Type(storage): Ref({nullable: true, heap: Type(storage)});
+					default: null;
+				}
+			case Value(I32) if (field == 1 || field == 2):
+				I32;
+			default:
+				null;
+		};
+	}
+
+	static function bytesStorageType(type:Int,
+			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>):Int {
+		if (structFields == null)
+			return -1;
+		var fields = structFields(type);
+		if (fields == null || fields.length == 0)
+			return -1;
+		return switch fields[0].type {
+			case Value(Ref(refType)):
+				switch refType.heap {
+					case Type(storage): storage;
+					default: -1;
+				}
+			default:
+				-1;
+		};
+	}
+
+	static function loadBytesFieldFunction(type:Int, field:Int, resultType:WasmValueType):WasmFunction {
+		var fallback:WasmInstruction = field == 0 ? RefNull(None) : I32Const(0);
+		var body:Array<WasmInstruction> = [
+			LocalGet(0),
+			RefIsNull,
+			If(null),
+			fallback,
+			Return,
+			End,
+			LocalGet(0),
+			StructGet(type, field),
+			Return
+		];
+		var fnType:WasmFunctionType = {
+			parameters: [Ref({nullable: true, heap: Type(type)})],
+			results: [resultType]
+		};
+		return new WasmFunction('$$wasm-gc:bytes-field:$type:$field', fnType, [], body);
 	}
 
 	/** The `Array` wrapper's type and every type declared under it. */
@@ -211,7 +306,8 @@ class WasmGcArrayStorageHoisting {
 
 	/** `fn` with the storage loads of its loops hoisted, or null where there is none to hoist. */
 	static function hoist(fn:WasmFunction, wrapper:Int, replacing:Map<Int, Bool>, wrappers:Map<Int, Bool>,
-			failing:Map<Int, Bool>, loader:(Int, Int, Int) -> Int,
+			failing:Map<Int, Bool>, immutableBytes:Map<Int, Bool>, loader:(Int, Int, Int) -> Int,
+			bytesLoader:(Int, Int, WasmValueType) -> Int,
 			functionType:(Int) -> WasmFunctionType,
 			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Null<WasmFunction> {
@@ -219,10 +315,12 @@ class WasmGcArrayStorageHoisting {
 		var locals = fn.locals.copy(),
 			preheaders:Map<Int, Array<WasmInstruction>> = [],
 			reads:Map<Int, {local:Int, length:Int}> = [];
+		var hasBytesTypes = immutableBytes.iterator().hasNext();
 		// Reusable hoisted storage locals per storage type, shared across non-overlapping loops (including sequential
 		// loops nested inside an earlier loop's exit arm, which can never resume that earlier loop).
 		var storagePool:Map<Int, Array<Int>> = [],
-			activeLoops:Array<{end:Int, exits:Map<Int, Bool>, used:Map<Int, Array<Int>>}> = [];
+			i32Pool:Array<Int> = [],
+			activeLoops:Array<{end:Int, exits:Map<Int, Bool>, used:Array<Int>}> = [];
 		var dataField = WasmGcTypePlan.arrayDataFieldIndex();
 		for (start in 0...body.length) {
 			while (activeLoops.length > 0 && activeLoops[activeLoops.length - 1].end <= start)
@@ -232,7 +330,7 @@ class WasmGcArrayStorageHoisting {
 				default:
 					continue;
 			}
-			var end = ends[start], written:Map<Int, Bool> = [], keeps = true;
+			var end = ends[start], written:Map<Int, Bool> = [], keeps = wrapper >= 0;
 			if (end == null || hasHandler(body, start + 1, end))
 				continue;
 			var exits = exitPositions(body, start, end, ends);
@@ -243,85 +341,186 @@ class WasmGcArrayStorageHoisting {
 					case LocalSet(local) | LocalTee(local): written.set(local, true);
 					case Call(callee) if (failing.exists(callee)):
 					default:
-						if (replaces(body[position], wrappers, replacing))
+						if (keeps && replaces(body[position], wrappers, replacing))
 							keeps = false;
 				}
 			}
-			if (!keeps)
+			if (!keeps && !hasBytesTypes)
 				continue;
 			var busyLocals:Map<Int, Bool> = [];
 			for (enc in activeLoops)
 				if (!enc.exits.exists(start))
-					for (list in enc.used)
-						for (loc in list)
-							busyLocals.set(loc, true);
+					for (loc in enc.used)
+						busyLocals.set(loc, true);
 			var loopLocals:Map<String, Int> = [],
-				loopUsed:Map<Int, Array<Int>> = [],
+				bytesDataHoisted:Map<Int, Bool> = [],
+				bytesNonNull:Map<Int, Bool> = [],
+				loopUsed:Array<Int> = [],
 				preheader:Array<WasmInstruction> = [];
+			function allocStorageLocal(storage:Int):Int {
+				var list = storagePool.get(storage);
+				if (list == null) {
+					list = [];
+					storagePool.set(storage, list);
+				}
+				for (candidate in list)
+					if (!busyLocals.exists(candidate)) {
+						busyLocals.set(candidate, true);
+						loopUsed.push(candidate);
+						return candidate;
+					}
+				var local = parameters + locals.length;
+				locals.push({type: Ref({nullable: true, heap: Type(storage)})});
+				list.push(local);
+				busyLocals.set(local, true);
+				loopUsed.push(local);
+				return local;
+			}
+			function allocI32Local():Int {
+				for (candidate in i32Pool)
+					if (!busyLocals.exists(candidate)) {
+						busyLocals.set(candidate, true);
+						loopUsed.push(candidate);
+						return candidate;
+					}
+				var local = parameters + locals.length;
+				locals.push({type: I32});
+				i32Pool.push(local);
+				busyLocals.set(local, true);
+				loopUsed.push(local);
+				return local;
+			}
+			function localIsNonNullable(index:Int):Bool {
+				var t:WasmValueType = index < parameters ? fn.type.parameters[index] : locals[index - parameters].type;
+				return switch t {
+					case Ref(refType): !refType.nullable;
+					default: false;
+				};
+			}
+			// Track bytes locals guarded by a `ref.is_null` trap at the top of the loop (or non-nullable by type).
+			if (hasBytesTypes) {
+				var pos = start + 1;
+				while (pos + 2 < end) {
+					switch [body[pos], body[pos + 1]] {
+						case [LocalGet(b), If(_)] if (!written.exists(b)):
+							var close = ends[pos + 1];
+							if (close != null && exits.exists(close - 1) && pos + 2 < close
+								&& body[close - 1].match(Unreachable | Return | Throw(_)))
+								bytesNonNull.set(b, true);
+						default:
+					}
+					pos++;
+				}
+			}
+			// Pass 1: array storage loads & immutable Bytes data/header fields.
 			for (position in start + 1...end - 1) {
 				if (reads.exists(position) || exits.exists(position))
 					continue;
-				var array = -1, paramType = -1, wrapType = -1, storage = -1, span = 0;
-				switch [body[position], body[position + 1]] {
-					case [LocalGet(a), StructGet(type, field)] if (field == dataField && wrappers.exists(type)
-						&& !written.exists(a)):
-						var s = wrapperStorageType(type, structFields);
-						if (s >= 0) {
-							array = a;
-							paramType = type;
-							wrapType = type;
-							storage = s;
-							span = 2;
+				if (keeps) {
+					var array = -1, paramType = -1, wrapType = -1, storage = -1, span = 0;
+					switch [body[position], body[position + 1]] {
+						case [LocalGet(a), StructGet(type, field)] if (field == dataField && wrappers.exists(type)
+							&& !written.exists(a)):
+							var s = wrapperStorageType(type, structFields);
+							if (s >= 0) {
+								array = a;
+								paramType = type;
+								wrapType = type;
+								storage = s;
+								span = 2;
+							}
+						case [LocalGet(a), RefCast(target)] if (position + 2 < end && !written.exists(a)):
+							switch [target.heap, body[position + 2]] {
+								case [Type(castType), StructGet(type, field)] if (castType == type && field == dataField
+									&& wrappers.exists(type)):
+									var s = wrapperStorageType(type, structFields);
+									if (s >= 0) {
+										array = a;
+										paramType = wrapper;
+										wrapType = type;
+										storage = s;
+										span = 3;
+									}
+								default:
+							}
+						default:
+					}
+					if (span != 0 && feedsAccess(body, position + span, storage, functionType, structFields,
+						callIndirectType)) {
+						var key = 'a:$array:$storage', local = loopLocals.get(key);
+						if (local == null) {
+							local = allocStorageLocal(storage);
+							loopLocals.set(key, local);
+							preheader.push(LocalGet(array));
+							preheader.push(Call(loader(paramType, wrapType, storage)));
+							preheader.push(LocalSet(local));
 						}
-					case [LocalGet(a), RefCast(target)] if (position + 2 < end && !written.exists(a)):
-						switch [target.heap, body[position + 2]] {
-							case [Type(castType), StructGet(type, field)] if (castType == type && field == dataField
-								&& wrappers.exists(type)):
-								var s = wrapperStorageType(type, structFields);
-								if (s >= 0) {
-									array = a;
-									paramType = wrapper;
-									wrapType = type;
-									storage = s;
-									span = 3;
+						reads.set(position, {local: local, length: span});
+						continue;
+					}
+				}
+				if (hasBytesTypes) {
+					switch [body[position], body[position + 1]] {
+						case [LocalGet(b), StructGet(type, 0)] if (immutableBytes.exists(type) && !written.exists(b)):
+							var storage = bytesStorageType(type, structFields);
+							if (storage >= 0 && (localIsNonNullable(b)
+								|| feedsAccess(body, position + 2, storage, functionType, structFields,
+								callIndirectType))) {
+								var key = 'b:$b:$type:0', local = loopLocals.get(key);
+								if (local == null) {
+									var resType = bytesFieldResultType(type, 0, structFields);
+									if (resType != null) {
+										local = allocStorageLocal(storage);
+										loopLocals.set(key, local);
+										bytesDataHoisted.set(b, true);
+										if (localIsNonNullable(b)) {
+											preheader.push(LocalGet(b));
+											preheader.push(StructGet(type, 0));
+										} else {
+											preheader.push(LocalGet(b));
+											preheader.push(Call(bytesLoader(type, 0, resType)));
+										}
+										preheader.push(LocalSet(local));
+									}
 								}
-							default:
-						}
-					default:
-				}
-				if (span == 0)
-					continue;
-				if (!feedsAccess(body, position + span, storage, functionType, structFields, callIndirectType))
-					continue;
-				var key = '$array:$storage', local = loopLocals.get(key);
-				if (local == null) {
-					var list = storagePool.get(storage);
-					if (list == null) {
-						list = [];
-						storagePool.set(storage, list);
+								if (local != null)
+									reads.set(position, {local: local, length: 2});
+							}
+						default:
 					}
-					for (candidate in list)
-						if (!busyLocals.exists(candidate)) {
-							local = candidate;
-							break;
-						}
-					if (local == null) {
-						local = parameters + locals.length;
-						locals.push({type: Ref({nullable: true, heap: Type(storage)})});
-						list.push(local);
-					}
-					busyLocals.set(local, true);
-					var usedList = loopUsed.get(storage);
-					if (usedList == null)
-						loopUsed.set(storage, [local]);
-					else
-						usedList.push(local);
-					loopLocals.set(key, local);
-					preheader.push(LocalGet(array));
-					preheader.push(Call(loader(paramType, wrapType, storage)));
-					preheader.push(LocalSet(local));
 				}
-				reads.set(position, {local: local, length: span});
+			}
+			// Pass 2: immutable Bytes offset (field 1) and length (field 2).
+			// - Field 1 (`offset`) is safe when `b` is non-nullable, guarded non-null, or paired with a hoisted data
+			//   read (`bytesDataHoisted`) in the same loop (since null `data` already traps on the array op).
+			// - Field 2 (`length`) is safe when `b` is non-nullable or guarded non-null (so a null receiver still
+			//   traps with NullAccess rather than turning into an out-of-bounds check).
+			if (hasBytesTypes) {
+				for (position in start + 1...end - 1) {
+					if (reads.exists(position) || exits.exists(position))
+						continue;
+					switch [body[position], body[position + 1]] {
+						case [LocalGet(b), StructGet(type, field)] if ((field == 1 || field == 2)
+							&& immutableBytes.exists(type) && !written.exists(b)):
+							var nonNull = localIsNonNullable(b) || bytesNonNull.exists(b);
+							var safe = field == 1 ? (nonNull || bytesDataHoisted.exists(b)) : nonNull;
+							if (!safe)
+								continue;
+							var key = 'b:$b:$type:$field', local = loopLocals.get(key);
+							if (local == null) {
+								local = allocI32Local();
+								loopLocals.set(key, local);
+								preheader.push(LocalGet(b));
+								if (localIsNonNullable(b))
+									preheader.push(StructGet(type, field));
+								else
+									preheader.push(Call(bytesLoader(type, field, I32)));
+								preheader.push(LocalSet(local));
+							}
+							reads.set(position, {local: local, length: 2});
+						default:
+					}
+				}
 			}
 			if (preheader.length > 0) {
 				preheaders.set(start, preheader);

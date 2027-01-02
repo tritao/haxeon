@@ -270,7 +270,8 @@ class CallResolver {
 			session.runtimeDependencyTracker.record(session.currentContext.name, module);
 		var storedId = b.emitCallIds(method.nativeName, b.commitExprIds(argIds), argIds.length, CompilerType.TBool,
 			span),
-			outsideId = b.emitCallIds(StdlibNames.BYTES_OUTSIDE_BOUNDS, 0, 0, CompilerType.TVoid, span);
+			outsideId = b.emitNoReturnId(b.emitCallIds(StdlibNames.BYTES_OUTSIDE_BOUNDS, 0, 0, CompilerType.TVoid,
+				span), span);
 		var thenMark = b.markStmts();
 		b.pushStmt(b.emitExpressionStmtId(outsideId, span));
 		var thenStart = b.commitStmts(thenMark);
