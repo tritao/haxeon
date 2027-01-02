@@ -520,7 +520,7 @@ class NoGcScope {
 				continue;
 			}
 			var parameters = declaration.genericParameters;
-			if (declaration.isValue || declaration.isNativeValue || declaration.specializationOrigin != null
+			if (declaration.isValue || declaration.specializationOrigin != null
 				|| (parameters != null && parameters.length > 0))
 				outside('"$name" is a struct or generic, and is called through another type');
 			object(name, true);
@@ -655,7 +655,7 @@ class NoGcScope {
 		if (known != null)
 			return known.object;
 		var declaration = classes.get(name);
-		if (declaration == null || declaration.isNativeValue) {
+		if (declaration == null) {
 			if (required)
 				outside('"$name" is laid out by the target');
 			return {

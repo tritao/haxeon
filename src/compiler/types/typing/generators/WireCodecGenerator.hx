@@ -1029,10 +1029,6 @@ class WireCodecGenerator {
 							'MessagePack record "$name" cannot extend another class yet',
 							declaration.span);
 					validateWireMarker(session.classDecls.getById(name.symbol).metadata);
-					if (declaration.isNativeValue)
-						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-							'Wire record "$name" requires managed storage',
-							span);
 					for (wireField in serializableFields(session, declaration))
 						visit(wireField.field.type, wireField.field.span);
 				}

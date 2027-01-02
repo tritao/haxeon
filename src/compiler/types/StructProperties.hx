@@ -99,10 +99,6 @@ class StructProperties {
 				var declaration = declarations.classes.getById(name.symbol);
 				if (declaration == null || !isValueDeclaration(declaration)) invalid(path)
 				else evaluateDeclaration(declarations, declaration, arguments, path, visiting);
-			case TInstance(NominalKind.NativeValue, name, _):
-				var declaration = declarations.classes.getById(name.symbol);
-				if (declaration == null) invalid(path) else evaluateDeclaration(declarations, declaration, [],
-					path, visiting);
 			case TNativeScalar(name):
 				var portable = !isTargetDependentScalarName(name);
 				{

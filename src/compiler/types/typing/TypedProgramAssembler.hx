@@ -264,7 +264,7 @@ class TypedProgramAssembler {
 	 * happened to use. Unused helpers are pruned.
 	 */
 	function requestValueEquality(classDecl:TypedClass, origin:Null<String>):Bool {
-		var isEquatableValue = classDecl.isValue && !classDecl.isNativeValue && origin != null;
+		var isEquatableValue = classDecl.isValue && origin != null;
 		if (isEquatableValue) {
 			// A generic struct's own declaration is of its own type parameters, and stands for the layout its instantiations
 			// share when they store no argument in place: its equality is asked for at that erased instantiation, every

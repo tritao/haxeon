@@ -205,7 +205,6 @@ class ProgramTyperReuse {
 						isValue: cached.isValue,
 						isFlat: cached.isFlat,
 						isPortable: cached.isPortable,
-						isNativeValue: cached.isNativeValue,
 						isNullSafe: cached.isNullSafe,
 						nativeLayouts: cached.nativeLayouts,
 						base: cached.base,
@@ -416,7 +415,6 @@ class ProgramTyperReuse {
 			isValue: refreshed.isValue,
 			isFlat: refreshed.isFlat,
 			isPortable: refreshed.isPortable,
-			isNativeValue: refreshed.isNativeValue,
 			isNullSafe: refreshed.isNullSafe,
 			nativeLayouts: cachedClass.nativeLayouts,
 			base: refreshed.base,
@@ -515,7 +513,7 @@ class ProgramTyperReuse {
 
 	public static function bindCachedNativeLayouts(session:TypingSession, classes:Array<TypedClass>):Void
 		for (classDecl in classes)
-			if (classDecl.isNativeValue || classDecl.isFlat)
+			if (classDecl.isFlat)
 				for (layout in classDecl.nativeLayouts)
 					if (layout.target == session.nativeAbiTarget)
 						session.registerNativeLayout(classDecl.name, layout);

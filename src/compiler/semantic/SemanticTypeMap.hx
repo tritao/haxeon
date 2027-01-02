@@ -245,7 +245,6 @@ class SemanticTypeMap<V> {
 					case NominalKind.Class: 16;
 					case NominalKind.Interface: 17;
 					case NominalKind.Enum: 18;
-					case NominalKind.NativeValue: 19;
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
 			case TNull: 20;

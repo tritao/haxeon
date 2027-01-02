@@ -987,9 +987,6 @@ typedef TypedClass = {
 	final isFlat:Bool;
 	final isPortable:Bool;
 
-	/** C-layout record with no HashLink object or value-structure representation. */
-	final isNativeValue:Bool;
-
 	/** Whether this class is checked under strict null safety without `warn` downgrade (ADR 0041). */
 	final ?isNullSafe:Bool;
 

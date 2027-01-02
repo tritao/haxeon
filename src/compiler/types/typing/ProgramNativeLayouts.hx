@@ -27,7 +27,7 @@ class ProgramNativeLayouts {
 			?keptClasses:Array<TypedClass>):Array<TypedClass> {
 		var hasAny = false;
 		for (classDecl in classes)
-			if (classDecl.isNativeValue || classDecl.isFlat) {
+			if (classDecl.isFlat) {
 				hasAny = true;
 				break;
 			}
@@ -58,7 +58,7 @@ class ProgramNativeLayouts {
 			if (keptClasses != null)
 				for (classDecl in keptClasses)
 					// A kept class can be of the declaration an edit replaced: its layout is worked out again.
-					if ((classDecl.isNativeValue || classDecl.isFlat)
+					if (classDecl.isFlat
 						&& !changed.exists(SymbolTable.intern(classDecl.name)))
 						for (layout in classDecl.nativeLayouts)
 							if (layout.target == target) {
@@ -66,13 +66,12 @@ class ProgramNativeLayouts {
 								break;
 							}
 			for (classDecl in classes)
-				if (classDecl.isNativeValue || classDecl.isFlat)
+				if (classDecl.isFlat)
 					computeNativeLayout(session, classDecl.name, target, byName, layouts, new SymbolMap());
 			layoutsByTarget.set(SymbolTable.intern(target), layouts);
 		}
 		return [for (classDecl in classes) {
-			var hasNativeLayout = classDecl.isNativeValue || classDecl.isFlat;
-			if (!hasNativeLayout) classDecl else {
+			if (!classDecl.isFlat) classDecl else {
 				var nativeLayouts:Array<TypedNativeLayout> = [
 					for (target in targets)
 						requiredNativeLayout(layoutsByTarget, target, classDecl.name)
@@ -85,7 +84,6 @@ class ProgramNativeLayouts {
 					isValue: classDecl.isValue,
 					isFlat: classDecl.isFlat,
 					isPortable: classDecl.isPortable,
-					isNativeValue: classDecl.isNativeValue,
 					isNullSafe: classDecl.isNullSafe,
 					nativeLayouts: nativeLayouts,
 					base: classDecl.base,
@@ -143,7 +141,6 @@ class ProgramNativeLayouts {
 				isValue: true,
 				isFlat: isFlat,
 				isPortable: false,
-				isNativeValue: false,
 				nativeLayouts: [],
 				base: null,
 				interfaces: [],
@@ -257,8 +254,8 @@ class ProgramNativeLayouts {
 		if (cached != null)
 			return cached;
 		var keySym = SymbolTable.intern(target + ":" + name), declaration = classes.get(nameSym);
-		if (declaration == null || (!declaration.isNativeValue && !declaration.isFlat))
-			throw new InternalError('Missing flat or native value record "$name"');
+		if (declaration == null || !declaration.isFlat)
+			throw new InternalError('Missing flat value record "$name"');
 		if (visiting.exists(keySym))
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Flat value record "$name" contains a by-value layout cycle',
 				declaration.span);
@@ -296,11 +293,6 @@ class ProgramNativeLayouts {
 			case TAbstract(_, _, representation):
 				collectNestedNativeDeclarations(session, representation, target, classes, layouts, visiting, result,
 					span);
-			case TInstance(NominalKind.NativeValue, name, arguments):
-				if (arguments.length != 0)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Generic native value field "$name" has no fixed layout', span);
-				addNestedNativeDeclaration(session, name.name, target, classes, layouts, visiting, result);
 			case TInstance(NominalKind.Class, name, arguments):
 				if (arguments.length != 0)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Generic struct field "$name" has no fixed layout',

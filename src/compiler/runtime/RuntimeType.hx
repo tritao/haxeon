@@ -198,8 +198,7 @@ class RuntimeType {
 		return switch type {
 			case TAbstract(_, _, representation): isRuntimeReference(representation);
 			case TBytes, THlBytes, TDynamic, TNativeAbstract(_), TAnonymous(_, _), TArray(_), TIterator(_), TMap(_, _),
-				TFunction(_, _, _), TKeyPath(_, _, _): true;
-			case TInstance(kind, _, _): kind != NominalKind.NativeValue;
+				TFunction(_, _, _), TKeyPath(_, _, _), TInstance(_, _, _): true;
 			case TNullable(element): isRuntimeReference(element);
 			// A type parameter left unsubstituted is erased to a boxed reference. Only a body typed for its signature in its own
 			// type parameters (`DeclarationTypeTable`) sees one, and no code is generated from it.

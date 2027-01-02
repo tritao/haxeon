@@ -138,7 +138,6 @@ class NativeRegistry {
 					case NominalKind.Class: Obj(name.symbol);
 					case NominalKind.Interface: Virtual(name.symbol);
 					case NominalKind.Enum: Enum(name.symbol);
-					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
 			case TMap(_, _): throw new InternalError("Map is not a runtime ABI type");

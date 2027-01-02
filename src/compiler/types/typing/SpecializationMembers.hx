@@ -159,7 +159,6 @@ class SpecializationMembers {
 			isValue: typed.isValue,
 			isFlat: typed.isFlat,
 			isPortable: typed.isPortable,
-			isNativeValue: typed.isNativeValue,
 			isNullSafe: typed.isNullSafe,
 			nativeLayouts: typed.nativeLayouts,
 			base: typed.base,

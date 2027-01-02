@@ -1654,8 +1654,7 @@ class TypeRepresentation {
 		return switch type {
 			case TAbstract(_, _, representation), TNullable(representation): ownerContainsValue(representation);
 			case TInstance(NominalKind.Class, _, _): session.relations.isValueClass(type);
-			case TInstance(NominalKind.Enum, _, _), TInstance(NominalKind.NativeValue, _, _), TNativeScalar(_),
-				THlBytes: true;
+			case TInstance(NominalKind.Enum, _, _), TNativeScalar(_), THlBytes: true;
 			default: false;
 		};
 

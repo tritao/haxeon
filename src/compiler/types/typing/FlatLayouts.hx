@@ -82,7 +82,7 @@ class FlatLayouts {
 	public function nativeLayout(type:CompilerType):Null<TypedNativeLayout>
 		return switch type {
 			// Asking for the declaration makes who asks depend on it.
-			case TInstance(NominalKind.NativeValue | NominalKind.Class, id,
+			case TInstance(NominalKind.Class, id,
 				[]) if (session.classDecls.getById(id.symbol) != null):
 				session.nativeLayoutById(id.symbol);
 			default: null;

@@ -449,7 +449,7 @@ class ProgramOwnerSpecializer {
 	static function compatibleOwnerForMethodReuse(previous:TypedClass, shape:TypedClass):Bool {
 		if (previous.name != shape.name || previous.specializationOrigin != shape.specializationOrigin
 			|| previous.base != shape.base || previous.isValue != shape.isValue || previous.isFlat != shape.isFlat
-			|| previous.isPortable != shape.isPortable || previous.isNativeValue != shape.isNativeValue
+			|| previous.isPortable != shape.isPortable
 			|| previous.isNullSafe != shape.isNullSafe
 			|| previous.interfaces.length != shape.interfaces.length)
 			return false;
@@ -769,7 +769,6 @@ class ProgramOwnerSpecializer {
 			isValue: shape.isValue,
 			isFlat: shape.isFlat,
 			isPortable: shape.isPortable,
-			isNativeValue: shape.isNativeValue,
 			isNullSafe: shape.isNullSafe,
 			nativeLayouts: shape.nativeLayouts,
 			base: shape.base,

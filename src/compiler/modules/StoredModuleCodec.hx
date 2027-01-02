@@ -168,7 +168,7 @@ class StoredModuleCodec {
 	static function sameSourceClass(left:TypedClass, right:TypedClass):Bool {
 		if (left.name != right.name || !sameTexts(left.genericParameters, right.genericParameters)
 			|| left.isValue != right.isValue || left.isFlat != right.isFlat || left.isPortable != right.isPortable
-			|| left.isNativeValue != right.isNativeValue || (left.isNullSafe == true) != (right.isNullSafe == true)
+			|| (left.isNullSafe == true) != (right.isNullSafe == true)
 			|| left.base != right.base
 			|| !sameTexts(left.interfaces, right.interfaces) || left.fields.length != right.fields.length
 			|| left.nativeLayouts.length != right.nativeLayouts.length || !sameSpan(left.span, right.span))
@@ -315,7 +315,6 @@ class StoredModuleCodec {
 		output.flag(entry.isValue);
 		output.flag(entry.isFlat);
 		output.flag(entry.isPortable);
-		output.flag(entry.isNativeValue);
 		output.flag(entry.isNullSafe == true);
 		output.count(entry.nativeLayouts.length);
 		for (layout in entry.nativeLayouts) {
@@ -367,7 +366,6 @@ class StoredModuleCodec {
 			isValue = input.flag(),
 			isFlat = input.flag(),
 			isPortable = input.flag(),
-			isNativeValue = input.flag(),
 			isNullSafe = input.flag();
 		var nativeLayouts:Array<TypedNativeLayout> = [for (_ in 0...input.count()) {
 			var target = input.text(), size = input.count(), alignment = input.count();
@@ -429,7 +427,6 @@ class StoredModuleCodec {
 			isValue: isValue,
 			isFlat: isFlat,
 			isPortable: isPortable,
-			isNativeValue: isNativeValue,
 			isNullSafe: isNullSafe,
 			nativeLayouts: nativeLayouts,
 			base: base,
@@ -937,7 +934,6 @@ class StoredModuleCodec {
 					isValue: baseClass.isValue,
 					isFlat: baseClass.isFlat,
 					isPortable: baseClass.isPortable,
-					isNativeValue: baseClass.isNativeValue,
 					isNullSafe: baseClass.isNullSafe,
 					nativeLayouts: baseClass.nativeLayouts,
 					base: baseClass.base,

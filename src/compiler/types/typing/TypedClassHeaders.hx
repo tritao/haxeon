@@ -92,7 +92,7 @@ class TypedClassHeaders {
 			if (declaration.base != null
 				&& (cachedClass.base == null || GeneratedNames.isOwnerSpecialization(cachedClass.base)))
 				headers.specializedBases.push(kept);
-			if (cachedClass.isNativeValue || cachedClass.isFlat)
+			if (cachedClass.isFlat)
 				headers.layouts.push(kept);
 		}
 		return headers;

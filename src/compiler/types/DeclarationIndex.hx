@@ -2076,7 +2076,7 @@ class DeclarationIndex {
 		var fields:Array<AnonymousField> = [for (field in parsedFields)
 			{
 				name: field.name,
-				type: field.optional ? optionalFieldType(resolveInner(field.type, field.span, resolving,
+				type: field.optional ? CompilerTypes.nullable(resolveInner(field.type, field.span, resolving,
 					substitutions)) : resolveInner(field.type, field.span, resolving, substitutions),
 				optional: field.optional,
 				isFinal: field.isFinal,
@@ -2560,16 +2560,6 @@ class DeclarationIndex {
 					};
 		return null;
 	}
-
-	/**
-	 * The type of an optional structure field declared `type`: `Null<type>`, as in Haxe, so a literal or a write may leave it null
-	 * whatever it holds (an abstract such as `ReadOnlyArray<Int>`, a type parameter). A native value is never null.
-	 */
-	static function optionalFieldType(type:CompilerType):CompilerType
-		return switch type {
-			case TInstance(NominalKind.NativeValue, _, _): type;
-			default: CompilerTypes.nullable(type);
-		};
 
 	/** A stable spelling of `type`; a recursive structure is spelled by its name. */
 	public static function typeKey(type:CompilerType):String

@@ -7,7 +7,6 @@ import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
-import compiler.ffi.NativeLayout;
 import compiler.semantic.SemanticSignature;
 import compiler.types.Monomorphs;
 import compiler.types.StructProperties;
@@ -348,19 +347,11 @@ class BytesStructCalls {
 		return b.emitBlockSince(stmtMark, makeId(b, type, scalars, span), type, span);
 	}
 
-	/** Fails for a native record, which is read and written through its address only, field by field. */
-	static function requireValue(type:CompilerType, span:SourceSpan):Void
-		if (NativeLayout.isNativeValue(type))
-			fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Native records are address-only and cannot be loaded or stored by value: ${SemanticSignature.display(type)}',
-				span);
-
 	/** Adds each scalar of `type` at `pointerId + offset` to `scalars`, in field order, those of nested structs in place. */
 	function loadScalars(b:TypedBodyBuilder, type:CompilerType, pointerId:TypedExprId, offset:Int,
 			scalars:Array<TypedExprId>, span:SourceSpan):Void {
 		var held = FlatLayouts.stored(type);
 		if (session.flatLayouts.structDeclaration(held) == null) {
-			requireValue(held, span);
 			scalars.push(bindId(b, "scalar",
 				calls.rawMemory.rawPointerOperationId("load", [pointerAtId(b, pointerId, held, offset, span)], span)));
 			return;
@@ -409,7 +400,6 @@ class BytesStructCalls {
 		}
 		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null) {
-			requireValue(type, span);
 			b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store",
 				[pointerAtId(b, pointerId, type, offset, span), valueId], span), span));
 			return;

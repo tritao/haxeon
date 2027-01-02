@@ -116,8 +116,7 @@ class ProgramDeclarationValidator {
 	}
 
 	static function validateObservable(session:TypingSession, classDecl:AstClass, declaredType:CompilerType,
-			classSemanticSubstitutions:Map<String, CompilerType>, isValue:Bool,
-			isNativeValue:Bool):Void {
+			classSemanticSubstitutions:Map<String, CompilerType>, isValue:Bool):Void {
 		if (!DeclaredConformance.has(session, declaredType, StdlibNames.OBSERVABLE))
 			return;
 		// Observable field access is generated after typing. Its per-object source is
@@ -125,7 +124,7 @@ class ProgramDeclarationValidator {
 		// the reactive runtime classes.
 		session.runtimeDependencyTracker.record(classDecl.name + ".new", StdlibNames.OBSERVABLE_SOURCE);
 		session.runtimeDependencyTracker.record(classDecl.name + ".new", StdlibNames.REACTIVE_RUNTIME);
-		if (isValue || isNativeValue)
+		if (isValue)
 			BodyTyper.fail(DiagnosticCode.CONFORMANCE,
 				'Observable conformance is only supported on classes with identity: "${classDecl.name}"',
 				classDecl.span);
@@ -632,13 +631,13 @@ class ProgramDeclarationValidator {
 		return false;
 	}
 
-	static function validateStructPropertyMetadata(classDecl:AstClass, isValue:Bool, isNativeValue:Bool):Void {
+	static function validateStructPropertyMetadata(classDecl:AstClass, isValue:Bool):Void {
 		for (metadata in classDecl.metadata)
 			if (metadata.name == "flat" || metadata.name == "portable") {
 				if (metadata.arguments.length != 0)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, '@:${metadata.name} does not accept arguments',
 						metadata.span);
-				if (!isValue && !isNativeValue)
+				if (!isValue)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 						'@:${metadata.name} may only assert a value struct layout', metadata.span);
 			}

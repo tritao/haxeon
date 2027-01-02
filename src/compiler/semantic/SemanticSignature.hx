@@ -131,7 +131,6 @@ class SemanticSignature {
 					case NominalKind.Class: "class";
 					case NominalKind.Interface: "interface";
 					case NominalKind.Enum: "enum";
-					case NominalKind.NativeValue: "native-value";
 					default: throw new InternalError('Unknown nominal kind $kind');
 				};
 				'$prefix:${name.name}<${spellArguments(arguments, provisional)}>';

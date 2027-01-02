@@ -101,15 +101,9 @@ class RawMemoryCalls {
 				return b.emitCallIds("$rawptr.isNull", b.commitExprIds([receiverId]), 1, TBool, span);
 			case "load":
 				CallArguments.checkExactArity(arguments, 0, "RawPtr.load expects no arguments", span);
-				if (NativeLayout.isNativeValue(pointee))
-					fail(DiagnosticCode.NATIVE_OR_CATCH,
-						"Native records are address-only and cannot be loaded by value", span);
 				return rawPointerAccessId("load", [receiverId], span);
 			case "store":
 				CallArguments.checkExactArity(arguments, 1, "RawPtr.store expects one value", span);
-				if (NativeLayout.isNativeValue(pointee))
-					fail(DiagnosticCode.NATIVE_OR_CATCH,
-						"Native records are address-only and cannot be stored by value", span);
 				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee)
 					&& flatStruct(pointee) == null)
 					nativeMemoryLayout(pointee, span);
@@ -150,18 +144,6 @@ class RawMemoryCalls {
 		// (an abstract's member nothing calls), and the code of no specialization comes from it.
 		if (type.match(TTypeParameter(_, _)))
 			return {size: 0, signed: false};
-		if (NativeLayout.isNativeValue(type)) {
-			var name = switch type {
-				case TInstance(NominalKind.NativeValue, name, _): name;
-				case _: throw new InternalError("Native value type check lost its nominal type");
-			};
-			var layout = session.nativeLayoutById(name.symbol);
-			if (layout == null)
-				fail(DiagnosticCode.NATIVE_OR_CATCH,
-					'Native value "$name" has no layout for ABI target "${session.nativeAbiTarget}"', span);
-			else
-				return {size: layout.size, signed: false};
-		}
 		var shown = compiler.semantic.SemanticSignature.display(type);
 		var hxiType = try NativeLayout.fieldType(type) catch (_:Exception) {
 			// A generic class's own methods are typed with its parameters erased, so memory of `T` there has no layout.
@@ -353,7 +335,7 @@ class RawMemoryCalls {
 			element = spanElement(b.exprTypeAt(argumentIds[0]));
 		if (element == null)
 			throw new InternalError("A span read on a value that is no Span");
-		if (NativeLayout.isNativeValue(element) || flatValueRecordName(element) != null)
+		if (flatValueRecordName(element) != null)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, "A Span reads scalar elements only", span);
 		var layout = nativeMemoryLayout(element, span);
 		return b.emitCallIds(SPAN_ELEMENT, b.commitExprIds([

@@ -350,7 +350,6 @@ class IrTypeLowering {
 					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE
 						? Dyn : Virtual(SymbolTable.intern(name.name));
 					case NominalKind.Enum: IrType.Enum(SymbolTable.intern(enumRuntimeName(type)));
-					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
 			case TMap(key, value): Obj(SymbolTable.intern(IrMapLowering.specializedMapOwner(gen, key, value)));

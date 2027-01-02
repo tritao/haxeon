@@ -515,8 +515,6 @@ class CompilationUnitBuilder {
 			buf.append(" flat");
 		if (entry.isPortable)
 			buf.append(" portable");
-		if (entry.isNativeValue)
-			buf.append(" nativeValue");
 		if (entry.isNullSafe == true)
 			buf.append(" nullSafe");
 		if (entry.base != null) {

@@ -730,7 +730,6 @@ class SemanticWorkspace {
 				switch kind {
 					case NominalKind.Class: classMember(declaration.name, name, visiting);
 					case NominalKind.Interface: interfaceMember(declaration.name, name, visiting);
-					case NominalKind.NativeValue: classMember(declaration.name, name, visiting);
 					default: null;
 				}
 			default: null;

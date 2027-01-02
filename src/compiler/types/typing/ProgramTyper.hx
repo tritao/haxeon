@@ -777,7 +777,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		else if (partialKept) {
 			var hasUnkeptNative = false;
 			for (cls in typedClasses)
-				if ((cls.isNativeValue || cls.isFlat) && cls.nativeLayouts.length == 0) {
+				if (cls.isFlat && cls.nativeLayouts.length == 0) {
 					hasUnkeptNative = true;
 					break;
 				}
@@ -1186,7 +1186,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					var cls = typedClasses[idx];
 					updatedClasses[idx] = cls;
 					var uses = assembler.settledClassUses(cls.name, cls.fields);
-					if ((cls.isValue && !cls.isNativeValue) || uses == null || !uses.isEmpty())
+					if (cls.isValue || uses == null || !uses.isEmpty())
 						extraActive.push(idx);
 					if (uses == null || uses.hasReflectedEnums)
 						extraReflected.push(idx);
@@ -1568,7 +1568,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			return conforms;
 		}
 		for (classDecl in typedClasses) {
-			if (!classDecl.isValue || classDecl.isNativeValue || unkeptSet.exists(classDecl.name))
+			if (!classDecl.isValue || unkeptSet.exists(classDecl.name))
 				continue;
 			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : fallbackOrigin;
 			if (origin == null)
@@ -1687,7 +1687,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isValue: typed.isValue,
 			isFlat: typed.isFlat,
 			isPortable: typed.isPortable,
-			isNativeValue: typed.isNativeValue,
 			isNullSafe: typed.isNullSafe,
 			nativeLayouts: typed.nativeLayouts,
 			base: typed.base,
@@ -1736,7 +1735,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isValue = isStruct;
 		ProgramDeclarationValidator.validateRetiredValueMetadata(classDecl);
 		ProgramDeclarationValidator.validateRepresentationMetadata(classDecl);
-		ProgramDeclarationValidator.validateStructPropertyMetadata(classDecl, isValue, false);
+		ProgramDeclarationValidator.validateStructPropertyMetadata(classDecl, isValue);
 		// Reject value capabilities on reference declarations before typing their fields or initializers.
 		if (!isStruct && (classDecl.interfaces.length > 0 || classDecl.base != null)) {
 			var actual = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [
@@ -1901,7 +1900,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				TTypeParameter(DeclarationId.of(classDecl.name), parameter)
 		]);
 		ProgramDeclarationValidator.validateObservable(session, classDecl, declaredType, classSemanticSubstitutions,
-			isValue, false);
+			isValue);
 		ProgramDeclarationValidator.validateDeclaredConformance(session, classDecl, declaredType,
 			classSemanticSubstitutions);
 		if (specialization == null)
@@ -1918,7 +1917,6 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			// A generic struct, and one that holds one, has no layout to give native code; `FlatLayouts` works its layout out.
 			isFlat: propertyFacts.native,
 			isPortable: propertyFacts.portable && propertyFacts.native,
-			isNativeValue: false,
 			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: baseName,

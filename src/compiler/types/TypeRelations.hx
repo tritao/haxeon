@@ -73,8 +73,6 @@ class TypeRelations {
 			return Identity;
 		if (equals(actual, expected))
 			return Identity;
-		if (isNativeValue(actual) || isNativeValue(expected))
-			return Incompatible;
 		if ((switch (actual) {
 			case TInt: true;
 			default: false;
@@ -214,8 +212,6 @@ class TypeRelations {
 		if (IterationProtocol.name(expected) != null)
 			return actual.match(TNull) || TypeRelations.equals(actual, expected)
 				|| IterationProtocol.conforms(declarations, this, actual, expected);
-		if (isNativeValue(actual) || isNativeValue(expected))
-			return equals(actual, expected);
 		if (StructProperties.isConstraintType(expected))
 			return false;
 		if (actual.match(TNull) && acceptsNull(expected))
@@ -863,9 +859,7 @@ class TypeRelations {
 		return switch type {
 			case TAbstract(_, _, representation): isReference(representation);
 			case TString, TBytes, THlBytes, TDynamic, TNativeAbstract(_), TAnonymous(_, _), TArray(_), TIterator(_),
-				TFunction(_, _, _), TMap(_, _),
-				TKeyPath(_, _, _): true;
-			case TInstance(kind, _, _): kind != NominalKind.NativeValue;
+				TFunction(_, _, _), TMap(_, _), TKeyPath(_, _, _), TInstance(_, _, _): true;
 			default: false;
 		};
 
@@ -1011,12 +1005,6 @@ class TypeRelations {
 			default: false;
 		};
 	}
-
-	static function isNativeValue(type:CompilerType):Bool
-		return switch type {
-			case TInstance(NominalKind.NativeValue, _, _): true;
-			default: false;
-		};
 
 	/**
 	 * Whether `type`'s values are objects with identity, which `T:Reference` asks for (ADR 0013): a class, an interface

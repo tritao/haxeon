@@ -264,11 +264,11 @@ class FrontendIrAssemblyPhase {
 			var classDecl = typedNew.classes[index], before = held.classes[index];
 			if (classDecl == before)
 				continue;
-			if (++typedAgain > 32 || classDecl.name != before.name || classDecl.isNativeValue != before.isNativeValue
+			if (++typedAgain > 32 || classDecl.name != before.name
 				|| (classDecl.isNullSafe == true) != (before.isNullSafe == true)
 				|| classDecl.specializationOrigin != before.specializationOrigin)
 				return null;
-			if (!classDecl.isNativeValue && keptClassObject(state, classDecl, inputs) == null) {
+			if (keptClassObject(state, classDecl, inputs) == null) {
 				if (classNamed == null)
 					classNamed = IrProgramAssembler.classLookup(typedNew);
 				makeClassObject(state, generator, classDecl, classNamed, inputs);
@@ -292,17 +292,16 @@ class FrontendIrAssemblyPhase {
 			];
 		var declaredObjects:Array<IrObject> = [],
 			classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
-		for (classDecl in typedNew.classes)
-			if (!classDecl.isNativeValue) {
-				var object = keptClassObject(state, classDecl, inputs);
-				if (object == null) {
-					if (classesByName == null)
-						classesByName = IrProgramAssembler.classesByName(typedNew);
-					object = makeClassObject(state, generator, classDecl, classesByName.get, inputs);
-				}
-				declaredObjects.push(object);
-				reads.push(QueryRead.of(kept.index, kept.slotOf(IrSymbol.of(classDecl.name).id)));
+		for (classDecl in typedNew.classes) {
+			var object = keptClassObject(state, classDecl, inputs);
+			if (object == null) {
+				if (classesByName == null)
+					classesByName = IrProgramAssembler.classesByName(typedNew);
+				object = makeClassObject(state, generator, classDecl, classesByName.get, inputs);
 			}
+			declaredObjects.push(object);
+			reads.push(QueryRead.of(kept.index, kept.slotOf(IrSymbol.of(classDecl.name).id)));
+		}
 		for (anonymous in typedNew.anonymousTypes) {
 			declaredObjects.push(structureObject(state, generator, anonymous, inputs));
 			reads.push(QueryRead.of(kept.index, kept.slotOf(IrSymbol.of(anonymous.name).id)));
@@ -1721,7 +1720,6 @@ class FrontendIrAssemblyPhase {
 				isValue: entry.isValue,
 				isFlat: entry.isFlat,
 				isPortable: entry.isPortable,
-				isNativeValue: entry.isNativeValue,
 				isNullSafe: entry.isNullSafe,
 				nativeLayouts: entry.nativeLayouts,
 				base: entry.base,

@@ -258,7 +258,7 @@ class IrProgramInitializers {
 		var functions:Array<IrFunction> = [],
 			values:Map<String, Bool> = [for (entry in typed.classes) if (entry.isValue) entry.name => true];
 		for (classDecl in typed.classes) {
-			if (classDecl.isValue || classDecl.isNativeValue || !published(classDecl.name))
+			if (classDecl.isValue || !published(classDecl.name))
 				continue;
 			var migrated:Array<TypedField> = [];
 			for (field in classDecl.fields) {

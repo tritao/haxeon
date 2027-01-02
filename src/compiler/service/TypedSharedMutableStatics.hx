@@ -318,7 +318,7 @@ class TypedSharedMutableStatics {
 				switch kind {
 					case Interface: null;
 					case Enum: enumMutableReason(declaration.name, arguments, depth);
-					case Class | NativeValue: classMutableReason(declaration.name, arguments, depth);
+					case Class: classMutableReason(declaration.name, arguments, depth);
 				};
 		};
 	}

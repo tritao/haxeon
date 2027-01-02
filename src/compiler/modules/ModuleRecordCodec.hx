@@ -278,7 +278,6 @@ class ModuleRecordWriter {
 		output.flag(entry.isValue);
 		output.flag(entry.isFlat);
 		output.flag(entry.isPortable);
-		output.flag(entry.isNativeValue);
 		output.flag(entry.isNullSafe == true);
 		optionalText(entry.base);
 		texts(entry.interfaces);
@@ -559,7 +558,6 @@ class ModuleRecordReader {
 				isValue: false,
 				isFlat: false,
 				isPortable: false,
-				isNativeValue: false,
 				nativeLayouts: [],
 				base: null,
 				interfaces: [],
@@ -572,7 +570,6 @@ class ModuleRecordReader {
 			isValue = input.flag(),
 			isFlat = input.flag(),
 			isPortable = input.flag(),
-			isNativeValue = input.flag(),
 			isNullSafe = input.flag(),
 			base = optionalText(),
 			interfaces = texts();
@@ -611,7 +608,6 @@ class ModuleRecordReader {
 			isValue: isValue,
 			isFlat: isFlat,
 			isPortable: isPortable,
-			isNativeValue: isNativeValue,
 			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: base,

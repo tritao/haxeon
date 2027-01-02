@@ -65,12 +65,6 @@ class NativeLayout {
 			default: tag;
 		};
 
-	public static function isNativeValue(type:CompilerType):Bool
-		return switch type {
-			case TInstance(NominalKind.NativeValue, _, _): true;
-			case _: false;
-		};
-
 	public static function containsNativeLayoutType(type:CompilerType):Bool
 		return containsNativeLayoutWithin(type, null);
 
@@ -93,7 +87,7 @@ class NativeLayout {
 			explored:Null<Array<Array<compiler.types.Type.AnonymousField>>>):Bool
 		return switch type {
 			case TNativeScalar(tag) if (isComputingScalar(tag)): false;
-			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
+			case TNativeScalar(_): true;
 			case TAbstract(_, _, representation), TArray(representation), TNullable(representation),
 				TIterator(representation):
 				containsNativeMemoryOnlyWithin(representation, explored);
@@ -122,7 +116,7 @@ class NativeLayout {
 	static function containsNativeLayoutWithin(type:CompilerType,
 			explored:Null<Array<Array<compiler.types.Type.AnonymousField>>>):Bool
 		return switch type {
-			case TNativeScalar(_) | TInstance(NominalKind.NativeValue, _, _): true;
+			case TNativeScalar(_): true;
 			case TAbstract(_, _, representation), TNullable(representation), TArray(representation),
 				TIterator(representation):
 				containsNativeLayoutWithin(representation, explored);
@@ -156,7 +150,6 @@ class NativeLayout {
 			case TAbstract(declaration, _,
 				_) if (declaration.name.endsWith("RawPtr")): Pointer(Primitive("void"));
 			case TAbstract(_, _, representation): fieldType(representation);
-			case TInstance(NominalKind.NativeValue, name, _): Named(name.name);
 			case TInstance(NominalKind.Class, name, []): Named(name.name);
 			case _: throw new InternalError('Type $type is not an unmanaged native field type');
 		};

@@ -36,7 +36,7 @@ class IrProgramDeclarations {
 	public static function classDeclarations(typed:TypedProgram):Map<String, String>
 		return [
 			for (classDecl in typed.classes)
-				if (!classDecl.isNativeValue && !classDecl.isValue
+				if (!classDecl.isValue
 				&& !(classDecl.specializationOrigin ?? classDecl.name).startsWith("runtime."))
 				classDecl.name => classDecl.specializationOrigin ?? classDecl.name
 		];
@@ -51,7 +51,7 @@ class IrProgramDeclarations {
 	 */
 	public static function reflectableObjectsFrom(typed:TypedProgram,
 			?kept:Array<compiler.types.TypedAst.TypedAnonymous>):Array<String> {
-		var names = [for (classDecl in typed.classes) if (!classDecl.isNativeValue) classDecl.name];
+		var names = [for (classDecl in typed.classes) classDecl.name];
 		for (anonymous in typed.anonymousTypes)
 			names.push(anonymous.name);
 		if (kept != null)
@@ -148,11 +148,10 @@ class IrProgramDeclarations {
 		var objects:Array<IrObject> = [],
 			byName = classesByName(typed);
 		for (classDecl in typed.classes)
-			if (!classDecl.isNativeValue
-				&& (!canonicalValuesOnly
+			if (!canonicalValuesOnly
 				|| (classDecl.isValue
 				&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) != null
-				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget))))
+				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget)))
 				objects.push(classObject(generator, classDecl, byName.get, abiTarget));
 		if (canonicalValuesOnly)
 			return objects;
@@ -671,7 +670,7 @@ class IrDeclarationTablesKept {
 			return false;
 		for (index in 0...left.length) {
 			var a = left[index], b = right[index];
-			if (a != b && (a.name != b.name || a.isNativeValue != b.isNativeValue))
+			if (a != b && a.name != b.name)
 				return false;
 		}
 		return true;

@@ -1158,7 +1158,7 @@ class IrTypeDescriptorsKept {
 			var classCount = 0;
 			for (classDecl in typed.classes) {
 				var origin = classDecl.specializationOrigin ?? classDecl.name;
-				if (!classDecl.isNativeValue && !classDecl.isValue && !origin.startsWith("runtime.")) {
+				if (!classDecl.isValue && !origin.startsWith("runtime.")) {
 					var nameId = SymbolTable.known(classDecl.name);
 					if (nameId.isNone() || classOrigins.get(nameId) != origin)
 						return false;

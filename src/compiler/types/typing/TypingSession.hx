@@ -1814,7 +1814,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			case TNullable(element), TAbstract(_, _, element): valueStorageType(element);
 			case TInstance(NominalKind.Class, name, _): !classDecls.existsById(name.symbol)
 				|| relations.isValueClass(type);
-			case TDynamic, TTypeParameter(_, _), TInstance(NominalKind.NativeValue, _, _): true;
+			case TDynamic, TTypeParameter(_, _): true;
 			default: false;
 		};
 

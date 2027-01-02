@@ -7,7 +7,6 @@ enum abstract NominalKind(String) {
 	var Class = "class";
 	var Interface = "interface";
 	var Enum = "enum";
-	var NativeValue = "native-value";
 }
 
 /** One non-zero `(dimension, exponent)` factor in a canonical sorted sparse dimension vector. */

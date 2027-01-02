@@ -224,7 +224,6 @@ class EnumInterfaceAdapter {
 			isValue: false,
 			isFlat: false,
 			isPortable: false,
-			isNativeValue: false,
 			nativeLayouts: [],
 			base: null,
 			interfaces: [interfaceName.name],

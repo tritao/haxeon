@@ -973,7 +973,6 @@ class ExpressionNativeDescriptorTyper {
 
 	static function directDescriptorRecordId(typer:ExpressionTyper, type:CompilerType):Null<DeclarationId>
 		return switch type {
-			case TInstance(NominalKind.NativeValue, name, _): name;
 			case TInstance(NominalKind.Class, name,
 				_) if (isStructDeclaration(typer.session.classDecls.headerById(name.symbol))): name;
 			case _: null;
@@ -989,7 +988,6 @@ class ExpressionNativeDescriptorTyper {
 
 	static function descriptorRecordId(typer:ExpressionTyper, type:CompilerType):Null<DeclarationId>
 		return switch type {
-			case TInstance(NominalKind.NativeValue, name, _): name;
 			case TInstance(NominalKind.Class, name,
 				_) if (isStructDeclaration(typer.session.classDecls.headerById(name.symbol))): name;
 			case TNullable(element): descriptorRecordId(typer, element);

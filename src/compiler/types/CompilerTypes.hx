@@ -153,13 +153,12 @@ class CompilerTypes {
 	slots;
 	};
 
-	/** Dense 0..3 ordinal for `kind`. */
+	/** Dense 0..2 ordinal for `kind`. */
 	public static inline function nominalOrdinal(kind:NominalKind):Int
 		return switch kind {
 			case NominalKind.Class: 0;
 			case NominalKind.Interface: 1;
 			case NominalKind.Enum: 2;
-			case NominalKind.NativeValue: 3;
 		};
 
 	/** Canonical `TInstance(kind, declaration, EMPTY_TYPES)` for a zero-argument nominal type. */
