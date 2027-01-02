@@ -6,6 +6,7 @@ import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.gen.IrGenerator;
 
@@ -240,17 +241,49 @@ class IrValueArrayPlaceRewrite {
 					case IrOpcode.SafeCast if (aliases.exists(body.operand(row, 0)) && aliases.exists(out)):
 						checkInstead(block, row, requiredPlace(body.operand(row, 0)));
 					case IrOpcode.MethodCall if (aliases.exists(body.operand(row, 0))):
-						for (index in 1...body.operandCount(row))
-							if (aliases.exists(body.operand(row, index)))
-								throw new InternalError("Array place argument requires component specialization");
 						var owner = body.operand(row, 0),
 							place = requiredPlace(owner),
-							name = methods.method(body.valueType(owner), body.symbol(row).name, place.path);
+							name = methods.method(body.valueType(owner), body.symbol(row).name, place.path),
+							callArgs:Array<IrValueId> = [place.array, place.index];
+						for (index in 1...body.operandCount(row)) {
+							var arg = body.operand(row, index);
+							if (aliases.exists(arg)) {
+								var argPlace = requiredPlace(arg),
+									materialized = body.newValue("$array-place-arg", body.valueTypeId(arg));
+								IrValueArrayRows.call2(body, block, row, materialized,
+									methods.scalarGetter(body.valueType(arg), argPlace.path), argPlace.array,
+									argPlace.index, where);
+								callArgs.push(materialized);
+							} else
+								callArgs.push(arg);
+						}
 						body.beginRow();
-						body.pushOperand(place.array);
-						body.pushOperand(place.index);
-						for (index in 1...body.operandCount(row))
-							body.pushOperand(body.operand(row, index));
+						for (arg in callArgs)
+							body.pushOperand(arg);
+						IrValueArrayRows.linkCall(body, block, row, out, name, where);
+						body.removeRow(block, row);
+					case IrOpcode.Call if ((body.symbol(row).hasFlag(IrSymbol.FLAG_OPTIONAL_FIELD)
+						|| compiler.semantic.GeneratedNames.isSpecialization(body.symbol(row).name))
+						&& body.operandCount(row) > 0 && aliases.exists(body.operand(row, 0))):
+						var owner = body.operand(row, 0),
+							place = requiredPlace(owner),
+							name = methods.method(body.valueType(owner), body.symbol(row).name, place.path),
+							callArgs:Array<IrValueId> = [place.array, place.index];
+						for (index in 1...body.operandCount(row)) {
+							var arg = body.operand(row, index);
+							if (aliases.exists(arg)) {
+								var argPlace = requiredPlace(arg),
+									materialized = body.newValue("$array-place-arg", body.valueTypeId(arg));
+								IrValueArrayRows.call2(body, block, row, materialized,
+									methods.scalarGetter(body.valueType(arg), argPlace.path), argPlace.array,
+									argPlace.index, where);
+								callArgs.push(materialized);
+							} else
+								callArgs.push(arg);
+						}
+						body.beginRow();
+						for (arg in callArgs)
+							body.pushOperand(arg);
 						IrValueArrayRows.linkCall(body, block, row, out, name, where);
 						body.removeRow(block, row);
 					case IrOpcode.ArraySet if (aliases.exists(body.operand(row, 2))):

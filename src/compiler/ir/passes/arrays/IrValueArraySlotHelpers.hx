@@ -125,6 +125,13 @@ class IrValueArraySlotHelpers {
 
 	/** Resolve a logical field projection without confusing an optional's flag with its payload. */
 	public function slot(path:Array<String>, presence:Bool = false, nullablePayload:Bool = false):Int {
+		var found = findSlot(path, presence, nullablePayload);
+		if (found < 0) throw new InternalError('Missing value lane path ${path.join(".")}');
+		return found;
+	}
+
+	/** Like `slot`, returning -1 when no slot matches instead of throwing. */
+	public function findSlot(path:Array<String>, presence:Bool = false, nullablePayload:Bool = false):Int {
 		var found = -1;
 		for (index in 0...shape.slots.length) {
 			var candidate = shape.slots[index];
@@ -140,7 +147,6 @@ class IrValueArraySlotHelpers {
 			if (found >= 0) throw new InternalError('Ambiguous value lane path ${path.join(".")}');
 			found = index;
 		}
-		if (found < 0) throw new InternalError('Missing value lane path ${path.join(".")}');
 		return found;
 	}
 
@@ -159,22 +165,32 @@ class IrValueArraySlotHelpers {
 		return found;
 	}
 
-	/** Match all leaves of two value projections, including optional flags and payload slots. */
-	public function copySlots(source:Array<String>, target:Array<String>):Array<IrValueArraySlotCopy> {
+	/** Match all leaves of two value projections, returning null when their slot shapes differ. */
+	public function tryCopySlots(source:Array<String>, target:Array<String>):Null<Array<IrValueArraySlotCopy>> {
 		var result:Array<IrValueArraySlotCopy> = [];
 		for (targetIndex in 0...shape.slots.length) {
 			var targetSlot = shape.slots[targetIndex];
 			if (!isPrefix(target, targetSlot.path, true)) continue;
 			var sourcePath = source.concat(targetSlot.path.slice(target.length));
-			var sourceIndex = slot(sourcePath, targetSlot.isPresence, targetSlot.nullablePayload),
-				sourceSlot = shape.slots[sourceIndex];
+			var sourceIndex = findSlot(sourcePath, targetSlot.isPresence, targetSlot.nullablePayload);
+			if (sourceIndex < 0)
+				return null;
+			var sourceSlot = shape.slots[sourceIndex];
 			if (!compatibleSlots(sourceSlot, targetSlot))
-				throw new InternalError('Incompatible value lane projections ${source.join(".")} and ${target.join(".")}');
+				return null;
 			result.push({source: sourceIndex, target: targetIndex, type: targetSlot.type});
 		}
 		var sourceCount = 0;
 		for (candidate in shape.slots) if (isPrefix(source, candidate.path, true)) sourceCount++;
 		if (sourceCount != result.length)
+			return null;
+		return result;
+	}
+
+	/** Match all leaves of two value projections, including optional flags and payload slots. */
+	public function copySlots(source:Array<String>, target:Array<String>):Array<IrValueArraySlotCopy> {
+		var result = tryCopySlots(source, target);
+		if (result == null)
 			throw new InternalError('Incompatible value lane projections ${source.join(".")} and ${target.join(".")}');
 		return result;
 	}

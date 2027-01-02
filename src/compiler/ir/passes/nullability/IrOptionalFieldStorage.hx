@@ -557,6 +557,20 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							placeMethodName(plan.owner, plan.field, aliasPath(source.operand(row, 0)),
 							source.symbol(row).name), args,
 							where);
+					case IrOpcode.Call if (source.operandCount(row) > 0 && aliases.exists(source.operand(row, 0))
+						&& source.symbol(row).request.match(OptionalFieldMethod(_, _, _, _))):
+						var object = source.operand(row, 0),
+							args = [owner];
+						for (index in 1...source.operandCount(row))
+							args.push(materialize(source.operand(row, index), where));
+						switch source.symbol(row).request {
+							case OptionalFieldMethod(_, nestedField, nestedMethod, nestedPath):
+								call(source.output(row),
+									placeMethodName(plan.owner, plan.field,
+									aliasPath(object).concat([nestedField]).concat(nestedPath), nestedMethod),
+									args, where);
+							default:
+						}
 					default:
 						handled = false;
 				}

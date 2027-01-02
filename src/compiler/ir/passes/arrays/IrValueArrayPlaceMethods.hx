@@ -105,10 +105,10 @@ class IrValueArrayPlaceMethods {
 		return name;
 	}
 
-	/** Read a nullable scalar projection as components after the generated boundary is expanded. */
+	/** Read a value or nullable scalar projection whole after the generated boundary is expanded. */
 	public function scalarGetter(type:IrType, path:Array<String>):String {
-		if (finished || !isNullableScalar(type))
-			throw new InternalError("Invalid array place nullable scalar getter");
+		if (finished || (!isValue(type) && !isNullableScalar(type)))
+			throw new InternalError("Invalid array place value getter");
 		var observe = observer;
 		if (observe != null)
 			observe.scalarGetter(type, path);
@@ -166,7 +166,7 @@ class IrValueArrayPlaceMethods {
 					builder = new IrBuilder(),
 					array = builder.argument("array", Array(element)),
 					position = builder.argument("index", I32);
-				builder.call(helpers.checker(request.path, false), [array, position], Void);
+				builder.call(helpers.checker(request.path, !isNullable(request.type)), [array, position], Void);
 				builder.returnValue(bridgeFor().readValue(builder, array, position, request.type, request.path));
 				builder.finish(name, request.type,
 					Provider(element, ProviderOperations.detailed(ProviderOperation.ValueArrayPlaceRead, name)));
@@ -273,6 +273,41 @@ class IrValueArrayPlaceMethods {
 						default:
 					}
 				}
+		}
+		// Non-receiver aliases that feed a Phi must be materialized at their definition instead of before the Phi.
+		var receiverInPhi = false;
+		var phiDropped:Null<Map<Int, Bool>> = null;
+		for (list in blockRows)
+			for (row in list)
+				if (source.opcode(row) == IrOpcode.Phi)
+					for (operand in 0...source.operandCount(row)) {
+						var input = source.operand(row, operand);
+						if (!aliases.exists(input))
+							continue;
+						if (input == receiver)
+							receiverInPhi = true;
+						else {
+							if (phiDropped == null)
+								phiDropped = [];
+							phiDropped.set(input, true);
+						}
+					}
+		if (phiDropped != null) {
+			for (id in phiDropped.keys())
+				aliases.remove(id);
+			changed = true;
+			while (changed) {
+				changed = false;
+				for (list in blockRows)
+					for (row in list) {
+						var opcode = source.opcode(row), out = source.output(row);
+						if ((opcode == IrOpcode.FieldGet || opcode == IrOpcode.SafeCast) && aliases.exists(out)
+							&& !aliases.exists(source.operand(row, 0))) {
+							aliases.remove(out);
+							changed = true;
+						}
+					}
+			}
 		}
 		// A freshly built value used only as a source for this place can remain a set of SSA field snapshots. Restrict
 		// the current analysis to one block so writes and the copy are observed in their original order.
@@ -428,9 +463,114 @@ class IrValueArrayPlaceMethods {
 						}
 				}
 		}
+		// Keep only nullable scalars whose producers and consumers are all component-safe, and drop any virtualFresh
+		// that stores an unsupported nested value or non-component nullable scalar.
 		for (position in 0...source.argumentCount())
-			if (needed.exists(source.argument(position)))
-				throw new InternalError('Nullable scalar array place argument requires component specialization');
+			needed.remove(source.argument(position));
+		var hasNeeded = false;
+		for (_ in needed.keys()) {
+			hasNeeded = true;
+			break;
+		}
+		var hasVirtualFresh = false;
+		for (_ in virtualFresh.keys()) {
+			hasVirtualFresh = true;
+			break;
+		}
+		if (hasNeeded || hasVirtualFresh) {
+			changed = true;
+			while (changed) {
+				changed = false;
+				if (hasNeeded)
+					for (list in blockRows)
+						for (row in list) {
+							var opcode = source.opcode(row), out = source.output(row);
+							if (out.exists() && needed.exists(out)) {
+								var inner = scalarInner(typeOf(out));
+								var validProducer = switch opcode {
+									case IrOpcode.ToDyn: IrTypeIdentity.same(typeOf(source.operand(row, 0)), inner);
+									case IrOpcode.FieldGet: aliases.exists(source.operand(row, 0));
+									case IrOpcode.ConstNull: true;
+									case IrOpcode.Phi:
+										var allInputs = true;
+										for (operand in 0...source.operandCount(row))
+											if (!needed.exists(source.operand(row, operand))) {
+												allInputs = false;
+												break;
+											}
+										allInputs;
+									default: false;
+								};
+								if (!validProducer) {
+									needed.remove(out);
+									changed = true;
+								}
+							}
+							for (operand in 0...source.operandCount(row)) {
+								var input = source.operand(row, operand);
+								if (!needed.exists(input))
+									continue;
+								var validUse = switch opcode {
+									case IrOpcode.FieldSet:
+										var owner = source.operand(row, 0), value = source.operand(row, 1);
+										value == input && owner != input
+											&& (aliases.exists(owner) || virtualFresh.exists(owner));
+									case IrOpcode.SafeCast:
+										operand == 0 && IrTypeIdentity.same(typeOf(out), scalarInner(typeOf(input)));
+									case IrOpcode.Equal:
+										(operand == 0 && nulls.exists(source.operand(row, 1)))
+											|| (operand == 1 && nulls.exists(source.operand(row, 0)));
+									case IrOpcode.Phi:
+										out.exists() && needed.exists(out);
+									default: false;
+								};
+								if (!validUse) {
+									needed.remove(input);
+									changed = true;
+								}
+							}
+						}
+				if (hasVirtualFresh) {
+					for (list in blockRows)
+						for (row in list) {
+							if (source.opcode(row) != IrOpcode.FieldSet)
+								continue;
+							var owner = source.operand(row, 0), value = source.operand(row, 1);
+							if (!virtualFresh.exists(owner))
+								continue;
+							var fieldOk = true;
+							if (isNullableScalar(typeOf(value)))
+								fieldOk = needed.exists(value);
+							else if (isValue(typeOf(value))) {
+								if (isNullable(typeOf(value))) {
+									if (!nulls.exists(value)) {
+										var optHome = optionalHomes.get(value);
+										fieldOk = optionalCandidates.exists(value) && optHome != null
+											&& virtualFresh.exists(optHome.child);
+									}
+								} else
+									fieldOk = virtualFresh.exists(value);
+							}
+							if (!fieldOk) {
+								virtualFresh.remove(owner);
+								changed = true;
+							}
+						}
+					for (link in freshLinks)
+						if (virtualFresh.exists(link.child) && !virtualFresh.exists(link.parent)) {
+							virtualFresh.remove(link.child);
+							changed = true;
+						}
+					for (id in [for (id in optionalCandidates.keys()) id]) {
+						var optHome = optionalHomes.get(id);
+						if (optHome == null || !virtualFresh.exists(optHome.child)) {
+							optionalCandidates.remove(id);
+							changed = true;
+						}
+					}
+				}
+			}
+		}
 		for (list in blockRows)
 			for (row in list) {
 				var output = source.output(row);
@@ -465,8 +605,16 @@ class IrValueArrayPlaceMethods {
 		function defaultValue(output:IrValueId, where:IrPosition):Void
 			switch typeOf(output) {
 				case I32, I64, F32, F64, Bool: zero(output, where);
+				case TypeRef: rows.row(IrOpcode.TypeValue, output, IrTypeIds.id(Dyn), where);
 				default: rows.row(IrOpcode.ConstNull, output, 0, where);
 			}
+		function materializeAlias(value:IrValueId, where:IrPosition):IrValueId {
+			if (!aliases.exists(value))
+				return value;
+			var type = typeOf(value), result = define("$array-place-value", type);
+			call(result, scalarGetter(type, aliasPath(value)), [array, index], where);
+			return result;
+		}
 		function equal(output:IrValueId, left:IrValueId, right:IrValueId, where:IrPosition):Void {
 			rows.operandId(left);
 			rows.operandId(right);
@@ -495,7 +643,9 @@ class IrValueArrayPlaceMethods {
 					where);
 
 		var freshFields:Map<Int, Map<String, ArrayFreshField>> = [],
-			optionalFresh:Map<Int, ArrayFreshField> = [];
+			optionalFresh:Map<Int, ArrayFreshField> = [],
+			substitution:Null<Array<Int>> = null,
+			receiverMaterialized = IrValueId.of(-1);
 		for (block in 0...blockRows.length) {
 			rows.beginBlock(source.blockId(block));
 			var needsEntryCheck = block == 0;
@@ -504,6 +654,8 @@ class IrValueArrayPlaceMethods {
 				if (needsEntryCheck && opcode != IrOpcode.Phi) {
 					call(define("$array-place-check", Void), helpers.checker(path, true), [array, index],
 						IrPosition.generated("array-place-receiver"));
+					if (receiverInPhi)
+						receiverMaterialized = materializeAlias(receiver, IrPosition.generated("array-place-receiver"));
 					needsEntryCheck = false;
 				}
 				inline function operand(position:Int):IrValueId
@@ -556,22 +708,28 @@ class IrValueArrayPlaceMethods {
 						var fieldPath = aliasPath(operand(0)).concat([source.symbol(row).name]);
 						call(define("$array-place-check", Void), helpers.checker(fieldPath, false), [array, index],
 							where);
-						if (isValue(typeOf(out))) {} else if (optionalScalars.exists(out)) {
+						if (isValue(typeOf(out))) {
+							if (!aliases.exists(out))
+								call(out, scalarGetter(typeOf(out), fieldPath), [array, index], where);
+						} else if (optionalScalars.exists(out)) {
 							var snapshot = scalarParts(out);
 							call(snapshot.present, helpers.getter(helpers.slot(fieldPath, true)), [array, index],
 								where);
 							call(snapshot.payload, helpers.getter(helpers.slot(fieldPath, false, true)), [array, index],
 								where);
-						} else
+						} else if (isNullableScalar(typeOf(out)))
+							call(out, scalarGetter(typeOf(out), fieldPath), [array, index], where);
+						else
 							call(out, helpers.getter(helpers.slot(fieldPath)), [array, index], where);
 					case IrOpcode.FieldSet if (aliases.exists(operand(0))):
 						var value = operand(1), fieldPath = aliasPath(operand(0)).concat([source.symbol(row).name]);
 						call(define("$array-place-check", Void), helpers.checker(fieldPath, false), [array, index],
 							where);
 						var ignored = define("$array-place-write", Void);
-						if (isValue(typeOf(value)) && aliases.exists(value)) {
+						var aliasedCopies = isValue(typeOf(value)) && aliases.exists(value)
+							? helpers.tryCopySlots(aliasPath(value), fieldPath) : null;
+						if (aliasedCopies != null) {
 							var sourcePath = aliasPath(value),
-								copies = helpers.copySlots(sourcePath, fieldPath),
 								values:Array<IrValueId> = [];
 							call(define("$array-place-source-check", Void), helpers.checker(sourcePath, false), [
 								array,
@@ -579,12 +737,12 @@ class IrValueArrayPlaceMethods {
 							],
 								where);
 							// Read all leaves first: the source and destination can share the same array element.
-							for (copy in copies) {
+							for (copy in aliasedCopies) {
 								var leaf = define("$array-place-copy", copy.type);
 								call(leaf, helpers.getter(copy.source), [array, index], where);
 								values.push(leaf);
 							}
-							writeSlots([for (copy in copies) copy.target], values, where);
+							writeSlots([for (copy in aliasedCopies) copy.target], values, where);
 						} else if (isValue(typeOf(value)) && virtualFresh.exists(value)) {
 							var fields = freshFields.get(value),
 								slots = helpers.subtree(fieldPath),
@@ -627,34 +785,51 @@ class IrValueArrayPlaceMethods {
 								sourceValues.push(leaf);
 							}
 							writeSlots([for (entry in slots) entry.index], sourceValues, where);
-						} else if (isValue(typeOf(value)) && !isNullable(typeOf(value))) {
-							var sourceValues:Array<IrValueId> = [], slots = helpers.subtree(fieldPath);
-							if (slots.length == 0 && !fresh.exists(value))
-								throw new InternalError('Empty array value source requires a receiver check');
-							for (entry in slots) {
-								if (entry.slot.isPresence || entry.slot.nullablePayload)
-									throw new InternalError('Optional source fields require component specialization');
-								var current = value, currentType = typeOf(value);
-								for (part in entry.slot.path.slice(fieldPath.length)) {
-									var type = fieldType(currentType, part), leaf = define("$array-place-source", type);
-									rows.operandId(current);
-									rows.row(IrOpcode.FieldGet, leaf, IrSymbol.of(part).id, where);
-									current = leaf;
-									currentType = type;
+						} else if (isValue(typeOf(value)) && !isNullable(typeOf(value)) && !aliases.exists(value)) {
+							var slots = helpers.subtree(fieldPath), direct = slots.length > 0;
+							if (direct)
+								for (entry in slots)
+									if (entry.slot.isPresence || entry.slot.nullablePayload) {
+										direct = false;
+										break;
+									}
+							if (direct) {
+								var sourceValues:Array<IrValueId> = [];
+								for (entry in slots) {
+									var current = value, currentType = typeOf(value);
+									for (part in entry.slot.path.slice(fieldPath.length)) {
+										var type = fieldType(currentType, part),
+											leaf = define("$array-place-source", type);
+										rows.operandId(current);
+										rows.row(IrOpcode.FieldGet, leaf, IrSymbol.of(part).id, where);
+										current = leaf;
+										currentType = type;
+									}
+									if (!IrVerifier.sameType(currentType, entry.slot.type))
+										throw new InternalError('Incompatible value source for array place');
+									sourceValues.push(current);
 								}
-								if (!IrVerifier.sameType(currentType, entry.slot.type))
-									throw new InternalError('Incompatible value source for array place');
-								sourceValues.push(current);
-							}
-							writeSlots([for (entry in slots) entry.index], sourceValues, where);
-						} else if (isValue(typeOf(value)) || aliases.exists(value))
-							throw new InternalError('Composite array place write requires value specialization');
-						else if (isNullableScalar(typeOf(value))) {
+								writeSlots([for (entry in slots) entry.index], sourceValues, where);
+							} else
+								call(ignored, valueSetter(typeOf(value), fieldPath), [array, index, value], where);
+						} else if (isValue(typeOf(value))) {
+							var actual = materializeAlias(value, where);
+							call(ignored, valueSetter(typeOf(value), fieldPath), [array, index, actual], where);
+						} else if (isNullableScalar(typeOf(value))) {
 							var snapshot = optionalScalars.get(value);
-							if (snapshot == null)
-								throw new InternalError('Missing nullable scalar array place components');
-							call(ignored, helpers.optionalSetter(fieldPath, scalarInner(typeOf(value))),
-								[array, index, snapshot.present, snapshot.payload], where);
+							if (snapshot != null)
+								call(ignored, helpers.optionalSetter(fieldPath, scalarInner(typeOf(value))),
+									[array, index, snapshot.present, snapshot.payload], where);
+							else if (nulls.exists(value)) {
+								var inner = scalarInner(typeOf(value)),
+									absent = define("$array-optional-absent", Bool),
+									empty = define("$array-optional-empty", inner);
+								constBool(absent, false, where);
+								zero(empty, where);
+								call(ignored, helpers.optionalSetter(fieldPath, inner), [array, index, absent, empty],
+									where);
+							} else
+								call(ignored, valueSetter(typeOf(value), fieldPath), [array, index, value], where);
 						} else
 							call(ignored, helpers.setter(helpers.slot(fieldPath)), [array, index, value], where);
 					case IrOpcode.SafeCast if (optionalScalars.exists(operand(0))):
@@ -662,46 +837,41 @@ class IrValueArrayPlaceMethods {
 						call(out, helpers.requireScalar(typeOf(out)), [snapshot.present, snapshot.payload], where);
 					case IrOpcode.Equal if ((optionalScalars.exists(operand(0)) && nulls.exists(operand(1)))
 						|| (optionalScalars.exists(operand(1)) && nulls.exists(operand(0)))):
-						var snapshot = scalarParts(optionalScalars.exists(operand(0)) ? operand(0) : operand(1)),
+						var target = nulls.exists(operand(0)) && optionalScalars.exists(operand(1)) ? operand(1)
+							: optionalScalars.exists(operand(0)) ? operand(0) : operand(1),
+							snapshot = scalarParts(target),
 							no = define("$array-optional-false", Bool);
 						constBool(no, false, where);
 						equal(out, snapshot.present, no, where);
 					case IrOpcode.SafeCast if (aliases.exists(operand(0)) && aliases.exists(out)):
 						// The cast's output is the place again: a check stands for the cast, and the rows that read it read the place.
-						call(define("$array-place-check", Void), helpers.checker(aliasPath(operand(0)), true), [
-							array,
-							index
-						], where);
+						call(define("$array-place-check", Void),
+							helpers.checker(aliasPath(operand(0)), !isNullable(typeOf(out))), [array, index], where);
 					case IrOpcode.Equal if ((aliases.exists(operand(0)) && nulls.exists(operand(1)))
 						|| (aliases.exists(operand(1)) && nulls.exists(operand(0)))):
 						var alias = aliases.exists(operand(0)) ? operand(0) : operand(1);
 						if (!isNullable(typeOf(alias)))
-							throw new InternalError('Non-null array place compared with null');
-						var present = define("$array-place-present", Bool), no = define("$array-place-false", Bool);
-						call(present, helpers.getter(helpers.slot(aliasPath(alias), true)), [array, index], where);
-						constBool(no, false, where);
-						equal(out, present, no, where);
+							constBool(out, false, where);
+						else {
+							var present = define("$array-place-present", Bool), no = define("$array-place-false", Bool);
+							call(present, helpers.getter(helpers.slot(aliasPath(alias), true)), [array, index], where);
+							constBool(no, false, where);
+							equal(out, present, no, where);
+						}
 					case IrOpcode.MethodCall if (aliases.exists(operand(0))):
 						var args = [array, index];
-						for (position in 1...source.operandCount(row)) {
-							var argument = operand(position);
-							if (aliases.exists(argument) || optionalScalars.exists(argument))
-								throw new InternalError('Array place argument requires value specialization');
-							args.push(argument);
-						}
+						for (position in 1...source.operandCount(row))
+							args.push(materializeAlias(operand(position), where));
 						call(out, request(typeOf(operand(0)), source.symbol(row).name, aliasPath(operand(0))), args,
 							where);
-					// A specialization's method, or the body of the method whose value defaults this dispatch entry fills.
+					// A specialization's method, an optional-field storage helper, or the body of a default-arguments entry.
 					case IrOpcode.Call if ((source.kind.match(DefaultArgumentsEntry)
-						|| compiler.semantic.GeneratedNames.isSpecialization(source.symbol(row).name))
+						|| compiler.semantic.GeneratedNames.isSpecialization(source.symbol(row).name)
+						|| source.symbol(row).hasFlag(IrSymbol.FLAG_OPTIONAL_FIELD))
 						&& source.operandCount(row) > 0 && aliases.exists(operand(0))):
 						var args = [array, index];
-						for (position in 1...source.operandCount(row)) {
-							var argument = operand(position);
-							if (aliases.exists(argument) || optionalScalars.exists(argument))
-								throw new InternalError('Array place argument requires value specialization');
-							args.push(argument);
-						}
+						for (position in 1...source.operandCount(row))
+							args.push(materializeAlias(operand(position), where));
 						call(out, request(typeOf(operand(0)), source.symbol(row).name, aliasPath(operand(0))), args,
 							where);
 					default:
@@ -709,12 +879,9 @@ class IrValueArrayPlaceMethods {
 				}
 				if (handled)
 					continue;
+				var substituted = false;
 				for (position in 0...source.operandCount(row)) {
 					var input = operand(position);
-					if (aliases.exists(input))
-						throw new InternalError(opcode.isTerminator()
-							? 'Array place receiver escapes through a terminator'
-							: 'Array place receiver escapes through $opcode');
 					if (optionalScalars.exists(input))
 						throw new InternalError(opcode.isTerminator()
 							? 'Array place receiver escapes through a terminator'
@@ -723,8 +890,25 @@ class IrValueArrayPlaceMethods {
 						throw new InternalError(opcode.isTerminator()
 							? 'Array place receiver escapes through a terminator'
 							: 'Constructed array value escapes through $opcode');
+					if (aliases.exists(input)) {
+						var id:Int = input;
+						var table = substitution;
+						if (table == null)
+							substitution = table = [];
+						if (id >= table.length || table[id] < 0) {
+							while (table.length <= id)
+								table.push(-1);
+							table[id] = opcode == IrOpcode.Phi && input == receiver
+								&& receiverMaterialized.exists()
+								? receiverMaterialized : materializeAlias(input, where);
+							substituted = true;
+						}
+					}
 				}
-				rows.copyRow(source, row);
+				rows.copyRow(source, row, substituted ? substitution : null);
+				if (substituted && substitution != null)
+					for (position in 0...substitution.length)
+						substitution[position] = -1;
 			}
 			if (needsEntryCheck)
 				call(define("$array-place-check", Void), helpers.checker(path, true), [array, index],
