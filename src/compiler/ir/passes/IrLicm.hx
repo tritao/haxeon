@@ -12,6 +12,7 @@ import compiler.ir.analysis.IrLoopForest;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -664,8 +665,7 @@ class IrBodyLicm {
 	static inline function isLoopCall(body:IrBody, row:Int):Bool
 		return switch body.opcode(row) {
 			case IrOpcode.Call:
-				var symbol = body.symbol(row);
-				!IrEffectQueries.isInlineScalarMath(symbol.name);
+				!body.symbol(row).hasNativeFlag(RuntimeNativeFlags.INLINE_SCALAR_MATH);
 			case IrOpcode.CNativeCall | IrOpcode.MethodCall | IrOpcode.CallClosure:
 				true;
 			default:
@@ -858,7 +858,7 @@ class IrBodyLicm {
 
 		if (op == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			if (sym.name == "__bytes_length" && body.operandCount(row) == 1) {
+			if (sym.hasNativeFlag(RuntimeNativeFlags.BYTES_LENGTH) && body.operandCount(row) == 1) {
 				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 					return KIND_NONE;
 				var arg = body.operand(row, 0);
@@ -868,7 +868,7 @@ class IrBodyLicm {
 				return KIND_NONE;
 			}
 			if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-				|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)) {
+				|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym)) {
 				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 					return KIND_NONE;
 				return KIND_PURE;
@@ -1298,10 +1298,10 @@ class IrBodyLicm {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
-					|| IrEffectQueries.readsValueArray(sym)
-					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name, false)
-					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name))
+					|| sym.hasNativeFlag(RuntimeNativeFlags.READS_VALUE_ARRAY
+					| RuntimeNativeFlags.LENGTH_PRESERVING
+					| RuntimeNativeFlags.FIELD_PRESERVING_ARRAY)
+					|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym))
 					return false;
 				return callees == null || callees.mayWrite(body, row);
 			default:

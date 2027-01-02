@@ -1,5 +1,6 @@
 package compiler.ir.passes.cleanup;
 
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -22,24 +23,6 @@ import compiler.ir.IrPassScratch.IrValueMarks;
 @:allow(compiler.ir.passes.cleanup.IrBodyCopyElision)
 class IrCopyElision {
 	public static inline final MaxDepth = 12;
-
-	/** Runtime helpers that read their operands and store nothing that a value class could alias. */
-	static final PureNatives = [
-		"__string_concat",
-		"__string_concat3",
-		"__string_concat4",
-		"__string_concat5",
-		"__string_concat6",
-		"__string_concat7",
-		"__string_concat8",
-		"__string_equal",
-		"__string_hash",
-		"__string_from_int",
-		"__int64_to_string",
-		"__string_from_f64",
-		"__math_fmod",
-		"__std_int_f64"
-	];
 
 	/** On a body, in place, with the callees `callees` gives: whether any copy was dropped. */
 	public static function runBody(body:IrBody, callees:IrCopyElisionCallees, scratch:IrPassScratch):Bool
@@ -488,7 +471,7 @@ class IrBodyCopyElision {
 	function storesNothing(name:String, allowThis:Bool, depth:Int):Bool {
 		var fn = bodyOf(name);
 		if (fn == null)
-			return IrCopyElision.PureNatives.indexOf(name) >= 0;
+			return RuntimeNativeFlags.hasAny(name, RuntimeNativeFlags.COPY_ELISION_PURE);
 		if (depth > IrCopyElision.MaxDepth)
 			return false;
 		var key = name + (allowThis ? "#this" : "");

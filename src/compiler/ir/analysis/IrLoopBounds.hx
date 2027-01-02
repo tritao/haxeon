@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyGraph;
@@ -173,18 +174,17 @@ class IrLoopBounds {
 		var result:Map<Int, Bool> = [];
 		for (native in natives)
 			if (native.library == "haxeon_runtime") {
-				switch native.symbol {
-					case "__math_sqrt", "__math_abs", "__math_min", "__math_max",
-						"__math_fmod", "__std_int_f64":
-						var scalar = IrEffectQueries.isScalar(native.result);
-						for (argument in native.arguments)
-							if (!IrEffectQueries.isScalar(argument))
-								scalar = false;
-						if (scalar)
-							result.set(IrSymbol.of(native.name).id, true);
-					default:
-						if (isNonShrinkingRuntimeSymbol(native.symbol))
-							result.set(IrSymbol.of(native.name).id, true);
+				var flags = RuntimeNativeFlags.classify(native.symbol);
+				if ((flags & RuntimeNativeFlags.PURE_SCALAR_MATH) != 0) {
+					var scalar = IrEffectQueries.isScalar(native.result);
+					for (argument in native.arguments)
+						if (!IrEffectQueries.isScalar(argument))
+							scalar = false;
+					if (scalar)
+						result.set(IrSymbol.of(native.name).id, true);
+				} else if ((flags & (RuntimeNativeFlags.LENGTH_PRESERVING
+					| RuntimeNativeFlags.NON_SHRINKING_ARRAY)) != 0) {
+					result.set(IrSymbol.of(native.name).id, true);
 				}
 			}
 		return result;
@@ -194,9 +194,9 @@ class IrLoopBounds {
 	 * Runtime symbols in `haxeon_runtime` guaranteed to run no user code and shrink no existing array:
 	 * string operations, bytes operations, and non-shrinking array runtime helpers.
 	 */
-	public static function isNonShrinkingRuntimeSymbol(symbol:String):Bool
-		return IrEffectQueries.isLengthPreservingRuntimeCall(symbol, false)
-			|| IrEffectQueries.isNonShrinkingArrayRuntimeCall(symbol);
+	public static inline function isNonShrinkingRuntimeSymbol(symbol:String):Bool
+		return RuntimeNativeFlags.hasAny(symbol,
+			RuntimeNativeFlags.LENGTH_PRESERVING | RuntimeNativeFlags.NON_SHRINKING_ARRAY);
 
 	/** How many loops hold block `id`. */
 	public function depth(id:Int):Int

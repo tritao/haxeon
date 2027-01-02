@@ -1,6 +1,6 @@
 package compiler.ir.analysis;
 
-import compiler.core.StdlibNames;
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrIntrinsic;
@@ -91,22 +91,22 @@ class IrEffectQueries {
 	}
 
 	/** Whether `Call` at `row` to `name` is a pure scalar math runtime helper. */
-	public static function isPureScalarMathCall(body:IrBody, row:Int, name:String, resolved:Bool = false):Bool {
-		switch name {
-			case "__math_sqrt", "__math_abs", "__math_min", "__math_max",
-				"__math_fmod", "__std_int_f64":
-				var out = body.output(row);
-				if (out.exists() && !isScalar(body.valueType(out)))
-					return false;
-				for (i in 0...body.operandCount(row)) {
-					var value = body.operand(row, i);
-					if (!isScalar(body.valueType(resolved ? body.resolve(value) : value)))
-						return false;
-				}
-				return true;
-			default:
+	public static inline function isPureScalarMathCall(body:IrBody, row:Int, name:String, resolved:Bool = false):Bool
+		return isPureScalarMathSymbol(body, row, body.symbol(row), resolved);
+
+	/** Whether `Call` at `row` (already known to call `sym`) is a pure scalar math runtime helper. */
+	public static function isPureScalarMathSymbol(body:IrBody, row:Int, sym:IrSymbol, resolved:Bool = false):Bool {
+		if (!sym.hasNativeFlag(RuntimeNativeFlags.PURE_SCALAR_MATH))
+			return false;
+		var out = body.output(row);
+		if (out.exists() && !isScalar(body.valueType(out)))
+			return false;
+		for (i in 0...body.operandCount(row)) {
+			var value = body.operand(row, i);
+			if (!isScalar(body.valueType(resolved ? body.resolve(value) : value)))
 				return false;
 		}
+		return true;
 	}
 
 	/**
@@ -114,98 +114,36 @@ class IrEffectQueries {
 	 * it. `floor` and `ceil` are not listed: the x86-64 JIT calls them on a CPU without SSE4.1.
 	 */
 	public static inline function isInlineScalarMath(name:String):Bool
-		return name == "__math_sqrt" || name == "__math_abs";
+		return RuntimeNativeFlags.hasAny(name, RuntimeNativeFlags.INLINE_SCALAR_MATH);
 
 	/**
 	 * `haxeon_runtime` C helpers guaranteed to run no user code, resize no existing array,
 	 * and write no Haxe object fields or globals.
 	 */
-	public static function isLengthPreservingRuntimeCall(name:String, allowMap:Bool = true):Bool {
-		if (name == StdlibNames.BYTES_HELD)
-			return true;
-		if (name.byteLength() < 7 || name.utf8Bytes().get(0) != 95 || name.utf8Bytes().get(1) != 95)
-			return false;
-		if (name == "__int64_to_string")
-			return true;
-		if (name.startsWith("__string_"))
-			return switch name {
-				case "__string_equal", "__string_compare_full", "__string_hash", "__string_byte_slice",
-					"__string_from_char_code", "__string_concat",
-					"__string_concat3", "__string_concat4", "__string_concat5", "__string_concat6",
-					"__string_concat7", "__string_concat8", "__string_from_int", "__string_from_f64",
-					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
-					"__string_trim", "__string_replace", "__string_split", "__string_from_bytes", "__string_bytes",
-					"__string_buffer_new", "__string_buffer_add", "__string_buffer_add_char",
-					"__string_buffer_add_bytes",
-					"__string_buffer_to_string", "__string_buffer_byte_length":
-					true;
-				default:
-					false;
-			};
-		if (name.startsWith("__bytes_"))
-			return switch name {
-				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
-					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
-					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
-					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
-					true;
-				default:
-					false;
-			};
-		return allowMap && name.startsWith("__map_");
-	}
+	public static inline function isLengthPreservingRuntimeCall(name:String, allowMap:Bool = true):Bool
+		return RuntimeNativeFlags.hasAny(name,
+			allowMap ? RuntimeNativeFlags.LENGTH_PRESERVING | RuntimeNativeFlags.MAP_NATIVE
+			: RuntimeNativeFlags.LENGTH_PRESERVING);
 
 	/**
 	 * `haxeon_runtime` array C helpers that may resize arrays (so NOT safe for `ArraySize`),
 	 * but run no user code and never write Haxe object fields or globals.
 	 */
-	public static function isFieldPreservingArrayCall(name:String):Bool {
-		if (!name.startsWith("__array_"))
-			return false;
-		return name.startsWith("__array_push_")
-			|| name.startsWith("__array_pop_")
-			|| name.startsWith("__array_resize_")
-			|| name.startsWith("__array_copy_")
-			|| name.startsWith("__array_slice_")
-			|| name.startsWith("__array_concat_")
-			|| name.startsWith("__array_splice_")
-			|| name.startsWith("__array_shift_")
-			|| name.startsWith("__array_unshift_")
-			|| name.startsWith("__array_reverse_")
-			|| name.startsWith("__array_insert_")
-			|| name.startsWith("__array_get_")
-			|| name.startsWith("__array_set_");
-	}
+	public static inline function isFieldPreservingArrayCall(name:String):Bool
+		return RuntimeNativeFlags.hasAny(name, RuntimeNativeFlags.FIELD_PRESERVING_ARRAY);
 
 	/**
 	 * Verified `haxeon_runtime` array helpers that run no user code and never shrink any existing array
 	 * (they read, allocate, or only grow/preserve length).
 	 */
-	public static function isNonShrinkingArrayRuntimeCall(name:String):Bool {
-		if (!name.startsWith("__array_"))
-			return false;
-		if (name.startsWith("__array_index_of_"))
-			return name != "__array_index_of_any";
-		return name.startsWith("__array_push_")
-			|| name.startsWith("__array_alloc_")
-			|| name.startsWith("__array_copy_")
-			|| name.startsWith("__array_concat_")
-			|| name.startsWith("__array_slice_")
-			|| name.startsWith("__array_reverse_")
-			|| name.startsWith("__array_insert_")
-			|| name.startsWith("__array_unshift_")
-			|| name == "__array_get_any"
-			|| name == "__array_set_any";
-	}
+	public static inline function isNonShrinkingArrayRuntimeCall(name:String):Bool
+		return RuntimeNativeFlags.hasAny(name, RuntimeNativeFlags.NON_SHRINKING_ARRAY);
 
 	/**
 	 * Calls that leave every array's size as it is: the runtime's value array reads and checks.
 	 */
-	public static function readsValueArray(sym:IrSymbol):Bool {
-		var name = sym.name;
-		return name.startsWith("__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
-	}
+	public static inline function readsValueArray(sym:IrSymbol):Bool
+		return sym.hasNativeFlag(RuntimeNativeFlags.READS_VALUE_ARRAY);
 
 	/**
 	 * Calls that leave every array's size, and the presence of every value array element, as they are: `readsValueArray`, and the
@@ -213,15 +151,12 @@ class IrEffectQueries {
 	 * an element's presence away.
 	 */
 	public static function keepsValueArrayElements(sym:IrSymbol):Bool {
-		if (readsValueArray(sym))
+		if (sym.hasNativeFlag(RuntimeNativeFlags.KEEPS_VALUE_ARRAY_ELEMENTS))
 			return true;
-		switch sym.intrinsic() {
-			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: return true;
-			default:
-		}
-		var name = sym.name;
-		return name.startsWith("__value_array_write_") || name == "__value_array_mark"
-			|| name == "__value_array_clear_scalar" || name == "__value_array_clear_ref";
+		return switch sym.intrinsic() {
+			case IrIntrinsic.LaneReferencePack, IrIntrinsic.LaneReferenceUnpack: true;
+			default: false;
+		};
 	}
 
 	/**
@@ -284,10 +219,11 @@ class IrEffectQueries {
 			?callees:IrCalleeEffects):Bool {
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
+			var mask = RuntimeNativeFlags.READS_VALUE_ARRAY | RuntimeNativeFlags.LENGTH_PRESERVING
+				| (allowMap ? RuntimeNativeFlags.MAP_NATIVE : 0);
 			return sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-				|| isPureScalarMathCall(body, row, sym.name)
-				|| readsValueArray(sym)
-				|| isLengthPreservingRuntimeCall(sym.name, allowMap)
+				|| sym.hasNativeFlag(mask)
+				|| isPureScalarMathSymbol(body, row, sym)
 				|| (callees != null && !callees.mayResize(body, row));
 		}
 		return keepsArraysNonCall(body, row, allowSafeCast, false);
@@ -301,15 +237,16 @@ class IrEffectQueries {
 	public static function keepsArrays(body:IrBody, row:Int, ?callees:IrCalleeEffects):Bool {
 		if (body.opcode(row) == IrOpcode.Call) {
 			var sym = body.symbol(row);
-			return keepsArrayLengths(body, row, true, true, callees)
-				|| isNonShrinkingArrayRuntimeCall(sym.name);
+			return sym.hasNativeFlag(RuntimeNativeFlags.NON_SHRINKING_ARRAY)
+				|| keepsArrayLengths(body, row, true, true, callees);
 		}
 		return keepsArraysNonCall(body, row, true, true);
 	}
 
 	/** Whether `row` asks the runtime where a `Bytes` is while it has its first `end` bytes (`__bytes_held`), which never traps. */
 	public static inline function isBytesHeld(body:IrBody, row:Int):Bool
-		return body.opcode(row) == IrOpcode.Call && body.symbol(row).name == StdlibNames.BYTES_HELD
+		return body.opcode(row) == IrOpcode.Call
+			&& body.symbol(row).hasNativeFlag(RuntimeNativeFlags.BYTES_HELD)
 			&& body.operandCount(row) == 2;
 
 	/**
@@ -349,10 +286,13 @@ class IrEffectQueries {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-					|| isBytesHeld(body, row) || isBytesAccess(sym.name) || isPureScalarMathCall(body, row, sym.name))
+					|| sym.hasNativeFlag(RuntimeNativeFlags.BYTES_ACCESS)
+					|| isBytesHeld(body, row)
+					|| isPureScalarMathSymbol(body, row, sym))
 					IrHeldEffect.Keeps;
-				else if (keepsValueArrayElements(sym)
-					|| isLengthPreservingRuntimeCall(sym.name, false) || isFieldPreservingArrayCall(sym.name))
+				else if (sym.hasNativeFlag(RuntimeNativeFlags.LENGTH_PRESERVING
+					| RuntimeNativeFlags.FIELD_PRESERVING_ARRAY)
+					|| keepsValueArrayElements(sym))
 					IrHeldEffect.Collects;
 				else
 					callees == null ? IrHeldEffect.Ends : callees.heldEffect(body, row, objects);
@@ -415,7 +355,7 @@ class IrEffectQueries {
 				IrOpcode.UnsignedMod, IrOpcode.Equal:
 				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
 			case IrOpcode.Call:
-				isPureScalarMathCall(body, row, body.symbol(row).name);
+				isPureScalarMathSymbol(body, row, body.symbol(row));
 			default:
 				false;
 		};
@@ -433,16 +373,5 @@ class IrEffectQueries {
 			default: false;
 		};
 	}
-
-	/** The runtime's reads, writes and copies of `Bytes` in place, which allocate nothing. */
-	static function isBytesAccess(name:String):Bool
-		return switch name {
-			case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
-				"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
-				"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare":
-				true;
-			default:
-				false;
-		};
 
 }

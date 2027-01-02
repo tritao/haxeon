@@ -4,6 +4,7 @@ import compiler.core.ErrorStream;
 import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
@@ -1367,9 +1368,9 @@ class IrBodyGvn {
 		var sym = body.symbol(row);
 		if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL))
 			return true;
-		if (sym.name == "__bytes_length" && n == 1)
+		if (sym.hasNativeFlag(RuntimeNativeFlags.BYTES_LENGTH) && n == 1)
 			return true;
-		return IrEffectQueries.isPureScalarMathCall(body, row, sym.name);
+		return IrEffectQueries.isPureScalarMathSymbol(body, row, sym);
 	}
 
 	/** Whether the call `row` is of one or two scalars and gives one: what `IrGvn` keys a call by. */
@@ -1421,10 +1422,11 @@ class IrBodyGvn {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				!(sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
-					|| IrEffectQueries.readsValueArray(sym)
-					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)
-					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name)
+					|| sym.hasNativeFlag(RuntimeNativeFlags.READS_VALUE_ARRAY
+					| RuntimeNativeFlags.LENGTH_PRESERVING
+					| RuntimeNativeFlags.MAP_NATIVE
+					| RuntimeNativeFlags.FIELD_PRESERVING_ARRAY)
+					|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym)
 					|| (callees != null && !callees.mayWrite(body, row)));
 			default:
 				true;

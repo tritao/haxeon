@@ -1,6 +1,8 @@
 package compiler.ir;
 
 import compiler.core.InternalError;
+import compiler.core.RuntimeNativeFlags;
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrCallRequest.IrCallRequests;
@@ -82,6 +84,9 @@ final class IrSymbol {
 	 */
 	public final flags:Int;
 
+	/** Precomputed `RuntimeNativeFlags` bitmask for known `haxeon_runtime` natives and zero-alloc runtime ops. */
+	public final nativeFlags:Int;
+
 	/** Structured helper/place request decoded once on creation, or `IrCallRequest.None` for ordinary symbols. */
 	public final request:IrCallRequest;
 
@@ -97,11 +102,22 @@ final class IrSymbol {
 	function new(id:Int, name:String) {
 		this.id = id;
 		this.name = name;
-		this.flags = classifyFlags(name);
+		var nativeFlags = mayHaveNativeFlags(name) ? RuntimeNativeFlags.classify(name) : 0;
+		this.nativeFlags = nativeFlags;
+		this.flags = classifyFlags(name, nativeFlags);
 		this.request = IrCallRequests.of(name);
 	}
 
-	static function classifyFlags(name:String):Int {
+	static inline function mayHaveNativeFlags(name:String):Bool {
+		var len = name.byteLength();
+		if (len < 7)
+			return false;
+		var bytes = name.utf8Bytes();
+		var first = bytes.get(0);
+		return first == 36 || (first == 95 && bytes.get(1) == 95) || name == StdlibNames.BYTES_HELD;
+	}
+
+	static function classifyFlags(name:String, nativeFlags:Int):Int {
 		var len = name.byteLength();
 		if (len == 0)
 			return 0;
@@ -135,7 +151,7 @@ final class IrSymbol {
 		if (name == "__string_equal")
 			return result | FLAG_STRING_EQUAL;
 		var isArrayAlloc = len > 14 && name.startsWith("__array_alloc_");
-		if (isArrayAlloc || isNonNullRuntimeReturn(name))
+		if ((nativeFlags & RuntimeNativeFlags.NON_NULL_RETURN) != 0)
 			result |= FLAG_NON_NULL_RETURN;
 		if (IrArrayRuntimeNatives.isStorage(name)) {
 			result |= FLAG_ARRAY_STORAGE;
@@ -143,34 +159,6 @@ final class IrSymbol {
 				result |= FLAG_READS_ARRAY;
 		}
 		return result;
-	}
-
-	static function isNonNullRuntimeReturn(name:String):Bool {
-		if (name.startsWith("__string_"))
-			return switch name {
-				case "__string_concat", "__string_concat3", "__string_concat4", "__string_concat5",
-					"__string_concat6", "__string_concat7", "__string_concat8", "__string_from_int",
-					"__string_from_f64", "__string_from_char_code", "__string_from_bytes", "__string_buffer_new",
-					"__string_buffer_to_string", "__string_byte_slice", "__string_ltrim", "__string_rtrim",
-					"__string_trim",
-					"__string_to_lower_case", "__string_to_upper_case", "__string_replace", "__string_split":
-					true;
-				default: false;
-			};
-		if (name.startsWith("__bytes_"))
-			return switch name {
-				case "__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_to_string",
-					"__bytes_get_string", "__bytes_of_data":
-					true;
-				default: false;
-			};
-		if (name.startsWith("__array_"))
-			return name.startsWith("__array_copy_")
-				|| name.startsWith("__array_concat_")
-				|| name.startsWith("__array_slice_")
-				|| name.startsWith("__array_splice_")
-				|| name.startsWith("__array_join_");
-		return name == "__std_string" || name == "__int64_to_string";
 	}
 
 	/** Underlying process-wide `SymbolId` (`id == symbolId().toInt()`). */
@@ -181,9 +169,13 @@ final class IrSymbol {
 	public inline function intrinsic():IrIntrinsic
 		return cast(flags >>> INTRINSIC_SHIFT);
 
-	/** Whether all bits in `mask` are set on this symbol. */
+	/** Whether any bit in `mask` is set on this symbol's `flags`. */
 	public inline function hasFlag(mask:Int):Bool
 		return (flags & mask) != 0;
+
+	/** Whether any bit in `mask` is set on this symbol's `nativeFlags` (`RuntimeNativeFlags`). */
+	public inline function hasNativeFlag(mask:Int):Bool
+		return (nativeFlags & mask) != 0;
 
 	/** The symbol for `name`, interned through the process-wide `SymbolTable`. */
 	public static function of(name:String):IrSymbol

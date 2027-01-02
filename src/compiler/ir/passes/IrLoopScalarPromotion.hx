@@ -324,7 +324,7 @@ class IrLoopScalarPromotion {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				IrEffectQueries.isBytesHeld(body, row)
-					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
+					|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym)
 					|| sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL);
 			default:
 				false;

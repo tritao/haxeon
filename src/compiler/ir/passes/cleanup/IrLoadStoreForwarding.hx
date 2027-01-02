@@ -3,6 +3,7 @@ package compiler.ir.passes.cleanup;
 import compiler.core.Maps;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.core.RuntimeNativeFlags;
 import compiler.ir.IrBody;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.analysis.IrEffectQueries;
@@ -219,12 +220,14 @@ private class IrBodyLoadStoreForwarding {
 					case IrOpcode.Call:
 						var sym = body.symbol(row);
 						if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-							|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name, true)) {
+							|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym, true)) {
 							// Pure non-escaping runtime helper: preserves fields, array elements, and fresh object.
-						} else if (IrEffectQueries.readsValueArray(sym)
-							|| isArrayPreservingRuntimeCall(sym.name)) {
+						} else if (sym.hasNativeFlag(RuntimeNativeFlags.READS_VALUE_ARRAY
+							| RuntimeNativeFlags.LENGTH_PRESERVING
+							| RuntimeNativeFlags.MAP_NATIVE
+							| RuntimeNativeFlags.ARRAY_PRESERVING_EXTRA)) {
 							fresh = -1;
-						} else if (IrEffectQueries.isFieldPreservingArrayCall(sym.name)) {
+						} else if (sym.hasNativeFlag(RuntimeNativeFlags.FIELD_PRESERVING_ARRAY)) {
 							fresh = -1;
 							tables.forgetElements();
 						} else {
@@ -449,10 +452,11 @@ private class IrBodyLoadStoreForwarding {
 			case IrOpcode.Call:
 				var sym = body.symbol(row);
 				!(sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
-					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name, false)
-					|| IrEffectQueries.readsValueArray(sym)
-					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name)
-					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name));
+					|| sym.hasNativeFlag(RuntimeNativeFlags.READS_VALUE_ARRAY
+					| RuntimeNativeFlags.LENGTH_PRESERVING
+					| RuntimeNativeFlags.MAP_NATIVE
+					| RuntimeNativeFlags.FIELD_PRESERVING_ARRAY)
+					|| IrEffectQueries.isPureScalarMathSymbol(body, row, sym, false));
 			// A terminator is no instruction: it forgets nothing.
 			case opcode if (opcode.isTerminator()): false;
 			default: mayWriteMemory(body, row, false);
@@ -490,15 +494,6 @@ private class IrBodyLoadStoreForwarding {
 			case opcode if (opcode.isTerminator()): false;
 			default: true;
 		};
-
-	/** `haxeon_runtime` helpers that never mutate existing array elements or Haxe object fields. */
-	static function isArrayPreservingRuntimeCall(name:String):Bool
-		return IrEffectQueries.isLengthPreservingRuntimeCall(name)
-			|| (name.startsWith("__array_")
-			&& (name.startsWith("__array_copy_")
-			|| name.startsWith("__array_slice_")
-			|| name.startsWith("__array_concat_")
-			|| name.startsWith("__array_get_")));
 
 	static function primitiveOperand(body:IrBody, row:Int, index:Int, resolved:Bool):Bool {
 		var value = body.operand(row, index);

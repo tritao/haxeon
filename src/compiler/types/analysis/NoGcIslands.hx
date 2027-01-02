@@ -3,6 +3,7 @@ package compiler.types.analysis;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
+import compiler.core.RuntimeNativeFlags;
 import compiler.core.Source.SourceSpan;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.ImplicitConstructors;
@@ -39,39 +40,6 @@ class NoGcIslands {
 	/** The metadata name, as `@:noGc` is parsed. */
 	public static inline final METADATA = "noGc";
 
-	/**
-	 * The runtime operations the typer calls by name that allocate nothing, as their C, JIT and Wasm definitions have it. Any
-	 * other operation of the runtime's is rejected.
-	 */
-	static final OPERATIONS:Map<String, Bool> = [
-		"__bytes_length" => true,
-		"__bytes_get" => true,
-		"__bytes_get_i32" => true,
-		"__bytes_get_float" => true,
-		"__bytes_get_double" => true,
-		"__bytes_try_set" => true,
-		"__bytes_try_set_i32" => true,
-		"__bytes_try_set_float" => true,
-		"__bytes_try_set_double" => true,
-		"__bytes_try_blit" => true,
-		"__bytes_compare" => true,
-		"__math_ceil" => true,
-		"__math_floor" => true,
-		"__math_fmod" => true,
-		"__math_sqrt" => true,
-		"__std_int_f64" => true,
-		"$value.place" => true,
-		"$rawptr.isNull" => true,
-		"$rawptr.offset" => true,
-		"$rawptr.byteOffset" => true,
-		"$rawptr.frameBytes" => true,
-		"$rawptr.load" => true,
-		"$rawptr.store" => true,
-		"$rawptr.load.flat" => true,
-		"$rawptr.store.flat" => true,
-		"$rawptr.ref.flat" => true
-	];
-
 	final session:TypingSession;
 
 	public function new(session:TypingSession)
@@ -85,9 +53,9 @@ class NoGcIslands {
 		return false;
 	}
 
-	/** Whether `name` is an operation of the runtime's that allocates nothing (`OPERATIONS`). */
-	public static function isRuntimeOperation(name:String):Bool
-		return OPERATIONS.exists(name);
+	/** Whether `name` is an operation of the runtime's that allocates nothing (`RuntimeNativeFlags.NO_GC_OP`). */
+	public static inline function isRuntimeOperation(name:String):Bool
+		return RuntimeNativeFlags.hasAny(name, RuntimeNativeFlags.NO_GC_OP);
 
 	/** Whether `fn`, of the type `owner` when it is a method, is declared `@:noGc`, itself or by its type. */
 	public function isIsland(fn:AstFunction, owner:Null<String>):Bool
@@ -113,7 +81,7 @@ class NoGcIslands {
 
 	/** Whether a call of `name`, as a typed body names it, allocates nothing. */
 	function callable(name:String):Bool {
-		if (OPERATIONS.exists(name))
+		if (isRuntimeOperation(name))
 			return true;
 		var origin = GeneratedNames.specializationOrigin(name),
 			fn:Null<AstFunction> = session.signatures.get(origin);
