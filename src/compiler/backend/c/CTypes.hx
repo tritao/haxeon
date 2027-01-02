@@ -39,7 +39,7 @@ class HlcUsage {
  */
 class CTypes {
 	final code:HlCode;
-	final fieldCache:Map<Int, Array<HlcField>> = [];
+	var fieldCache:Map<Int, Array<HlcField>> = [];
 
 	/** Each object type's struct name (`nameStructs`), settled before any C is written; null while the functions are collected. */
 	public var structNames(default, null):Null<Array<String>> = null;
@@ -50,10 +50,10 @@ class CTypes {
 	public function new(code:HlCode)
 		this.code = code;
 
-	/** Settles the structs' names, by type. */
-	public function nameStructs(names:Array<String>):Void {
+	/** Settles the structs' names, by type, optionally reusing precomputed pointer types (`name + "*"`). */
+	public function nameStructs(names:Array<String>, ?pointers:Array<String>):Void {
 		structNames = names;
-		structPointers = [for (name in names) name + "*"];
+		structPointers = pointers ?? [for (name in names) name + "*"];
 	}
 
 	public function kind(index:Int):HlType
@@ -163,15 +163,43 @@ class CTypes {
 
 	/**
 	 * Flattens the fields of every object and structure type once the type table is final (`CModule.settleNames`), so
-	 * `fields` only reads the cache and lowering may run on several threads.
+	 * `fields` only reads the cache and lowering may run on several threads. When `reused` is provided for an identical type
+	 * table, shares its immutable flattened field map directly.
 	 */
-	public function populateFieldCache():Void {
+	public function populateFieldCache(?reused:Map<Int, Array<HlcField>>):Void {
+		if (reused != null) {
+			fieldCache = reused;
+			return;
+		}
 		for (index in 0...code.types.length)
 			switch code.types[index] {
 				case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _, _):
 					flatten(index);
 				default:
 			}
+	}
+
+	/** The populated field cache, immutable once `populateFieldCache` returns. */
+	public function currentFieldCache():Map<Int, Array<HlcField>>
+		return fieldCache;
+
+	/** Whether two flattened field caches hold identical fields for every type index. */
+	public static function sameFieldCache(left:Map<Int, Array<HlcField>>, right:Map<Int, Array<HlcField>>):Bool {
+		var count = 0;
+		for (typeIndex => leftFields in left) {
+			count++;
+			var rightFields = right.get(typeIndex);
+			if (rightFields == null || leftFields.length != rightFields.length)
+				return false;
+			for (i in 0...leftFields.length) {
+				var a = leftFields[i], b = rightFields[i];
+				if (a.index != b.index || a.type != b.type || a.name != b.name || a.cName != b.cName)
+					return false;
+			}
+		}
+		for (_ in right.keys())
+			count--;
+		return count == 0;
 	}
 
 	/** Every field of object type `index`, its bases' first (`populateFieldCache`). */

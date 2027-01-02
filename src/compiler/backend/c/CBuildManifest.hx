@@ -1,9 +1,9 @@
 package compiler.backend.c;
 
 import compiler.core.WideDigest;
+import compiler.ir.Ir.IrClassIdState;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
-import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
@@ -23,7 +23,7 @@ import std.bytes.BytesWriter;
  * files directly without touching `StoredBackendUnits` or dirtying the query store.
  */
 class CBuildManifest {
-	public static inline final FORMAT = "hlc-manifest-v6";
+	public static inline final FORMAT = "hlc-manifest-v7";
 
 	public final format:String;
 	public final digest:BackendUnitFingerprint;
@@ -88,21 +88,23 @@ class CBuildManifest {
 	public static function computeDigest(ir:IrProgram, inlineAllocation:Bool, debugLocals:Bool,
 			sourcesKey:String,
 			lifetimeGroups:Map<String, String>):BackendUnitFingerprint {
-		var d = new WideDigest();
+		var d = new WideDigest(), scratchKeys:Array<String> = [];
 		d.string(FORMAT);
 		d.bool(inlineAllocation);
 		d.bool(debugLocals);
 		d.string(sourcesKey);
-		digestStringMap(d, lifetimeGroups);
-		d.bytes(CanonicalIrCodec.encodeTables(ir));
-		digestOptionalStringMap(d, ir.classIds.parents);
-		digestOptionalSubtrees(d, ir.classIds.subtrees);
-		digestStringMap(d, ir.positionalFingerprints);
-		digestSymbolSet(d, ir.prunedFunctions);
-		digestSymbolSet(d, ir.stubbedFunctions);
-		digestFlagMap(d, ir.uninitializedGlobals);
-		digestOptionalSymbolSet(d, ir.reachedNatives);
-		digestOptionalFlagMap(d, ir.createdClasses);
+		digestStringMap(d, lifetimeGroups, scratchKeys);
+		d.string(ir.entryPoint);
+		CUnitCache.digestWalkTables(ir, d);
+		digestClassIds(d, ir.classIds, scratchKeys);
+		digestOptionalStringMap(d, ir.classIds.parents, scratchKeys);
+		digestOptionalSubtrees(d, ir.classIds.subtrees, scratchKeys);
+		digestStringMap(d, ir.positionalFingerprints, scratchKeys);
+		digestSymbolSet(d, ir.prunedFunctions, scratchKeys);
+		digestSymbolSet(d, ir.stubbedFunctions, scratchKeys);
+		digestFlagMap(d, ir.uninitializedGlobals, scratchKeys);
+		digestOptionalSymbolSet(d, ir.reachedNatives, scratchKeys);
+		digestOptionalFlagMap(d, ir.createdClasses, scratchKeys);
 		d.int(ir.functions.length);
 		for (fn in ir.functions)
 			d.string(fn.name);
@@ -194,8 +196,24 @@ class CBuildManifest {
 		return result;
 	}
 
-	static function digestStringMap(d:WideDigest, values:Map<String, String>):Void {
-		var keys = [for (key in values.keys()) key];
+	static function digestClassIds(d:WideDigest, state:IrClassIdState, keys:Array<String>):Void {
+		keys.truncate(0);
+		for (name in state.ids.keys())
+			keys.push(name);
+		std.Comparison.sort(keys);
+		d.int(keys.length);
+		for (name in keys) {
+			d.string(name);
+			d.int(state.ids.get(name) ?? 0);
+		}
+		d.int(state.next);
+		d.bool(state.ofProgram);
+	}
+
+	static function digestStringMap(d:WideDigest, values:Map<String, String>, keys:Array<String>):Void {
+		keys.truncate(0);
+		for (key in values.keys())
+			keys.push(key);
 		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {
@@ -204,47 +222,58 @@ class CBuildManifest {
 		}
 	}
 
-	static function digestOptionalStringMap(d:WideDigest, values:Null<Map<String, String>>):Void {
+	static function digestOptionalStringMap(d:WideDigest, values:Null<Map<String, String>>,
+			keys:Array<String>):Void {
 		d.bool(values != null);
 		if (values != null)
-			digestStringMap(d, values);
+			digestStringMap(d, values, keys);
 	}
 
-	static function digestFlagMap(d:WideDigest, values:Map<String, Bool>):Void {
-		var keys = [for (key in values.keys()) if (values.get(key) == true) key];
+	static function digestFlagMap(d:WideDigest, values:Map<String, Bool>, keys:Array<String>):Void {
+		keys.truncate(0);
+		for (key in values.keys())
+			if (values.get(key) == true)
+				keys.push(key);
 		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys)
 			d.string(key);
 	}
 
-	static function digestOptionalFlagMap(d:WideDigest, values:Null<Map<String, Bool>>):Void {
+	static function digestOptionalFlagMap(d:WideDigest, values:Null<Map<String, Bool>>, keys:Array<String>):Void {
 		d.bool(values != null);
 		if (values != null)
-			digestFlagMap(d, values);
+			digestFlagMap(d, values, keys);
 	}
 
-	static function digestSymbolSet(d:WideDigest, values:compiler.core.Symbol.SymbolMap<Bool>):Void {
-		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
+	static function digestSymbolSet(d:WideDigest, values:compiler.core.Symbol.SymbolMap<Bool>,
+			keys:Array<String>):Void {
+		keys.truncate(0);
+		for (key in values.keys())
+			if (values.get(key) == true)
+				keys.push(key.name());
 		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys)
 			d.string(key);
 	}
 
-	static function digestOptionalSymbolSet(d:WideDigest, values:Null<compiler.core.Symbol.SymbolMap<Bool>>):Void {
+	static function digestOptionalSymbolSet(d:WideDigest, values:Null<compiler.core.Symbol.SymbolMap<Bool>>,
+			keys:Array<String>):Void {
 		d.bool(values != null);
 		if (values != null)
-			digestSymbolSet(d, values);
+			digestSymbolSet(d, values, keys);
 	}
 
 	static function digestOptionalSubtrees(d:WideDigest, values:Null<Map<String, {final first:Int;
 	final end:Int;
-	}>>):Void {
+	}>>, keys:Array<String>):Void {
 		d.bool(values != null);
 		if (values == null)
 			return;
-		var keys = [for (key in values.keys()) key];
+		keys.truncate(0);
+		for (key in values.keys())
+			keys.push(key);
 		std.Comparison.sort(keys);
 		d.int(keys.length);
 		for (key in keys) {

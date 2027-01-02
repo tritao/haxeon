@@ -50,7 +50,7 @@ class CFunctionLower {
 	var body:IrBody = EMPTY_BODY;
 
 	/** Where the C text of the function being lowered goes, what it names, and the source paths its `#line`s name. */
-	var out = new CText();
+	var out = new CText(16);
 
 	var usage = new HlcUsage();
 	var sourcePaths:SymbolMap<Bool> = new SymbolMap();
@@ -62,7 +62,7 @@ class CFunctionLower {
 	public var inlineSites:Null<Array<CInlineSites.CInlineSite>> = null;
 
 	final frames = new CInlineSites();
-	final framesScratch = new CText();
+	final framesScratch = new CText(16);
 
 	/** The C string literal of each source path a `#line` named, kept across functions. */
 	final quotedPaths:SymbolMap<String> = new SymbolMap();

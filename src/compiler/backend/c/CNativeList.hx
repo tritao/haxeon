@@ -6,7 +6,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrProgram;
-import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 
 /**
@@ -26,14 +26,14 @@ class CNativeList {
 
 	final code:HlCode;
 	final program:IrProgram;
-	final bodies:Array<IrBody>;
+	final functions:Array<IrFunction>;
 	final usedSlots:Map<Int, Bool>;
 
-	/** `usedSlots` are the slots of the natives the C text names; `bodies`, every function's. */
-	public function new(code:HlCode, program:IrProgram, bodies:Array<IrBody>, usedSlots:Map<Int, Bool>) {
+	/** `usedSlots` are the slots of the natives the C text names; `functions`, every generated function. */
+	public function new(code:HlCode, program:IrProgram, functions:Array<IrFunction>, usedSlots:Map<Int, Bool>) {
 		this.code = code;
 		this.program = program;
-		this.bodies = bodies;
+		this.functions = functions;
 		this.usedSlots = usedSlots;
 	}
 
@@ -87,7 +87,10 @@ class CNativeList {
 		if (!any)
 			return [];
 		var found = new SymbolMap<IrCNative>();
-		for (body in bodies)
+		for (fn in functions) {
+			if (!fn.mayContain(IrOpcode.CNativeCall))
+				continue;
+			var body = fn.encodedBody();
 			for (block in 0...body.blockCount()) {
 				var row = body.firstRow(block);
 				while (row >= 0) {
@@ -99,13 +102,24 @@ class CNativeList {
 					row = body.nextRow(row);
 				}
 			}
+		}
 		return [for (native in found) native];
 	}
 
 	static function isIdentifier(text:String):Bool {
-		if (text == "" || CModule.identifier(text) != text)
+		if (text == "")
 			return false;
-		var first = text.codePointAt(text.startIndex());
-		return !(first >= "0".code && first <= "9".code);
+		var first = true;
+		for (code in text.utf16Units()) {
+			var digit = code >= "0".code && code <= "9".code;
+			if (first && digit)
+				return false;
+			first = false;
+			var valid = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+				|| digit || code == "_".code;
+			if (!valid)
+				return false;
+		}
+		return true;
 	}
 }

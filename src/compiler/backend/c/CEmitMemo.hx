@@ -1,13 +1,12 @@
 package compiler.backend.c;
 
-import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.query.StoredBackendUnits;
 
-/** The digest of one function's encoded body, with the function and body it was made of. */
+/** The digest of one function's encoded body, with the function it was made of and whether it was frozen. */
 typedef CBodyDigest = {
 	final fn:IrFunction;
-	final body:IrBody;
+	final frozen:Bool;
 	final first:Int;
 	final second:Int;
 	final third:Int;

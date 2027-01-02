@@ -1,11 +1,13 @@
 package compiler.backend.c;
 
+import compiler.backend.c.CBootConstants.CBootResult;
 import compiler.backend.c.CInlineSites.CInlineSite;
+import compiler.backend.c.CTypes.HlcField;
 import compiler.backend.c.CTypes.HlcUsage;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.core.Symbol.SymbolMap;
-import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
 import compiler.query.StoredBackendUnits;
 import std.bytes.Bytes;
 
@@ -28,10 +30,12 @@ typedef CFunctionSource = {
 
 /**
  * What one function's last build made of its body. The thread that fingerprints the function fills `interfaceKey` and
- * `fingerprint`; nothing else changes it.
+ * `fingerprint`; nothing else changes it. Keyed by `fn` identity (plus `frozen`) rather than a decoded `IrBody`, so bodies
+ * packed between builds stay undecoded and reuse cleanly.
  */
 class CFunctionRecord {
-	public final body:IrBody;
+	public final fn:IrFunction;
+	public final frozen:Bool;
 	public final source:CFunctionSource;
 
 	/** What collecting the body interned, or null when it was not recorded. */
@@ -40,8 +44,9 @@ class CFunctionRecord {
 	public var interfaceKey = "";
 	public var fingerprint:Null<BackendUnitFingerprint> = null;
 
-	public function new(body:IrBody, source:CFunctionSource, ops:Null<Array<CCollectOp>>) {
-		this.body = body;
+	public function new(fn:IrFunction, frozen:Bool, source:CFunctionSource, ops:Null<Array<CCollectOp>>) {
+		this.fn = fn;
+		this.frozen = frozen;
 		this.source = source;
 		this.ops = ops;
 	}
@@ -79,11 +84,13 @@ typedef CSlotTables = {
 	final native:Array<Bool>;
 	final symbols:Array<Null<String>>;
 	final cNames:Array<String>;
+	final cNameSlots:SymbolMap<Int>;
 }
 
 /** The C names `CStableNames` settled, by table position. */
 typedef CSettledNames = {
 	final structs:Array<String>;
+	final structPointers:Array<String>;
 	final types:Array<String>;
 	final globals:Array<String>;
 	final allocations:Array<String>;
@@ -111,14 +118,16 @@ typedef CImageRecord = {
 
 /** What one build leaves for the next to compare its own tables with and take again (`CModule.emit`). */
 typedef CEmitState = {
-	/** The program declarations collecting reads (`CanonicalIrCodec.encodeWalkTables`). */
-	final declarations:Bytes;
+	/** 128-bit digest of the program declarations collecting reads (`CUnitCache.walkTablesDigest`). */
+	final declarations:BackendUnitFingerprint;
 
 	/** The unit cache's environment digest. */
 	final environment:BackendUnitFingerprint;
 
+	final entryPoint:String;
 	final inlineAllocation:Bool;
 	final debugLocals:Bool;
+	final readsValueArrays:Bool;
 	/** The module's tables without its functions (`CEmitTables.snapshot`). */
 	final code:HlCode;
 
@@ -128,9 +137,16 @@ typedef CEmitState = {
 	final globalSymbols:Array<Null<String>>;
 	final slots:CSlotTables;
 	final settled:CSettledNames;
+	final fieldCache:Map<Int, Array<HlcField>>;
 	final indexes:CNameIndexes;
-	final bootKeys:Map<String, String>;
+	final boot:CBootResult;
+	final freshArrayReturns:SymbolMap<Bool>;
 	final freshReturnKeys:Map<String, String>;
+	final freshArrayCandidateCount:Int;
+	final nonNullFields:compiler.ir.analysis.IrNonNullFields;
+	final allocationTypes:Map<Int, Bool>;
+	final programFunctionNames:Array<String>;
+	final pureCalls:Null<Map<Int, Bool>>;
 	final functions:Map<String, CFunctionRecord>;
 	final groups:Map<String, CGroupRecord>;
 	final functionPaths:Array<String>;

@@ -164,25 +164,26 @@ class CFunctionAnalysis {
 	 * Iterates up to 4 passes to propagate through shallow helper wrappers without risking cycles.
 	 */
 	public static function computeFreshArrayReturns(functions:Array<IrFunction>,
-			bodies:Array<IrBody>):SymbolMap<Bool> {
+			?bodies:Array<IrBody>):SymbolMap<Bool> {
 		var result:SymbolMap<Bool> = new SymbolMap();
 		var reachable:Array<Bool> = [];
-		var candidateCount = 0;
-		for (fn in functions)
-			if (fn.result.match(Array(_)))
-				candidateCount++;
-		if (candidateCount == 0)
+		var candidateIndices:Array<Int> = [];
+		for (index in 0...functions.length)
+			if (functions[index].result.match(Array(_)))
+				candidateIndices.push(index);
+		if (candidateIndices.length == 0)
 			return result;
+		var candidateBodies:Array<IrBody> = [
+			for (index in candidateIndices) bodies != null ? bodies[index] : functions[index].encodedBody()
+		];
 		for (_ in 0...4) {
 			var changed = false;
-			for (index in 0...functions.length) {
-				var fn = functions[index];
-				if (!fn.result.match(Array(_)))
-					continue;
+			for (pos in 0...candidateIndices.length) {
+				var fn = functions[candidateIndices[pos]];
 				var id = fn.symbol.symbolId();
 				if (result.exists(id))
 					continue;
-				if (returnsFreshArray(bodies[index], result, reachable)) {
+				if (returnsFreshArray(candidateBodies[pos], result, reachable)) {
 					result.set(id, true);
 					changed = true;
 				}

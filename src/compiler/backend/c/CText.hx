@@ -17,7 +17,7 @@ class CText {
 
 	static final POWERS = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000];
 
-	var buffer = new BytesBuffer(FIRST_BYTES);
+	var buffer:BytesBuffer;
 
 	/** How many bytes the text has. */
 	public var length(get, never):Int;
@@ -25,7 +25,8 @@ class CText {
 	inline function get_length():Int
 		return buffer.length;
 
-	public function new() {}
+	public function new(initialBytes:Int = FIRST_BYTES)
+		buffer = new BytesBuffer(initialBytes < 1 ? 1 : initialBytes);
 
 	/** Appends `text`. */
 	public inline function add(text:String):CText {

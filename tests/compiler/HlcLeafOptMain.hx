@@ -280,6 +280,7 @@ class Main {
 				'file content mismatch for ${files[index].path}');
 		}
 
+		checkWarmLeafEditReuse();
 		println("HlcLeafOptMain: OK");
 	}
 
@@ -325,6 +326,121 @@ class Main {
 			expect(fn.contains(hoist), '$name should hoist the thread info:\n$fn');
 			expect(fn.contains("hlc_new_sized_t(_hl_t,") || fn.contains("hlc_new_prefix_t(_hl_t,"),
 				'$name should pass the hoisted thread info:\n$fn');
+		}
+	}
+
+	/**
+	 * Verifies warm HLC session incremental reuse (`CEmitState`, streaming body/table digests, boot constants, fresh-array
+	 * returns, field cache, fast-kept groups, and `image.c`/`hlc.h`/`natives.txt` reuse) produces byte-identical C files to
+	 * fresh cold builds across leaf edits, boot-constant edits, fresh-array edits, string-constant edits, and `--check-reuse`.
+	 */
+	static function checkWarmLeafEditReuse():Void {
+		var baseHelper =
+			"class Helper {\n"
+			+ "\tpublic static final SCALE:Int = 7;\n"
+			+ "\tpublic static function makeFresh(n:Int):Array<Int> {\n"
+			+ "\t\tvar out:Array<Int> = [];\n"
+			+ "\t\tfor (i in 0...n) out.push(i * SCALE);\n"
+			+ "\t\treturn out;\n"
+			+ "\t}\n"
+			+ "}\n";
+		var baseLeaf =
+			"class Leaf {\n"
+			+ "\tpublic static function compute(x:Int):Int {\n"
+			+ "\t\tvar arr = Helper.makeFresh(4);\n"
+			+ "\t\treturn arr[1] + x + 11;\n"
+			+ "\t}\n"
+			+ "}\n";
+		var baseMain =
+			"class Main {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\treturn Leaf.compute(Helper.SCALE);\n"
+			+ "\t}\n"
+			+ "}\n";
+		var base:Map<String, String> = [
+			"Helper.hx" => baseHelper,
+			"Leaf.hx" => baseLeaf,
+			"Main.hx" => baseMain
+		];
+		var edits:Array<{label:String, files:Map<String, String>}> = [
+			{
+				label: "leaf edit 1",
+				files: [
+					"Helper.hx" => baseHelper,
+					"Leaf.hx" => baseLeaf.replace("+ 11;", "+ 17;"),
+					"Main.hx" => baseMain
+				]
+			},
+			{
+				label: "leaf edit 2 (settled reuse)",
+				files: [
+					"Helper.hx" => baseHelper,
+					"Leaf.hx" => baseLeaf.replace("+ 11;", "+ 23;"),
+					"Main.hx" => baseMain
+				]
+			},
+			{
+				label: "leaf string literal edit (rebuilds image.c)",
+				files: [
+					"Helper.hx" => baseHelper,
+					"Leaf.hx" => baseLeaf.replace("+ 11;", '+ "fresh_literal".byteLength();'),
+					"Main.hx" => baseMain
+				]
+			},
+			{
+				label: "boot constant edit",
+				files: [
+					"Helper.hx" => baseHelper.replace("SCALE:Int = 7;", "SCALE:Int = 13;"),
+					"Leaf.hx" => baseLeaf.replace("+ 11;", "+ 23;"),
+					"Main.hx" => baseMain
+				]
+			},
+			{
+				label: "fresh-array return edit",
+				files: [
+					"Helper.hx" => baseHelper.replace("out.push(i * SCALE);", "out.push(i * SCALE + 1);"),
+					"Leaf.hx" => baseLeaf.replace("+ 11;", "+ 23;"),
+					"Main.hx" => baseMain
+				]
+			},
+			{
+				label: "restore base",
+				files: base
+			}
+		];
+		for (checkReuse in [false, true]) {
+			var warm = makeCompiler();
+			warm.options = new CompileOptions({checkReuse: checkReuse});
+			for (k => v in base)
+				warm.update(k, v);
+			var coldBase = makeCompiler();
+			for (k => v in base)
+				coldBase.update(k, v);
+			expectSameFiles(coldBase.compile("Main").artifact.c().files, warm.compile("Main").artifact.c().files,
+				'warm HLC cold (checkReuse=$checkReuse)');
+			for (step in edits) {
+				var cold = makeCompiler();
+				for (k => v in step.files) {
+					cold.update(k, v);
+					warm.update(k, v);
+				}
+				var warmResult = warm.compile("Main");
+				var coldFiles = cold.compile("Main").artifact.c().files;
+				expectSameFiles(coldFiles, warmResult.artifact.c().files,
+					'warm HLC ${step.label} (checkReuse=$checkReuse)');
+				expect(warmResult.metrics.linkedFunctions > 0,
+					'warm HLC ${step.label}: expected reused functions > 0');
+			}
+		}
+	}
+
+	static function expectSameFiles(expected:Array<HlcFile>, actual:Array<HlcFile>, label:String):Void {
+		expect(expected.length == actual.length, '$label: C file count ${expected.length} != ${actual.length}');
+		for (index in 0...expected.length) {
+			expect(expected[index].path == actual[index].path,
+				'$label: C file path ${expected[index].path} != ${actual[index].path}');
+			expect(expected[index].content == actual[index].content,
+				'$label: C file ${actual[index].path} differs from cold build');
 		}
 	}
 

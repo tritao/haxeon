@@ -1,7 +1,10 @@
 package compiler.backend.c;
 
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
@@ -11,6 +14,24 @@ enum CBootConstant {
 	BootInt(value:Int);
 	BootFloat(value:Float);
 	BootBool(value:Bool);
+}
+
+/** The result of `CBootConstants.analyze` together with the functions it inspected, so an edit elsewhere can reuse it. */
+typedef CBootResult = {
+	final constants:Map<String, CBootConstant>;
+	final keys:Map<String, String>;
+
+	/** Every function name looked up while walking boot code (whether or not a Haxe body existed for it). */
+	final visited:SymbolMap<Bool>;
+
+	/** How many entries in `visited` matched a function present in `functions`. */
+	final presentVisitedCount:Int;
+
+	/** Every function in `functions` that contained at least one `GlobalSet`. */
+	final globalSetFunctions:SymbolMap<Bool>;
+
+	/** Count of entries in `globalSetFunctions`. */
+	final globalSetCount:Int;
 }
 
 /**
@@ -26,8 +47,17 @@ enum CBootConstant {
  * reads are read before the stores that come after it, so they do not qualify.
  */
 class CBootConstants {
-	/** The body of each function of the program, by name. */
+	/** The body of each function of the program, by name (populated when constructed from `IrBody`s). */
 	final bodies:Map<String, IrBody> = [];
+
+	/** The functions of the program, by symbol id (populated when constructed from `IrFunction`s, decoded lazily). */
+	final functions:Null<SymbolMap<IrFunction>>;
+
+	final decodedBodies:SymbolMap<IrBody> = new SymbolMap();
+	final visited:SymbolMap<Bool> = new SymbolMap();
+	var presentVisitedCount = 0;
+	final globalSetFunctions:SymbolMap<Bool> = new SymbolMap();
+	var globalSetCount = 0;
 
 	final natives:Map<String, Array<IrType>> = [];
 
@@ -45,21 +75,52 @@ class CBootConstants {
 	/** The boot functions walked, each of which runs once. */
 	final walked:Map<String, Bool> = [];
 
-	function new(program:IrProgram, functionBodies:Array<IrBody>) {
-		for (body in functionBodies) {
-			bodies.set(body.name, body);
-			if (!body.mayContain(IrOpcode.GlobalSet))
-				continue;
-			for (block in 0...body.blockCount()) {
-				var row = body.firstRow(block);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.GlobalSet) {
-						var name = body.symbol(row).name;
-						stores.set(name, (stores.get(name) ?? 0) + 1);
+	function new(program:IrProgram, ?functionBodies:Array<IrBody>, ?irFunctions:Array<IrFunction>) {
+		if (irFunctions != null) {
+			var map = new SymbolMap<IrFunction>();
+			functions = map;
+			for (fn in irFunctions) {
+				var id = fn.symbol.symbolId();
+				map.set(id, fn);
+				if (!fn.mayContain(IrOpcode.GlobalSet))
+					continue;
+				var body = fn.encodedBody();
+				decodedBodies.set(id, body);
+				var hadStore = false;
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						if (body.opcode(row) == IrOpcode.GlobalSet) {
+							var name = body.symbol(row).name;
+							stores.set(name, (stores.get(name) ?? 0) + 1);
+							hadStore = true;
+						}
+						row = body.nextRow(row);
 					}
-					row = body.nextRow(row);
+				}
+				if (hadStore && !globalSetFunctions.exists(id)) {
+					globalSetFunctions.set(id, true);
+					globalSetCount++;
 				}
 			}
+		} else {
+			functions = null;
+			if (functionBodies != null)
+				for (body in functionBodies) {
+					bodies.set(body.name, body);
+					if (!body.mayContain(IrOpcode.GlobalSet))
+						continue;
+					for (block in 0...body.blockCount()) {
+						var row = body.firstRow(block);
+						while (row >= 0) {
+							if (body.opcode(row) == IrOpcode.GlobalSet) {
+								var name = body.symbol(row).name;
+								stores.set(name, (stores.get(name) ?? 0) + 1);
+							}
+							row = body.nextRow(row);
+						}
+					}
+				}
 		}
 		for (native in program.natives)
 			natives.set(native.name, native.arguments);
@@ -67,13 +128,54 @@ class CBootConstants {
 			natives.set(native.name, native.arguments);
 	}
 
+	function lookupBody(name:String):Null<IrBody> {
+		var fnMap = functions;
+		if (fnMap == null)
+			return bodies.get(name);
+		var id = SymbolTable.intern(name);
+		var fn = fnMap.get(id);
+		if (!visited.exists(id)) {
+			visited.set(id, true);
+			if (fn != null)
+				presentVisitedCount++;
+		}
+		if (fn == null)
+			return null;
+		var known = decodedBodies.get(id);
+		if (known == null) {
+			known = fn.encodedBody();
+			decodedBodies.set(id, known);
+		}
+		return known;
+	}
+
 	/** The constant statics of `program`, whose functions' bodies are `functionBodies`, by global name. */
 	public static function of(program:IrProgram, functionBodies:Array<IrBody>):Map<String, CBootConstant> {
-		var analysis = new CBootConstants(program, functionBodies);
-		var entry = analysis.bodies.get(program.entryPoint);
+		var analysis = new CBootConstants(program, functionBodies, null);
+		var entry = analysis.lookupBody(program.entryPoint);
 		if (entry != null)
 			analysis.walk(entry);
 		return analysis.constants;
+	}
+
+	/**
+	 * Analyzes `program` from `functions`, decoding only bodies that may contain `GlobalSet` or are reached during boot
+	 * walking, and recording the inspected function sets so subsequent warm builds can skip re-analysis when none changed.
+	 */
+	public static function analyze(program:IrProgram, functions:Array<IrFunction>):CBootResult {
+		var analysis = new CBootConstants(program, null, functions);
+		var entry = analysis.lookupBody(program.entryPoint);
+		if (entry != null)
+			analysis.walk(entry);
+		var keys:Map<String, String> = [for (name => value in analysis.constants) name => key(value)];
+		return {
+			constants: analysis.constants,
+			keys: keys,
+			visited: analysis.visited,
+			presentVisitedCount: analysis.presentVisitedCount,
+			globalSetFunctions: analysis.globalSetFunctions,
+			globalSetCount: analysis.globalSetCount
+		};
 	}
 
 	/** A text that differs whenever the C a read of `constant` becomes does, for the unit cache; "" for no constant. */
@@ -104,7 +206,7 @@ class CBootConstants {
 						constants.set(name, value);
 				case IrOpcode.Call if (body.symbol(row).hasFlag(IrSymbol.FLAG_BOOT_INIT)):
 					var name = body.symbol(row).name;
-					var callee = bodies.get(name);
+					var callee = lookupBody(name);
 					if (callee == null || walked.exists(name))
 						return false;
 					walked.set(name, true);
@@ -176,7 +278,7 @@ class CBootConstants {
 		var known = shown.get(name);
 		if (known != null)
 			return known;
-		var body = bodies.get(name);
+		var body = lookupBody(name);
 		if (body == null)
 			return cannotCallBack(name);
 		shown.set(name, true);
