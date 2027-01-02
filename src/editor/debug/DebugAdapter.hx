@@ -365,10 +365,7 @@ class DebugAdapter {
 	}
 
 	function setExceptionBreakPointsRequest(request:DapRequest, args:SetExceptionBreakpointsArguments) {
-		if (!HostSystem.isMac()) {
-			// TODO: Fix issue with corrupted memory on Mac
-			dbg.breakOnThrow = args.filters.indexOf("all") >= 0;
-		}
+		dbg.breakOnThrow = args.filters.indexOf("all") >= 0;
 		breakOnlyActive = args.filters.indexOf("activeOnly") >= 0;
 		client.respond(request);
 	}

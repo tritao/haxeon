@@ -116,11 +116,14 @@ static inline bool hlc_string_ends_with( void *value, void *suffix ) {
  * development build (HLC_EXACT_FRAMES, `HlcBuild`) does not let the C compiler inline them into each other, so a Haxe stack
  * trace has the JIT's frames exactly; a release build does, and the stack capture restores the inlined frames from the debug
  * information (DWARF, or the PDB with MSVC). MSVC's compilers (cl, clang-cl) do not define __GNUC__ and take the same
- * requests as __declspec.
+ * requests as __declspec. Plain `cl /O2` (unlike clang-cl, which defines __clang__) collapses nested S_INLINESITE line
+ * records inside loops to the caller's line in the PDB and has no -fno-crossjumping / nomerge flag; keeping HLC_FUNCTION
+ * noinline under plain `cl` preserves exact frames while Haxe's own IR inliner (restored via hlc_inline_table) and the
+ * `static inline` runtime helpers still inline.
  */
 #if defined(HLC_EXACT_FRAMES) && defined(__GNUC__)
 #define HLC_NOINLINE __attribute__((noinline))
-#elif defined(HLC_EXACT_FRAMES) && defined(_MSC_VER)
+#elif (defined(HLC_EXACT_FRAMES) || !defined(__clang__)) && defined(_MSC_VER)
 #define HLC_NOINLINE __declspec(noinline)
 #else
 #define HLC_NOINLINE
