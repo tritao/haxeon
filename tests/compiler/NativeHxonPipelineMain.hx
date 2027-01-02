@@ -524,6 +524,9 @@ hxon = { target = "demo" }
 		expectContains(linuxRel, "-Wl,--gc-sections", "non-export release uses gc-sections");
 		expectContains(linuxRel, "-fno-plt", "Linux x64 release uses -fno-plt");
 		expectNotContains(linuxRel, "hlc_stack.c", "release omits hlc_stack.c");
+		expectNotContains(linuxRel, "hlc_stack_symbols.c", "release omits hlc_stack_symbols.c");
+		expectNotContains(linuxRel, "hlc_stack_dwarf.c", "release omits hlc_stack_dwarf.c");
+		expectNotContains(linuxRel, "hlc_stack_unwind.c", "release omits hlc_stack_unwind.c");
 
 		var linuxDev = AotNinjaBuilder.generate({
 			sdk: fakeSdk,
@@ -537,6 +540,9 @@ hxon = { target = "demo" }
 		});
 		expectContains(linuxDev, "-DHLC_EXACT_FRAMES", "dev build sets HLC_EXACT_FRAMES");
 		expectContains(linuxDev, "hlc_stack.c", "dev build compiles hlc_stack.c");
+		expectContains(linuxDev, "hlc_stack_symbols.c", "dev build compiles hlc_stack_symbols.c");
+		expectContains(linuxDev, "hlc_stack_dwarf.c", "dev build compiles hlc_stack_dwarf.c");
+		expectContains(linuxDev, "hlc_stack_unwind.c", "dev build compiles hlc_stack_unwind.c");
 		expectContains(linuxDev, "-Wl,--export-dynamic", "exports sets --export-dynamic");
 		expectContains(linuxDev, "-Wl,--whole-archive", "exports uses --whole-archive for libhl-aot");
 

@@ -30,7 +30,12 @@ for arch in arm64 x86_64; do
 		offset=$((16#$start - 16#100000000))
 		gcc -std=gnu11 -O1 -g -Wall -Werror -Wno-unused-function -DHLC_TEST_MACHO \
 			-I"$root_dir/tests/aot/macho-stack" -I"$root_dir/vendor/hashlink/src" -I"$root_dir/native/aot" \
-			"$root_dir/tests/aot/macho-stack/harness.c" -o harness \
+			"$root_dir/tests/aot/macho-stack/harness.c" \
+			"$root_dir/native/aot/hlc_stack.c" \
+			"$root_dir/native/aot/hlc_stack_symbols.c" \
+			"$root_dir/native/aot/hlc_stack_dwarf.c" \
+			"$root_dir/native/aot/hlc_stack_unwind.c" \
+			-o harness \
 			"-Wl,--defsym=section\$start\$__TEXT\$__hlc_text=_mh_execute_header+$offset" \
 			"-Wl,--defsym=section\$end\$__TEXT\$__hlc_text=_mh_execute_header+$((offset + 16#$size))"
 

@@ -151,8 +151,12 @@ class AotNinjaBuilder {
 				Paths.join([sdkSrc, "haxeon_app.c"]),
 				Paths.join([sdkSrc, "hlc_main.c"])
 			]);
-		if (options.development)
+		if (options.development) {
 			allSources.push(Paths.join([sdkSrc, "hlc_stack.c"]));
+			allSources.push(Paths.join([sdkSrc, "hlc_stack_symbols.c"]));
+			allSources.push(Paths.join([sdkSrc, "hlc_stack_dwarf.c"]));
+			allSources.push(Paths.join([sdkSrc, "hlc_stack_unwind.c"]));
+		}
 		var sdkEnd = allSources.length;
 		for (extra in extraSources)
 			allSources.push(extra);

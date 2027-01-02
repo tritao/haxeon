@@ -154,7 +154,11 @@ function(haxeon_add_c_executable target)
   # The stack traces are the same for every program, so a release build links them as the SDK built them (Haxeon::stack); a
   # development build's exact frames are another build of the same file.
   if(C_DEVELOPMENT)
-    target_sources(${target} PRIVATE "${HAXEON_SDK_DIR}/src/hlc_stack.c")
+    target_sources(${target} PRIVATE
+      "${HAXEON_SDK_DIR}/src/hlc_stack.c"
+      "${HAXEON_SDK_DIR}/src/hlc_stack_symbols.c"
+      "${HAXEON_SDK_DIR}/src/hlc_stack_dwarf.c"
+      "${HAXEON_SDK_DIR}/src/hlc_stack_unwind.c")
   else()
     target_link_libraries(${target} PRIVATE Haxeon::stack)
   endif()

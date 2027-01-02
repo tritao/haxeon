@@ -1,6 +1,9 @@
-/* Runs the Mach-O side of native/aot/hlc_stack.c on Linux (../test-macho-stack.sh): it stands in for the loader, with the header
+/* Runs the Mach-O side of native/aot/hlc_stack*.c on Linux (../test-macho-stack.sh): it stands in for the loader, with the header
  * of the fixture's executable where the program's own would be, and prints the frames at the given addresses of the fixture. */
-#include "../../../native/aot/hlc_stack.c"
+#include "hlc_stack_internal.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* What the program and the VM give hlc_stack.c: nothing here calls into it. */
 hl_setup_t hl_setup;

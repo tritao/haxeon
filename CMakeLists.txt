@@ -117,7 +117,7 @@ add_library(haxeon_runtime_objects OBJECT ${HAXEON_RUNTIME_SOURCES})
 set_target_properties(haxeon_runtime_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/src vendor/blake3)
 if(APPLE)
-  # process_debug.c includes <mdbg/mdbg.h> on x86-64 macOS, as libhl's std/debug.c does.
+  # process_debug_macos.c includes <mdbg/mdbg.h> on x86-64 macOS, as libhl's std/debug.c does.
   target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/include)
 endif()
 # Linked into the VM with libhl (HL_LIBHL_IN_VM), so it references libhl's functions directly, not as DLL imports.
@@ -201,7 +201,7 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     APPEND PROPERTY COMPILE_OPTIONS -fno-partial-inlining -fno-unswitch-loops -fno-peel-loops -fno-split-loops -fno-split-paths
       -fno-tree-loop-distribution -fno-version-loops-for-strides -fno-inline-functions -fno-ipa-cp-clone)
 endif()
-set(_process_debug_objects "/(runtime/process_debug|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
+set(_process_debug_objects "/(runtime/process_debug(_[a-z0-9]+)?|std/debug|mdbg/[a-zA-Z_]+)[.]c[.]o")
 add_library(hlvm_aot STATIC $<FILTER:${_haxeon_vm_objects},EXCLUDE,${_process_debug_objects}>
   $<TARGET_OBJECTS:hlvm_jit_none>)
 set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
@@ -289,7 +289,11 @@ endif()
 
 # The stack traces of release executables compiled ahead of time (the SDK's lib/<target>/libhaxeon-stack), the same for every
 # program, so no program's build compiles them: with the flags of its C, and for size, as they run when a stack is named.
-add_library(hlc_stack STATIC native/aot/hlc_stack.c)
+add_library(hlc_stack STATIC
+  native/aot/hlc_stack.c
+  native/aot/hlc_stack_symbols.c
+  native/aot/hlc_stack_dwarf.c
+  native/aot/hlc_stack_unwind.c)
 target_include_directories(hlc_stack PRIVATE vendor/hashlink/src native/aot native/shared)
 target_compile_options(hlc_stack PRIVATE ${HAXEON_C_MODULE_OPTIONS} $<IF:$<BOOL:${MSVC}>,$<$<NOT:$<CONFIG:Debug>>:/O2>,-Os>)
 if(WIN32)
@@ -320,7 +324,12 @@ if(HAXEON_ENABLE_FFI)
 endif()
 haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/include" ${_sdk_headers})
 haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/src" "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
-  "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack_internal.h"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack_symbols.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack_dwarf.c"
+  "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack_unwind.c"
   "${CMAKE_SOURCE_DIR}/native/aot/hlc_inflate.h" "${CMAKE_SOURCE_DIR}/native/aot/hlc_cxx_terminate.cpp")
 # The debugger scripts that print Haxe values in programs compiled ahead of time (tools/debug/README.md).
 haxeon_stage(_sdk_files "${HAXEON_SDK_DIR}/share/debug" "${CMAKE_SOURCE_DIR}/tools/debug/haxeon_values.py"

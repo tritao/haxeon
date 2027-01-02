@@ -29,7 +29,7 @@ elseif(UNIX)
   set(CMAKE_BUILD_RPATH "\$ORIGIN")
 endif()
 
-set(_sdk_sources "/src/(haxeon_app|hlc_main|hlc_stack)\\.c$")
+set(_sdk_sources "/src/(haxeon_app|hlc_main|hlc_stack(|_symbols|_dwarf|_unwind))\\.c$")
 
 # The SDK's sources in every executable, compiled once with the options of the first program's, which are every program's.
 function(aot_runtime_objects program)
