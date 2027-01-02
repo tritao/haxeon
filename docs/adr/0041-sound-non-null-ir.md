@@ -4,9 +4,11 @@ Date: 2026-12-12
 
 ## Status
 
-Accepted. Stages 1–3 landed. Stage 4 (removing the `nullSafety` toggle) is not done: its gate,
-[ADR 0006](0006-haxeon-only-compiler-source.md), is met, but it is a change to the typer and the manifests, not to the IR
-(see [Stage 4 audit](#stage-4-audit-2027-01-02)).
+Accepted. Stages 1–3 landed. Stage 4 is partially landed: `warn` (`W1003`) and `Loose` checker modes are retired,
+all `@:nullSafety(Off)` and redundant `@:nullSafety(Strict)` annotations across `src/`, `stdlib/`, and `packages/*` are
+removed (gated by `no-null-safety-off`), and `src/haxeon.toml` now uses strict null safety (zero `nullSafety = "off"`
+manifests remain in the repo). Retiring the manifest `"nullSafety"` key in favor of a single legacy-compat switch for
+Haxelib packages remains open (see [Stage 4 audit](#stage-4-audit-2027-01-02)).
 
 ## Context
 
@@ -169,9 +171,17 @@ traps a static read before initialization has set it, which a declared type does
   `WasmUnitCache` so warm edits stay sound under `--check-reuse`) cuts `perf-guard --only=codegen` Wasm-GC total bytes
   by 176 bytes (`29,139` → `28,963`, -2.0% vs baseline).
 
-**What Stage 4 still needs.** The `"nullSafety"` manifest setting and `Loose` mode still exist, `src/haxeon.toml` (which
-`haxeon lint` and the language server type the compiler's sources by) still says `"off"`, and the one legacy-compat mode
-for Haxelib packages is not designed.
+**Stage 4 status (2027-01-02).**
+- **Landed:** `warn` (`W1003`) and `Loose` checker modes are retired (`NullSafetyMode` has only `Off`, `Strict`, and
+  `StrictThreaded`; `"warn"` and `"loose"` are manifest errors, while legacy `@:nullSafety(Loose)` and
+  `--macro nullSafety(..., Loose)` spellings upgrade to `Strict`). All `@:nullSafety(Off)` and redundant
+  `@:nullSafety(Strict)` annotations across `src/`, `stdlib/`, and `packages/*` are removed (`no-null-safety-off` is
+  gated in CI). `src/haxeon.toml` (which `haxeon check`, `haxeon lint`, and the language server type the compiler's
+  sources by) now defaults to strict null safety, leaving zero `nullSafety = "off"` manifests in the repository, and
+  `WebLspMain` now emits an explicit `Off` rule rather than `[]` when the web playground requests `off`.
+- **Remaining:** designing the single legacy-compat switch for Haxelib packages (and how `"strict-threaded"` is
+  expressed) so the manifest `"nullSafety"` toggle can be retired without breaking Haxelib compatibility or
+  multi-threaded strictness.
 
 ## Consequences
 

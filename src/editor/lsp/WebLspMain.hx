@@ -341,7 +341,7 @@ class WebLspMain {
 				runnerTarget = targetName;
 				runnerFilesKey = filesKey;
 			}
-			var nsRules = nsMode == Off ? [] : [new NullSafetyRule("", nsMode, true)];
+			var nsRules = nsMode == Strict ? [] : [new NullSafetyRule("", nsMode, true)];
 			compiler.options = compiler.options.withNullSafety(nsRules).withWarningsAsErrors(werror);
 			var exports = ui == null ? [] : [
 				"haxeon.platform.app.BrowserHost.tick",

@@ -3,7 +3,6 @@ package compiler.core;
 import std.bytes.Bytes;
 
 /** The buffers a packer lays a body out and LZ4-compresses it in (`Lz4Block.compressInto`), reused across bodies by the one thread that packs. */
-@:nullSafety(Strict)
 class Lz4Scratch {
 	var rawBytes = Bytes.alloc(0);
 	var extraBytes = Bytes.alloc(0);

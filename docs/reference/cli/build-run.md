@@ -535,7 +535,7 @@ other settings starts it over anyway. `--session=fresh` starts it over before co
 request alone, never on what the server compiled before.
 
 `--null-safety=MODE[:PATH[:shallow]]` gives the classes and abstracts at the dot path `PATH` (every one when it is left out) the
-null-safety mode `MODE` (`off`, `strict`, `strict-threaded` or `warn`);
+null-safety mode `MODE` (`off`, `strict` or `strict-threaded`);
 `:shallow` keeps a package's rule out of its subpackages. The flag may repeat. A build passes one per package path from each
 package's `nullSafety` setting ([MANIFEST.md](../MANIFEST.md#null-safety)) and one per `--macro nullSafety(...)` of a Haxe command
 line.

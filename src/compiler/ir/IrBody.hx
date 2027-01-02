@@ -119,7 +119,7 @@ class IrBody extends AtomicIntSpan {
 	public static inline final NO_GC = 1 << 31;
 
 	/**
-	 * Bit 30 of `nonNullMask`, which no argument uses: the function's body is not null-checked (`@:nullSafety(Off)` or `warn`),
+	 * Bit 30 of `nonNullMask`, which no argument uses: the function's body is not null-checked (`@:nullSafety(Off)` or `nullSafety = "off"`),
 	 * so a value it makes may be null where its type says otherwise (`IrUncheckedNulls`, ADR 0041).
 	 */
 	public static inline final UNCHECKED = 1 << 30;

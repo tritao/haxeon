@@ -4,7 +4,6 @@ name = "haxeon-sources"
 sourceRoots = ["."]
 # Not the default "build", which is a directory of these sources.
 outputDir = "../out/haxeon-sources"
-nullSafety = "off"
 closureParameters = "borrowed"
 
 [dependencies]

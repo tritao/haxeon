@@ -7,7 +7,6 @@ import compiler.core.Symbol.SymbolTable;
  * anew. A name that is a symbol's is the symbol table's text of it, which the process holds anyway; any other is the first one seen.
  * Used for one pass over what is kept, on one thread.
  */
-@:nullSafety(Strict)
 class SharedNames {
 	final seen:Map<String, String> = [];
 
