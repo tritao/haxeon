@@ -1,11 +1,12 @@
 {
 	"about": "scripts/perf-guard.py: the compiler, built in release mode from the checkout, compiling the frozen input (its sources at input_revision, the same for every checkout, with the checkout's standard library). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it, and move input_revision only with a re-baseline. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"input_revision": "7c1181dbd2859bd874a9ebd0c297cc2038f27d8a",
+	"input_revision": "7b0e9c0ec10ffa4210bdbc37db39b18403010e63",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 3412468376,
+			"value": 3508864512,
 			"tolerance": 0.02,
-			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
+			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"collections": {
 			"value": 13,
@@ -13,9 +14,10 @@
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary."
 		},
 		"live_bytes_tables": {
-			"value": 167143014,
+			"value": 176580198,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"live_bytes_ir": {
 			"value": 235615027,

@@ -492,13 +492,13 @@ BODY_EDIT = (
 SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:Exception) {",
                   "?previous:Exception, ?guardEdit:Int) {")
 # A comment line inside a method: no code changes, and everything below it in the file is a line further down.
-LINE_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
+LINE_EDIT = ("src/compiler/ir/passes/IrInlinePolicy.hx", "	static function isStraightLine(fn:IrBody):Bool {",
              "	static function isStraightLine(fn:IrBody):Bool {\n\t\t// guard edit")
 # A call of a function the program reached already: the method calls something else, and the program is made of the same functions.
-CALL_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
-             "	static function isStraightLine(fn:IrBody):Bool {\n\t\tif (fn.rowLimit() < 0)\n\t\t\treturn fitsWithin(fn, MaxBlocks, SmallBudget);")
+CALL_EDIT = ("src/compiler/ir/passes/IrInlinePolicy.hx", "	static function isStraightLine(fn:IrBody):Bool {",
+             "	static function isStraightLine(fn:IrBody):Bool {\n\t\tif (fn.rowLimit() < 0)\n\t\t\treturn fitsWithin(fn, IrInliner.MaxBlocks, IrInliner.SmallBudget);")
 # A new method nothing calls yet: the program's functions are no longer the last build's, and nothing else is different.
-METHOD_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
+METHOD_EDIT = ("src/compiler/ir/passes/IrInlinePolicy.hx", "	static function isStraightLine(fn:IrBody):Bool {",
                "	static function guardEdit(fn:IrBody):Int\n\t\treturn fn.rowLimit();\n\n	static function isStraightLine(fn:IrBody):Bool {")
 # The body edit is made and taken back this many times, before the signature edit: the session's live bytes settle within the
 # first few, and their growth is read over the last GROWTH_BUILDS, an even count so both ends build the same sources.

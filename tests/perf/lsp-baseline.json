@@ -127,10 +127,10 @@
 			"why": "Median warm `haxeon check` wall time interleaved with open `LspMain` after saving each Main.hx body edit."
 		},
 		"lsp_ui_warm_check_allocated_bytes": {
-			"value": 10553496,
+			"value": 11179496,
 			"tolerance": 0.05,
 			"why": "Median bytes allocated by the shared CompilerServer during a warm `haxeon check` interleaved with `LspMain`. Deterministic; catches session thrashing or redundant retyping between LSP Analyze/Query and `haxeon check`.",
-			"raise_reason": "frozen inputs moved to 7c1181dbd285: the old input 803056c763 no longer type-checks: the UTF-16 String members and stdlib/compat are gone"
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"lsp_ui_lsp_peak_rss_bytes": {
 			"value": 206901248,
@@ -143,7 +143,7 @@
 			"why": "Steady resident set (VmRSS) of the delegated `LspMain` process at the end of warm edits; stays flat and low because check-session delegation never constructs a local LanguageService."
 		},
 		"lsp_ui_server_peak_rss_bytes": {
-			"value": 551522304,
+			"value": 475901952,
 			"tolerance": 0.12,
 			"why": "Peak resident set (VmHWM) of the shared `CompilerServer` check-session process serving both `haxeon check` and `LspMain` on the 576-module app + haxeon-ui workspace."
 		},
@@ -158,9 +158,10 @@
 			"why": "Deterministic GC heap live bytes of the shared `CompilerServer` after settled interleaved LSP + `haxeon check` edits (`HAXEON_PEAK_CENSUS=request-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
 		},
 		"lsp_ui_server_live_growth_bytes": {
-			"value": 0,
+			"value": 629145,
 			"tolerance_abs": 524288,
-			"why": "Live heap growth of the shared `CompilerServer` across settled interleaved LSP + `haxeon check` edits; catches per-edit overlay, EditorModels, or check-session retention leaks."
+			"why": "Live heap growth of the shared `CompilerServer` across settled interleaved LSP + `haxeon check` edits; catches per-edit overlay, EditorModels, or check-session retention leaks.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		}
 	}
 }

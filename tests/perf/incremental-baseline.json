@@ -2,14 +2,16 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 5125725608,
+			"value": 5272730536,
 			"tolerance": 0.02,
-			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth."
+			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"first_noop_allocated_bytes": {
-			"value": 2651304,
+			"value": 2777760,
 			"tolerance": 0.02,
-			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement."
+			"why": "The first rebuild after the cold build, with nothing changed: deterministic. It should cost what the next no-op costs; while it does more, a fix shows here as an improvement.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"first_noop_stage_rewrites": {
 			"value": 0,
@@ -37,9 +39,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 83612848,
+			"value": 87927016,
 			"tolerance": 0.02,
-			"why": "A body-only edit of the entry module: deterministic for a given source tree."
+			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -64,9 +67,10 @@
 			"raise_reason": "6242111f9 added the owned-record-flattening release IR stage, adding +1 per-function transform check for edited functions that access candidate object fields"
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1599429944,
+			"value": 1675903496,
 			"tolerance": 0.03,
-			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
+			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"signature_edit_retyped_functions": {
 			"value": 2935,
@@ -79,15 +83,16 @@
 			"why": "Deterministic; the slack absorbs new callers."
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 38202,
+			"value": 39215,
 			"tolerance": 0.02,
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
-			"raise_reason": "6242111f9 added the owned-record-flattening release IR stage, adding per-function transform checks for regenerated functions that access candidate object fields"
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 54591992,
+			"value": 60257680,
 			"tolerance": 0.02,
-			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree."
+			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -101,9 +106,10 @@
 			"raise_reason": "6242111f9 added the owned-record-flattening release IR stage, adding +1 per-function transform check for edited functions that access candidate object fields"
 		},
 		"server_live_bytes": {
-			"value": 460954010,
+			"value": 488216986,
 			"tolerance": 0.03,
-			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
+			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"server_live_growth_bytes": {
 			"value": 0,
@@ -111,14 +117,16 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"late_server_live_bytes": {
-			"value": 456340275,
+			"value": 478884659,
 			"tolerance": 0.03,
-			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands within a few megabytes of server_live_bytes: what such a build remade is moved out of the heap between builds (CompilerSession.remadeMuch)."
+			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands within a few megabytes of server_live_bytes: what such a build remade is moved out of the heap between builds (CompilerSession.remadeMuch).",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"idle_server_live_bytes": {
-			"value": 432223027,
+			"value": 453404262,
 			"tolerance": 0.03,
-			"why": "As late_server_live_bytes, once the server found no request for its pause: it has then written its query store, and its functions read their IR bodies from the mapped segment instead of holding them packed (CompilerSession.saveAndEvictDeferred), and what holds no pointers has moved to mapped files (ColdArena). What a server costs a machine while nobody builds."
+			"why": "As late_server_live_bytes, once the server found no request for its pause: it has then written its query store, and its functions read their IR bodies from the mapped segment instead of holding them packed (CompilerSession.saveAndEvictDeferred), and what holds no pointers has moved to mapped files (ColdArena). What a server costs a machine while nobody builds.",
+			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"idle_server_rss_bytes": {
 			"value": 666738688,
