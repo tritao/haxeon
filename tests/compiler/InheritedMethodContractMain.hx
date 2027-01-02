@@ -65,7 +65,7 @@ class InheritedMethodContractMain {
 			throw "Recovery after an invalid base signature failed";
 		// Explicit visibility changes are signature changes, not just body edits.
 		warm.update("Base.hx", base.split("public function connector").join("private function connector"));
-		warm.update("Child.hx", child('private function connector(name:String):Int return 42;'));
+		warm.update("Child.hx", child('override private function connector(name:String):Int return 42;'));
 		// main now calls a private method from outside its class, which Haxe rejects (PrivateAccessMain).
 		try {
 			warm.compile("Main", null, false);
@@ -81,12 +81,12 @@ class InheritedMethodContractMain {
 			'class Base<T> {public function new(){} public function connector(name:T):T return name;}');
 		generic.update("Middle.hx", 'class Middle<U> extends Base<U> {public function new(){super();}}');
 		generic.update("Child.hx",
-			'class Child extends Middle<Int> {public function new(){super();} public function connector(name:Int):Int return name;}');
+			'class Child extends Middle<Int> {public function new(){super();} override public function connector(name:Int):Int return name;}');
 		generic.update("Main.hx", 'function main():Int {var x:Base<Int>=new Child();return x.connector(42);}');
 		if (GeneratedProgramRunner.exitCode(generic.compile("Main")) != 42)
 			throw "Generic inheritance substitutions were not respected";
 		generic.update("Child.hx",
-			'class Child extends Middle<Int> {public function new(){super();} public function connector(name:String):Int return 42;}');
+			'class Child extends Middle<Int> {public function new(){super();} override public function connector(name:String):Int return 42;}');
 		reject(generic);
 		println("PASS: inherited method signature and visibility contracts, cold, incremental and generic bases");
 	}

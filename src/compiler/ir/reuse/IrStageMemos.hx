@@ -65,6 +65,9 @@ class IrStageMemos {
 	 */
 	public var rewrites(default, null) = 0;
 
+	/** The function indices rewritten by `post-inline-int-ranges` on the previous build, for warm change propagation. */
+	public var intRangesRewritten:Array<Int> = [];
+
 	/** What each stage of the build looked at (`IrStageVisits`), a new one each build. */
 	public var visits(default, null) = new IrStageVisits();
 

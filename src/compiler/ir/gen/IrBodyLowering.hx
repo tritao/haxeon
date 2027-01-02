@@ -957,11 +957,13 @@ class IrBodyLowering {
 				builder.select(afterBlock);
 				builder.load(conditionalLocal, resultType);
 			case KBlockExpression:
-				var placeholder = IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 				lowerStmts(gen, body, body.exprArg0At(id), body.exprArg1At(id), builder, localTypes,
 					body.exprSpanEndAt(id));
-				if (builder.isTerminated()) placeholder;
-				else lowerExpr(gen, body, body.exprAuxAt(id), builder, localTypes);
+				if (builder.isTerminated()) {
+					builder.select(builder.createBlock());
+					IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
+				} else
+					lowerExpr(gen, body, body.exprAuxAt(id), builder, localTypes);
 			case KThrowExpression:
 				var thrown = builder.toDyn(lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes));
 				if (IrBodyControlFlow.isActiveCatchLocal(gen, body, body.exprArg0At(id)))

@@ -75,14 +75,18 @@ class SpecPointers {
 		return pointer;
 	}
 	public static function foreign(address:runtime.RawBytes):Int {
-		var pointer:RawPtr<SpecPoint>= address, path = pointPath(0);
+		var pointer:RawPtr<SpecPoint> = address, path = pointPath(0);
 		calls = 0;
-		pointer.store(new SpecPoint(1, 2));
-		path.set(next(pointer).ref, 35);
-		var stored = pointer.load();
-		if (stored.x != 35 || stored.y != 2 || calls != 1) return 1;
-		(\SpecPoint.y).set(pointer.ref, 36);
-		return path.get(pointer.ref) == 35 && pointer.load().y == 36 ? 42 : 2;
+		return unsafe {
+			pointer.store(new SpecPoint(1, 2));
+			path.set(next(pointer).ref, 35);
+			var stored = pointer.load();
+			if (stored.x != 35 || stored.y != 2 || calls != 1) 1;
+			else {
+				(\SpecPoint.y).set(pointer.ref, 36);
+				path.get(pointer.ref) == 35 && pointer.load().y == 36 ? 42 : 2;
+			}
+		};
 	}
 }
 class SpecEffects {

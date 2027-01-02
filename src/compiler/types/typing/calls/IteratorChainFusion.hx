@@ -135,6 +135,8 @@ class IteratorChainFusion {
 			expectedType:Null<CompilerType>):TypedExprId {
 		if (!plainArgs || !isTerminalName(name) || !validTerminalArity(name, argCount))
 			return TypedExprId.NONE;
+		if (name != "fold" && typer.callResolver.callArguments.hasWrittenTypeArguments(span))
+			return TypedExprId.NONE;
 		var b = typer.activeBuilder;
 		var receiverId = BodyMemberTyper.methodReceiverId(typer, objId);
 		var recvType = Monomorphs.follow(b.exprTypeAt(receiverId));
@@ -226,6 +228,8 @@ class IteratorChainFusion {
 			argStartSrc:Int, argCount:Int, plainArgs:Bool, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
 		if (!plainArgs || !isTerminalName(name) || !validTerminalArity(name, argCount))
+			return TypedExprId.NONE;
+		if (name != "fold" && typer.callResolver.callArguments.hasWrittenTypeArguments(span))
 			return TypedExprId.NONE;
 		var adapters:Array<ChainAdapter> = [];
 		var rootExprId = unwindAdapters(body, objExprId, adapters);
@@ -551,6 +555,36 @@ class IteratorChainFusion {
 	static function emitFusedTerminal(typer:BodyTyper, body:AstBody, source:ChainSource,
 			sourceElemType:CompilerType, adapters:Array<ChainAdapter>, terminalName:String, argStartSrc:Int,
 			argCount:Int, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		var extension = null, kind = "";
+		if (adapters.length == 0)
+			switch source {
+				case ArraySource(arrayId, _):
+					kind = "Array";
+					extension = typer.callResolver.staticExtensions.find(typer.activeBuilder.exprTypeAt(arrayId),
+						terminalName, span);
+				case IteratorSource(iterId, _):
+					kind = "Iterator";
+					extension = typer.callResolver.staticExtensions.find(typer.activeBuilder.exprTypeAt(iterId),
+						terminalName, span);
+				case RangeSource(_, _):
+			}
+		if (extension == null)
+			return emitFusedTerminalBody(typer, body, source, sourceElemType, adapters, terminalName, argStartSrc,
+				argCount, span, scope, expectedType);
+		try {
+			return emitFusedTerminalBody(typer, body, source, sourceElemType, adapters, terminalName, argStartSrc,
+				argCount, span, scope, expectedType);
+		} catch (error:compiler.core.Diagnostic.CompileError) {
+			error.diagnostic.notes
+				.push('$kind\'s own $terminalName comes before the static extension ${extension.key}; '
+				+ 'to call the extension, write ${extension.key}(value, ...)');
+			throw error;
+		}
+	}
+
+	static function emitFusedTerminalBody(typer:BodyTyper, body:AstBody, source:ChainSource,
+			sourceElemType:CompilerType, adapters:Array<ChainAdapter>, terminalName:String, argStartSrc:Int,
+			argCount:Int, span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var b = typer.activeBuilder;
 		var context = typer.session.currentContext;
 		var chainId = typer.session.counters.nextBuiltinTemporary(context.name);
@@ -630,12 +664,19 @@ class IteratorChainFusion {
 		var foldAccType:Null<CompilerType> = null;
 		var foldAccLocal:Null<TypedLocal> = null;
 		if (terminalName == "fold") {
+			var writtenSubs:Map<String, CompilerType> = [];
+			var explicitAccType:Null<CompilerType> = typer.callResolver.callArguments.bindTypeArguments("fold", ["R"],
+				writtenSubs, span) ? writtenSubs.get("R") : null;
 			var initExprId:AstExprId = body.poolAt(argStartSrc);
 			var combineExprId:AstExprId = body.poolAt(argStartSrc + 1);
-			var initExpected = inferFoldInitialExpected(typer, body, combineExprId, expectedType);
+			var initExpected = explicitAccType != null ? explicitAccType : inferFoldInitialExpected(typer, body,
+				combineExprId, expectedType);
 			foldInitId = typer.typeColumnarExpressionId(body, initExprId, scope, initExpected);
 			var rawInitType = Monomorphs.follow(b.exprTypeAt(foldInitId));
-			if (initExpected != null && rawInitType.match(TNull)) {
+			if (explicitAccType != null) {
+				foldInitId = typer.coerceId(foldInitId, explicitAccType, "fold initial value");
+				foldAccType = explicitAccType;
+			} else if (initExpected != null && rawInitType.match(TNull)) {
 				foldInitId = typer.coerceId(foldInitId, initExpected, "fold initial value");
 				foldAccType = initExpected;
 			} else if (expectedType != null && !expectedType.match(TDynamic) && !Monomorphs.isUnbound(expectedType)

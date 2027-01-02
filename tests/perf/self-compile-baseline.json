@@ -20,9 +20,10 @@
 			"raise_reason": "frozen inputs moved to 7b0e9c0ec10f: AS2 enforced required override keyword and fixed packages/ui LiveTextBinding and NodeBinding"
 		},
 		"live_bytes_ir": {
-			"value": 235615027,
+			"value": 241906483,
 			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 60296208a618 (BA1/BA2/AY1-AY4 and IrIntFieldRanges)"
 		},
 		"live_bytes_backend": {
 			"value": 152462950,

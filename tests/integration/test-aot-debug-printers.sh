@@ -93,7 +93,8 @@ expect '^\$7 = Shape\.Pair\(7, Shape\.Circle\(2\.5, "c"\)\) = \{7, Shape\.Circle
 expect '^\$8 = 99$'
 expect '^\$9 = "dyn text"$'
 expect '^\$10 = Shape\.Circle\(4\.0, "d"\) = \{4, "d"\}$'
-expect '^\$11 = Array<Dynamic>\(length=3\) = \{1, null, 3\}$'
+# Array<Null<Int>> is stored as an unboxed value array (`hx_value_array_type`, present flag + int).
+expect '^\$11 = Array<struct>\(length=3\)$'
 # A Null<Int> field is stored as a flag and a value, which read as one.
 expect '^\$12 = Item = \{.*count = 42.*\}$'
 expect '^\$12 = Item = \{.*missing = null.*\}$'

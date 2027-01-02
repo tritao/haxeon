@@ -112,7 +112,7 @@ class IrIntFieldRanges {
 	}
 
 	/** Runs whole-program `I32` range analysis and rewrites provably non-negative `Mod` rows to `UnsignedMod`. */
-	public static function run(program:IrProgram, ?scratch:IrPassScratch):Int {
+	public static function run(program:IrProgram, ?scratch:IrPassScratch, ?rewrittenIndices:Array<Int>):Int {
 		var hasAnyMod = false;
 		for (fn in program.functions) {
 			if (fn.mayContain(IrOpcode.Mod)) {
@@ -126,7 +126,7 @@ class IrIntFieldRanges {
 		var analysis = new IrIntFieldRanges(program);
 		analysis.invalidateEscapedWrites(program.functions);
 		analysis.solveFields(program.functions);
-		var rewritten = analysis.rewriteProgram(program, scratch);
+		var rewritten = analysis.rewriteProgram(program, scratch, rewrittenIndices);
 		var statsEnv = HostEnv.variable("HAXEON_IR_INT_RANGES_STATS");
 		if (statsEnv != null && !statsEnv.isEmpty() && statsEnv != "0") {
 			var trackedFields = 0;
@@ -286,7 +286,7 @@ class IrIntFieldRanges {
 						var gSlot = globalIndices.get(body.symbol(row).symbolId());
 						if (gSlot != null && globalTrackable[gSlot] && valHas[val]) {
 							var nMin = valMin[val] < globalMin[gSlot] ? valMin[val] : globalMin[gSlot];
-							var nMax = valMax[val] > globalMax[gSlot] ? valMax[gSlot] : globalMax[gSlot];
+							var nMax = valMax[val] > globalMax[gSlot] ? valMax[val] : globalMax[gSlot];
 							if (nMin != globalMin[gSlot] || nMax != globalMax[gSlot]) {
 								if (widenIfGrowing) {
 									globalMin[gSlot] = I32_MIN;
@@ -581,7 +581,7 @@ class IrIntFieldRanges {
 	static inline function max64(a:Int64, b:Int64):Int64
 		return Int64.compare(a, b) >= 0 ? a : b;
 
-	function rewriteProgram(program:IrProgram, scratch:Null<IrPassScratch>):Int {
+	function rewriteProgram(program:IrProgram, scratch:Null<IrPassScratch>, ?rewrittenIndices:Array<Int>):Int {
 		var total = 0;
 		for (i in 0...program.functions.length) {
 			var fn = program.functions[i];
@@ -598,6 +598,8 @@ class IrIntFieldRanges {
 			if (rewritten > 0) {
 				edited.freeze(false);
 				program.functions[i] = IrFunction.ofOwnedBody(edited, fn);
+				if (rewrittenIndices != null)
+					rewrittenIndices.push(i);
 				total += rewritten;
 			}
 		}

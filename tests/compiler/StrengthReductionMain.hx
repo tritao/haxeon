@@ -172,6 +172,24 @@ class StrengthReductionMain {
 		expect(IrIntFieldRanges.run(negDiv) == 0, "negative divisor must keep signed Mod");
 		var zeroDiv = lcgProgram(3877, 29573, 0, 42);
 		expect(IrIntFieldRanges.run(zeroDiv) == 0, "zero divisor must keep signed Mod");
+
+		// Regression: static field slot index larger than the writer function's value count must index valMax[val], not valMax[gSlot].
+		var statics:Array<IrStaticField> = [];
+		for (i in 0...32)
+			statics.push({name: "S.f" + i, type: I32});
+		var bSet = new IrBuilder();
+		bSet.globalSet("S.f31", bSet.constInt(42));
+		bSet.returnVoid();
+		var bRead = new IrBuilder();
+		var gv = bRead.globalGet("S.f31", I32);
+		bRead.returnValue(bRead.mod(gv, bRead.constInt(17)));
+		var pStatic = makeProgram([], [bSet.finish("S.set", Void, Ordinary), bRead.finish("S.read", I32, Ordinary)]);
+		pStatic.staticFields = statics;
+		expect(IrIntFieldRanges.run(pStatic) == 1,
+			"high-slot static field write must join valMax[val] and rewrite Mod");
+		expect(IrRows.count(pStatic.functions[1], IrOpcode.UnsignedMod) == 1
+			&& IrRows.count(pStatic.functions[1], IrOpcode.Mod) == 0,
+			"high-slot static field mod becomes UnsignedMod");
 	}
 
 	static function verifyEvenHalf():Void {

@@ -451,8 +451,10 @@ class IrTypeLowering {
 
 	static function unreachableValue(type:IrType, builder:IrBuilder):IrValue
 		return switch type {
-			case I32: builder.constInt(0);
+			case I32 | I8 | U8 | I16 | U16 | U32: builder.constInt(0);
+			case I64 | U64: builder.constInt64(0, 0);
 			case Bool: builder.constBool(false);
+			case F32: builder.constFloat(0.0, F32);
 			case F64: builder.constFloat(0.0);
 			case Void: builder.constVoid();
 			default: builder.constNull(type);

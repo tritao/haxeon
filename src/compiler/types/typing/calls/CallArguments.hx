@@ -111,6 +111,17 @@ class CallArguments {
 			default: "";
 		};
 
+	/** Whether the call at `span` has unconsumed written type arguments (`foo<T>(...)`). */
+	public function hasWrittenTypeArguments(span:SourceSpan):Bool {
+		if (writtenTypeArguments.length == 0)
+			return false;
+		for (candidate in writtenTypeArguments)
+			if (!candidate.taken && candidate.span.start == span.start && candidate.span.end == span.end
+				&& candidate.span.file.origin == span.file.origin)
+				return true;
+		return false;
+	}
+
 	/**
 	 * Binds the type arguments written for the call at `span` to its callee `name`'s type `parameters` in `substitutions`,
 	 * which must take one for each. False when the call has none written, so the arguments and the expected type infer them.

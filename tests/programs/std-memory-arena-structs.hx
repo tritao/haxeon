@@ -475,68 +475,72 @@ class Asked {
 
 /** Raises the second field where `T` is known only to the caller. */
 function raise<T>(at:RawPtr<Both<T, Int>>, first:T):T {
-	at.ref.b += 5;
-	at.ref.a = first;
-	return at.ref.a;
+	return unsafe {
+		at.ref.b += 5;
+		at.ref.a = first;
+		at.ref.a;
+	};
 }
 
 /** `RawPtr.ref` reads and writes a field of a generic flat struct where it lies, and no other byte. */
 function references():Int {
 	final memory = new NativeArena();
 	defer memory.dispose();
-	final pairs:RawPtr<Both<Int, Float>> = memory.alloc(2 * sizeof<Both<Int, Float>>());
-	pairs.store(new Both<Int, Float>(1, 1.5));
-	pairs.offset(1).store(new Both<Int, Float>(2, 2.5));
-	pairs.ref.a = 40;
-	pairs.offset(1).ref.b = -0.25;
-	pairs.ref.b *= 2;
-	if (pairs.ref.a != 40 || pairs.ref.b != 3.0 || pairs.load().a != 40 || pairs.load().b != 3.0
-		|| pairs.offset(1).ref.a != 2 || pairs.offset(1).load().b != -0.25)
-		return 111;
-	final asked = new Asked(pairs);
-	if (asked.next().ref.a++ != 40 || asked.times != 1 || pairs.ref.a != 41)
-		return 112;
-	asked.next().ref.a += 2;
-	if (asked.times != 2 || pairs.load().a != 43)
-		return 113;
-	// The value read is a copy.
-	final copy:Both<Int, Float> = pairs.ref;
-	pairs.ref.a = 7;
-	if (copy.a != 43 || copy.b != 3.0)
-		return 114;
-	final labels:RawPtr<Labelled> = memory.alloc(sizeof<Labelled>());
-	labels.store(new Labelled(new Both<UInt8, Int>(1, 2), 3));
-	labels.ref.both.b = -70000;
-	labels.ref.label = 250;
-	if (labels.ref.both.a != 1 || labels.ref.both.b != -70000 || labels.load().both.b != -70000
-		|| labels.load().label != 250)
-		return 115;
-	labels.ref.both = new Both<UInt8, Int>(9, 10);
-	if (labels.load().both.a != 9 || labels.load().both.b != 10 || labels.ref.label != 250)
-		return 116;
-	final tagged:RawPtr<Tagged<Pair16>> = memory.alloc(sizeof<Tagged<Pair16>>());
-	tagged.store(new Tagged<Pair16>(3, new Pair16(-300, 8)));
-	tagged.ref.value.wide = -301;
-	if (tagged.ref.tag != 3 || tagged.ref.value.wide != -301 || tagged.ref.value.narrow != 8)
-		return 117;
-	final counts:RawPtr<Both<UInt8, Int>> = memory.alloc(sizeof<Both<UInt8, Int>>());
-	counts.store(new Both<UInt8, Int>(1, 2));
-	final plain:RawPtr<Both<Pair16, Int>> = memory.alloc(sizeof<Both<Pair16, Int>>());
-	plain.store(new Both<Pair16, Int>(new Pair16(1, 2), 3));
-	if (raise<UInt8>(counts, 200) != 200 || counts.ref.b != 7 || raise(plain, new Pair16(-4, 5)).wide != -4
-		|| plain.load().a.narrow != 5 || plain.load().b != 8)
-		return 118;
-	// A pointer, a Bool and an abstract are fields as any other.
-	final links:RawPtr<Both<Bool, RawPtr<Int>>> = memory.alloc(sizeof<Both<Bool, RawPtr<Int>>>());
-	final number:RawPtr<Int> = memory.alloc(sizeof<Int>());
-	number.store(77);
-	links.ref.a = true;
-	links.ref.b = number;
-	final marks:RawPtr<Both<Meters, Code>> = memory.alloc(sizeof<Both<Meters, Code>>());
-	marks.ref.a = new Meters(2.5);
-	marks.ref.b = Code.Three;
-	if (!links.ref.a || links.ref.b.load() != 77 || marks.ref.a.value() != 2.5 || marks.ref.b != Code.Three)
-		return 119;
+	unsafe {
+		final pairs:RawPtr<Both<Int, Float>> = memory.alloc(2 * sizeof<Both<Int, Float>>());
+		pairs.store(new Both<Int, Float>(1, 1.5));
+		pairs.offset(1).store(new Both<Int, Float>(2, 2.5));
+		pairs.ref.a = 40;
+		pairs.offset(1).ref.b = -0.25;
+		pairs.ref.b *= 2;
+		if (pairs.ref.a != 40 || pairs.ref.b != 3.0 || pairs.load().a != 40 || pairs.load().b != 3.0
+			|| pairs.offset(1).ref.a != 2 || pairs.offset(1).load().b != -0.25)
+			return 111;
+		final asked = new Asked(pairs);
+		if (asked.next().ref.a++ != 40 || asked.times != 1 || pairs.ref.a != 41)
+			return 112;
+		asked.next().ref.a += 2;
+		if (asked.times != 2 || pairs.load().a != 43)
+			return 113;
+		// The value read is a copy.
+		final copy:Both<Int, Float> = pairs.ref;
+		pairs.ref.a = 7;
+		if (copy.a != 43 || copy.b != 3.0)
+			return 114;
+		final labels:RawPtr<Labelled> = memory.alloc(sizeof<Labelled>());
+		labels.store(new Labelled(new Both<UInt8, Int>(1, 2), 3));
+		labels.ref.both.b = -70000;
+		labels.ref.label = 250;
+		if (labels.ref.both.a != 1 || labels.ref.both.b != -70000 || labels.load().both.b != -70000
+			|| labels.load().label != 250)
+			return 115;
+		labels.ref.both = new Both<UInt8, Int>(9, 10);
+		if (labels.load().both.a != 9 || labels.load().both.b != 10 || labels.ref.label != 250)
+			return 116;
+		final tagged:RawPtr<Tagged<Pair16>> = memory.alloc(sizeof<Tagged<Pair16>>());
+		tagged.store(new Tagged<Pair16>(3, new Pair16(-300, 8)));
+		tagged.ref.value.wide = -301;
+		if (tagged.ref.tag != 3 || tagged.ref.value.wide != -301 || tagged.ref.value.narrow != 8)
+			return 117;
+		final counts:RawPtr<Both<UInt8, Int>> = memory.alloc(sizeof<Both<UInt8, Int>>());
+		counts.store(new Both<UInt8, Int>(1, 2));
+		final plain:RawPtr<Both<Pair16, Int>> = memory.alloc(sizeof<Both<Pair16, Int>>());
+		plain.store(new Both<Pair16, Int>(new Pair16(1, 2), 3));
+		if (raise<UInt8>(counts, 200) != 200 || counts.ref.b != 7 || raise(plain, new Pair16(-4, 5)).wide != -4
+			|| plain.load().a.narrow != 5 || plain.load().b != 8)
+			return 118;
+		// A pointer, a Bool and an abstract are fields as any other.
+		final links:RawPtr<Both<Bool, RawPtr<Int>>> = memory.alloc(sizeof<Both<Bool, RawPtr<Int>>>());
+		final number:RawPtr<Int> = memory.alloc(sizeof<Int>());
+		number.store(77);
+		links.ref.a = true;
+		links.ref.b = number;
+		final marks:RawPtr<Both<Meters, Code>> = memory.alloc(sizeof<Both<Meters, Code>>());
+		marks.ref.a = new Meters(2.5);
+		marks.ref.b = Code.Three;
+		if (!links.ref.a || links.ref.b.load() != 77 || marks.ref.a.value() != 2.5 || marks.ref.b != Code.Three)
+			return 119;
+	}
 	return 0;
 }
 
@@ -544,30 +548,32 @@ function references():Int {
 function rawPointers():Int {
 	final memory = new NativeArena();
 	defer memory.dispose();
-	final pairs:RawPtr<Both<Int, Float>> = memory.alloc(3 * sizeof<Both<Int, Float>>());
-	for (index in 0...3)
-		pairs.offset(index).store(new Both<Int, Float>(index + 1, index + 0.5));
-	final second = pairs.byteOffset(sizeof<Both<Int, Float>>());
-	final number:RawPtr<Int> = second.castTo();
-	final fraction:RawPtr<Float> = second.byteOffset(offsetof<Both<Int, Float>>("b")).castTo();
-	if (second.load().a != 2 || second.load().b != 1.5 || number.load() != 2 || fraction.load() != 1.5
-		|| pairs.load().b != 0.5 || pairs.offset(2).load().a != 3)
-		return 91;
-	final labels:RawPtr<Labelled> = memory.alloc(2 * sizeof<Labelled>());
-	labels.offset(1).store(new Labelled(new Both<UInt8, Int>(4, -7), 9));
-	final label:RawPtr<UInt8> = labels.byteOffset(sizeof<Labelled>() + offsetof<Labelled>("label")).castTo();
-	if (labels.offset(1).load().both.b != -7 || label.load() != 9)
-		return 92;
-	final tagged:RawPtr<Tagged<Pair16>> = memory.alloc(sizeof<Tagged<Pair16>>());
-	tagged.store(new Tagged<Pair16>(3, new Pair16(-300, 8)));
-	if (tagged.load().tag != 3 || tagged.load().value.wide != -300 || tagged.load().value.narrow != 8)
-		return 93;
-	// A pointer is flat, as wide as the target's, though no slice or `Bytes` takes it.
-	final links:RawPtr<Both<UInt8, RawPtr<Float>>> = memory.alloc(2 * sizeof<Both<UInt8, RawPtr<Float>>>());
-	links.offset(1).store(new Both<UInt8, RawPtr<Float>>(6, fraction));
-	if (offsetof<Both<UInt8, RawPtr<Float>>>("b") != sizeof<RawPtr<Float>>() || links.offset(1).load().a != 6
-		|| links.offset(1).load().b.load() != 1.5)
-		return 94;
+	unsafe {
+		final pairs:RawPtr<Both<Int, Float>> = memory.alloc(3 * sizeof<Both<Int, Float>>());
+		for (index in 0...3)
+			pairs.offset(index).store(new Both<Int, Float>(index + 1, index + 0.5));
+		final second = pairs.byteOffset(sizeof<Both<Int, Float>>());
+		final number:RawPtr<Int> = second.castTo();
+		final fraction:RawPtr<Float> = second.byteOffset(offsetof<Both<Int, Float>>("b")).castTo();
+		if (second.load().a != 2 || second.load().b != 1.5 || number.load() != 2 || fraction.load() != 1.5
+			|| pairs.load().b != 0.5 || pairs.offset(2).load().a != 3)
+			return 91;
+		final labels:RawPtr<Labelled> = memory.alloc(2 * sizeof<Labelled>());
+		labels.offset(1).store(new Labelled(new Both<UInt8, Int>(4, -7), 9));
+		final label:RawPtr<UInt8> = labels.byteOffset(sizeof<Labelled>() + offsetof<Labelled>("label")).castTo();
+		if (labels.offset(1).load().both.b != -7 || label.load() != 9)
+			return 92;
+		final tagged:RawPtr<Tagged<Pair16>> = memory.alloc(sizeof<Tagged<Pair16>>());
+		tagged.store(new Tagged<Pair16>(3, new Pair16(-300, 8)));
+		if (tagged.load().tag != 3 || tagged.load().value.wide != -300 || tagged.load().value.narrow != 8)
+			return 93;
+		// A pointer is flat, as wide as the target's, though no slice or `Bytes` takes it.
+		final links:RawPtr<Both<UInt8, RawPtr<Float>>> = memory.alloc(2 * sizeof<Both<UInt8, RawPtr<Float>>>());
+		links.offset(1).store(new Both<UInt8, RawPtr<Float>>(6, fraction));
+		if (offsetof<Both<UInt8, RawPtr<Float>>>("b") != sizeof<RawPtr<Float>>() || links.offset(1).load().a != 6
+			|| links.offset(1).load().b.load() != 1.5)
+			return 94;
+	}
 	return 0;
 }
 #end

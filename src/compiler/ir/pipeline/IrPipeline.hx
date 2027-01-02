@@ -174,7 +174,8 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage).inRelease(),
-		new IrStage("post-inline-int-ranges", postInlineIntRanges).inRelease(),
+		new IrStage("post-inline-int-ranges", postInlineIntRanges)
+			.withChanges(postInlineIntRangesWithChanges).inRelease(),
 		// The two stages above decide whether an allocation is left, so a development build runs them on what is audited.
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.NO_GC_STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.noGcStage).when(cleansNoGcAlone),
@@ -1624,8 +1625,58 @@ class IrPipeline {
 		return program;
 	}
 
-	static function postInlineIntRanges(program:IrProgram, context:IrPipelineContext):IrProgram {
-		compiler.ir.passes.cleanup.IrIntFieldRanges.run(program, context.passScratch);
+	static function postInlineIntRanges(program:IrProgram, context:IrPipelineContext):IrProgram
+		return postInlineIntRangesWithChanges(program, context, null);
+
+	static function postInlineIntRangesWithChanges(program:IrProgram, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
+		var memos = context.stageMemos;
+		var since = memos != null ? IrFunction.versionsGiven() : 0;
+		var rewrittenIndices:Array<Int> = [];
+		var rewritten = compiler.ir.passes.cleanup.IrIntFieldRanges.run(program, context.passScratch, rewrittenIndices);
+		if (memos != null) {
+			if (rewritten > 0)
+				memos.settle("post-inline-int-ranges", program.functions, since, context.passScratch.bodyBuilder);
+			var prevRewritten = memos.intRangesRewritten;
+			memos.intRangesRewritten = rewrittenIndices;
+			if (changes != null && changes.previous != 0 && changes.current != null
+				&& (rewrittenIndices.length > 0 || prevRewritten.length > 0)) {
+				var dirty = changes.current;
+				var seen = new Map<Int, Bool>();
+				for (idx in dirty)
+					seen.set(idx, true);
+				var added = false;
+				for (idx in rewrittenIndices)
+					if (!seen.exists(idx)) {
+						seen.set(idx, true);
+						dirty.push(idx);
+						added = true;
+					}
+				var prevPositions = changes.previousPositions;
+				if (prevPositions == null) {
+					for (idx in prevRewritten)
+						if (idx < program.functions.length && !seen.exists(idx)) {
+							seen.set(idx, true);
+							dirty.push(idx);
+							added = true;
+						}
+				} else {
+					var prevSet = new Map<Int, Bool>();
+					for (idx in prevRewritten)
+						prevSet.set(idx, true);
+					for (curIdx in 0...prevPositions.length) {
+						var oldIdx = prevPositions[curIdx];
+						if (oldIdx >= 0 && prevSet.exists(oldIdx) && !seen.exists(curIdx)) {
+							seen.set(curIdx, true);
+							dirty.push(curIdx);
+							added = true;
+						}
+					}
+				}
+				if (added)
+					dirty.sort((a, b) -> a - b);
+			}
+		}
 		return program;
 	}
 
