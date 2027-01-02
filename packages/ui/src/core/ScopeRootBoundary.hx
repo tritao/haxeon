@@ -9,7 +9,7 @@ import haxeon.ui.style.ComputedStyle;
  * component's root (it passes a RootModifier, which the scope takes off before reading this), so the root differs from
  * this baseline only when one did, which `callerChanges` reports. Stored by value on the native scope.
  */
-internal struct ScopeRootBoundary {
+internal class ScopeRootBoundary {
 	static final DefaultStyle:NodeStyle = NodeStyle();
 	static final NoChildren:Array<RenderNode> = [];
 
@@ -69,6 +69,17 @@ internal struct ScopeRootBoundary {
 		resolved = root.resolvedHandlerCount();
 		paint = root.paintHandlerCount();
 		decorations = root.decorationCount();
+	}
+
+	/** Replaces `previous` with `next` when an owned child scope refreshes its own root in place. */
+	public function replaceChild(previous:RenderNode, next:RenderNode):Void {
+		if (children == NoChildren) return;
+		for (index in 0...children.length) {
+			if (children[index] == previous) {
+				children[index] = next;
+				return;
+			}
+		}
 	}
 
 	/** Whether `child` is one the body built, or the current root of a nested scope it built. */

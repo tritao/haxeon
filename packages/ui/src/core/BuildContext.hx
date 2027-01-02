@@ -788,12 +788,41 @@ class BuildContext {
 		return reserved;
 	}
 
+	static inline final NODE_STYLE_SET_MASK = 2047;
+	final nodeStyleCache:Array<Null<haxeon.ui.core.RenderNode.NodeStyleBox>> = [for (_ in 0...4096) null];
+
+	/** Interns a resolved `NodeStyle` into a shared immutable box (2-way set-associative) so equal nodes share one style allocation. */
+	@:allow(haxeon.ui.core.RenderNode)
+	function internNodeStyle(style:NodeStyle):haxeon.ui.core.RenderNode.NodeStyleBox {
+		if (style == haxeon.ui.core.RenderNode.NodeStyleBox.Default.value)
+			return haxeon.ui.core.RenderNode.NodeStyleBox.Default;
+		var fp = std.Diff.fingerprint(style);
+		var slot = (fp & NODE_STYLE_SET_MASK) << 1;
+		var first = nodeStyleCache[slot];
+		if (first != null && first.fingerprint == fp && first.value == style) return first;
+		var second = nodeStyleCache[slot + 1];
+		if (second != null && second.fingerprint == fp && second.value == style) {
+			nodeStyleCache[slot] = second;
+			nodeStyleCache[slot + 1] = first;
+			return second;
+		}
+		var made = haxeon.ui.core.RenderNode.NodeStyleBox(fp, style);
+		nodeStyleCache[slot + 1] = first;
+		nodeStyleCache[slot] = made;
+		return made;
+	}
+
+	function clearNodeStyleCache():Void {
+		for (index in 0...nodeStyleCache.length) nodeStyleCache[index] = null;
+	}
+
 	/** Scope ownership is stored only on actual body roots, without an additional render/layout node. */
 	public function createNode(id:NodeId,
 			kind:haxeon.ui.core.RenderNode.LayoutVisualKind = haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 			?style:LayoutStyle):RenderNode {
 		var owner = rootOwner(id);
-		var node = owner != null ? ScopeRootNode(id, kind, style, owner) : RenderNode(id, kind, style);
+		var node = owner != null ? ScopeRootNode(id, kind, null, owner) : RenderNode(id, kind);
+		if (style != null) node.setInitialStyleBox(internNodeStyle(haxeon.ui.NodeStyle.of(style)));
 		created(node, owner);
 		return node;
 	}
@@ -802,9 +831,8 @@ class BuildContext {
 	public function createResolvedNode(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
 			style:NodeStyle):RenderNode {
 		var owner = rootOwner(id);
-		var node = owner != null ? ScopeRootNode(id, kind, null, owner)
-			: RenderNode(id, kind);
-		node.setInitialStyle(style);
+		var node = owner != null ? ScopeRootNode(id, kind, null, owner) : RenderNode(id, kind);
+		node.setInitialStyleBox(internNodeStyle(style));
 		created(node, owner);
 		return node;
 	}
@@ -812,7 +840,8 @@ class BuildContext {
 	/** Live text roots keep the same ownership protocol without adding a field to ordinary text leaves. */
 	internal function createLiveTextNode(id:NodeId, style:NodeStyle, value:String):LiveTextNode {
 		var owner = rootOwner(id);
-		var node:LiveTextNode = owner == null ? LiveTextNode(id, style, value) : ScopeTextRootNode(id, style,
+		var box = internNodeStyle(style);
+		var node:LiveTextNode = owner == null ? LiveTextNode(id, box, value) : ScopeTextRootNode(id, box,
 			value,
 			owner);
 		created(node, owner);
@@ -1018,6 +1047,7 @@ class BuildContext {
 	}
 
 	/** Keeps the nodes of `node`'s subtree as priors for the frame comparison, except `root` itself when `skipRoot`. */
+	@:allow(haxeon.ui.core.ComponentScope)
 	inline function wasSubmitted(node:RenderNode):Bool return submittedInstances != null
 		&& submittedInstances.get(node.id.value) == node;
 
@@ -1074,7 +1104,8 @@ class BuildContext {
 	 * they build them again, a scope at a time. Repeated calls before that frame keep the first state.
 	 */
 	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui
-		.core.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function recordPrior(node:RenderNode):Void {
+		.core.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui
+		.core.ComponentScope) function recordPrior(node:RenderNode):Void {
 		if (inGeometryCallbacks)
 			throw Exception("A geometry callback changed a render node; change it while building, or in afterBuild");
 		if (node.editRecordedEpoch == editAnnounceEpoch) return;
@@ -1214,6 +1245,7 @@ class BuildContext {
 		retainedEditPriors.truncate(0);
 		editAnnounceEpoch++;
 		patchPriors.clear();
+		clearNodeStyleCache();
 	}
 
 	/** Releases the component bodies and edit priors when the owning UI context is disposed. */
@@ -1225,6 +1257,7 @@ class BuildContext {
 		retainedEditCaches.clear();
 		retainedEditCacheIds.truncate(0);
 		patchPriors.clear();
+		clearNodeStyleCache();
 	}
 
 	/** A retained subtree whose root was rebuilt in place since the cache saw it must return the replacement, not the old node. */
@@ -1304,6 +1337,17 @@ class BuildContext {
 	 * with retention verification, or always when this is set (`UiDiagnostics.checkComponentRoots`).
 	 */
 	internal var checkComponentRoots:Bool = false;
+	internal var verifyRetention:Bool = false;
+
+	@:allow(haxeon.ui.core.ComponentScope)
+	internal var tracksScopeBoundaries:Bool {
+		inline get return checkComponentRoots || verifyRetention;
+	}
+
+	@:allow(haxeon.ui.core.ComponentScope)
+	function forgetMountedScopeRoot(node:RenderNode):Void {
+		if (mountedScopeRoots.get(node.id.value) == node) mountedScopeRoots.remove(node.id.value);
+	}
 
 	@:allow(haxeon.ui.core.UiContext) function verifyComponentRoots():Void {
 		for (owner in componentScopes) {
@@ -1359,6 +1403,21 @@ class BuildContext {
 			scopeBodiesRebuilt++;
 			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
 			if (explainRebuilds) explainRebuild(key, blocker ?? "inputs", previous.component, component);
+		}
+		if (previous != null && !previous.disposed && !previous.refreshing && !mountingFrameRoot) {
+			stateStore.markScopeUsed(previous.resourceId);
+			var remountedRoot:RenderNode;
+			try {
+				remountedRoot = previous.remount(rootId, component, slot, styleParent, scopedSheets,
+					selectionScope, activeComponentScope, bodyRun, modifier);
+			} catch (error:Exception) {
+				stateStore.touchScope(previous.resourceId);
+				throw error;
+			}
+			if (releasedKept.size() > 0) releasedKept.remove(identity.value);
+			mountedScopeRoots.set(remountedRoot.id.value, remountedRoot);
+			frameMountedScopes.push(previous);
+			return remountedRoot;
 		}
 		var resourceId = stateStore.beginScope();
 		var owner = ComponentScope(resourceId, identity.value, this, component, slot, styleParent, scopedSheets,
@@ -1528,13 +1587,15 @@ class BuildContext {
 		var outer = HandlerPairs.recording;
 		handlerPairs.clear();
 		HandlerPairs.recording = handlerPairs;
-		var same = try sameInputs(previous, next) catch (error:Exception) {
+		try {
+			var same = sameInputs(previous, next);
+			HandlerPairs.recording = outer;
+			if (!same) handlerPairs.clear();
+			return same;
+		} catch (error:Exception) {
 			HandlerPairs.recording = outer;
 			throw error;
-		};
-		HandlerPairs.recording = outer;
-		if (!same) handlerPairs.clear();
-		return same;
+		}
 	}
 
 	/**
@@ -1611,16 +1672,16 @@ class BuildContext {
 	}
 
 	@:allow(haxeon.ui.core.ComponentScope) function buildComponentScope(owner:ComponentScope,
-			rootId:NodeId):RenderNode {
+			rootId:NodeId, isMount:Bool = false):RenderNode {
 		var previousBuilding = buildingComponentScope;
 		// A direct owner.refresh is an independent update too; its mounted IDs are claimed by
-		// the enclosing retained tree, while an initial mount must still enforce duplicate IDs.
+		// the enclosing retained tree, while an initial mount or remount must still enforce duplicate IDs.
 		if (owner == frameRoot) {
 			// The root's run builds the whole tree, whose IDs it claims afresh.
 			buildingComponentScope = false;
 			claimed.clear();
 			frameRootRan = true;
-		} else if (owner.root != null) {
+		} else if (!isMount && owner.root != null) {
 			buildingComponentScope = true;
 			scopeBodiesRerun++;
 			var key = owner.component.kind().name;
@@ -1672,7 +1733,7 @@ class BuildContext {
 			bodyRun = previousRun;
 		}
 		var nodesBefore = nodesCreated;
-		var result = readComponentBody(owner, capture);
+		var result = readComponentBody(owner, capture, isMount);
 		var key = owner.component.kind().name;
 		nodesByComponent.set(key, (nodesByComponent.get(key) ?? 0) + nodesCreated - nodesBefore);
 		owner.builtStyleRevision = styleRevision;
@@ -1692,11 +1753,11 @@ class BuildContext {
 	}
 
 	/** Keep tracking cleanup local to the direct call, including a throwing body. */
-	function readComponentBody(owner:ComponentScope, capture:Dependencies):RenderNode {
+	function readComponentBody(owner:ComponentScope, capture:Dependencies, isMount:Bool):RenderNode {
 		var component = owner.component;
 		if (isStateful(component)) {
 			var stateful:Stateful<Any> = cast component;
-			var state = mountState(owner, stateful);
+			var state = mountState(owner, stateful, isMount);
 			var frame = ReactiveRuntime.enterTracking(capture);
 			defer ReactiveRuntime.leaveTracking(frame);
 			return stateful.body(this, state).node();
@@ -1715,7 +1776,7 @@ class BuildContext {
 	 * scope of the same mount finds it, and released by the sweep when the component is no longer placed. The first run of
 	 * a mount creates it; the first run of each later scope brings it up to the new description.
 	 */
-	function mountState(owner:ComponentScope, component:Stateful<Any>):Any {
+	function mountState(owner:ComponentScope, component:Stateful<Any>, isMount:Bool):Any {
 		var id = resolveId(MountStateKey);
 		if (!stateStore.contains(id)) {
 			var created:Any = ReactiveRuntime.withoutTracking(() -> component.createState(this));
@@ -1732,7 +1793,7 @@ class BuildContext {
 		stateStore.touch(id);
 		var state = stateStore.value(id);
 		if (state == null) throw Exception('${component.kind().name} has no state');
-		if (owner.root == null) {
+		if (isMount || owner.root == null) {
 			// Untracked, but a write may only go to the state itself: it counts as made by this computation.
 			var frame = ReactiveRuntime.enterTracking(DiscardedReads.instance);
 			defer ReactiveRuntime.leaveTracking(frame);

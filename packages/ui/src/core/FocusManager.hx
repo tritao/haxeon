@@ -58,6 +58,8 @@ class FocusManager {
 		this.root = root;
 		this.nodesById = nodesById;
 		collected = false;
+		if (order.length > 0) order.truncate(0);
+		if (eligible.size() > 0) eligible.clear();
 		var trap = topTrap(traps);
 		if (trap != null) {
 			var nextTrapId = trap.id;

@@ -123,25 +123,36 @@ repository. It is built and tested by the `nativekit-packages` workflow.
   `UiContext` and `BuildContext` still await further splitting.
 - [~] One test harness style, with the framework smoke test split by feature: `packages/ui/tests/src/` uses `@:test`
   uniformly (enforced by `ProjectLayoutTests`), while `FrameworkSmoke.hx` remains unsplit.
-- [~] Less garbage per frame. The showcase's 4,000-frame soak allocates about 209 KB in 3,350 blocks a frame; it is a
-  worst case, a random walk of one input action a frame, so nearly every frame rebuilds part of the tree. In order:
+- [~] Less garbage per frame. The showcase's 4,000-frame soak (`--ui-soak=4000`, seed 1, measured across frames
+  1,600–3,999) originally allocated about 209 KB in 3,350 blocks a frame; it is a worst case, a random walk of one
+  input action a frame, so nearly every frame rebuilds part of the tree. After the inspector close button, packed FFI
+  buffers, and the retained-node/core allocation pass below, the 4,000-frame soak is down to **71 KB in 662 blocks a
+  frame** (down from 90 KB in 746 blocks at `05b779044`, and 209 KB in 3,350 blocks originally; 1,000-frame soak down
+  from 94 KB / 747 blocks to **75 KB / 675 blocks**), with zero leaked `RenderNode`/`LayoutBox` instances at release:
   - The showcase's inspector could not be closed: once the soak's walk clicked Inspect, `UiExplorer` rebuilt the
     inspector's records and re-ran `auditAccessibility()` over the whole tree on nearly every frame until the next
     checkpoint, about 17% of its bytes (`ComputedStyle.entries`, `AccessibilityAudit.inspectNode`, `UiInspector`). The
-    drawer now has a close button and Inspect closes an open drawer; measure what is left of the 17% with the soak's
-    allocation census.
+    drawer now has a close button and Inspect closes an open drawer, and `UiInspector.append` reads effects/masks
+    read-only without allocating empty effect/isolation arrays (~1.7% of remaining sampled bytes).
   - Arrays for native code built once and updated: `LayoutTransaction` writes directly into native `LayoutSceneStore`
     memory, and HXI now generates reusable contiguous struct buffers (`TBuffer`, including root-bearing records with
     `resize`/`truncate`/`clear` root cleanup) plus zero-copy `_packed` / `_packed_checked` wrappers for `@in_array`
     struct parameters and `set_*_packed` fields. `AccessibilityBridge` (`AccessibilityNodeBuffer` +
     `set_nodes_packed`), `PathBuilder` (`nkcanvas_path_elementBuffer` + `nkcanvas_path_create_packed`), and `UiContext`
     (`WindowDecorationRegionBuffer` + `nk_window_set_decoration_regions_packed_checked`) submit packed struct buffers
-    directly without per-call `arrayOf` marshalling copies; re-measure the remaining share with the soak's allocation
-    census.
-  - Nodes reused across rebuilds: a rebuilt widget makes a new `RenderNode` and `LayoutNode`, keys and a style fork even
-    where the result equals the previous frame's node, about 35-40% (`RenderNode.new`, `BuildContext.createNode`,
-    widget constructors, `KeyHash.addString`). The largest item, and a design step first; it continues
-    [RETAINED_SUBTREES.md](packages/ui/docs/RETAINED_SUBTREES.md).
+    directly without per-call `arrayOf` marshalling copies.
+  - Core node, scope, key, and layout allocation cuts (continuing
+    [RETAINED_SUBTREES.md](packages/ui/docs/RETAINED_SUBTREES.md)): `RenderNode` and `ScopeRootNode` are compacted from
+    ~1,055 B (large-object class) to ~384 B via shared 2-way interned `NodeStyleBox` holders (89.7% intern hit rate) and
+    lazy text/cold field bags (`RenderNode` + `ScopeRootNode` dropped from 46.2 MiB to 16.8 MiB across 2,399 frames);
+    `BuildContext.mountComponent` remounts changed `ComponentScope`s in place (reusing dependency edges, owned-state
+    arrays, and lazily-allocated `ScopeRootBoundary`s — cutting `ComponentScope`, `ScopeRootBoundary`, and 44% of
+    `ReactiveEdge` allocations); `Key.hx` hashes UTF-8 bytes directly without `CodePointIterator` (eliminating ~49k
+    allocations) and avoids `KeyTable` shrink/grow thrashing; `LayoutSolver` pools up to 512 `LayoutBox`es and 256
+    `TextSize`s; and `RootModifier` allocates listener/overlay arrays lazily. Remaining top sites in the 4,000-frame
+    census (166 MiB / 1.58M blocks): `BuildContext.createResolvedNode` (8.3%), `AccessibilityProjection.recordAt`
+    (4.2%), `StyleBuilder.build` (3.8%), `StyleResolver.resolveMiss` (3.8%), `CanvasCommandBuffer.new` (3.5%),
+    widget value-interface boxes (`Text`, `Button`), and `LayoutSolver.itemAt` (2.3%).
 
   Each is measured with the soak's allocation census (`--ui-soak-alloc-census`, `haxeon heap allocations`), with the
   retention checks (`HAXEON_UI_VERIFY_RETENTION=1`) green and no rise in live data at the soak's checkpoints.

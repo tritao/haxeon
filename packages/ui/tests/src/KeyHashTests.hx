@@ -27,6 +27,11 @@ class KeyHashTests {
 		h.reset().addString("ab").addString("c");
 		g.reset().addString("a").addString("bc");
 		expect(!same(h, g), "string boundaries matter");
+		h.reset().addString("ünï日本😀");
+		g.reset().addString("ünï日本😀");
+		expect(same(h, g), "non-ASCII UTF-8 strings hash deterministically");
+		g.reset().addString("ünï日本🙂");
+		expect(!same(h, g), "distinct non-ASCII UTF-8 strings differ");
 		h.reset().addString("");
 		g.reset().addString(null);
 		expect(!same(h, g), "empty and null differ");

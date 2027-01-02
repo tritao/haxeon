@@ -199,7 +199,7 @@ class UiContext implements Disposable {
 	var accessibilitySurface:Null<Surface>;
 	var decorationWindow:Null<WindowHandle>;
 
-	static final EmptyDecorationRegions = new NativeWindowDecorationRegionBuffer(0);
+	static final EmptyDecorationRegions = NativeWindowDecorationRegionBuffer(0);
 	static final treeOrderPathA:Array<RenderNode> = [];
 	static final treeOrderPathB:Array<RenderNode> = [];
 
@@ -214,7 +214,7 @@ class UiContext implements Disposable {
 	/** The decorated nodes of this frame, in tree order. */
 	final decorationOrder:Array<RenderNode> = [];
 	// Borrowed only for the synchronous native decoration update; active count is cleared right after.
-	final nativeDecorationRegions = new NativeWindowDecorationRegionBuffer();
+	final nativeDecorationRegions = NativeWindowDecorationRegionBuffer();
 	var decorationCapabilityChecked:Bool;
 	var decorationAvailable:Bool;
 	var cursorHandler:Null<(UiCursorShape) -> Void>;
@@ -449,7 +449,13 @@ class UiContext implements Disposable {
 	 * scratch, bypassing every retained cache, patch and in-place edit, and must give the same tree; see verifyRetention. 0 turns
 	 * it off (`UiDiagnostics.verifyRetentionEvery`).
 	 */
-	public var verifyRetentionEvery:Int = 0;
+	public var verifyRetentionEvery:Int = 0 {
+		get;
+		set(value) {
+			buildContext.verifyRetention = value > 0;
+			return verifyRetentionEvery = value;
+		}
+	}
 
 	/** Whether each retained layout solve is compared with a full one, also outside retention verification. */
 	public var verifyLayout:Bool = false;
@@ -862,7 +868,10 @@ class UiContext implements Disposable {
 		for (index in 0...submitted.geometryNodes.length)
 			submitted.geometryNodes[submitted.geometryNodes.length - 1 - index].didResolve();
 		buildContext.inGeometryCallbacks = false;
-		if (checkCallbacks) checkCallbackEdits();
+		if (checkCallbacks) {
+			checkCallbackEdits();
+			submitted.callbackNodes.truncate(0);
+		}
 		// Views then bring their state in line with what they built; a write rebuilds before publishing.
 		buildContext.runAfterBuild();
 		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry; a

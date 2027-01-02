@@ -20,6 +20,7 @@ class EventDispatcher {
 	var commandContext:Null<CommandContext>;
 	var hoverPaths:Map<Int, Array<RenderNode>>;
 	final pointerLocations:Array<PointerLocation>;
+	final setRootPointerIds:Array<Int> = [];
 	final pressedIds:Map<Int, NodeId>;
 	final capturedIds:Map<Int, NodeId>;
 	final nativeCapturedIds:Map<Int, Bool>;
@@ -127,7 +128,8 @@ class EventDispatcher {
 			}
 		}
 		if (pointerLocations.length > 0) {
-			var pointerIds:Array<Int> = [];
+			var pointerIds = setRootPointerIds;
+			pointerIds.truncate(0);
 			for (location in pointerLocations) pointerIds.push(location.pointerId);
 			for (pointerId in pointerIds) {
 				var index = pointerLocationIndex(pointerId);
@@ -139,6 +141,7 @@ class EventDispatcher {
 				if (path.length == 0) path = hitPath(x, y);
 				updateHover(pointerId, path, x, y);
 			}
+			pointerIds.truncate(0);
 		}
 	}
 
@@ -470,7 +473,8 @@ class EventDispatcher {
 		if (registry == null) return false;
 		var scopes:Array<String> = [];
 		for (entry in path) {
-			if (entry.commandScope != null) scopes.push(entry.commandScope);
+			var scope = entry.commandScope;
+			if (scope != null) scopes.push(scope);
 		}
 		var invocation = commandContext;
 		if (invocation == null) {

@@ -97,11 +97,11 @@ internal class LiveTextNode extends RenderNode {
 	/* What styles its spans, from its last build; null before it is built. */
 	var spanRuns:Null<TextSpanResolver> = null;
 
-	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String) {
+	public function new(id:NodeId, style:haxeon.ui.core.RenderNode.NodeStyleBox, value:String) {
 		super(id, LayoutVisualKind.Text);
 		submittedText = value;
 		announcedText = value;
-		this.style = style;
+		setInitialStyleBox(style);
 	}
 
 	/** Takes `value`, its runs derived by `runs`, which its build made, so later values style their spans alike. */

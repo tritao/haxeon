@@ -17,19 +17,21 @@ import haxeon.ui.core.NodeId;
 internal class ComponentScope extends ReactiveDependencySet implements Disposable {
 	public private(set) var root:Null<RenderNode> = null;
 
-	// A struct held by value and changed in place (a local copy would leave this one stale): starts empty until the first
-	// mount calls `reset`, and is read only once `root` is set.
-	var boundary:ScopeRootBoundary = ScopeRootBoundary();
+	// Lazily allocated when boundary checking is enabled or a caller modifier is applied.
+	var boundary:Null<ScopeRootBoundary> = null;
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<ComponentScope>;
 
 	/** The body run that last placed this scope's component: a second placement in that run is a duplicate path. */
 	@:allow(haxeon.ui.core.BuildContext) var placedRun = -1;
 
+	/** True while this scope is actively executing its body, preventing re-entrant in-place remounts. */
+	@:allow(haxeon.ui.core.BuildContext) var refreshing = false;
+
 	/**
 	 * The description whose body is mounted: its reads are this scope's subscriptions. Kept for an equal description, its
 	 * handlers take that one's callbacks (`Handler`), so it stays the current one.
 	 */
-	public final component:ScopedView;
+	public private(set) var component:ScopedView;
 
 	public private(set) var capturedSlot:Slot;
 	public private(set) var capturedParent:Null<ComputedStyle>;
@@ -84,7 +86,29 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 	/** Caller-added overlays belong to the caller, rather than this body's interaction reads. */
 	@:allow(ButtonTests)
-	public function owns(node:RenderNode):Bool return !disposed && root != null && boundary.owns(node);
+	public function owns(node:RenderNode):Bool {
+		var currentRoot = root;
+		if (disposed || currentRoot == null) return false;
+		var tracked = boundary;
+		if (tracked != null) return tracked.owns(node);
+		for (declared in currentRoot.children) {
+			if (declared == node) return true;
+			var owner = declared.scopeOwner();
+			if (owner != null && owner.currentRoot(declared) == node) return true;
+		}
+		return false;
+	}
+
+	function syncBoundary(node:RenderNode):Void {
+		var tracked = boundary;
+		if (tracked != null) tracked.reset(node);
+		else if (context.tracksScopeBoundaries) boundary = ScopeRootBoundary(node);
+	}
+
+	function replaceBoundaryChild(previous:RenderNode, next:RenderNode):Void {
+		var tracked = boundary;
+		tracked?.replaceChild(previous, next);
+	}
 
 	/** Logical identity belongs to the store and scoped ID, without a separate identity-holder object. */
 	public function sameSlot(other:ComponentScope):Bool return context.stateStore == other.context.stateStore
@@ -110,6 +134,84 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	public function mount(rootId:NodeId):Void {
 		if (root != null || rootId == null) throw Exception("A native scope mounts one initial body");
 		refreshBody(rootId);
+	}
+
+	/**
+	 * Rebuilds this mounted scope in place for a new parent description or context, reusing its scope object,
+	 * dependency edges, boundary, and owned-state storage. Rolls back to the prior body on error.
+	 */
+	@:allow(haxeon.ui.core.BuildContext)
+	function remount(rootId:NodeId, nextComponent:ScopedView, nextSlot:Slot, nextParent:Null<ComputedStyle>,
+			nextSheets:Null<StyleScope>, nextSelection:Null<SelectionScope>,
+			nextParentScope:Null<ComponentScope>, run:Int, modifier:Null<RootModifier>):RenderNode {
+		var oldComponent = component;
+		var oldSlot = capturedSlot;
+		var oldParent = capturedParent;
+		var oldSheets = capturedSheets;
+		var oldSelection = capturedSelectionScope;
+		var oldParentScope = parentScope;
+		var oldPlacedRun = placedRun;
+		var oldMounted = mounted;
+		var oldPending = pending;
+		var oldForced = forced;
+		var oldRoot = root;
+		component = nextComponent;
+		capturedSlot = nextSlot;
+		capturedParent = nextParent;
+		capturedSheets = nextSheets;
+		capturedSelectionScope = nextSelection;
+		parentScope = nextParentScope;
+		placedRun = run;
+		mounted = true;
+		pending = false;
+		forced = false;
+		refreshing = true;
+		beginDependencies();
+		try {
+			var next = context.buildComponentScope(this, rootId, true);
+			if (next == null || (!next.id.equals(rootId) && !context.isFrameRoot(this))
+				|| (next.parent != null && !(oldRoot != null && next == oldRoot && next.parent == oldRoot.parent))) {
+				throw Exception("A render scope body must produce its reserved, unparented root");
+			}
+			var existing = next.scopeOwner();
+			if ((existing == null || existing.disposed || existing.sameSlot(this))
+				&& (next.canOwnScope() || !context.isFrameRoot(this))) {
+				next.setScopeOwner(this);
+			}
+			if (oldRoot != null && next == oldRoot) {
+				if (hasModifier()) {
+					if (context.wasSubmitted(oldRoot)) context.recordPrior(oldRoot);
+					removeApplied();
+				}
+				if (modifiers.length > 0) modifiers.truncate(0);
+			} else {
+				// Leave `oldRoot` untouched as the TreeDiff prior; drop our modifier lists for the new root.
+				if (modifiers.length > 0) modifiers.truncate(0);
+				if (applied.length > 0) applied.truncate(0);
+			}
+			root = next;
+			syncBoundary(next);
+			if (modifier != null) addModifier(modifier);
+			if (oldRoot != null && oldRoot.id.value != next.id.value) context.forgetMountedScopeRoot(oldRoot);
+			finishDependencies();
+			refreshing = false;
+			return next;
+		} catch (error:Exception) {
+			refreshing = false;
+			component = oldComponent;
+			capturedSlot = oldSlot;
+			capturedParent = oldParent;
+			capturedSheets = oldSheets;
+			capturedSelectionScope = oldSelection;
+			parentScope = oldParentScope;
+			placedRun = oldPlacedRun;
+			mounted = oldMounted;
+			pending = oldPending;
+			forced = oldForced;
+			root = oldRoot;
+			failDependencies();
+			throw error;
+		}
 	}
 
 	public function refresh():Void {
@@ -138,11 +240,11 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		// The body builds a fresh root: take the caller's modifiers off the old one, outermost first, so what moves to
 		// the new root is only what earlier callers added by hand.
 		if (previous != null) removeSharedModifiers(this, previous);
+		refreshing = true;
 		beginDependencies();
-		var next:Null<RenderNode> = null;
 		try {
 			if (previous != null) context.beforeComponentScopeChange(this, previous);
-			next = context.buildComponentScope(this, rootId);
+			var next = context.buildComponentScope(this, rootId, previous == null);
 			// The frame's root may be any view, whose root takes whatever ID it builds.
 			if (next == null || (!next.id.equals(rootId) && !context.isFrameRoot(this)) || (next.parent != null
 				&& !(next == previous && next.parent == parent))) {
@@ -154,11 +256,18 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 				&& (next.canOwnScope() || !context.isFrameRoot(this))) {
 				next.setScopeOwner(this);
 			}
-			boundary.reset(next);
+			syncBoundary(next);
 			if (previous != null) {
 				if (next != previous) {
 					if (previous.parent != null) previous.parent.replaceChild(previous, next);
 					else parent?.insertChild(slot, next);
+					if (parent != null) {
+						var parentOwner = parent.scopeOwner();
+						while (parentOwner != null && parentOwner.root == parent) {
+							parentOwner.replaceBoundaryChild(previous, next);
+							parentOwner = parentOwner.parentScope;
+						}
+					}
 				} else if (parent != null && next.parent == null) {
 					parent.insertChild(slot, next);
 				}
@@ -171,7 +280,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 				var ancestor = parentScope;
 				while (ancestor != null && (ancestor.root == previous || ancestor.root == next)) {
 					if (ancestor.root != next) {
-						ancestor.boundary.reset(next);
+						ancestor.syncBoundary(next);
 						ancestor.root = next;
 					}
 					for (modifier in ancestor.modifiers) ancestor.applied.push(modifier.apply(next));
@@ -179,7 +288,9 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 				}
 			}
 			finishDependencies();
+			refreshing = false;
 		} catch (error:Exception) {
+			refreshing = false;
 			if (previous != null && parent != null && previous.parent != parent) {
 				previous.detach();
 				parent.insertChild(slot, previous);
@@ -191,7 +302,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		// A rerun builds outside the enclosing view, like a patch: a view wrapper that moves nodes after building
 		// (TooltipOverlayHost lifts tooltips) must see what the body made, or the new nodes and the ones it moved
 		// before would carry one ID. The initial mount runs inside that view's build, which sees it.
-		if (previous != null) context.componentScopeRebuilt(next);
+		var rebuilt = root;
+		if (previous != null && rebuilt != null) context.componentScopeRebuilt(rebuilt);
 	}
 
 	/**
@@ -200,16 +312,18 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	 */
 	@:allow(haxeon.ui.core.BuildContext) function callerChanges():Null<String> {
 		var currentRoot = root;
-		if (currentRoot == null) return null;
+		var tracked = boundary;
+		if (currentRoot == null || tracked == null) return null;
 		removeSharedModifiers(this, currentRoot);
-		var change = boundary.callerChanges(currentRoot);
+		var change = tracked.callerChanges(currentRoot);
 		applySharedModifiers(currentRoot);
 		return change;
 	}
 
 	/** The style the body gave `node`: under the callers' modifiers when it is this scope's root. */
 	@:allow(haxeon.ui.core.StyleBinding) function bodyStyle(node:RenderNode):haxeon.ui.NodeStyle {
-		return node == root ? boundary.style : node.storedStyle;
+		var tracked = boundary;
+		return node == root && tracked != null ? tracked.style : node.storedStyle;
 	}
 
 	/**
@@ -226,7 +340,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		node.style = style;
 		var scope:Null<ComponentScope> = this;
 		while (scope != null && scope.root == node) {
-			scope.boundary.style = node.storedStyle;
+			var tracked = scope.boundary;
+			if (tracked != null) tracked.style = node.storedStyle;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
 		}
@@ -235,7 +350,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	/** The semantics `node` has from its body: on this scope's root, without what the callers' modifiers give it. */
 	@:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding)
 	function bodySemantics(node:RenderNode):Null<Semantics> {
-		return node == root ? boundary.semantics : node.semantics;
+		var tracked = boundary;
+		return node == root && tracked != null ? tracked.semantics : node.semantics;
 	}
 
 	/**
@@ -253,7 +369,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		node.semantics = semantics;
 		var scope:Null<ComponentScope> = this;
 		while (scope != null && scope.root == node) {
-			scope.boundary.semantics = node.semantics;
+			var tracked = scope.boundary;
+			if (tracked != null) tracked.semantics = node.semantics;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
 		}
@@ -270,6 +387,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 	/** Adds the modifier of a caller further out, applied after the ones before it. */
 	@:allow(haxeon.ui.core.BuildContext) function addModifier(next:RootModifier):Void {
+		if (boundary == null && root != null) boundary = ScopeRootBoundary(root);
 		if (modifiers == NoModifiers) {
 			modifiers = [];
 			applied = [];
@@ -363,7 +481,6 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 /** A component's actual body root carries its native owner; ordinary descendants carry no owner field. */
 internal class ScopeRootNode extends RenderNode {
-
 	public function new(id:NodeId, kind:LayoutVisualKind, style:Null<LayoutStyle>, var owner:ComponentScope,
 			?resolved:haxeon.ui.NodeStyle) {
 		super(id, kind, style, resolved);
@@ -378,7 +495,8 @@ internal class ScopeRootNode extends RenderNode {
 /** Live text keeps its submitted-value bookkeeping when it is also a component's body root. */
 internal class ScopeTextRootNode extends LiveTextNode {
 
-	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String, var owner:ComponentScope) {
+	public function new(id:NodeId, style:haxeon.ui.core.RenderNode.NodeStyleBox, value:String,
+			var owner:ComponentScope) {
 		super(id, style, value);
 		mayContainScope = true;
 	}

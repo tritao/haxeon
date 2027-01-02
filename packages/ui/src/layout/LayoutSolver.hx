@@ -228,7 +228,10 @@ internal class LayoutSolver {
 	final remeasured:Array<LayoutBox> = [];
 	// Local to this solver. Visiting finishes before detachment, so a box freed in a solve
 	// can only be rebound in a later solve, after every old child list has been read.
+	static inline final MAX_SPARE_BOXES = 512;
+	static inline final MAX_SPARE_TEXT_SIZES = 256;
 	final spareBoxes:Array<LayoutBox> = [];
+	final spareTextSizes:Array<TextSize> = [];
 
 	/** Forgets the boxes of nodes the last solve did not collect, and what was measured of them. */
 	function prune():Void {
@@ -1386,8 +1389,13 @@ internal class LayoutSolver {
 		// A replacement can already own this box. Special and rechecked boxes are still
 		// referenced by the solve's work lists, and stacking contexts own their members.
 		if (box.node.layoutBox != box || box.special || box.rechecked || box.stacking != null
-			|| spareBoxes.length >= 128 || count > 64) {
+			|| spareBoxes.length >= MAX_SPARE_BOXES || count > 64) {
 			return;
+		}
+		var savedText = box.textSize;
+		if (savedText != null && spareTextSizes.length < MAX_SPARE_TEXT_SIZES) {
+			savedText.reset();
+			spareTextSizes.push(savedText);
 		}
 		box.node.releaseBox();
 		box.recycle();
@@ -1407,9 +1415,13 @@ internal class LayoutSolver {
 
 	function textSize(box:LayoutBox):TextSize {
 		var node = box.node;
-		var size = box.textSize;
-		if (size == null) {
-			size = TextSize();
+		var existing = box.textSize;
+		var size:TextSize;
+		if (existing != null) {
+			size = existing;
+		} else {
+			var recycled = spareTextSizes.pop();
+			size = recycled ?? TextSize();
 			box.textSize = size;
 		}
 		var textStyle = node.peekTextStyle(), paragraph = node.peekParagraphStyle();
@@ -3175,6 +3187,37 @@ private class TextSize {
 	public var hasBaseline:Bool = false;
 
 	public function new() {}
+
+	public function reset():Void {
+		text = null;
+		fontSize = -1.0;
+		font = null;
+		letterSpacing = 0.0;
+		fontWeight = 0;
+		fontStyle = null;
+		lineHeight = null;
+		wrap = null;
+		alignment = null;
+		direction = null;
+		tabWidth = 0;
+		truncation = TextTruncation.None;
+		runs = null;
+		shown = null;
+		shownRuns = null;
+		shownPrefix = 0;
+		shownSuffix = 0;
+		shownTotal = 0;
+		measured = false;
+		unwrappedWidth = 0.0;
+		unwrappedHeight = 0.0;
+		unwrappedBaseline = 0.0;
+		unwrappedHasBaseline = false;
+		laidOutAt = -1.0;
+		revision = 0;
+		height = 0.0;
+		baseline = 0.0;
+		hasBaseline = false;
+	}
 }
 
 /** Session-scoped unwrapped measurement cache entry for a single text string and style signature. */

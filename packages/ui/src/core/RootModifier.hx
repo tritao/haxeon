@@ -71,10 +71,10 @@ class RootModifier {
 	/** The pointer shape over a window decoration region; see `windowDecoration`. */
 	public var windowDecorationCursor:Null<CursorShape> = null;
 
-	final listeners:Array<ModifierListener> = [];
-	final resolvedHandlers:Array<(ResolvedLayoutItem) -> Void> = [];
-	final rootHandlers:Array<(ViewRoot) -> Void> = [];
-	final overlays:Array<RenderNode> = [];
+	var listeners:Null<Array<ModifierListener>> = null;
+	var resolvedHandlers:Null<Array<(ResolvedLayoutItem) -> Void>> = null;
+	var rootHandlers:Null<Array<(ViewRoot) -> Void>> = null;
+	var overlays:Null<Array<RenderNode>> = null;
 
 	/** A modifier that changes nothing until its fields are set or its methods called. */
 	public function new() {}
@@ -83,14 +83,18 @@ class RootModifier {
 	public function on(kind:UiEventKind, escaping handler:(UiEvent) -> Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
 		if (kind == null || handler == null) throw Exception("Modifier listeners require a kind and callback");
-		listeners.push(ModifierListener(kind, handler, phase));
+		var list = listeners;
+		if (list == null) listeners = list = [];
+		list.push(ModifierListener(kind, handler, phase));
 		return this;
 	}
 
 	/** Calls `handler` each time layout places the root. */
 	public function onResolved(escaping handler:(ResolvedLayoutItem) -> Void):RootModifier {
 		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
-		resolvedHandlers.push(handler);
+		var list = resolvedHandlers;
+		if (list == null) resolvedHandlers = list = [];
+		list.push(handler);
 		return this;
 	}
 
@@ -100,7 +104,9 @@ class RootModifier {
 	 */
 	public function onRoot(escaping handler:(ViewRoot) -> Void):RootModifier {
 		if (handler == null) throw Exception("Root handlers cannot be null");
-		rootHandlers.push(handler);
+		var list = rootHandlers;
+		if (list == null) rootHandlers = list = [];
+		list.push(handler);
 		return this;
 	}
 
@@ -113,30 +119,37 @@ class RootModifier {
 	/** Adds `child`, built by the caller in this pass, after the root's own children. */
 	public function add(child:RenderNode):RootModifier {
 		if (child == null) throw Exception("A modifier child is required");
-		overlays.push(child);
+		var list = overlays;
+		if (list == null) overlays = list = [];
+		list.push(child);
 		return this;
 	}
 
-	@:allow(haxeon.ui.core.AppliedModifier) function listenerCount():Int return listeners.length;
+	@:allow(haxeon.ui.core.AppliedModifier) function listenerCount():Int
+		return listeners == null ? 0 : listeners.length;
 
-	@:allow(haxeon.ui.core.AppliedModifier) function resolvedCount():Int return resolvedHandlers.length;
+	@:allow(haxeon.ui.core.AppliedModifier) function resolvedCount():Int
+		return resolvedHandlers == null ? 0 : resolvedHandlers.length;
 
-	@:allow(haxeon.ui.core.AppliedModifier) function overlayNodes():Array<RenderNode> return overlays;
+	@:allow(haxeon.ui.core.AppliedModifier) function overlayNodes():Null<Array<RenderNode>> return overlays;
 
 	/** Applies this modifier to `root` and returns how to take it off again. */
 	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui
 		.core.ComponentScope) function apply(root:RenderNode):AppliedModifier {
 		var applied = AppliedModifier(this, root);
-		var style = root.style;
-		if (width != null) style.width = width;
-		if (height != null) style.height = height;
-		if (positioning != null) style.positioning = positioning;
-		if (positionX != null) style.positionX = positionX;
-		if (positionY != null) style.positionY = positionY;
-		if (zIndex != null) style.zIndex = zIndex;
-		if (visible != null) style.visible = visible;
-		if (clipToParent != null) style.clipToParent = clipToParent;
-		root.style = style;
+		if (width != null || height != null || positioning != null || positionX != null || positionY != null
+			|| zIndex != null || visible != null || clipToParent != null) {
+			var style = root.style;
+			if (width != null) style.width = width;
+			if (height != null) style.height = height;
+			if (positioning != null) style.positioning = positioning;
+			if (positionX != null) style.positionX = positionX;
+			if (positionY != null) style.positionY = positionY;
+			if (zIndex != null) style.zIndex = zIndex;
+			if (visible != null) style.visible = visible;
+			if (clipToParent != null) style.clipToParent = clipToParent;
+			root.style = style;
+		}
 		if (semantics != null) root.semantics = semantics;
 		if (enabled != null) root.enabled = enabled;
 		if (focusable != null) root.focusable = focusable;
@@ -147,11 +160,19 @@ class RootModifier {
 		if (cursor != null) root.cursor = cursor;
 		if (windowDecoration != null) root.setWindowDecoration(windowDecoration, windowDecorationCursor);
 		applied.handlerStart = root.handlerCount();
-		for (listener in listeners) root.on(listener.kind, listener.handler, listener.phase);
+		if (listeners != null) {
+			for (listener in listeners) root.on(listener.kind, listener.handler, listener.phase);
+		}
 		applied.resolvedStart = root.resolvedHandlerCount();
-		for (handler in resolvedHandlers) root.onResolved(handler);
-		for (child in overlays) root.add(child);
-		for (handler in rootHandlers) handler(root);
+		if (resolvedHandlers != null) {
+			for (handler in resolvedHandlers) root.onResolved(handler);
+		}
+		if (overlays != null) {
+			for (child in overlays) root.add(child);
+		}
+		if (rootHandlers != null) {
+			for (handler in rootHandlers) handler(root);
+		}
 		return applied;
 	}
 }
@@ -203,16 +224,20 @@ class AppliedModifier {
 
 	/** Restores what the root's body built: the replaced values, without the listeners and children the modifier added. */
 	@:allow(haxeon.ui.core.ComponentScope) function remove():Void {
-		var style = root.style;
-		if (modifier.width != null) style.width = width;
-		if (modifier.height != null) style.height = height;
-		if (modifier.positioning != null) style.positioning = positioning;
-		if (modifier.positionX != null) style.positionX = positionX;
-		if (modifier.positionY != null) style.positionY = positionY;
-		if (modifier.zIndex != null) style.zIndex = zIndex;
-		if (modifier.visible != null) style.visible = visible;
-		if (modifier.clipToParent != null) style.clipToParent = clipToParent;
-		root.style = style;
+		if (modifier.width != null || modifier.height != null || modifier.positioning != null
+			|| modifier.positionX != null || modifier.positionY != null || modifier.zIndex != null
+			|| modifier.visible != null || modifier.clipToParent != null) {
+			var style = root.style;
+			if (modifier.width != null) style.width = width;
+			if (modifier.height != null) style.height = height;
+			if (modifier.positioning != null) style.positioning = positioning;
+			if (modifier.positionX != null) style.positionX = positionX;
+			if (modifier.positionY != null) style.positionY = positionY;
+			if (modifier.zIndex != null) style.zIndex = zIndex;
+			if (modifier.visible != null) style.visible = visible;
+			if (modifier.clipToParent != null) style.clipToParent = clipToParent;
+			root.style = style;
+		}
 		if (modifier.semantics != null) root.semantics = semantics;
 		if (modifier.enabled != null) root.enabled = enabled;
 		if (modifier.focusable != null) root.focusable = focusable;
@@ -228,8 +253,11 @@ class AppliedModifier {
 		}
 		root.removeHandlers(handlerStart, modifier.listenerCount());
 		root.removeResolvedHandlers(resolvedStart, modifier.resolvedCount());
-		for (child in modifier.overlayNodes()) {
-			if (child.parent == root) child.detach();
+		var overlays = modifier.overlayNodes();
+		if (overlays != null) {
+			for (child in overlays) {
+				if (child.parent == root) child.detach();
+			}
 		}
 	}
 }

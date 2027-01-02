@@ -141,24 +141,11 @@ class Slot {
 		return hash;
 	}
 
-	/* FNV-1a over `text`'s UTF-8 bytes, encoded as it goes so nothing is allocated. */
+	/* FNV-1a over `text`'s UTF-8 bytes directly in place, allocating nothing. */
 	static function hashText(hash:Int, text:String):Int {
-		for (code in text.codePoints()) {
-			if (code < 0x80) hash = hashByte(hash, code);
-			else if (code < 0x800) {
-				hash = hashByte(hash, 0xc0 | (code >> 6));
-				hash = hashByte(hash, 0x80 | (code & 0x3f));
-			} else if (code < 0x10000) {
-				hash = hashByte(hash, 0xe0 | (code >> 12));
-				hash = hashByte(hash, 0x80 | ((code >> 6) & 0x3f));
-				hash = hashByte(hash, 0x80 | (code & 0x3f));
-			} else {
-				hash = hashByte(hash, 0xf0 | (code >> 18));
-				hash = hashByte(hash, 0x80 | ((code >> 12) & 0x3f));
-				hash = hashByte(hash, 0x80 | ((code >> 6) & 0x3f));
-				hash = hashByte(hash, 0x80 | (code & 0x3f));
-			}
-		}
+		var bytes = text.utf8Bytes();
+		for (index in 0...bytes.length)
+			hash = hashByte(hash, bytes.get(index));
 		return hash;
 	}
 
@@ -211,6 +198,7 @@ class NodePath {
  */
 private class KeyTable {
 	static inline final InitialSlots = 64;
+	static inline final ShrinkFloor = 2048;
 
 	var scopeSlots:Array<Null<Slot>>;
 	var spareScopes:Array<Null<Slot>>;
@@ -318,8 +306,8 @@ private class KeyTable {
 		}
 		sparePaths = pathSlots;
 		pathSlots = kept;
-		if (pathSlots.length > InitialSlots && paths * 8 < pathSlots.length) {
-			var target = InitialSlots;
+		if (pathSlots.length > ShrinkFloor && paths * 8 < pathSlots.length) {
+			var target = ShrinkFloor;
 			while (target < paths * 4) target <<= 1;
 			var shrunk:Array<Null<NodePath>> = emptySlots(target);
 			for (held in pathSlots) {
@@ -340,8 +328,8 @@ private class KeyTable {
 		}
 		spareScopes = scopeSlots;
 		scopeSlots = keptScopes;
-		if (scopeSlots.length > InitialSlots && scopes * 8 < scopeSlots.length) {
-			var target = InitialSlots;
+		if (scopeSlots.length > ShrinkFloor && scopes * 8 < scopeSlots.length) {
+			var target = ShrinkFloor;
 			while (target < scopes * 4) target <<= 1;
 			var shrunk:Array<Null<Slot>> = emptySlots(target);
 			for (held in scopeSlots) {
@@ -399,12 +387,13 @@ internal class KeyHash {
 		return addInt(whole).addInt(((value - whole) * 16777216.0).toInt());
 	}
 
-	/** The code points, then an end no code point is, so ("ab", "c") and ("a", "bc") differ. */
+	/** The UTF-8 bytes, then an end no byte is, so ("ab", "c") and ("a", "bc") differ without allocating an iterator. */
 	public function addString(value:Null<String>):KeyHash {
 		if (value == null)
 			return addInt(-1);
-		for (code in value.codePoints())
-			addInt(code);
+		var bytes = value.utf8Bytes();
+		for (index in 0...bytes.length)
+			addInt(bytes.get(index));
 		return addInt(-2);
 	}
 }

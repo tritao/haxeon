@@ -325,6 +325,12 @@ class StateStore implements Disposable {
 		if (children != null) retain(children, false);
 	}
 
+	/** Marks an existing scope resource used in the current build without retaining its prior body's owned children. */
+	internal function markScopeUsed(id:ScopeResourceId):Void {
+		if (!scopes.exists(id.rawValue)) throw Exception("Native scope has not been initialized");
+		markUsedResource(ResourceId.scope(id));
+	}
+
 	/** Releases resource-backed state that was absent from the completed tree. */
 	public function endFrame():Void {
 		if (!frameActive) return;

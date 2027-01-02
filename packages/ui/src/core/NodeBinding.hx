@@ -165,6 +165,7 @@ internal class StyleBinding extends NodeBinding {
 /** The accessibility label of one node, from what `read` reads (`BuildContext.bindSemanticsLabel`). */
 internal class SemanticsLabelBinding extends NodeBinding {
 	var node:Null<RenderNode> = null;
+	var scopeOwner:Null<ComponentScope> = null;
 	var read:Null<() -> String> = null;
 	var computed:String = "";
 
@@ -175,6 +176,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 
 	public function bind(next:RenderNode, escaping nextRead:() -> String):Void {
 		node = next;
+		scopeOwner = next.scopeOwner();
 		read = nextRead;
 		evaluate(false);
 	}
@@ -186,10 +188,13 @@ internal class SemanticsLabelBinding extends NodeBinding {
 	}
 
 	function liveNode():Null<RenderNode> {
-		var bound = node;
-		if (bound == null) return null;
-		var owner = bound.scopeOwner();
-		return owner != null ? owner.currentRoot(bound) : bound;
+		var owner = scopeOwner;
+		if (owner != null) {
+			if (owner.disposed) return null;
+			var current = owner.root;
+			return current ?? node;
+		}
+		return node;
 	}
 
 	function apply(edit:Bool):Void {
@@ -221,11 +226,13 @@ internal class SemanticsLabelBinding extends NodeBinding {
 
 	override public function releaseBuild():Void {
 		node = null;
+		scopeOwner = null;
 		read = null;
 	}
 
 	override public function dispose():Void {
 		node = null;
+		scopeOwner = null;
 		read = null;
 		super.dispose();
 	}

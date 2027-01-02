@@ -39,8 +39,135 @@ class RenderNode {
 	static inline final FLAG_FOCUSABLE:Int = 1 << 4;
 	static inline final FLAG_FOCUS_TRAP:Int = 1 << 5;
 	static inline final FLAG_ENABLED:Int = 1 << 6;
+	static inline final SHIFT_VISUAL_KIND:Int = 8;
+	static inline final MASK_VISUAL_KIND:Int = 3 << SHIFT_VISUAL_KIND;
+	static inline final SHIFT_HIT_BEHAVIOR:Int = 10;
+	static inline final MASK_HIT_BEHAVIOR:Int = 3 << SHIFT_HIT_BEHAVIOR;
 
+	// Group reference fields together before 32-bit integer fields to avoid 64-bit alignment padding.
+	/** Shared immutable holder for this node's resolved `NodeStyle`, keeping `RenderNode` compact. */
+	@:allow(haxeon.ui.core)
+	var styleBox:NodeStyleBox;
+	var textData:Null<RenderNodeTextData> = null;
+	var extras:Null<RenderNodeExtras> = null;
+
+	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through `add`, `remove` and `replaceWith`. */
+	public private(set) var children:Array<RenderNode>;
+
+	/** The node this one is a child of; null for a root. */
+	public private(set) var parent:Null<RenderNode>;
+
+	/** The children taken out of this node since the marks were last cleared, or null for none. */
+	@:allow(haxeon.ui.LayoutTransaction)
+	private(set) var removedChildren:Null<Array<RenderNode>> = null;
+
+	/**
+	 * The node of this ID that this one was built to replace, until the publish: a rebuilt subtree's nodes are new
+	 * objects, and what changed is found by comparing each with the one it replaces (`settleReplacement`). The encoder
+	 * finds the children it had, and its removal records, through it.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction)
+	@:allow(haxeon.ui.layout)
+	var replaced:Null<RenderNode> = null;
+
+	/** The layout state its session's solver keeps for it (ADR 0011, section 6). */
+	@:allow(haxeon.ui.layout.LayoutSolver)
+	var layoutBox:Null<haxeon.ui.layout.LayoutSolver.LayoutBox> = null;
+	var replacedGeometry:Null<ResolvedLayoutItem> = null;
+
+	@:allow(haxeon.ui.core.TreeDiff)
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var topologyChildren:Array<Int> = NoChildIds;
+
+	/** The widget type its style rules select on, such as "button"; set with `setStyleIdentity`. */
+	public var styleType:Null<String>;
+
+	/** The style classes it carries, which rules select on with `.class`. */
+	public var styleClasses:Array<String>;
+
+	/** The style resolved for the node in this build, or null for an unstyled node. */
+	public var computedStyle:Null<ComputedStyle>;
+
+	/** Cursor intent used while this node is hovered or holds pointer capture. */
+	public var cursor:Null<CursorShape>;
+
+	/** What assistive technology is told about the node; null for a node with nothing to say. */
+	public var semantics:Null<Semantics>;
+
+	/** Most nodes never take handlers, custom paint or decorations, so these are allocated on first use. */
+	var handlers:Null<Array<HandlerEntry>>;
+	var resolvedHandlers:Null<Array<(ResolvedLayoutItem) -> Void>> = null;
+	var paintData:Null<RenderNodePaintData> = null;
+
+	/**
+	 * The build context that made this node, or that the frame comparison adopted it into; told when its children
+	 * change, so a frame knows what it touched.
+	 */
+	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core.TreeDiff) var builtBy:Null<BuildContext> = null;
+
+	// 32-bit integer fields packed contiguously.
 	var nodeFlags:Int = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED;
+
+	/** The widget this node renders, which events and focus name it by. */
+	public final id:NodeId;
+
+	/** The node's numeric ID (`id.value`), unique within its tree: positive. */
+	public final nodeId:Int;
+
+	/** Controls GPU raster reuse for this node's custom paint. */
+	public var cachePolicy:CachePolicy;
+
+	/**
+	 * What changed since the marks were last cleared, which the publish does (ADR 0011, section 6): `InputsChanged` when
+	 * one of this node's own inputs was set to another value, `ChildrenChanged` when its children were added, removed or
+	 * replaced, and `ChangedBelow` on each ancestor of such a node, so a pass finds every change by descending the
+	 * marked subtrees. The solver adds `PlacementChanged` where a solve moved a node or changed its shown text, and
+	 * `OrderChanged` where it gave a node another place in paint order without moving it, with `PlacedBelow` on the
+	 * ancestors of either; it keeps them apart from the others so its own descent ignores what it placed. Readers of where
+	 * nodes are, such as accessibility, take only `PlacementChanged`. `removedChildren` holds the children taken out
+	 * meanwhile, which may have moved.
+	 */
+	public private(set) var marks:Int = 0;
+
+	/** Interaction state (hover, press, focus) of the widget, which routing keeps current. */
+	public var states:StyleState = StyleState.empty();
+
+	/** Categories raised while this node was compared with its prior frame. */
+	public private(set) var invalidationFlags:UiDirtyFlag;
+
+	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
+	@:allow(haxeon.ui.LayoutTransaction)
+	var encodeStamp:Int = 0;
+	/** Set by LayoutTransaction when this node's patch record or child list has been queued for the current encode. */
+	@:allow(haxeon.ui.LayoutTransaction)
+	var recordedStamp:Int = 0;
+	@:allow(haxeon.ui.LayoutTransaction)
+	var parentStamp:Int = 0;
+	/**
+	 * The generation of the transaction whose commits NativeKit holds this node's record from, or 0. A transaction's
+	 * nodes are those carrying its current generation, one per ID: the record of an ID NativeKit has belongs to that one
+	 * object and no other, so the transaction keeps no table of them. A node is published by one session at a time,
+	 * as its layout box is laid out by one solver.
+	 */
+	@:allow(haxeon.ui.LayoutTransaction)
+	var submittedGeneration:Int = 0;
+	/** Set by TreeDiffFrame.mark to the active mark stamp so touched-path checks avoid hash lookups. */
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var diffMarkedStamp:Int = 0;
+	@:allow(haxeon.ui.core.TreeDiff)
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var topologyStamp:Int = 0;
+	@:allow(haxeon.ui.core.TreeDiff)
+	@:allow(haxeon.ui.core.TreeDiffFrame)
+	var topologyParentId:Int = 0;
+	@:allow(haxeon.ui.core.BuildContext) var touchedEpoch:Int = -1;
+	@:allow(haxeon.ui.core.BuildContext) var editRecordedEpoch:Int = -1;
+	var findStamp:Int = 0;
+	var _contentRevision:Int = 1;
+	/** Display-list invalidation independent of native layout content. */
+	public private(set) var paintRevision:Int;
+	var _geometryRevision:Int = 1;
+	var _compositeRevision:Int = 1;
 
 	inline function flag(bit:Int):Bool return (nodeFlags & bit) != 0;
 	inline function setFlag(bit:Int, value:Bool):Bool {
@@ -72,18 +199,24 @@ class RenderNode {
 	/** Whether this node is a component body root, which can carry its owner (`setScopeOwner`). */
 	internal function canOwnScope():Bool return false;
 
-	/** The widget this node renders, which events and focus name it by. */
-	public final id:NodeId;
-
-	/** The node's numeric ID (`id.value`), unique within its tree: positive. */
-	public final nodeId:Int;
-
 	/** What the node draws: a box, text, an image or custom content. */
-	public var visualKind:LayoutVisualKind = LayoutVisualKind.Box {
-		get;
+	public var visualKind:LayoutVisualKind {
+		inline get return switch (nodeFlags & MASK_VISUAL_KIND) >> SHIFT_VISUAL_KIND {
+			case 1: LayoutVisualKind.Text;
+			case 2: LayoutVisualKind.Image;
+			case 3: LayoutVisualKind.Custom;
+			default: LayoutVisualKind.Box;
+		};
 		set(value) {
-			if (value != visualKind) {
-				visualKind = value;
+			var encoded = switch value {
+				case LayoutVisualKind.Text: 1;
+				case LayoutVisualKind.Image: 2;
+				case LayoutVisualKind.Custom: 3;
+				default: 0;
+			};
+			var shifted = encoded << SHIFT_VISUAL_KIND;
+			if ((nodeFlags & MASK_VISUAL_KIND) != shifted) {
+				nodeFlags = (nodeFlags & ~MASK_VISUAL_KIND) | shifted;
 				markInputs();
 			}
 			return value;
@@ -92,10 +225,11 @@ class RenderNode {
 
 	/** Its layout and box style, resolved. */
 	public var style:NodeStyle {
-		inline get return storedStyle;
+		inline get return styleBox.value;
 		set(value) {
-			if (value != storedStyle) {
-				storedStyle = value;
+			if (value != styleBox.value) {
+				var ctx = builtBy;
+				styleBox = ctx != null ? ctx.internNodeStyle(value) : NodeStyleBox.of(value);
 				markInputs();
 			}
 			return value;
@@ -104,20 +238,49 @@ class RenderNode {
 	/**
 	 * Behind a getter, so writing a field in place (`node.style.width = x`) is a compile error (E1027) instead of a
 	 * change the node never hears of: a style changes only as a whole value, through the setter that marks it. The
-	 * layout solver reads the stored value in place: a read through the getter copies every field to use one.
+	 * layout solver reads the stored value in place through the shared `NodeStyleBox`.
 	 */
 	@:allow(haxeon.ui.layout)
 	@:allow(haxeon.ui.LayoutTransaction)
 	@:allow(haxeon.ui.core)
 	@:allow(haxeon.ui.semantics)
-	var storedStyle:NodeStyle;
+	var storedStyle:NodeStyle {
+		inline get return styleBox.value;
+	}
+
+	inline function ensureTextData():RenderNodeTextData {
+		var existing = textData;
+		if (existing != null) return existing;
+		var created = RenderNodeTextData();
+		textData = created;
+		return created;
+	}
+
+	inline function ensureExtras():RenderNodeExtras {
+		var existing = extras;
+		if (existing != null) return existing;
+		var created = RenderNodeExtras();
+		extras = created;
+		return created;
+	}
 
 	/** The text a text node shows. */
-	public var text:String = "" {
-		get;
+	public var text:String {
+		inline get {
+			var td = textData;
+			return td == null ? "" : td.text;
+		}
 		set(value) {
-			if (value != text) {
-				text = value;
+			var td = textData;
+			if (td == null) {
+				if (value == "") return value;
+				td = ensureTextData();
+				td.text = value;
+				markInputs();
+				return value;
+			}
+			if (td.text != value) {
+				td.text = value;
 				markInputs();
 			}
 			return value;
@@ -125,11 +288,22 @@ class RenderNode {
 	}
 
 	/** How a text node's text is cut when it is wider than the width layout gives it: not, at its end, or in its middle. */
-	public var truncation:TextTruncation = TextTruncation.None {
-		get;
+	public var truncation:TextTruncation {
+		inline get {
+			var td = textData;
+			return td == null ? TextTruncation.None : td.truncation;
+		}
 		set(value) {
-			if (value != truncation) {
-				truncation = value;
+			var td = textData;
+			if (td == null) {
+				if (value == TextTruncation.None) return value;
+				td = ensureTextData();
+				td.truncation = value;
+				markInputs();
+				return value;
+			}
+			if (td.truncation != value) {
+				td.truncation = value;
 				markInputs();
 			}
 			return value;
@@ -137,11 +311,22 @@ class RenderNode {
 	}
 
 	/** The color of that text. */
-	public var textColor:Color = DefaultTextColor {
-		get;
+	public var textColor:Color {
+		inline get {
+			var td = textData;
+			return td == null ? DefaultTextColor : td.textColor;
+		}
 		set(value) {
-			if (value != textColor) {
-				textColor = value;
+			var td = textData;
+			if (td == null) {
+				if (value == DefaultTextColor) return value;
+				td = ensureTextData();
+				td.textColor = value;
+				markInputs();
+				return value;
+			}
+			if (td.textColor != value) {
+				td.textColor = value;
 				markInputs();
 			}
 			return value;
@@ -152,11 +337,22 @@ class RenderNode {
 	 * The runs of that text (ADR 0048): what shapes and paints it range by range, over its text style and color; null
 	 * for plain text. Runs that change only paint lay nothing out again.
 	 */
-	public var textRuns:Null<TextRuns> = null {
-		get;
+	public var textRuns:Null<TextRuns> {
+		inline get {
+			var td = textData;
+			return td?.textRuns;
+		}
 		set(value) {
-			if (!TextRuns.same(value, textRuns)) {
-				textRuns = value;
+			var td = textData;
+			if (td == null) {
+				if (value == null) return value;
+				td = ensureTextData();
+				td.textRuns = value;
+				markInputs();
+				return value;
+			}
+			if (!TextRuns.same(value, td.textRuns)) {
+				td.textRuns = value;
 				markInputs();
 			}
 			return value;
@@ -164,20 +360,21 @@ class RenderNode {
 	}
 	/**
 	 * Most nodes never show text, so absent values use shared immutable defaults. Reading these properties allocates
-	 * nothing; assigning a complete style stores its value inline in the optional slot.
+	 * nothing; assigning a complete style stores its value inline in the optional text-data slot.
 	 */
 	public var textStyle:TextStyle {
 		get return peekTextStyle();
 		set(value) {
-			var own = ownTextStyles;
-			if (own == null) {
+			var td = textData;
+			if (td == null) {
 				if (value == DefaultTextStyle) return value;
-				ownTextStyles = LayoutTextStyles(value, DefaultParagraphStyle);
+				td = ensureTextData();
+				td.textStyle = value;
 				markInputs();
 				return value;
 			}
-			if (own.text != value) {
-				own.text = value;
+			if (td.textStyle != value) {
+				td.textStyle = value;
 				markInputs();
 			}
 			return value;
@@ -188,25 +385,26 @@ class RenderNode {
 	public var paragraphStyle:ParagraphStyle {
 		get return peekParagraphStyle();
 		set(value) {
-			var own = ownTextStyles;
-			if (own == null) {
+			var td = textData;
+			if (td == null) {
 				if (value == DefaultParagraphStyle) return value;
-				ownTextStyles = LayoutTextStyles(DefaultTextStyle, value);
+				td = ensureTextData();
+				td.paragraphStyle = value;
 				markInputs();
 				return value;
 			}
-			if (own.paragraph != value) {
-				own.paragraph = value;
+			if (td.paragraphStyle != value) {
+				td.paragraphStyle = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
-	var ownTextStyles:Null<LayoutTextStyles> = null;
 	/** Color is immutable, and the styles below are only ever read: every node without its own starts from these. */
-	static final DefaultTextColor:Color = Color.rgba(1.0, 1.0, 1.0, 1.0);
-	static final DefaultTextStyle:TextStyle = TextStyle();
-	static final DefaultParagraphStyle:ParagraphStyle = ParagraphStyle();
+	internal static final DefaultNodeStyle:NodeStyle = NodeStyle();
+	internal static final DefaultTextColor:Color = Color.rgba(1.0, 1.0, 1.0, 1.0);
+	internal static final DefaultTextStyle:TextStyle = TextStyle();
+	internal static final DefaultParagraphStyle:ParagraphStyle = ParagraphStyle();
 	/** Whether this node's own resolved bounds participate in geometric picking. */
 	public var hitSelf:Bool {
 		inline get return flag(FLAG_HIT_SELF);
@@ -230,44 +428,88 @@ class RenderNode {
 		}
 	}
 	/** Optional external content measured when this node is Custom. */
-	public var intrinsicContent:Null<LayoutContent> = null {
-		get;
+	public var intrinsicContent:Null<LayoutContent> {
+		inline get {
+			var ex = extras;
+			return ex?.intrinsicContent;
+		}
 		set(value) {
-			if (value != intrinsicContent) {
-				intrinsicContent = value;
+			var ex = extras;
+			if (ex == null) {
+				if (value == null) return value;
+				ex = ensureExtras();
+				ex.intrinsicContent = value;
+				markInputs();
+				return value;
+			}
+			if (value != ex.intrinsicContent) {
+				ex.intrinsicContent = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
 	/** Where the layout places this node, absolutely positioned, after the flow solve; null places it at its position. */
-	public var anchor:Null<LayoutAnchor> = null {
-		get;
+	public var anchor:Null<LayoutAnchor> {
+		inline get {
+			var ex = extras;
+			return ex?.anchor;
+		}
 		set(value) {
-			if (value != anchor) {
-				anchor = value;
+			var ex = extras;
+			if (ex == null) {
+				if (value == null) return value;
+				ex = ensureExtras();
+				ex.anchor = value;
+				markInputs();
+				return value;
+			}
+			if (value != ex.anchor) {
+				ex.anchor = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
 	/** For a scroll container's content, the offset layout moves it by; null for any other node. */
-	public var scroll:Null<LayoutScroll> = null {
-		get;
+	public var scroll:Null<LayoutScroll> {
+		inline get {
+			var ex = extras;
+			return ex?.scroll;
+		}
 		set(value) {
-			if (value != scroll) {
-				scroll = value;
+			var ex = extras;
+			if (ex == null) {
+				if (value == null) return value;
+				ex = ensureExtras();
+				ex.scroll = value;
+				markInputs();
+				return value;
+			}
+			if (value != ex.scroll) {
+				ex.scroll = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
 	/** For an absolutely positioned node, what places it during layout instead of its position and sizes; or null. */
-	public var placer:Null<LayoutPlacer> = null {
-		get;
+	public var placer:Null<LayoutPlacer> {
+		inline get {
+			var ex = extras;
+			return ex?.placer;
+		}
 		set(value) {
-			if (value != placer) {
-				placer = value;
+			var ex = extras;
+			if (ex == null) {
+				if (value == null) return value;
+				ex = ensureExtras();
+				ex.placer = value;
+				markInputs();
+				return value;
+			}
+			if (value != ex.placer) {
+				ex.placer = value;
 				markInputs();
 			}
 			return value;
@@ -278,43 +520,43 @@ class RenderNode {
 	 * the box they cover, hides it when none of them is shown, and it takes the pointer only over their rectangles. Both
 	 * -1 for a node laid out by its style; set them with `setTextRange`.
 	 */
-	public private(set) var textRangeStart:Int = -1;
+	public var textRangeStart:Int {
+		inline get {
+			var ex = extras;
+			return ex == null ? -1 : ex.textRangeStart;
+		}
+	}
 	/** The code point after the last of that range; -1 for a node laid out by its style. */
-	public private(set) var textRangeEnd:Int = -1;
+	public var textRangeEnd:Int {
+		inline get {
+			var ex = extras;
+			return ex == null ? -1 : ex.textRangeEnd;
+		}
+	}
 	/** Intrinsic input version. Sampled from an attached provider before submit; otherwise set by its caller. */
-	public var measureVersion:Int = 0 {
-		get;
+	public var measureVersion:Int {
+		inline get {
+			var ex = extras;
+			return ex == null ? 0 : ex.measureVersion;
+		}
 		set(value) {
-			if (value != measureVersion) {
-				measureVersion = value;
+			var ex = extras;
+			if (ex == null) {
+				if (value == 0) return value;
+				ex = ensureExtras();
+				ex.measureVersion = value;
+				markInputs();
+				return value;
+			}
+			if (value != ex.measureVersion) {
+				ex.measureVersion = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
 
-	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through `add`, `remove` and `replaceWith`. */
-	public private(set) var children:Array<RenderNode>;
 	static final NoChildren:Array<RenderNode> = [];
-
-	/** The node this one is a child of; null for a root. */
-	public private(set) var parent:Null<RenderNode>;
-
-	/**
-	 * What changed since the marks were last cleared, which the publish does (ADR 0011, section 6): `InputsChanged` when
-	 * one of this node's own inputs was set to another value, `ChildrenChanged` when its children were added, removed or
-	 * replaced, and `ChangedBelow` on each ancestor of such a node, so a pass finds every change by descending the
-	 * marked subtrees. The solver adds `PlacementChanged` where a solve moved a node or changed its shown text, and
-	 * `OrderChanged` where it gave a node another place in paint order without moving it, with `PlacedBelow` on the
-	 * ancestors of either; it keeps them apart from the others so its own descent ignores what it placed. Readers of where
-	 * nodes are, such as accessibility, take only `PlacementChanged`. `removedChildren` holds the children taken out
-	 * meanwhile, which may have moved.
-	 */
-	public private(set) var marks:Int = 0;
-
-	/** The children taken out of this node since the marks were last cleared, or null for none. */
-	@:allow(haxeon.ui.LayoutTransaction)
-	private(set) var removedChildren:Null<Array<RenderNode>> = null;
 
 	/** A mark: this node's children were added, removed or replaced. */
 	public static inline final ChildrenChanged:Int = 1;
@@ -333,35 +575,6 @@ class RenderNode {
 
 	/** A mark: a solve gave this node another place in paint order without moving it. */
 	public static inline final OrderChanged:Int = 32;
-	/**
-	 * The node of this ID that this one was built to replace, until the publish: a rebuilt subtree's nodes are new
-	 * objects, and what changed is found by comparing each with the one it replaces (`settleReplacement`). The encoder
-	 * finds the children it had, and its removal records, through it.
-	 */
-	@:allow(haxeon.ui.LayoutTransaction)
-	@:allow(haxeon.ui.layout)
-	var replaced:Null<RenderNode> = null;
-
-	/** Set by LayoutTransaction to the encode that last visited this node, so duplicates are found without a lookup table. */
-	@:allow(haxeon.ui.LayoutTransaction)
-	var encodeStamp:Int = 0;
-	/** Set by LayoutTransaction when this node's patch record or child list has been queued for the current encode. */
-	@:allow(haxeon.ui.LayoutTransaction)
-	var recordedStamp:Int = 0;
-	@:allow(haxeon.ui.LayoutTransaction)
-	var parentStamp:Int = 0;
-	/**
-	 * The generation of the transaction whose commits NativeKit holds this node's record from, or 0. A transaction's
-	 * nodes are those carrying its current generation, one per ID: the record of an ID NativeKit has belongs to that one
-	 * object and no other, so the transaction keeps no table of them. A node is published by one session at a time,
-	 * as its layout box is laid out by one solver.
-	 */
-	@:allow(haxeon.ui.LayoutTransaction)
-	var submittedGeneration:Int = 0;
-	/** The layout state its session's solver keeps for it (ADR 0011, section 6). */
-	@:allow(haxeon.ui.layout.LayoutSolver)
-	var layoutBox:Null<haxeon.ui.layout.LayoutSolver.LayoutBox> = null;
-	var replacedGeometry:Null<ResolvedLayoutItem> = null;
 
 	/** A returning node can reuse its own geometry if its next solve produces the same result. */
 	@:allow(haxeon.ui.layout.LayoutSolver)
@@ -394,14 +607,14 @@ class RenderNode {
 	 * was, or a test stands in for layout.
 	 */
 	public var resolved:Null<ResolvedLayoutItem> {
-		get return resolvedPinned ? pinnedResolved : resolveFromBox();
+		get return resolvedPinned ? extras?.pinnedResolved : resolveFromBox();
 		set(value) {
 			resolvedPinned = true;
-			pinnedResolved = value;
+			if (value != null) ensureExtras().pinnedResolved = value;
+			else if (extras != null) extras.pinnedResolved = null;
 			return value;
 		}
 	}
-	var pinnedResolved:Null<ResolvedLayoutItem> = null;
 	var resolvedPinned:Bool {
 		inline get return flag(FLAG_RESOLVED_PINNED);
 		inline set(value) return setFlag(FLAG_RESOLVED_PINNED, value);
@@ -417,7 +630,7 @@ class RenderNode {
 	/** Whether layout placed the node and draws it. */
 	public function isDrawn():Bool {
 		if (resolvedPinned) {
-			var geometry = pinnedResolved;
+			var geometry = extras?.pinnedResolved;
 			return geometry != null && geometry.visible;
 		}
 		var box = layoutBox;
@@ -432,7 +645,7 @@ class RenderNode {
 	/** Its bounds in viewport coordinates under its transform, unclipped, read without making its resolved item. */
 	public function viewportBounds():Rect {
 		if (resolvedPinned) {
-			var geometry = pinnedResolved;
+			var geometry = extras?.pinnedResolved;
 			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
 		}
 		var box = layoutBox;
@@ -447,7 +660,7 @@ class RenderNode {
 	/** Its bounds in viewport coordinates within its clip, as laid out; empty when it is not. */
 	public function clippedViewportBounds():Rect {
 		if (resolvedPinned) {
-			var geometry = pinnedResolved;
+			var geometry = extras?.pinnedResolved;
 			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
 		}
 		var box = layoutBox;
@@ -462,7 +675,7 @@ class RenderNode {
 	/** Whether the node currently has resolved layout geometry, checked without materializing `ResolvedLayoutItem`. */
 	public function hasResolvedGeometry():Bool {
 		if (resolvedPinned)
-			return pinnedResolved != null;
+			return extras != null && extras.pinnedResolved != null;
 		var box = layoutBox;
 		if (box == null)
 			return replacedGeometry != null;
@@ -534,15 +747,30 @@ class RenderNode {
 	}
 
 	function sameInputs(other:RenderNode):Bool {
-		return visualKind == other.visualKind && style == other.style && text == other.text
-			&& truncation == other.truncation && textColor == other.textColor
-			&& TextRuns.same(textRuns, other.textRuns) && peekTextStyle() == other.peekTextStyle()
-			&& peekParagraphStyle() == other.peekParagraphStyle() && hitSelf == other.hitSelf
-			&& hitChildren == other.hitChildren && intrinsicContent == other.intrinsicContent && anchor == other.anchor
-			&& scroll == other.scroll && placer == other.placer && textRangeStart == other.textRangeStart
-			&& textRangeEnd == other.textRangeEnd && measureVersion == other.measureVersion
-			&& contentRevision == other.contentRevision && geometryRevision == other.geometryRevision
-			&& compositeRevision == other.compositeRevision;
+		if (visualKind != other.visualKind) return false;
+		if (styleBox != other.styleBox && styleBox.value != other.styleBox.value) return false;
+		if (hitSelf != other.hitSelf || hitChildren != other.hitChildren
+			|| contentRevision != other.contentRevision || geometryRevision != other.geometryRevision
+			|| compositeRevision != other.compositeRevision) {
+			return false;
+		}
+		var myText = textData, otherText = other.textData;
+		if (myText != otherText) {
+			if (text != other.text || truncation != other.truncation || textColor != other.textColor
+				|| !TextRuns.same(textRuns, other.textRuns) || peekTextStyle() != other.peekTextStyle()
+				|| peekParagraphStyle() != other.peekParagraphStyle()) {
+				return false;
+			}
+		}
+		var myEx = extras, otherEx = other.extras;
+		if (myEx != otherEx) {
+			if (intrinsicContent != other.intrinsicContent || anchor != other.anchor || scroll != other.scroll
+				|| placer != other.placer || textRangeStart != other.textRangeStart
+				|| textRangeEnd != other.textRangeEnd || measureVersion != other.measureVersion) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	function sameChildIds(other:RenderNode):Bool {
@@ -613,38 +841,33 @@ class RenderNode {
 	}
 
 	/** Whether the node, its children, both or neither take pointer input. */
-	public var hitTestBehavior:HitTestBehavior = HitTestBehavior.Auto {
-		get;
+	public var hitTestBehavior:HitTestBehavior {
+		inline get return switch (nodeFlags & MASK_HIT_BEHAVIOR) >> SHIFT_HIT_BEHAVIOR {
+			case 1: HitTestBehavior.None;
+			case 2: HitTestBehavior.SelfOnly;
+			case 3: HitTestBehavior.ChildrenOnly;
+			default: HitTestBehavior.Auto;
+		};
 		set(value) {
-			hitTestBehavior = value;
+			var encoded = switch value {
+				case HitTestBehavior.None: 1;
+				case HitTestBehavior.SelfOnly: 2;
+				case HitTestBehavior.ChildrenOnly: 3;
+				case HitTestBehavior.Auto: 0;
+			};
+			nodeFlags = (nodeFlags & ~MASK_HIT_BEHAVIOR) | (encoded << SHIFT_HIT_BEHAVIOR);
 			applyHitTestPolicy();
 			return value;
 		}
 	}
-	/** Controls GPU raster reuse for this node's custom paint. */
-	public var cachePolicy:CachePolicy;
-	/** Set by TreeDiffFrame.mark to the active mark stamp so touched-path checks avoid hash lookups. */
-	@:allow(haxeon.ui.core.TreeDiffFrame)
-	var diffMarkedStamp:Int = 0;
 	/** Committed tree topology recorded by TreeDiffFrame, avoiding a separate topology hash table. */
 	internal static final NoChildIds:Array<Int> = [];
-	@:allow(haxeon.ui.core.TreeDiff)
-	@:allow(haxeon.ui.core.TreeDiffFrame)
-	var topologyStamp:Int = 0;
-	@:allow(haxeon.ui.core.TreeDiff)
-	@:allow(haxeon.ui.core.TreeDiffFrame)
-	var topologyParentId:Int = 0;
-	@:allow(haxeon.ui.core.TreeDiff)
-	@:allow(haxeon.ui.core.TreeDiffFrame)
-	var topologyChildren:Array<Int> = NoChildIds;
 
 	/** Whether the node takes input; a disabled node is skipped by focus and its styles select `Disabled`. */
 	public var enabled:Bool {
 		inline get return flag(FLAG_ENABLED);
 		inline set(value) return setFlag(FLAG_ENABLED, value);
 	}
-	/** Interaction state (hover, press, focus) of the widget, which routing keeps current. */
-	public var states:StyleState = StyleState.empty();
 
 	/** Invalidate a retained custom display list without changing geometry or text. */
 	public function invalidatePaint():Void {
@@ -652,89 +875,157 @@ class RenderNode {
 		invalidationFlags = UiDirtyFlag.NeedsPaint;
 	}
 
-	/** The widget type its style rules select on, such as "button"; set with `setStyleIdentity`. */
-	public var styleType:Null<String>;
-
 	/** The widget's style id, which a style rule can select on with `#id`. */
-	public var styleId:Null<String>;
-
-	/** The style classes it carries, which rules select on with `.class`. */
-	public var styleClasses:Array<String>;
+	public var styleId:Null<String> {
+		inline get {
+			var ex = extras;
+			return ex?.styleId;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.styleId = null;
+			} else {
+				ensureExtras().styleId = value;
+			}
+			return value;
+		}
+	}
 
 	/** Optional command scope contributed by this node and its focused subtree. */
-	public var commandScope:Null<String>;
+	public var commandScope:Null<String> {
+		inline get {
+			var ex = extras;
+			return ex?.commandScope;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.commandScope = null;
+			} else {
+				ensureExtras().commandScope = value;
+			}
+			return value;
+		}
+	}
 	/** Focused input widgets may route selected commands before consuming their keys.
 	 * The predicate receives the winning command ID, after scope and binding resolution.
 	 * Other keys still reach the widget; modal focus traps suppress this routing.
 	 */
-	public var commandShortcutFilter:Null<(String) -> Bool> = null;
-
-	/** The style resolved for the node in this build, or null for an unstyled node. */
-	public var computedStyle:Null<ComputedStyle>;
+	public var commandShortcutFilter:Null<(String) -> Bool> {
+		inline get {
+			var ex = extras;
+			return ex?.commandShortcutFilter;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.commandShortcutFilter = null;
+			} else {
+				ensureExtras().commandShortcutFilter = value;
+			}
+			return value;
+		}
+	}
 
 	/**
 	 * Its place in the Tab order: 0 follows the tree order, a positive value comes first, in increasing order, and a
 	 * negative one is left out.
 	 */
-	public var tabIndex:Int;
-	/** Cursor intent used while this node is hovered or holds pointer capture. */
-	public var cursor:Null<CursorShape>;
+	public var tabIndex:Int {
+		inline get {
+			var ex = extras;
+			return ex == null ? 0 : ex.tabIndex;
+		}
+		set(value) {
+			if (value == 0) {
+				if (extras != null) extras.tabIndex = 0;
+			} else {
+				ensureExtras().tabIndex = value;
+			}
+			return value;
+		}
+	}
 	/** Native hit-test behavior assigned to this node's resolved bounds. */
-	public var windowDecoration:Null<WindowDecorationRegionKind>;
+	public var windowDecoration:Null<WindowDecorationRegionKind> {
+		inline get {
+			var ex = extras;
+			return ex?.windowDecoration;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.windowDecoration = null;
+			} else {
+				ensureExtras().windowDecoration = value;
+			}
+			return value;
+		}
+	}
 	/** Optional native cursor override for this node's window-chrome region. */
-	public var windowDecorationCursor:Null<CursorShape>;
-
-	/** What assistive technology is told about the node; null for a node with nothing to say. */
-	public var semantics:Null<Semantics>;
+	public var windowDecorationCursor:Null<CursorShape> {
+		inline get {
+			var ex = extras;
+			return ex?.windowDecorationCursor;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.windowDecorationCursor = null;
+			} else {
+				ensureExtras().windowDecorationCursor = value;
+			}
+			return value;
+		}
+	}
 
 	/** What its semantics read while it is shown, a value or a range that follows state; null when they read nothing. */
-	public var liveSemantics:Null<LiveSemantics>;
+	public var liveSemantics:Null<LiveSemantics> {
+		inline get {
+			var ex = extras;
+			return ex?.liveSemantics;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.liveSemantics = null;
+			} else {
+				ensureExtras().liveSemantics = value;
+			}
+			return value;
+		}
+	}
 
 	/** The value assistive technology reads for it: from its live source, if it has one, else what its semantics declare. */
 	public function accessibleValue():Null<String>
 		return LiveSemantics.readValue(liveSemantics, semantics?.value);
 	/** Revision of paint/text content consumed by retained scene caches. */
-	public var contentRevision:Int = 1 {
-		get;
+	public var contentRevision:Int {
+		inline get return _contentRevision;
 		set(value) {
-			if (value != contentRevision) {
-				contentRevision = value;
+			if (value != _contentRevision) {
+				_contentRevision = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
-	/** Display-list invalidation independent of native layout content. */
-	public private(set) var paintRevision:Int;
 	/** Revision of resolved bounds, transforms, clips, and paint order. */
-	public var geometryRevision:Int = 1 {
-		get;
+	public var geometryRevision:Int {
+		inline get return _geometryRevision;
 		set(value) {
-			if (value != geometryRevision) {
-				geometryRevision = value;
+			if (value != _geometryRevision) {
+				_geometryRevision = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
 	/** Revision of opacity/effects and other compositing inputs. */
-	public var compositeRevision:Int = 1 {
-		get;
+	public var compositeRevision:Int {
+		inline get return _compositeRevision;
 		set(value) {
-			if (value != compositeRevision) {
-				compositeRevision = value;
+			if (value != _compositeRevision) {
+				_compositeRevision = value;
 				markInputs();
 			}
 			return value;
 		}
 	}
-	/** Categories raised while this node was compared with its prior frame. */
-	public private(set) var invalidationFlags:UiDirtyFlag;
-	/** Most nodes never take handlers, custom paint or decorations, so these are allocated on first use. */
-	var handlers:Null<Array<HandlerEntry>>;
-	var outsidePointerDownHandlers:Null<Array<(UiEvent) -> Void>>;
-	var resolvedHandlers:Null<Array<(ResolvedLayoutItem) -> Void>>;
-	var paintData:Null<RenderNodePaintData> = null;
 	inline function ensurePaintData():RenderNodePaintData {
 		var existing = paintData;
 		if (existing != null) return existing;
@@ -759,64 +1050,59 @@ class RenderNode {
 		if (id == null) throw Exception("Render nodes require a stable widget ID");
 		this.id = id;
 		this.nodeId = id.value;
-		storedStyle = resolved ?? (style == null ? NodeStyle() : NodeStyle.of(style));
+		styleBox = resolved != null ? NodeStyleBox.of(resolved)
+			: (style == null ? NodeStyleBox.Default : NodeStyleBox.of(NodeStyle.of(style)));
 		children = NoChildren;
 		parent = null;
 		cachePolicy = CachePolicy.None;
 		styleType = null;
-		styleId = null;
 		styleClasses = NoStrings;
-		commandScope = null;
 		computedStyle = null;
-		tabIndex = 0;
 		cursor = null;
-		windowDecoration = null;
-		windowDecorationCursor = null;
 		semantics = null;
-		liveSemantics = null;
 		paintRevision = 1;
-		invalidationFlags = UiDirtyFlag.NeedsBuild
-			| UiDirtyFlag.NeedsStyle | UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
-			| UiDirtyFlag.NeedsHitGeometry;
+		invalidationFlags = InitialInvalidationFlags;
 		handlers = null;
-		outsidePointerDownHandlers = null;
-		resolvedHandlers = null;
 		this.visualKind = kind;
 		marks = InputsChanged;
 	}
 
-	/** Assigns the initial resolved style on a newly constructed node without boxing `NodeStyle` through a nullable parameter. */
+	static final InitialInvalidationFlags:UiDirtyFlag = UiDirtyFlag.NeedsBuild
+		| UiDirtyFlag.NeedsStyle | UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
+		| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
+		| UiDirtyFlag.NeedsHitGeometry;
+
+	/** Assigns an interned resolved style on a newly constructed node without boxing `NodeStyle`. */
 	@:allow(haxeon.ui.core.BuildContext)
-	inline function setInitialStyle(value:NodeStyle):Void
-		storedStyle = value;
+	@:allow(haxeon.ui.core.LiveTextBinding)
+	inline function setInitialStyleBox(value:NodeStyleBox):Void
+		styleBox = value;
 
 	/** Text style value: the node's own, or the shared immutable default. Allocates nothing. */
 	public function peekTextStyle():TextStyle {
-		var own = ownTextStyles;
-		return own == null ? DefaultTextStyle : own.text;
+		var td = textData;
+		return td == null ? DefaultTextStyle : td.textStyle;
 	}
 
 	/** Paragraph style value: the node's own, or the shared immutable default. Allocates nothing. */
 	public function peekParagraphStyle():ParagraphStyle {
-		var own = ownTextStyles;
-		return own == null ? DefaultParagraphStyle : own.paragraph;
+		var td = textData;
+		return td == null ? DefaultParagraphStyle : td.paragraphStyle;
 	}
 
 	/** Copy immutable typography into a comparison prior without allocating default styles for boxes. */
 	public function copyTextStylesTo(target:RenderNode):Void {
-		var own = ownTextStyles;
-		if (own == null) {
-			target.ownTextStyles = null;
+		var td = textData;
+		if (td == null) {
+			var targetTd = target.textData;
+			if (targetTd != null) {
+				targetTd.textStyle = DefaultTextStyle;
+				targetTd.paragraphStyle = DefaultParagraphStyle;
+			}
 		} else {
-			var targetOwn = target.ownTextStyles;
-			if (targetOwn == null) {
-				target.ownTextStyles = LayoutTextStyles(own.text, own.paragraph);
-			}
-			else {
-				targetOwn.text = own.text;
-				targetOwn.paragraph = own.paragraph;
-			}
+			var targetTd = target.ensureTextData();
+			targetTd.textStyle = td.textStyle;
+			targetTd.paragraphStyle = td.paragraphStyle;
 		}
 	}
 
@@ -848,14 +1134,6 @@ class RenderNode {
 		return this;
 	}
 
-	/**
-	 * The build context that made this node, or that the frame comparison adopted it into; told when its children
-	 * change, so a frame knows what it touched.
-	 */
-	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core.TreeDiff) var builtBy:Null<BuildContext> = null;
-	@:allow(haxeon.ui.core.BuildContext) var touchedEpoch:Int = -1;
-	@:allow(haxeon.ui.core.BuildContext) var editRecordedEpoch:Int = -1;
-
 	inline function childrenChanged():Void {
 		var context = builtBy;
 		context?.touch(this);
@@ -879,8 +1157,8 @@ class RenderNode {
 		}
 		includeScopesOf(child);
 		child.parent = this;
-		if (children == NoChildren) children = [];
-		children.push(child);
+		if (children == NoChildren) children = [child];
+		else children.push(child);
 		markChildren();
 		attached(child);
 		childrenChanged();
@@ -965,7 +1243,20 @@ class RenderNode {
 	}
 
 	/** The canonical instance for this identity, after replacement or reconciliation; caches and callbacks follow it. */
-	public var replacedBy:Null<RenderNode> = null;
+	public var replacedBy:Null<RenderNode> {
+		inline get {
+			var ex = extras;
+			return ex?.replacedBy;
+		}
+		set(value) {
+			if (value == null) {
+				if (extras != null) extras.replacedBy = null;
+			} else {
+				ensureExtras().replacedBy = value;
+			}
+			return value;
+		}
+	}
 
 	/** This node's live instance. A callback may capture a build root and resolve it here when it runs. */
 	public static function latest(node:RenderNode):RenderNode {
@@ -1031,16 +1322,22 @@ class RenderNode {
 
 	internal function fingerprintText(text:Null<String>, label:Null<String>):Int {
 		var hash = fingerprintHash.reset();
-		hash.addInt(std.Diff.fingerprint(style)).addInt(visualKind.rawValue).addString(text)
+		hash.addInt(styleBox.fingerprint).addInt(visualKind.rawValue).addString(text)
 			.addInt(measureVersion).addInt(textRangeStart).addInt(textRangeEnd).addBool(hitTestSelf).addBool(focusable)
 			.addBool(enabled).addString(label);
-		var color = textColor;
-		if (color != null) hash.addInt(std.Hashing.hash(color));
-		var runs = textRuns;
-		if (runs != null) hash.addInt(runs.fingerprint());
+		var td = textData;
+		if (td != null) {
+			hash.addInt(std.Hashing.hash(td.textColor));
+			var runs = td.textRuns;
+			if (runs != null) hash.addInt(runs.fingerprint());
+		} else {
+			hash.addInt(DefaultTextColorHash);
+		}
 		hash.addInt(children.length);
 		return hash.a ^ (hash.b * 31);
 	}
+
+	static final DefaultTextColorHash:Int = std.Hashing.hash(DefaultTextColor);
 
 	/**
 	 * A detached copy of what the frame comparison reads from this node (style, layout inputs, hit testing, semantics, revisions,
@@ -1051,22 +1348,36 @@ class RenderNode {
 		// Detach `prior` before copying any layout/revision fields so setters' `markInputs()`
 		// never walks up a live `parent` and corrupts `ChangedBelow` on the submitted tree.
 		prior.parent = null;
-		prior.style = storedStyle;
+		prior.styleBox = styleBox;
 		prior.visualKind = visualKind;
 		prior.computedStyle = computedStyle;
 		prior.states = states;
-		prior.text = text;
-		prior.truncation = truncation;
-		prior.textColor = textColor;
-		prior.textRuns = textRuns;
-		prior.measureVersion = measureVersion;
-		prior.intrinsicContent = intrinsicContent;
-		prior.anchor = anchor;
-		prior.scroll = scroll;
-		prior.placer = placer;
-		prior.textRangeStart = textRangeStart;
-		prior.textRangeEnd = textRangeEnd;
-		copyTextStylesTo(prior);
+		var td = textData;
+		if (td == null) {
+			prior.textData = null;
+		} else {
+			var priorTd = prior.ensureTextData();
+			priorTd.text = td.text;
+			priorTd.truncation = td.truncation;
+			priorTd.textColor = td.textColor;
+			priorTd.textRuns = td.textRuns;
+			priorTd.textStyle = td.textStyle;
+			priorTd.paragraphStyle = td.paragraphStyle;
+		}
+		var ex = extras;
+		if (ex == null) {
+			if (prior.extras != null) prior.extras = null;
+		} else {
+			prior.measureVersion = ex.measureVersion;
+			prior.intrinsicContent = ex.intrinsicContent;
+			prior.anchor = ex.anchor;
+			prior.scroll = ex.scroll;
+			prior.placer = ex.placer;
+			prior.ensureExtras().textRangeStart = ex.textRangeStart;
+			prior.ensureExtras().textRangeEnd = ex.textRangeEnd;
+			prior.liveSemantics = ex.liveSemantics;
+			prior.tabIndex = ex.tabIndex;
+		}
 		if (children.length == 0) {
 			if (prior.children != NoChildren) prior.children.truncate(0);
 		} else {
@@ -1084,13 +1395,11 @@ class RenderNode {
 		prior.compositeRevision = compositeRevision;
 		prior.hitTestBehavior = hitTestBehavior;
 		prior.semantics = semantics;
-		prior.liveSemantics = liveSemantics;
 		prior.enabled = enabled;
 		prior.focusable = focusable;
 		prior.focusTrap = focusTrap;
-		prior.tabIndex = tabIndex;
 		prior.resolvedPinned = false;
-		prior.pinnedResolved = null;
+		if (prior.extras != null) prior.extras.pinnedResolved = null;
 		prior.parent = parent;
 		return prior;
 	}
@@ -1163,8 +1472,9 @@ class RenderNode {
 	function addHandler(kind:UiEventKind, escaping handler:(UiEvent) -> Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
 		if (kind == null || handler == null) throw Exception("Event handlers require a kind and callback");
-		if (handlers == null) handlers = [];
-		handlers.push(HandlerEntry(kind, phase, handler, primaryClickAlso));
+		var entry = HandlerEntry(kind, phase, handler, primaryClickAlso);
+		if (handlers == null) handlers = [entry];
+		else handlers.push(entry);
 		return this;
 	}
 
@@ -1180,18 +1490,22 @@ class RenderNode {
 	/** Runs when a pointer press targets a node outside this node's subtree. */
 	public function onPointerDownOutside(escaping handler:(UiEvent) -> Void):RenderNode {
 		if (handler == null) throw Exception("Outside pointer handlers require a callback");
-		if (outsidePointerDownHandlers == null) outsidePointerDownHandlers = [];
-		outsidePointerDownHandlers.push(handler);
+		var ex = ensureExtras();
+		var list = ex.outsidePointerDownHandlers;
+		if (list == null) ex.outsidePointerDownHandlers = list = [];
+		list.push(handler);
 		return this;
 	}
 
 	internal inline function handlerCount():Int return handlers == null ? 0 : handlers.length;
 
-	internal inline function outsidePointerDownHandlerCount():Int
-		return outsidePointerDownHandlers == null ? 0 : outsidePointerDownHandlers.length;
+	internal inline function outsidePointerDownHandlerCount():Int {
+		var ex = extras;
+		return ex == null || ex.outsidePointerDownHandlers == null ? 0 : ex.outsidePointerDownHandlers.length;
+	}
 
-	internal inline function resolvedHandlerCount():Int return resolvedHandlers == null ? 0
-		: resolvedHandlers.length;
+	internal inline function resolvedHandlerCount():Int
+		return resolvedHandlers == null ? 0 : resolvedHandlers.length;
 
 	/** Removes the `count` listeners a modifier added from `start`. */
 	@:allow(haxeon.ui.core.AppliedModifier) function removeHandlers(start:Int, count:Int):Void {
@@ -1208,8 +1522,8 @@ class RenderNode {
 	 */
 	public function onResolved(escaping handler:(ResolvedLayoutItem) -> Void):RenderNode {
 		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
-		if (resolvedHandlers == null) resolvedHandlers = [];
-		resolvedHandlers.push(handler);
+		if (resolvedHandlers == null) resolvedHandlers = [handler];
+		else resolvedHandlers.push(handler);
 		return this;
 	}
 
@@ -1299,9 +1613,10 @@ class RenderNode {
 	/** Lays this node, a child of a text node, over the code points `start` to `end` of its parent's text. */
 	public function setTextRange(start:Int, end:Int):Void {
 		if (start < 0 || end <= start) throw Exception("A text range needs a nonempty range of code points");
-		if (start != textRangeStart || end != textRangeEnd) {
-			textRangeStart = start;
-			textRangeEnd = end;
+		var ex = ensureExtras();
+		if (start != ex.textRangeStart || end != ex.textRangeEnd) {
+			ex.textRangeStart = start;
+			ex.textRangeEnd = end;
 			markInputs();
 		}
 	}
@@ -1353,12 +1668,12 @@ class RenderNode {
 
 	/** Runs after every node in the submitted tree has received this layout pass's geometry. */
 	@:allow(haxeon.ui.core.UiContext) function didResolve():Void {
+		var list = resolvedHandlers;
+		if (list == null) return;
 		var item = resolved;
-		if (item != null
-			&& resolvedHandlers != null) {
-			for (handler in resolvedHandlers) {
-				ReactiveRuntime.withoutTracking1(handler,
-					item);
+		if (item != null) {
+			for (handler in list) {
+				ReactiveRuntime.withoutTracking1(handler, item);
 			}
 		}
 	}
@@ -1673,22 +1988,19 @@ class RenderNode {
 	/** Classifies concrete RenderNode mutations that bypass computed styles. */
 	function layoutInputDiffFlags(previous:RenderNode):UiDirtyFlag {
 		var flags = UiDirtyFlag.empty();
-		var beforeStyle = previous.style;
-		var afterStyle = style;
 		// Generated from LayoutStyle's fields (std.Diff); styleFieldsClassified checks each is in a group below.
-		var changed = std.Diff.mask(beforeStyle, afterStyle);
+		var changed = previous.styleBox == styleBox ? 0 : std.Diff.mask(previous.styleBox.value, styleBox.value);
 		if ((changed & StyleLayoutFields) != 0) flags |= UiDirtyFlag.NeedsLayout;
-		if ((changed & StylePaintFields) != 0 || !std.Equality.equals(previous.textColor,
-			textColor)) {
-			flags |= UiDirtyFlag.NeedsPaint;
-		}
+		if ((changed & StylePaintFields) != 0) flags |= UiDirtyFlag.NeedsPaint;
 		if ((changed & StyleHitFields) != 0) flags |= UiDirtyFlag.NeedsHitGeometry;
 		if ((changed & StyleTransformFields) != 0) flags |= UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
-		if (!std.Equality.equals(previous.peekTextStyle(), peekTextStyle())
-			|| !std.Equality.equals(previous.peekParagraphStyle(),
-			peekParagraphStyle())) {
-			flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint
-				| UiDirtyFlag.NeedsLayout;
+		if (previous.textData != textData) {
+			if (!std.Equality.equals(previous.textColor, textColor))
+				flags |= UiDirtyFlag.NeedsPaint;
+			if (!std.Equality.equals(previous.peekTextStyle(), peekTextStyle())
+				|| !std.Equality.equals(previous.peekParagraphStyle(), peekParagraphStyle())) {
+				flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsLayout;
+			}
 		}
 		return flags;
 	}
@@ -1718,12 +2030,16 @@ class RenderNode {
 		return false;
 	}
 
-	@:allow(haxeon.ui.core.EventDispatcher) inline function hasPointerDownOutsideHandlers():Bool
-		return outsidePointerDownHandlers != null;
+	@:allow(haxeon.ui.core.EventDispatcher) inline function hasPointerDownOutsideHandlers():Bool {
+		var ex = extras;
+		return ex != null && ex.outsidePointerDownHandlers != null;
+	}
 
 	@:allow(haxeon.ui.core.EventDispatcher) function invokePointerDownOutside(event:UiEvent):Void {
-		if (outsidePointerDownHandlers == null) return;
-		for (handler in outsidePointerDownHandlers) {
+		var ex = extras;
+		var list = ex?.outsidePointerDownHandlers;
+		if (list == null) return;
+		for (handler in list) {
 			event.currentTarget = id;
 			event.phase = UiEventPhase.Target;
 			handler(event);
@@ -1758,7 +2074,6 @@ class RenderNode {
 
 	/** Identifies one find() call, so a node reached twice (a cycle, or two parents) is searched once. */
 	static var findCounter:Int = 0;
-	var findStamp:Int = 0;
 
 	/** Pre-order search that allocates nothing: each node carries the stamp of the last search that visited it. */
 	static function findFrom(node:RenderNode, id:NodeId, stamp:Int):Null<RenderNode> {
@@ -1798,10 +2113,52 @@ class RenderNode {
 
 }
 
-/** Lazily allocated because most layout nodes do not carry text. Its immutable values stay inline in this holder. */
-private class LayoutTextStyles {
+/** Shared immutable holder for a resolved `NodeStyle`, interned by `BuildContext` across nodes with equal styles. */
+internal class NodeStyleBox {
+	public function new(public final fingerprint:Int, public final value:NodeStyle) {}
 
-	public function new(public var text:TextStyle, public var paragraph:ParagraphStyle) {}
+	public static final Default:NodeStyleBox = NodeStyleBox(std.Diff.fingerprint(RenderNode.DefaultNodeStyle),
+		RenderNode.DefaultNodeStyle);
+
+	public static function of(style:NodeStyle):NodeStyleBox {
+		if (style == Default.value) return Default;
+		return NodeStyleBox(std.Diff.fingerprint(style), style);
+	}
+}
+
+/** Lazily allocated text fields kept off non-text box nodes. */
+private class RenderNodeTextData {
+	public var text:String = "";
+	public var truncation:TextTruncation = TextTruncation.None;
+	public var textColor:Color = RenderNode.DefaultTextColor;
+	public var textRuns:Null<TextRuns> = null;
+	public var textStyle:TextStyle = RenderNode.DefaultTextStyle;
+	public var paragraphStyle:ParagraphStyle = RenderNode.DefaultParagraphStyle;
+
+	public function new() {}
+}
+
+/** Lazily allocated cold fields kept off ordinary box and text nodes. */
+private class RenderNodeExtras {
+	public var intrinsicContent:Null<LayoutContent> = null;
+	public var anchor:Null<LayoutAnchor> = null;
+	public var scroll:Null<LayoutScroll> = null;
+	public var placer:Null<LayoutPlacer> = null;
+	public var textRangeStart:Int = -1;
+	public var textRangeEnd:Int = -1;
+	public var measureVersion:Int = 0;
+	public var pinnedResolved:Null<ResolvedLayoutItem> = null;
+	public var styleId:Null<String> = null;
+	public var commandScope:Null<String> = null;
+	public var commandShortcutFilter:Null<(String) -> Bool> = null;
+	public var tabIndex:Int = 0;
+	public var windowDecoration:Null<WindowDecorationRegionKind> = null;
+	public var windowDecorationCursor:Null<CursorShape> = null;
+	public var liveSemantics:Null<LiveSemantics> = null;
+	public var outsidePointerDownHandlers:Null<Array<(UiEvent) -> Void>> = null;
+	public var replacedBy:Null<RenderNode> = null;
+
+	public function new() {}
 }
 
 /** One event handler and the kind and phase it listens to; a node has few, so a flat list beats a map per node. */

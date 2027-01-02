@@ -18,6 +18,7 @@ class UiInspector {
 	// Dump-only records never expose or mutate these arrays. Public snapshots retain independent arrays.
 	static final NoEntries:Array<StyleInspectionEntry> = [];
 	static final NoRules:Array<StyleSource> = [];
+	internal static final NoStrings:Array<String> = [];
 	/**
 	 * One node of the tree under `root`, without its descendants; `focused`, `hovered` and `pressed` mark interaction
 	 * state, and `styleDetails` asks for its style entries and matching rules, as in `snapshot`. Its depth is 0.
@@ -134,10 +135,10 @@ class UiInspector {
 				style.copyInspectionValues();
 			}
 		}
-		var effects:Null<EffectChain> = style?.getEffects(StyleProperty.Effects);
+		var effects:Null<EffectChain> = style?.getEffectsReadOnly(StyleProperty.Effects);
 		var backdropEffects:Null<EffectChain> =
-			style?.getEffects(StyleProperty.BackdropEffects);
-		var mask:Null<Mask> = style?.getMask();
+			style?.getEffectsReadOnly(StyleProperty.BackdropEffects);
+		var mask:Null<Mask> = style?.getMaskReadOnly();
 		var opacity:Float = style == null ? 1.0 : style.getNumber(StyleProperty.Opacity);
 		var overflow:InkOverflow = effects == null ? InkOverflow.zero() : effects.inkOverflow();
 		var paintBounds = Rect(bounds.x - overflow.left, bounds.y - overflow.top,
@@ -147,24 +148,31 @@ class UiInspector {
 		var backdropEffectPasses = effectPassCount(backdropEffects);
 		var effectPasses = foregroundEffectPasses + backdropEffectPasses;
 		var maskPasses = mask == null ? 0 : 1;
-		var isolationReasons:Array<String> = [];
-		if (opacity < 1.0)
-			isolationReasons.push("opacity");
-		if (foregroundEffectPasses > 0)
-			isolationReasons.push("effects");
-		if (backdropEffectPasses > 0)
-			isolationReasons.push("backdrop-effects");
-		if (maskPasses > 0)
-			isolationReasons.push("mask");
-		var isolated = isolationReasons.length > 0;
-		var ownArea = paintBounds.width * paintBounds.height;
-		var backdropArea = bounds.width * bounds.height;
-		var estimatedBytes = (isolated ? ownArea : 0.0) * 4.0 + ownArea * foregroundEffectPasses * 4.0 + maskPasses
-			* ownArea * 4.0 + backdropArea * backdropEffectPasses * 4.0;
-		var estimatedIntermediateTargets = (isolated ? 1 : 0) + foregroundEffectPasses + maskPasses
-			+ backdropEffectPasses;
-		var effectDescriptions = describeEffects(effects);
-		var backdropEffectDescriptions = describeEffects(backdropEffects);
+		var isolated = opacity < 1.0 || foregroundEffectPasses > 0 || backdropEffectPasses > 0 || maskPasses > 0;
+		var estimatedBytes = 0.0;
+		var effectInfo:Null<UiNodeEffectInfo> = null;
+		if (isolated || (effects != null && effects.effects.length > 0)
+			|| (backdropEffects != null && backdropEffects.effects.length > 0)) {
+			var isolationReasons:Array<String> = [];
+			if (opacity < 1.0)
+				isolationReasons.push("opacity");
+			if (foregroundEffectPasses > 0)
+				isolationReasons.push("effects");
+			if (backdropEffectPasses > 0)
+				isolationReasons.push("backdrop-effects");
+			if (maskPasses > 0)
+				isolationReasons.push("mask");
+			var ownArea = paintBounds.width * paintBounds.height;
+			var backdropArea = bounds.width * bounds.height;
+			estimatedBytes = (isolated ? ownArea : 0.0) * 4.0 + ownArea * foregroundEffectPasses * 4.0 + maskPasses
+				* ownArea * 4.0 + backdropArea * backdropEffectPasses * 4.0;
+			var estimatedIntermediateTargets = (isolated ? 1 : 0) + foregroundEffectPasses + maskPasses
+				+ backdropEffectPasses;
+			var effectDescriptions = describeEffects(effects);
+			var backdropEffectDescriptions = describeEffects(backdropEffects);
+			effectInfo = UiNodeEffectInfo(effectDescriptions, backdropEffectDescriptions,
+				backdropEffectPasses, maskPasses, isolationReasons, estimatedIntermediateTargets);
+		}
 		output.push(UiNodeSnapshot(node.id.value, parentId, depth,
 			node.visualKind, bounds, clip, content,
 			geometry != null && geometry.visible, node.enabled, node.focusable,
@@ -178,9 +186,7 @@ class UiInspector {
 			semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityAction.empty() : semantics.actions,
 			node.states, node.styleType, node.computedStyle,
 			styleEntries, matchingStyleRules, isolated, overflow, paintBounds,
-			effectPasses, estimatedBytes,
-			UiNodeEffectInfo(effectDescriptions, backdropEffectDescriptions,
-			backdropEffectPasses, maskPasses, isolationReasons, estimatedIntermediateTargets)));
+			effectPasses, estimatedBytes, effectInfo));
 		if (recursive) {
 			for (child in node.children)
 				append(child, node.id.value, depth + 1, focused, hovered, pressed, output, true, includeStyleDetails);
@@ -216,11 +222,11 @@ class UiInspector {
 	}
 
 	static function describeEffects(chain:Null<EffectChain>):Array<String> {
+		if (chain == null || chain.effects.length == 0)
+			return NoStrings;
 		var result:Array<String> = [];
-		if (chain != null) {
-			for (effect in chain.effects)
-				result.push(effect.describe());
-		}
+		for (effect in chain.effects)
+			result.push(effect.describe());
 		return result;
 	}
 
@@ -427,11 +433,12 @@ class UiNodeSnapshot {
 		this.inkOverflow = inkOverflow ?? InkOverflow.zero();
 		this.paintBounds = paintBounds ?? bounds;
 		this.effectPasses = effectPasses;
-		this.effectDescriptions = effectInfo == null ? [] : effectInfo.effectDescriptions;
-		this.backdropEffectDescriptions = effectInfo == null ? [] : effectInfo.backdropEffectDescriptions;
+		this.effectDescriptions = effectInfo == null ? UiInspector.NoStrings : effectInfo.effectDescriptions;
+		this.backdropEffectDescriptions = effectInfo == null ? UiInspector.NoStrings
+			: effectInfo.backdropEffectDescriptions;
 		this.backdropEffectPasses = effectInfo == null ? 0 : effectInfo.backdropEffectPasses;
 		this.maskPasses = effectInfo == null ? 0 : effectInfo.maskPasses;
-		this.isolationReasons = effectInfo == null ? [] : effectInfo.isolationReasons;
+		this.isolationReasons = effectInfo == null ? UiInspector.NoStrings : effectInfo.isolationReasons;
 		this.estimatedIntermediateTargets = effectInfo == null ? 0 : effectInfo.estimatedIntermediateTargets;
 		this.estimatedRenderTargetBytes = estimatedRenderTargetBytes;
 		this.zIndex = zIndex;
