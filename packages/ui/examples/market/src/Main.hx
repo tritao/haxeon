@@ -101,7 +101,7 @@ private class BoundBadge implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var result = content.build(context);
-		context.bindStyle(@:privateAccess result.node(), bound -> bound.value.background = readColor());
+		context.bindStyle(result, bound -> bound.value.background = readColor());
 		return result;
 	}
 }
@@ -117,7 +117,7 @@ private class BoundAction implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var result = control.build(context);
-		context.bindSemanticsLabel(@:privateAccess result.node(), readLabel);
+		context.bindSemanticsLabel(result, readLabel);
 		return result;
 	}
 }

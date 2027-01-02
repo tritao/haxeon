@@ -2494,12 +2494,13 @@ class BuildContext {
 	}
 
 	/**
-	 * Binds the style of `node`, which the body building now made, to `write` (ADR 0027): `write` gets the style the body
+	 * Binds the style of `root`, which the body building now made, to `write` (ADR 0027): `write` gets the style the body
 	 * gave it, writes the fields that follow live state (`style.value.background = ...`), and what it reads is its own. A
-	 * change runs it alone, after the frame's structure settles, editing only `node`; the body is not run again. Each run
+	 * change runs it alone, after the frame's structure settles, editing only `root`; the body is not run again. Each run
 	 * starts again from the body's style. Structure, handlers, semantics and hit testing stay with the body.
 	 */
-	public function bindStyle(node:RenderNode, escaping write:(BoundStyle) -> Void):Void {
+	public function bindStyle(root:ViewRoot, escaping write:(BoundStyle) -> Void):Void {
+		var node = root.node();
 		if (node == null || write == null) throw Exception("A style binding needs a node and a function");
 		node.clearPoolable();
 		var binding:StyleBinding = cast nodeBinding(id("style-binding:" + node.id.value),
@@ -2507,8 +2508,9 @@ class BuildContext {
 		binding.bind(node, write);
 	}
 
-	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
-	public function bindSemanticsLabel(node:RenderNode, escaping read:() -> String):Void {
+	/** Binds the accessibility label of `root` to `read`, updating it in place without rebuilding the component body. */
+	public function bindSemanticsLabel(root:ViewRoot, escaping read:() -> String):Void {
+		var node = root.node();
 		if (node == null || read == null) throw Exception("A semantics label binding needs a node and a getter");
 		node.clearPoolable();
 		var binding:SemanticsLabelBinding = cast nodeBinding(id("label-binding:" + node.id.value),

@@ -11,6 +11,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
@@ -300,6 +301,44 @@ function shadedScenario(verify:Bool):Void {
 	Expect.equal(widthOf(HoverShadedHost.box), 60.0);
 	ui.submit(view, frame);
 	Expect.equal(mismatches.join("\n"), "");
+	ui.dispose();
+}
+
+/** A view that binds style and semantics label directly on a child's `ViewRoot` without touching `ViewRoot.node`. */
+private class BoundChildView implements View {
+	final shade:Signal<Float>;
+	final title:Signal<String>;
+
+	public function new(shade:Signal<Float>, title:Signal<String>) {
+		this.shade = shade;
+		this.title = title;
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var child = context.createNode(context.rootId("child"), LayoutVisualKind.Box);
+		child.semantics = Semantics(AccessibilityRole.Button, "initial");
+		var result:ViewRoot = child;
+		context.bindStyle(result, bound -> bound.value.background = Color.rgba(shade.value, 0.0, 0.0, 1.0));
+		context.bindSemanticsLabel(result, () -> title.value);
+		return result;
+	}
+}
+
+@:test function viewRootBindingsUpdateStyleAndSemanticsLabel():Void {
+	var fonts = FontCollection.create();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	var shade = new Signal(0.25), title = new Signal("Add A001");
+	var view = new BoundChildView(shade, title);
+	var frame = new LayoutFrame(200.0, 100.0);
+	var root = ui.submit(view, frame);
+	Expect.equal(root.style.background.red, 0.25);
+	Expect.equal(root.semantics?.label ?? "", "Add A001");
+	shade.value = 0.75;
+	title.value = "Add B002";
+	root = ui.submit(view, frame);
+	Expect.equal(root.style.background.red, 0.75);
+	Expect.equal(root.semantics?.label ?? "", "Add B002");
 	ui.dispose();
 }
 #end
