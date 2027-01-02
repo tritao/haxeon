@@ -167,11 +167,14 @@ function processesUnder(directory) {
 
 function descendantsOf(pid, table = processTable()) {
 	const found = [];
+	// Windows can recycle an exited parent's PID into a descendant, forming a cycle in Win32_Process.
+	const seen = new Set([pid]);
 	const todo = [pid];
 	while (todo.length) {
 		const parent = todo.pop();
 		for (const entry of table)
-			if (entry.parent === parent) {
+			if (entry.parent === parent && !seen.has(entry.pid)) {
+				seen.add(entry.pid);
 				found.push(entry);
 				todo.push(entry.pid);
 			}
