@@ -26,6 +26,7 @@ import compiler.ir.reuse.IrWarmRecords.IrOverrideBridgesCache;
 import compiler.ir.reuse.IrWarmRecords.IrReflectableCache;
 import compiler.ir.reuse.IrWarmRecords.IrRuntimeSurfaceCache;
 import compiler.ir.reuse.IrWarmRecords.IrScalarArgumentsFinishCache;
+import compiler.ir.reuse.IrWarmRecords.IrScalarArgumentsPrepareCache;
 import compiler.ir.reuse.IrWarmRecords.IrStaticNullChecksCache;
 import compiler.ir.reuse.IrWarmRecords.IrTagEscapesCache;
 import compiler.ir.reuse.IrWarmRecords.IrTypedDispatchCache;
@@ -471,6 +472,8 @@ class IrStageMemos {
 		valueDeclarationsCache = new IrWarmCache<IrValueDeclarationsCache>(warmCaches, "ir-warm value-declarations");
 		closedEnumTagTableCache = new IrWarmCache<IrClosedEnumTagTableCache>(warmCaches,
 			"ir-warm closed-enum-tag-table");
+		scalarArgumentsPrepareCache = new IrWarmCache<IrScalarArgumentsPrepareCache>(warmCaches,
+			"ir-warm scalar-arguments-prepare");
 		scalarArgumentsFinishCache = new IrWarmCache<IrScalarArgumentsFinishCache>(warmCaches,
 			"ir-warm scalar-arguments-finish");
 		stageOverlays = new IrWarmCache<compiler.ir.pipeline.IrFunctionStages.IrStageOverlay>(warmCaches,
@@ -688,6 +691,9 @@ class IrStageMemos {
 
 	/** Cached callee snapshot sensitivity state of `IrOptionalScalarFlow`. */
 	public final optionalScalarFlowCache:IrWarmCache<IrOptionalScalarFlowCache>;
+
+	/** Cached prepared candidate lookup tables of `IrScalarArguments.prepare`. */
+	public final scalarArgumentsPrepareCache:IrWarmCache<IrScalarArgumentsPrepareCache>;
 
 	/** Cached clones of `IrScalarArguments.finishAppended`. */
 	public final scalarArgumentsFinishCache:IrWarmCache<IrScalarArgumentsFinishCache>;

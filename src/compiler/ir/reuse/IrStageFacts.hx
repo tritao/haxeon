@@ -471,11 +471,12 @@ class IrStageFacts extends QueryKindBase {
 			// A fact that looked nothing up in the table has no object to be held by.
 			noteObjectsRead(id, names.length == 0 ? null : names);
 		}
+		var wasVersion = versionValued[id];
 		computedIn[id] = runs[space];
 		versionValued[id] = source.valueNamesFunction;
 		if (value == UNKNOWN)
 			spaceHasUnknown[space] = true;
-		if (!known || value != values[id] || value == UNKNOWN) {
+		if (!known || value != values[id] || wasVersion != source.valueNamesFunction || value == UNKNOWN) {
 			values[id] = value;
 			changes[id] = revision;
 		}
@@ -737,6 +738,14 @@ class IrStageFacts extends QueryKindBase {
 	public function intern(text:String):Int {
 		printed.reset();
 		printed.text(text);
+		return internPrinted();
+	}
+
+	/** A number for `tag` and `bytes`, the same every time it is asked for in the session and across restarts. */
+	public function internBytes(tag:String, bytes:std.bytes.Bytes):Int {
+		printed.reset();
+		printed.text(tag);
+		printed.writeBytes(bytes, 0, bytes.length);
 		return internPrinted();
 	}
 

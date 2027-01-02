@@ -56,10 +56,16 @@ class IrValueConstructors extends IrFunctionPass {
 	var valueObjects:IrObjectTable = IrObjectTable.of([]);
 
 	/**
-	 * By constructor or accessor, the fact of its form (`CONSTRUCTOR`): the function it was made from, or null when its form is not
-	 * that function's body.
+	 * By constructor or accessor, the fact of its form (`CONSTRUCTOR`): the function it was made from, or null when its form is a
+	 * composite body that expanded an accessor or nested constructor (whose interned canonical digest is in `compositeForms`).
 	 */
 	var forms:SymbolMap<Null<IrFunction>> = new SymbolMap();
+
+	/**
+	 * By composite constructor, the interned canonical digest of its expanded form (`IrStageFacts.internBytes`), so callers keep
+	 * their memos across edits that do not change the expanded constructor and across query-store restarts.
+	 */
+	var compositeForms:SymbolMap<Int> = new SymbolMap();
 
 	/**
 	 * Expands `program`'s value constructor calls, on bodies, without a memo. A function that changes becomes its edited body,
@@ -119,7 +125,8 @@ class IrValueConstructors extends IrFunctionPass {
 		// Callees are frozen, or copies: the functions they were made from are edited in place below.
 		var constructors = new SymbolMap<IrBody>(),
 			straight = new SymbolMap<IrBody>(),
-			made = new SymbolMap<IrFunction>();
+			made = new SymbolMap<IrFunction>(),
+			rawBodies = new SymbolMap<IrBody>();
 		valueObjects = objects;
 		for (fn in functions) {
 			if (!mayBeAccessor(fn))
@@ -139,7 +146,8 @@ class IrValueConstructors extends IrFunctionPass {
 			};
 			if (owner == null || !owner.isValue || fn.name != owner.name + SUFFIX)
 				continue;
-			var body = expandAccessors(fn.encodedBody(), true);
+			var raw = fn.encodedBody();
+			var body = expandAccessors(raw, true);
 			if (body.blockCount() == 0 || body.blockCount() > 16)
 				continue;
 			var safe = true, count = 0;
@@ -161,6 +169,7 @@ class IrValueConstructors extends IrFunctionPass {
 			if (safe && count <= 64) {
 				var id = fn.symbol.symbolId();
 				made.set(id, fn);
+				rawBodies.set(id, raw);
 				if (body.blockCount() == 1) {
 					var terminator = body.terminatorRow(0);
 					if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Return)
@@ -176,12 +185,27 @@ class IrValueConstructors extends IrFunctionPass {
 			branches.set(id, expandStraightLine(body, prepared, true));
 		var known = stageMemos;
 		if (known != null) {
+			var facts = known.stageFacts;
 			for (id => _ in accessors)
 				forms.set(id, made.get(id));
 			for (id => body in prepared)
-				forms.set(id, body == straight.get(id) ? made.get(id) : null);
+				if (body == rawBodies.get(id))
+					forms.set(id, made.get(id));
+				else {
+					forms.set(id, null);
+					compositeForms.set(id,
+						facts.internBytes("value-constructor:straight",
+						compiler.ir.codec.IrBodyCodec.encode(IrFunction.ofOwnedBody(body))));
+				}
 			for (id => body in branches)
-				forms.set(id, body == constructors.get(id) ? made.get(id) : null);
+				if (body == rawBodies.get(id))
+					forms.set(id, made.get(id));
+				else {
+					forms.set(id, null);
+					compositeForms.set(id,
+						facts.internBytes("value-constructor:branch",
+						compiler.ir.codec.IrBodyCodec.encode(IrFunction.ofOwnedBody(body))));
+				}
 		}
 	}
 
@@ -190,7 +214,10 @@ class IrValueConstructors extends IrFunctionPass {
 		if (id.isNone() || !forms.exists(id))
 			return 0;
 		var fn = forms.get(id);
-		return fn == null ? IrStageFacts.UNKNOWN : functionValue(fn);
+		if (fn != null)
+			return functionValue(fn);
+		var composite = compositeForms.get(id);
+		return composite != null ? composite : IrStageFacts.UNKNOWN;
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {

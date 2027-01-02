@@ -107,6 +107,7 @@ class TestCatalog {
 		"StructureStorageWarmEditMain",
 		"InlineEnumWarmEditMain",
 		"ScalarArgumentsWarmEditMain",
+		"StructLeafWarmEditMain",
 		"NullableScalarFlowWarmEditMain",
 		"OptionalScalarFlowWarmEditMain",
 		"StructureOpeningsMain",

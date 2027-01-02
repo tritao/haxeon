@@ -55,6 +55,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			memos.valueConstructorJoinsCache.changeInPlace();
 			cacheHit = cache;
 			this.table = cache.table;
+			this.valueObjects = cache.valueObjects;
 			this.layouts = cache.layouts;
 			this.packets = cache.packets;
 			this.cachedPhiFact = cache.phiFact;
@@ -146,6 +147,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				branches = cache.branches;
 				accessors = cache.accessors;
 				forms = cache.forms;
+				compositeForms = cache.compositeForms;
 				candidateKeys = cache.candidateKeys;
 				return;
 			}
@@ -180,6 +182,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				branches: branches,
 				accessors: accessors,
 				forms: forms,
+				compositeForms: compositeForms,
 				phiFact: factVal
 			});
 		}

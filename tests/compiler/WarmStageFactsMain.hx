@@ -95,7 +95,7 @@ class WarmStageFactsMain {
 		var first = indexedFunction("indexed", 1),
 			last = indexedFunction("indexed", 2),
 			helper = indexedFunction("extra", 3),
-			positions:Array<Int> = [];
+			positions = new compiler.core.IntColumn();
 		var before = new IrFunctionIndex("before", [first, last], null, positions);
 		before.materialize();
 		if (!before.holds(last) || before.holds(first))

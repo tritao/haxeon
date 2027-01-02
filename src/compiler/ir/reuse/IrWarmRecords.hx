@@ -435,6 +435,7 @@ typedef IrValueConstructorJoinsCache = {
 	final branches:SymbolMap<compiler.ir.IrBody>;
 	final accessors:SymbolMap<compiler.ir.IrBody>;
 	final forms:SymbolMap<Null<IrFunction>>;
+	final compositeForms:SymbolMap<Int>;
 	final phiFact:Int;
 }
 
@@ -443,6 +444,19 @@ typedef IrOptionalScalarFlowCache = {
 	final declarationsIn:Array<compiler.ir.Ir.IrObject>;
 	final functionsIn:Array<IrFunction>;
 	final candidates:SymbolMap<Bool>;
+}
+
+typedef IrScalarArgumentsPrepareCache = {
+	var preparedRun:Int;
+	var inputsGeneration:Int;
+	final choice:compiler.ir.passes.scalars.IrScalarArguments.ScalarArgumentChoice;
+	final candidates:SymbolMap<IrFunction>;
+	final pinnedCandidates:SymbolMap<IrFunction>;
+	final freshOnly:Map<String, Bool>;
+	final terminalOnly:Map<String, Bool>;
+	final updatable:Map<String, Bool>;
+	final methodNames:Map<String, Bool>;
+	final inputs:Map<String, Int>;
 }
 
 typedef IrScalarArgumentsFinishCache = {
@@ -457,6 +471,8 @@ typedef IrScalarArgumentsFinishCache = {
 	final versions:Array<Int>;
 	final appended:Array<IrFunction>;
 	final derivedSlots:Array<Int>;
+	final prepareCache:Null<IrScalarArgumentsPrepareCache>;
+	final inputsGeneration:Int;
 }
 
 typedef IrNullableScalarFlowFinishCache = {

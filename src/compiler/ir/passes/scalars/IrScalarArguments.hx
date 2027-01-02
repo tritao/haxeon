@@ -51,7 +51,7 @@ private enum abstract ScalarCloneVariant(Int) {
 }
 
 /** The candidates `IrScalarArguments` chose, by name, a session's step (`IrScalarArguments.CHOICE`). */
-private typedef ScalarArgumentChoice = {
+typedef ScalarArgumentChoice = {
 	final candidates:Array<String>;
 	final pinned:Array<String>;
 	final freshOnly:Array<String>;
@@ -217,15 +217,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final argumentsOnly:Bool;
 	/** The stage's input by name, given in `prepare`. */
 	var byName:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
-	final candidates = new SymbolMap<IrFunction>();
-	final pinnedCandidates = new SymbolMap<IrFunction>();
-	final freshOnly:Map<String, Bool> = [];
-	final terminalOnly:Map<String, Bool> = [];
+	var candidates = new SymbolMap<IrFunction>();
+	var pinnedCandidates = new SymbolMap<IrFunction>();
+	var freshOnly:Map<String, Bool> = [];
+	var terminalOnly:Map<String, Bool> = [];
 
 	/** The candidates whose `Updates` clone a call may take (`mayUpdate`). */
-	final updatable:Map<String, Bool> = [];
+	var updatable:Map<String, Bool> = [];
 
-	final methodNames:Map<String, Bool> = [];
+	var methodNames:Map<String, Bool> = [];
 	var clones:Map<String, IrBody> = [];
 	var pinnedClones:Map<String, IrBody> = [];
 	var updatingClones:Map<String, IrBody> = [];
@@ -245,9 +245,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final layouts:(String) -> Int;
 	var closureTargetsChosen:Array<String> = [];
 	var choiceKept = false;
+	var activePrepareCache:Null<compiler.ir.reuse.IrWarmRecords.IrScalarArgumentsPrepareCache> = null;
 
 	/** The version each candidate's clone is made from: its input's (`IrFunction.version`) as the stage starts. */
-	final inputs:Map<String, Int> = [];
+	var inputs:Map<String, Int> = [];
 
 	/**
 	 * Splits value joins and rewrites `program`'s functions and calls for the scalar ABI, on bodies, which this stage encodes when it
@@ -364,14 +365,55 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		var memo = CHOICE.of(known),
 			prev = memo.previousResult(),
-			prevFns = prev != null && !known.checks ? snapshotPrevCandidates(memo, prev) : null,
+			run = stageRun,
+			prepCache = known.scalarArgumentsPrepareCache.active(known.checks),
+			fastChanged = prepCache != null && prev != null && prepCache.choice == prev && run != null
+				&& run.since != 0 && run.since == prepCache.preparedRun ? run.changed : null,
+			prevFns = if (prev == null || known.checks) null
+				else if (fastChanged != null) snapshotChangedPrev(memo, functions, fastChanged)
+				else snapshotPrevCandidates(memo, prev),
 			kept = memo.kept(known.database, program, functions, [argumentsOnly ? "arguments only" : ""], [],
-				choiceRead, stageRun);
+				choiceRead, run);
 		if (kept != null) {
 			choiceKept = true;
-			applyChoice(kept);
-			if (known.checks)
-				checkChoice(functions, summaries, kept);
+			if (!known.checks && prepCache != null && prepCache.choice == kept && run != null && run.since != 0
+				&& run.since == prepCache.preparedRun && run.changed != null) {
+				known.scalarArgumentsPrepareCache.changeInPlace();
+				var changedInputs = false;
+				for (idx in run.changed) {
+					var fn = functions[idx], symId = fn.symbol.symbolId();
+					if (prepCache.candidates.exists(symId)) {
+						prepCache.candidates.set(symId, fn);
+						prepCache.inputs.set(fn.name, fn.version);
+						changedInputs = true;
+					}
+					if (prepCache.pinnedCandidates.exists(symId)) {
+						prepCache.pinnedCandidates.set(symId, fn);
+						prepCache.inputs.set(fn.name, fn.version);
+						changedInputs = true;
+					}
+				}
+				if (changedInputs)
+					prepCache.inputsGeneration++;
+				prepCache.preparedRun = run.number;
+				candidateOrder = kept.candidates;
+				pinnedOrder = kept.pinned;
+				closureTargetsChosen = kept.closureTargets;
+				candidates = prepCache.candidates;
+				pinnedCandidates = prepCache.pinnedCandidates;
+				freshOnly = prepCache.freshOnly;
+				terminalOnly = prepCache.terminalOnly;
+				updatable = prepCache.updatable;
+				methodNames = prepCache.methodNames;
+				inputs = prepCache.inputs;
+				activePrepareCache = prepCache;
+			} else {
+				applyChoice(kept);
+				if (known.checks)
+					checkChoice(functions, summaries, kept);
+				else
+					savePrepareCache(known, kept, run);
+			}
 		} else {
 			var canIncremental = prev != null && !memo.wholeChanged() && !known.checks;
 			memo.begin(known.database);
@@ -379,6 +421,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				&& tryIncrementalChoice(functions, summaries, memo, prev, prevFns)) {
 				choiceKept = true;
 				memo.end(known.database, prev);
+				savePrepareCache(known, prev, run);
 			} else {
 				clearChoiceState();
 				choose(functions, summaries, memo);
@@ -388,25 +431,46 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 					inputs.set(fn.name, fn.version);
 				for (fn in pinnedCandidates)
 					inputs.set(fn.name, fn.version);
+				if (!known.checks)
+					savePrepareCache(known, next, run);
 			}
 		}
 		anyCandidate = !candidates.isEmpty() || !pinnedCandidates.isEmpty();
 	}
 
+	function savePrepareCache(known:compiler.ir.reuse.IrStageMemos, choice:ScalarArgumentChoice,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Void {
+		var saved:compiler.ir.reuse.IrWarmRecords.IrScalarArgumentsPrepareCache = {
+			preparedRun: run == null ? 0 : run.number,
+			inputsGeneration: 0,
+			choice: choice,
+			candidates: candidates,
+			pinnedCandidates: pinnedCandidates,
+			freshOnly: freshOnly,
+			terminalOnly: terminalOnly,
+			updatable: updatable,
+			methodNames: methodNames,
+			inputs: inputs
+		};
+		known.scalarArgumentsPrepareCache.set(saved);
+		activePrepareCache = saved;
+	}
+
 	function clearChoiceState():Void {
-		candidates.clear();
-		pinnedCandidates.clear();
-		freshOnly.clear();
-		terminalOnly.clear();
-		updatable.clear();
-		methodNames.clear();
+		candidates = new SymbolMap();
+		pinnedCandidates = new SymbolMap();
+		freshOnly = [];
+		terminalOnly = [];
+		updatable = [];
+		methodNames = [];
 		clones = [];
 		pinnedClones = [];
 		updatingClones = [];
 		candidateOrder = [];
 		pinnedOrder = [];
 		closureTargetsChosen = [];
-		inputs.clear();
+		inputs = [];
+		activePrepareCache = null;
 	}
 
 	function applyChoice(kept:ScalarArgumentChoice):Void {
@@ -431,6 +495,16 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			updatable.set(name, true);
 		for (name in kept.methodNames)
 			methodNames.set(name, true);
+	}
+
+	static function snapshotChangedPrev(memo:compiler.ir.reuse.IrWalkMemo<IrScalarChoiceRead, ScalarArgumentChoice>,
+			functions:Array<IrFunction>, changed:std.collections.ReadonlyArray<Int>):Map<String, Null<IrFunction>> {
+		var result:Map<String, Null<IrFunction>> = [];
+		for (pos in changed) {
+			var fn = functions[pos];
+			result.set(fn.name, memo.functionOf(fn.symbol));
+		}
+		return result;
 	}
 
 	static function snapshotPrevCandidates(memo:compiler.ir.reuse.IrWalkMemo<IrScalarChoiceRead, ScalarArgumentChoice>,
@@ -1270,7 +1344,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				if (slot >= 0)
 					derivedSlots.push(slot);
 			}
-			var sources = candidateOrder.concat([for (name in calledClones) cloneSource(name)]);
+			var sources = candidateOrder.concat([for (name in calledClones) cloneSource(name)]),
+				prep = activePrepareCache;
 			known.scalarArgumentsFinishCache.set({
 				candidates: candidateOrder,
 				pinned: pinnedOrder,
@@ -1279,7 +1354,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				sources: sources,
 				versions: [for (name in sources) inputs.get(name) ?? 0],
 				appended: appended,
-				derivedSlots: derivedSlots
+				derivedSlots: derivedSlots,
+				prepareCache: prep,
+				inputsGeneration: prep == null ? 0 : prep.inputsGeneration
 			});
 		}
 		return appended;
@@ -1291,6 +1368,9 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			|| !sameOrder(cache.asked, calledClones)
 			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects))
 			return false;
+		var prep = activePrepareCache;
+		if (prep != null && cache.prepareCache == prep && cache.inputsGeneration == prep.inputsGeneration)
+			return true;
 		// The clones read the choice, the objects and their candidates' bodies, and those of the candidates they call, each a
 		// published clone's candidate: the same versions make the same clones, asking for the same others.
 		for (index in 0...cache.sources.length)
