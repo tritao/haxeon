@@ -75,6 +75,7 @@ class StrengthReductionMain {
 		expect(reduce(left) == left, "constant numerator");
 		verifyIntIdentities();
 		verifyEvenHalf();
+		verifyExactIntFloatAdd();
 		verifyIntFieldRanges();
 	}
 
@@ -220,6 +221,44 @@ class StrengthReductionMain {
 		b3.returnValue(b3.mul(b3.intToFloat(y), b3.constFloat(0.5)));
 		var f3 = b3.finish("odd_maybe", F64, Ordinary);
 		expect(reduce(f3) == f3, "unproven i32 * 0.5 must stay Mul");
+	}
+
+	static function verifyExactIntFloatAdd():Void {
+		// Positive: (IntToFloat(a) + IntToFloat(b)) + 1.0 folds to I64 adds + single Int64ToFloat.
+		var b = new IrBuilder(),
+			a = b.argument("a", I32),
+			c = b.argument("c", I32),
+			fa = b.intToFloat(a),
+			fc = b.intToFloat(c),
+			sum = b.add(b.add(fa, fc), b.constFloat(1.0));
+		b.returnValue(sum);
+		var result = reduce(b.finish("exact_i64_add", F64, Ordinary));
+		expect(IrRows.count(result, IrOpcode.Int64ToFloat) == 2 && IrRows.count(result, IrOpcode.IntToInt64) == 2,
+			"exact i32->f64 additions lower to i64 adds before Int64ToFloat");
+		var f64Adds = 0;
+		for (row in IrRows.of(result, IrOpcode.Add))
+			if (result.body.valueType(result.body.output(row)).match(F64))
+				f64Adds++;
+		expect(f64Adds == 0, "no F64 Add remains in exact_i64_add");
+		expect(reduce(result) == result, "exact_i64_add is idempotent");
+
+		// Negative: non-integer constant stays F64 Add.
+		var bNonInt = new IrBuilder(), x = bNonInt.argument("x", I32);
+		bNonInt.returnValue(bNonInt.add(bNonInt.intToFloat(x), bNonInt.constFloat(1.5)));
+		var fNonInt = bNonInt.finish("non_int_const", F64, Ordinary);
+		expect(reduce(fNonInt) == fNonInt, "non-integer constant must stay F64 Add");
+
+		// Negative: constant > INT32_MAX stays F64 Add.
+		var bBig = new IrBuilder(), y = bBig.argument("y", I32);
+		bBig.returnValue(bBig.add(bBig.intToFloat(y), bBig.constFloat(2147483648.0)));
+		var fBig = bBig.finish("big_const", F64, Ordinary);
+		expect(reduce(fBig) == fBig, "constant exceeding INT32_MAX must stay F64 Add");
+
+		// Negative: arbitrary F64 + 1.0 stays F64 Add.
+		var bF64 = new IrBuilder(), z = bF64.argument("z", F64);
+		bF64.returnValue(bF64.add(z, bF64.constFloat(1.0)));
+		var fF64 = bF64.finish("f64_add", F64, Ordinary);
+		expect(reduce(fF64) == fF64, "arbitrary F64 + 1.0 must stay F64 Add");
 	}
 
 	static function verifyIntIdentities():Void {

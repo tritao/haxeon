@@ -17,7 +17,13 @@ class IrStrengthReduction {
 	 *    (including `0` and `INT32_MIN`).
 	 * 3. Exact two's-complement `I32` algebraic identities (`x + 0`, `0 + x`, `x - 0`, `(x + c) - c`, `(x - c) + c`,
 	 *    `x * 1`, `1 * x`, `x | 0`, `x ^ 0`, `x << 0`, `x >> 0`, `x >>> 0`) simplify directly to `x`.
+	 * 4. Exact `F64` additions of `IntToFloat(I32)`, bounded `Int64ToFloat(I64)`, and exact integer `ConstFloat`
+	 *    constants fold to `Int64ToFloat(Add(...))` when the result's magnitude is provably `<= 2^53` (every integer
+	 *    in `[-2^53, 2^53]` is represented exactly in IEEE-754 `F64`, and integer conversions never produce `-0.0`).
 	 */
+	static inline final EXACT_F64_INT_MAX = 9007199254740992.0; // 2^53
+	static inline final EXACT_I32_BOUND = 2147483648.0; // 2^31
+
 	public static function mayHaveBodyCandidates(body:IrBody):Bool {
 		var hasDiv = body.mayContain(IrOpcode.Div);
 		var hasHalfMul = body.mayContain(IrOpcode.Mul) && body.mayContain(IrOpcode.IntToFloat)
@@ -27,7 +33,9 @@ class IrStrengthReduction {
 			|| body.mayContain(IrOpcode.BitOr) || body.mayContain(IrOpcode.BitXor)
 			|| body.mayContain(IrOpcode.ShiftLeft) || body.mayContain(IrOpcode.ShiftRight)
 			|| body.mayContain(IrOpcode.UnsignedShiftRight));
-		return hasDiv || hasHalfMul || hasIntIdentity;
+		var hasExactIntFloatAdd = body.mayContain(IrOpcode.Add)
+			&& (body.mayContain(IrOpcode.IntToFloat) || body.mayContain(IrOpcode.Int64ToFloat));
+		return hasDiv || hasHalfMul || hasIntIdentity || hasExactIntFloatAdd;
 	}
 
 	public static function runBody(body:IrBody):Bool {
@@ -39,9 +47,11 @@ class IrStrengthReduction {
 			|| body.mayContain(IrOpcode.BitOr) || body.mayContain(IrOpcode.BitXor)
 			|| body.mayContain(IrOpcode.ShiftLeft) || body.mayContain(IrOpcode.ShiftRight)
 			|| body.mayContain(IrOpcode.UnsignedShiftRight));
-		if (!hasDiv && !hasHalfMul && !hasIntIdentity)
+		var hasExactIntFloatAdd = body.mayContain(IrOpcode.Add)
+			&& (body.mayContain(IrOpcode.IntToFloat) || body.mayContain(IrOpcode.Int64ToFloat));
+		if (!hasDiv && !hasHalfMul && !hasIntIdentity && !hasExactIntFloatAdd)
 			return false;
-		var f64 = body.typeId(F64), i32 = body.typeId(I32), changed = false, aliased = false;
+		var f64 = body.typeId(F64), i32 = body.typeId(I32), i64 = body.typeId(I64), changed = false, aliased = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -93,6 +103,10 @@ class IrStrengthReduction {
 						body.linkBefore(block, next, castRow);
 						changed = true;
 					}
+				} else if (hasExactIntFloatAdd && op == IrOpcode.Add && body.operandCount(row) == 2
+					&& body.output(row).exists() && body.valueTypeId(body.output(row)) == f64) {
+					if (tryFoldExactIntFloatAdd(body, block, row, next, f64, i32, i64))
+						changed = true;
 				} else if (hasIntIdentity && body.operandCount(row) == 2 && body.output(row).exists()
 					&& body.valueTypeId(body.output(row)) == i32) {
 					var replacement = simplifyI32(body, row, op, i32);
@@ -252,6 +266,129 @@ class IrStrengthReduction {
 				return b;
 		}
 		return IrValueId.of(-1);
+	}
+
+	/**
+	 * Folds `Add(x, y)` on `F64` into `Int64ToFloat(Add(ix, iy))` when both operands are exact integers whose sum
+	 * magnitude is provably `<= 2^53` (and at least one is a runtime `IntToFloat`/`Int64ToFloat`).
+	 */
+	static function tryFoldExactIntFloatAdd(body:IrBody, block:Int, row:Int, next:Int, f64:Int, i32:Int,
+			i64:Int):Bool {
+		var left = body.resolve(body.operand(row, 0)),
+			right = body.resolve(body.operand(row, 1));
+		if (body.valueTypeId(left) != f64 || body.valueTypeId(right) != f64)
+			return false;
+		var leftBound = exactFloatIntBound(body, left, i32, i64);
+		if (leftBound < 0)
+			return false;
+		var rightBound = exactFloatIntBound(body, right, i32, i64);
+		if (rightBound < 0 || leftBound + rightBound > EXACT_F64_INT_MAX)
+			return false;
+		if (isConstFloatInt(body, left) && isConstFloatInt(body, right))
+			return false;
+		var where = body.position(row);
+		var leftI64 = materializeExactInt64(body, block, row, left, i32, i64, where);
+		var rightI64 = materializeExactInt64(body, block, row, right, i32, i64, where);
+		if (!leftI64.exists() || !rightI64.exists())
+			return false;
+		var sum = body.newValue("strength.i64sum", i64);
+		body.beginRow();
+		body.pushOperand(leftI64);
+		body.pushOperand(rightI64);
+		var addRow = body.endRow(IrOpcode.Add, sum, 0, where);
+		body.linkBefore(block, row, addRow);
+		body.beginRow();
+		body.pushOperand(sum);
+		var castRow = body.endRow(IrOpcode.Int64ToFloat, body.output(row), 0, where);
+		body.removeRow(block, row);
+		body.linkBefore(block, next, castRow);
+		return true;
+	}
+
+	static function isConstFloatInt(body:IrBody, value:IrValueId):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstFloat;
+	}
+
+	static function exactFloatIntBound(body:IrBody, value:IrValueId, i32:Int, i64:Int):Float {
+		var def = body.definingRow(value);
+		if (def < 0)
+			return -1.0;
+		return switch body.opcode(def) {
+			case IrOpcode.IntToFloat if (body.operandCount(def) == 1
+				&& body.valueTypeId(body.resolve(body.operand(def, 0))) == i32):
+				EXACT_I32_BOUND;
+			case IrOpcode.Int64ToFloat if (body.operandCount(def) == 1
+				&& body.valueTypeId(body.resolve(body.operand(def, 0))) == i64):
+				exactInt64Bound(body, body.resolve(body.operand(def, 0)), i32, i64, 4);
+			case IrOpcode.ConstFloat:
+				var v = body.float(def);
+				if (v == 0.0 || !Math.isFinite(v)) -1.0;
+				else {
+					var a = v < 0 ? -v : v;
+					a <= 2147483647.0 && (Math.trunc(v):Float) == v ? a : -1.0;
+				}
+			default:
+				-1.0;
+		};
+	}
+
+	static function exactInt64Bound(body:IrBody, value:IrValueId, i32:Int, i64:Int, depth:Int):Float {
+		if (depth <= 0 || body.valueTypeId(value) != i64)
+			return -1.0;
+		var def = body.definingRow(value);
+		if (def < 0)
+			return -1.0;
+		return switch body.opcode(def) {
+			case IrOpcode.IntToInt64 if (body.operandCount(def) == 1
+				&& body.valueTypeId(body.resolve(body.operand(def, 0))) == i32):
+				EXACT_I32_BOUND;
+			case IrOpcode.ConstInt64:
+				var hi = body.auxInt(def, 0), lo = body.auxInt(def, 1);
+				if (hi == 0 && lo >= 0) lo;
+				else if (hi == -1 && lo < 0) -(lo:Float);
+				else -1.0;
+			case IrOpcode.Add if (body.operandCount(def) == 2):
+				var a = exactInt64Bound(body, body.resolve(body.operand(def, 0)), i32, i64, depth - 1);
+				if (a < 0) -1.0;
+				else {
+					var b = exactInt64Bound(body, body.resolve(body.operand(def, 1)), i32, i64, depth - 1);
+					b < 0 || a + b > EXACT_F64_INT_MAX ? -1.0 : a + b;
+				}
+			default:
+				-1.0;
+		};
+	}
+
+	static function materializeExactInt64(body:IrBody, block:Int, beforeRow:Int, value:IrValueId, i32:Int,
+			i64:Int, where:IrPosition):IrValueId {
+		var def = body.definingRow(value);
+		if (def < 0)
+			return IrValueId.of(-1);
+		return switch body.opcode(def) {
+			case IrOpcode.Int64ToFloat:
+				body.resolve(body.operand(def, 0));
+			case IrOpcode.IntToFloat:
+				var out = body.newValue("strength.i64", i64);
+				body.beginRow();
+				body.pushOperand(body.resolve(body.operand(def, 0)));
+				var conv = body.endRow(IrOpcode.IntToInt64, out, 0, where);
+				body.linkBefore(block, beforeRow, conv);
+				out;
+			case IrOpcode.ConstFloat:
+				var iv = Math.trunc(body.float(def));
+				if ((iv:Float) != body.float(def))
+					return IrValueId.of(-1);
+				var hi = iv < 0 ? -1 : 0;
+				var out = body.newValue("strength.i64const", i64);
+				var start = body.pushInt(hi);
+				body.pushInt(iv);
+				var cRow = body.endRow(IrOpcode.ConstInt64, out, start, where);
+				body.linkBefore(block, beforeRow, cRow);
+				out;
+			default:
+				IrValueId.of(-1);
+		};
 	}
 
 	/** A normal binary power of two whose reciprocal is also normal. */
