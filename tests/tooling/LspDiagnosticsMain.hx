@@ -124,7 +124,7 @@ class LspDiagnosticsMain {
 				var parsed:Dynamic = DynamicJson.parse(response);
 				if (parsed.method == "textDocument/publishDiagnostics" && parsed.params.uri == consumerUri)
 					scheduledDiagnostics.release();
-			}, 16, 20);
+			}, 16, 150);
 		dispatch(scheduledDispatcher, DynamicJson.stringify({
 			jsonrpc: "2.0",
 			method: "textDocument/didOpen",

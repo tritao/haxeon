@@ -43,7 +43,8 @@ class IrTailRecursion {
 		if (!mayHaveBodyCandidates(body) || fnName == "" || body.blockCount() < 1)
 			return false;
 		if (body.mayContain(IrOpcode.BeginTry) || body.mayContain(IrOpcode.EndTry)
-			|| body.mayContain(IrOpcode.Catch) || body.mayContain(IrOpcode.Rethrow)) {
+			|| body.mayContain(IrOpcode.Catch) || body.mayContain(IrOpcode.Rethrow)
+			|| body.mayContain(IrOpcode.Throw)) {
 			return false;
 		}
 		var selfSym = IrSymbol.known(fnName);
@@ -79,9 +80,10 @@ class IrTailRecursion {
 		var blocks = body.blockCount();
 		if (blocks < 1)
 			return null;
-		// Skip any function with exception-handling regions.
+		// Skip any function with exception-handling regions or explicit throws (preserves recursive exception stack traces).
 		if (body.mayContain(IrOpcode.BeginTry) || body.mayContain(IrOpcode.EndTry)
-			|| body.mayContain(IrOpcode.Catch) || body.mayContain(IrOpcode.Rethrow)) {
+			|| body.mayContain(IrOpcode.Catch) || body.mayContain(IrOpcode.Rethrow)
+			|| body.mayContain(IrOpcode.Throw)) {
 			return null;
 		}
 		var selfSym = IrSymbol.known(fnName);

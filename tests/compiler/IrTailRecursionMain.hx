@@ -232,6 +232,21 @@ class IrTailRecursionMain {
 		return b.finish("caller", I32, Ordinary);
 	}
 
+	static function buildThrowing():IrFunction {
+		var b = new IrBuilder();
+		var depth = b.argument("depth", I32);
+		var fail = b.createBlock();
+		var recurse = b.createBlock();
+		b.branch(b.equal(depth, b.constInt(2)), fail, recurse);
+		b.select(fail);
+		b.throwValue(b.constString("failed"));
+		b.select(recurse);
+		var next = b.add(depth, b.constInt(1));
+		var rec = b.call("fail", [next], I32);
+		b.returnValue(b.add(rec, b.constInt(1)));
+		return b.finish("fail", I32, Ordinary);
+	}
+
 	static function buildMergedExitNodeCheck():IrFunction {
 		var nodeType:IrType = Obj(SymbolTable.intern("Node"));
 		var b = new IrBuilder();
@@ -329,6 +344,11 @@ class IrTailRecursionMain {
 
 		// Negative: try/catch
 		expect(!runPass(buildTryCatch()).changed, "try/catch must NOT transform");
+
+		// Negative: explicit throw (preserves recursive exception stack frames)
+		var throwing = buildThrowing();
+		expect(!IrTailRecursion.hasCandidate(throwing.body, throwing.name), "throwing function must not be candidate");
+		expect(!runPass(throwing).changed, "throwing function must NOT transform");
 
 		// Negative: non-self call
 		var nonSelf = buildNonSelfCall();
