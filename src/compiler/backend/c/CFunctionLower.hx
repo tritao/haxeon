@@ -136,6 +136,7 @@ class CFunctionLower {
 	 * Hoisted into local C variables so `-fno-strict-aliasing` and `vbyte` writes cannot force per-iteration header reloads.
 	 */
 	final cachedArrays:Map<Int, {elemType:String, needData:Bool, needSize:Bool}> = [];
+	final cachedBytes:Map<Int, Bool> = [];
 
 	/** Reusable per-function scratch arrays and maps to avoid per-function allocations in `lowerBody`. */
 	final scratchArguments:Array<IrValueId> = [];
@@ -547,6 +548,11 @@ class CFunctionLower {
 			if (info.needSize)
 				out.add("\tint as").int(array).add(" = 0;\n");
 		}
+		computeCachedBytes(arguments);
+		for (bytesId => _ in cachedBytes) {
+			out.add("\tvbyte* bd").int(bytesId).add(" = NULL;\n");
+			out.add("\tint bl").int(bytesId).add(" = 0;\n");
+		}
 		// The thread info the inline allocations read, fetched once (gc_inline.h) when that can save a fetch.
 		hoistedThread = hoistsThread();
 		if (hoistedThread)
@@ -577,6 +583,7 @@ class CFunctionLower {
 		for (argument in arguments) {
 			defineView(argument);
 			defineCachedArray(argument);
+			defineCachedBytes(argument);
 			var statements = mirrors.get(argument);
 			if (statements != null)
 				for (statement in statements) {
@@ -764,6 +771,26 @@ class CFunctionLower {
 		out.add("}\n");
 	}
 
+	/** Populates the hoisted `data` pointer and `length` locals of an immutable `Bytes` header. */
+	function defineCachedBytes(bytesId:IrValueId):Void {
+		if (!cachedBytes.exists(bytesId))
+			return;
+		var header = module.runtimeHeader(BytesHeader);
+		var headerStruct = structNameOf(header), data = "", length = "";
+		for (field in types.fields(header))
+			if (field.name == "data")
+				data = field.cName;
+			else if (field.name == "length")
+				length = field.cName;
+		var ref = v(bytesId);
+		open().add("if( HLC_LIKELY(").add(ref).add(") ) { ").add(headerStruct).add(" *bh = (")
+			.add(headerStruct).add("*)").add(ref).add("; bd").int(bytesId).add(" = (vbyte*)bh->")
+			.add(data).add("; bl").int(bytesId).add(" = bh->").add(length).add("; }\n");
+	}
+
+	function computeCachedBytes(arguments:Array<IrValueId>):Void
+		CFunctionAnalysis.computeCachedBytes(body, reachable, hasTry, arguments, module, cachedBytes);
+
 	/**
 	 * Finds `varray` values whose `data` pointer and `size` cannot change after definition (`CFunctionAnalysis.computeCachedArrays`).
 	 */
@@ -807,8 +834,10 @@ class CFunctionLower {
 			lowerRow(row, traps);
 			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Catch) {
 				defineView(body.output(row));
-				if (body.opcode(row) != IrOpcode.Phi)
+				if (body.opcode(row) != IrOpcode.Phi) {
 					defineCachedArray(body.output(row));
+					defineCachedBytes(body.output(row));
+				}
 			}
 			// A phi's value is taken on the edges into its block (`writeEdge`).
 			if (body.output(row).exists() && body.opcode(row) != IrOpcode.Phi)
@@ -2274,6 +2303,17 @@ class CFunctionLower {
 	function lowerBytesAccess(row:Int, base:String, get:Bool):Void {
 		var native = module.requireSlot(base), header = module.runtimeHeader(BytesHeader);
 		var slow = callOf(row, native), out = target(row);
+		var receiverVal = body.resolve(body.operand(row, 0));
+		var index = v(body.operand(row, 1));
+		if (cachedBytes.exists(receiverVal)) {
+			line('if( HLC_LIKELY((unsigned)$index < (unsigned)bl$receiverVal) ) {');
+			if (get)
+				line('${out}bd$receiverVal[$index];');
+			else
+				line('bd$receiverVal[$index] = (vbyte)${v(body.operand(row, 2))}; ${out}true;');
+			line('} else ${out}$slow;');
+			return;
+		}
 		var receiver = v(body.operand(row, 0)), id = temporaries++;
 		var headerStruct = structNameOf(header),
 			data = "",
@@ -2283,7 +2323,6 @@ class CFunctionLower {
 				data = field.cName;
 			else if (field.name == "length")
 				length = field.cName;
-		var index = v(body.operand(row, 1));
 		line('{ $headerStruct *b$id = ($headerStruct*)$receiver; if( HLC_LIKELY(b$id && (unsigned)$index < (unsigned)b$id->$length) ) {');
 		if (get)
 			line('${out}((vbyte*)b$id->$data)[$index];');

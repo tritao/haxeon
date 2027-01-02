@@ -70,6 +70,37 @@ class StrengthReductionMain {
 		var left = build(2.0, true);
 		expect(reduce(left) == left, "constant numerator");
 		verifyIntIdentities();
+		verifyEvenHalf();
+	}
+
+	static function verifyEvenHalf():Void {
+		// ((i + j) * (i + j + 1)) / 2.0 -> ShiftRight(1) + IntToFloat.
+		var builder = new IrBuilder(),
+			i = builder.argument("i", I32),
+			j = builder.argument("j", I32),
+			sum = builder.add(i, j),
+			prod = builder.mul(sum, builder.add(sum, builder.constInt(1)));
+		builder.returnValue(builder.div(builder.intToFloat(prod), builder.constFloat(2.0)));
+		var fn = builder.finish("even_triangle", F64, Ordinary),
+			reduced = reduce(fn);
+		expect(IrRows.count(reduced, IrOpcode.Div) == 0, "even triangle / 2.0 drops Div");
+		expect(IrRows.count(reduced, IrOpcode.ShiftRight) == 1, "even triangle / 2.0 uses ShiftRight by 1");
+		expect(IrRows.count(reduced, IrOpcode.Mul) == 1, "only integer Mul remains");
+
+		// (x << 1) * 0.5 -> ShiftRight(1) + IntToFloat.
+		var b2 = new IrBuilder(),
+			x = b2.argument("x", I32),
+			evenShift = b2.shiftLeft(x, b2.constInt(1));
+		b2.returnValue(b2.mul(b2.intToFloat(evenShift), b2.constFloat(0.5)));
+		var r2 = reduce(b2.finish("even_shift", F64, Ordinary));
+		expect(IrRows.count(r2, IrOpcode.ShiftRight) == 1 && IrRows.count(r2, IrOpcode.Mul) == 0,
+			"even shift * 0.5 uses ShiftRight by 1");
+
+		// Arbitrary i32 * 0.5 must NOT be rewritten.
+		var b3 = new IrBuilder(), y = b3.argument("y", I32);
+		b3.returnValue(b3.mul(b3.intToFloat(y), b3.constFloat(0.5)));
+		var f3 = b3.finish("odd_maybe", F64, Ordinary);
+		expect(reduce(f3) == f3, "unproven i32 * 0.5 must stay Mul");
 	}
 
 	static function verifyIntIdentities():Void {

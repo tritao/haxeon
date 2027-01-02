@@ -12,17 +12,22 @@ class IrStrengthReduction {
 	 * On a body, in place:
 	 * 1. Float division by a constant whose reciprocal is exact (`exactNormalReciprocal`) becomes multiplication
 	 *    by that reciprocal.
-	 * 2. Exact two's-complement `I32` algebraic identities (`x + 0`, `0 + x`, `x - 0`, `(x + c) - c`, `(x - c) + c`,
+	 * 2. Exact `IntToFloat(even_i32) * 0.5` (and commutative) becomes `IntToFloat(even_i32 >> 1)`: every even
+	 *    32-bit signed integer divides by 2 with zero remainder and `double(p) * 0.5 == double(p >> 1)` bit-for-bit
+	 *    (including `0` and `INT32_MIN`).
+	 * 3. Exact two's-complement `I32` algebraic identities (`x + 0`, `0 + x`, `x - 0`, `(x + c) - c`, `(x - c) + c`,
 	 *    `x * 1`, `1 * x`, `x | 0`, `x ^ 0`, `x << 0`, `x >> 0`, `x >>> 0`) simplify directly to `x`.
 	 */
 	public static function runBody(body:IrBody):Bool {
 		var hasDiv = body.mayContain(IrOpcode.Div);
+		var hasHalfMul = body.mayContain(IrOpcode.Mul) && body.mayContain(IrOpcode.IntToFloat)
+			&& body.mayContain(IrOpcode.ConstFloat);
 		var hasIntIdentity = body.mayContain(IrOpcode.ConstInt)
 			&& (body.mayContain(IrOpcode.Add) || body.mayContain(IrOpcode.Sub) || body.mayContain(IrOpcode.Mul)
 			|| body.mayContain(IrOpcode.BitOr) || body.mayContain(IrOpcode.BitXor)
 			|| body.mayContain(IrOpcode.ShiftLeft) || body.mayContain(IrOpcode.ShiftRight)
 			|| body.mayContain(IrOpcode.UnsignedShiftRight));
-		if (!hasDiv && !hasIntIdentity)
+		if (!hasDiv && !hasHalfMul && !hasIntIdentity)
 			return false;
 		var f64 = body.typeId(F64), i32 = body.typeId(I32), changed = false, aliased = false;
 		for (block in 0...body.blockCount()) {
@@ -48,6 +53,32 @@ class IrStrengthReduction {
 						var product = body.endRow(IrOpcode.Mul, body.output(row), 0, where);
 						body.removeRow(block, row);
 						body.linkBefore(block, next, product);
+						if (body.float(divisor) == 2.0)
+							hasHalfMul = true;
+						row = product;
+						changed = true;
+						continue;
+					}
+				} else if (hasHalfMul && op == IrOpcode.Mul && body.operandCount(row) == 2
+					&& body.valueTypeId(body.output(row)) == f64) {
+					var even = matchEvenHalfProduct(body, row, f64, i32);
+					if (even.exists()) {
+						var where = body.position(row),
+							one = body.newValue("strength.one", i32),
+							shifted = body.newValue("strength.half", i32);
+						body.beginRow();
+						var oneRow = body.endRow(IrOpcode.ConstInt, one, 1, where);
+						body.linkBefore(block, row, oneRow);
+						body.beginRow();
+						body.pushOperand(even);
+						body.pushOperand(one);
+						var shiftRow = body.endRow(IrOpcode.ShiftRight, shifted, 0, where);
+						body.linkBefore(block, row, shiftRow);
+						body.beginRow();
+						body.pushOperand(shifted);
+						var castRow = body.endRow(IrOpcode.IntToFloat, body.output(row), 0, where);
+						body.removeRow(block, row);
+						body.linkBefore(block, next, castRow);
 						changed = true;
 					}
 				} else if (hasIntIdentity && body.operandCount(row) == 2 && body.output(row).exists()
@@ -66,6 +97,93 @@ class IrStrengthReduction {
 		if (aliased)
 			body.sweepAliases();
 		return changed;
+	}
+
+	/** Matches `IntToFloat(p) * 0.5` or `0.5 * IntToFloat(p)` where `p` is a provably even `I32`. */
+	static function matchEvenHalfProduct(body:IrBody, row:Int, f64:Int, i32:Int):IrValueId {
+		var left = body.resolve(body.operand(row, 0)),
+			right = body.resolve(body.operand(row, 1));
+		if (body.valueTypeId(left) != f64 || body.valueTypeId(right) != f64)
+			return IrValueId.of(-1);
+		var leftDef = body.definingRow(left), rightDef = body.definingRow(right);
+		var convDef = -1;
+		if (rightDef >= 0 && body.opcode(rightDef) == IrOpcode.ConstFloat && body.float(rightDef) == 0.5
+			&& leftDef >= 0 && body.opcode(leftDef) == IrOpcode.IntToFloat)
+			convDef = leftDef;
+		else if (leftDef >= 0 && body.opcode(leftDef) == IrOpcode.ConstFloat && body.float(leftDef) == 0.5
+			&& rightDef >= 0 && body.opcode(rightDef) == IrOpcode.IntToFloat)
+			convDef = rightDef;
+		if (convDef < 0 || body.operandCount(convDef) != 1)
+			return IrValueId.of(-1);
+		var src = body.resolve(body.operand(convDef, 0));
+		if (body.valueTypeId(src) != i32)
+			return IrValueId.of(-1);
+		return knownEvenI32(body, src, i32, 4) ? src : IrValueId.of(-1);
+	}
+
+	/**
+	 * Whether `value` is a wrapping two's-complement `I32` whose least-significant bit is provably 0
+	 * (so `value >> 1` is exact with no remainder).
+	 */
+	static function knownEvenI32(body:IrBody, value:IrValueId, i32:Int, depth:Int):Bool {
+		if (depth <= 0 || body.valueTypeId(value) != i32)
+			return false;
+		var def = body.definingRow(value);
+		if (def < 0)
+			return false;
+		return switch body.opcode(def) {
+			case IrOpcode.ConstInt:
+				(body.aux(def) & 1) == 0;
+			case IrOpcode.ShiftLeft:
+				if (body.operandCount(def) != 2) false;
+				else {
+					var amount = body.definingRow(body.resolve(body.operand(def, 1)));
+					amount >= 0 && body.opcode(amount) == IrOpcode.ConstInt && (body.aux(amount) & 31) >= 1;
+				}
+			case IrOpcode.BitAnd:
+				body.operandCount(def) == 2
+					&& (knownEvenI32(body, body.resolve(body.operand(def, 0)), i32, depth - 1)
+					|| knownEvenI32(body, body.resolve(body.operand(def, 1)), i32, depth - 1));
+			case IrOpcode.Add, IrOpcode.Sub:
+				body.operandCount(def) == 2
+					&& knownEvenI32(body, body.resolve(body.operand(def, 0)), i32, depth - 1)
+					&& knownEvenI32(body, body.resolve(body.operand(def, 1)), i32, depth - 1);
+			case IrOpcode.Mul:
+				if (body.operandCount(def) != 2) false;
+				else {
+					var a = body.resolve(body.operand(def, 0)),
+						b = body.resolve(body.operand(def, 1));
+					knownEvenI32(body, a, i32, depth - 1)
+						|| knownEvenI32(body, b, i32, depth - 1)
+						|| isConsecutiveI32(body, a, b, i32)
+						|| isConsecutiveI32(body, b, a, i32);
+				}
+			default:
+				false;
+		};
+	}
+
+	/** Whether `hi` is `lo + 1` or `lo` is `hi - 1` (in wrapping `I32`, one of `lo` and `hi` is always even). */
+	static function isConsecutiveI32(body:IrBody, lo:IrValueId, hi:IrValueId, i32:Int):Bool {
+		if (body.valueTypeId(lo) != i32 || body.valueTypeId(hi) != i32)
+			return false;
+		var hiDef = body.definingRow(hi);
+		if (hiDef >= 0 && body.opcode(hiDef) == IrOpcode.Add && body.operandCount(hiDef) == 2) {
+			var a = body.resolve(body.operand(hiDef, 0)), b = body.resolve(body.operand(hiDef, 1));
+			var aDef = body.definingRow(a), bDef = body.definingRow(b);
+			if (a == lo && bDef >= 0 && body.opcode(bDef) == IrOpcode.ConstInt && body.aux(bDef) == 1)
+				return true;
+			if (b == lo && aDef >= 0 && body.opcode(aDef) == IrOpcode.ConstInt && body.aux(aDef) == 1)
+				return true;
+		}
+		var loDef = body.definingRow(lo);
+		if (loDef >= 0 && body.opcode(loDef) == IrOpcode.Sub && body.operandCount(loDef) == 2) {
+			var a = body.resolve(body.operand(loDef, 0)), b = body.resolve(body.operand(loDef, 1));
+			var bDef = body.definingRow(b);
+			if (a == hi && bDef >= 0 && body.opcode(bDef) == IrOpcode.ConstInt && body.aux(bDef) == 1)
+				return true;
+		}
+		return false;
 	}
 
 	static function simplifyI32(body:IrBody, row:Int, op:IrOpcode, i32:Int):IrValueId {

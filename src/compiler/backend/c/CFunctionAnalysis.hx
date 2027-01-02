@@ -423,6 +423,62 @@ class CFunctionAnalysis {
 			default: null;
 		};
 
+	/**
+	 * Finds `std.bytes.Bytes` SSA values whose immutable header fields (`data`, `length`) are read by inline
+	 * bytes operations (`__bytes_get`, `__bytes_try_set`, `__bytes_length`, `__bytes_get_data`, etc.).
+	 *
+	 * Because `Bytes` headers are never mutated after allocation (`native/runtime/bytes.c`), caching
+	 * `bd<id> = b->data; bl<id> = b->length;` in local scalars at definition time is sound across arbitrary
+	 * field stores, byte writes, calls, and GC cycles (HashLink unconditionally enables `GC_INTERIOR_POINTERS`
+	 * and the owning `Bytes` pointer remains live). Initializing `bl<id> = 0` preserves exact null handling
+	 * because `(unsigned)index < (unsigned)0` is always false.
+	 */
+	public static function computeCachedBytes(body:IrBody, reachable:Array<Bool>, hasTry:Bool,
+			arguments:Array<IrValueId>, module:CModule, cachedBytes:Map<Int, Bool>):Void {
+		cachedBytes.clear();
+		if (hasTry || (!body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.CNativeCall)))
+			return;
+		var used:Map<Int, Bool> = [];
+		eachReachableRow(body, reachable, (_, row) -> {
+			var op = body.opcode(row);
+			if (op != IrOpcode.Call && op != IrOpcode.CNativeCall)
+				return;
+			var sym = body.symbol(row);
+			if (sym == null)
+				return;
+			var name = module.runtimeNativeName(sym.name);
+			if (name == null)
+				return;
+			switch name {
+				case "__bytes_get", "__bytes_try_set", "__bytes_length", "__bytes_get_data",
+					"__bytes_get_i32", "__bytes_get_float", "__bytes_get_double",
+					"__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double":
+					if (body.operandCount(row) >= 1)
+						used.set(body.resolve(body.operand(row, 0)), true);
+				case "__bytes_try_blit":
+					if (body.operandCount(row) >= 3) {
+						used.set(body.resolve(body.operand(row, 0)), true);
+						used.set(body.resolve(body.operand(row, 2)), true);
+					}
+				default:
+			}
+		});
+		if (!used.iterator().hasNext())
+			return;
+		var eligible:Map<Int, Bool> = [];
+		for (argument in arguments)
+			if (used.exists(argument))
+				eligible.set(argument, true);
+		eachReachableRow(body, reachable, (_, row) -> {
+			var outVal = body.output(row);
+			var op = body.opcode(row);
+			if (outVal.exists() && op != IrOpcode.Phi && op != IrOpcode.Catch && used.exists(outVal))
+				eligible.set(outVal, true);
+		});
+		for (id => _ in eligible)
+			cachedBytes.set(id, true);
+	}
+
 	static inline function valueType(module:CModule, body:IrBody, valueTypes:Array<Int>, value:IrValueId):Int {
 		var known = valueTypes[value];
 		if (known < 0) {
