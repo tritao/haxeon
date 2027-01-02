@@ -155,7 +155,9 @@ class WasmOptimizer {
 		var globalTypes = [for (global in module.globals) global.type];
 		var checkNullableFunc = -1;
 		for (index in 0...count)
-			if (module.functions[index].name == "$checked-dynamic-cast:check-nullable") {
+			if (module.functions[index].name == "$checked-dynamic-cast:check-nullable"
+				&& module.functions[index].type.parameters.length == 2
+				&& module.functions[index].type.results.length == 0) {
 				checkNullableFunc = importCount + index;
 				break;
 			}
@@ -326,10 +328,14 @@ class WasmOptimizer {
 
 	/**
 	 * Eliminates dominated redundant `$checked-dynamic-cast:check-nullable(local, constTypeId)` calls and
-	 * redundant `local.get x; ref.is_null; if (void) { ...; unreachable } end` checks.
+	 * redundant `local.get x; ref.is_null; if (void) { ...; unreachable } end` / `local.get x; ref.is_null` checks.
 	 *
-	 * Preserves facts across loops only for locals that are never written inside the loop body, and intersects
-	 * branch facts conservatively on `if`/`else`/`end`.
+	 * Performs a structured forward must-fact dataflow analysis across `block`, `loop`, `if`/`else`, `try`/`catch`,
+	 * `try_table`, `br`, `br_if`, `br_table`, and unreachable tails:
+	 * - preserves facts across loops only for locals never written anywhere inside the loop body,
+	 * - preserves facts into `catch` / `try_table` handlers only for locals never written inside the protected body,
+	 * - merges all reachable branch, catch, and fallthrough paths at every label exit via intersection, and
+	 * - tracks reachability so dead tails after unconditional transfers neither corrupt facts nor get rewritten.
 	 */
 	static function dropRedundantChecks(scratch:WasmBodyScratch, checkNullableFunc:Int):Bool {
 		var body = scratch.body, len = body.length, changed = false;
@@ -337,12 +343,17 @@ class WasmOptimizer {
 			return false;
 		var checkedCasts = new Map<Int, Int>(),
 			nonNull = new Map<Int, Bool>(),
+			reachable = true,
 			scopes:Array<{
-				kind:Int, // 0 = block, 1 = loop, 2 = if-then, 3 = if-else
-				savedChecks:Map<Int, Int>,
-				savedNonNull:Map<Int, Bool>,
-				thenChecks:Null<Map<Int, Int>>,
-				thenNonNull:Null<Map<Int, Bool>>
+				kind:Int, // 0 = block, 1 = loop, 2 = if-then, 3 = if-else, 4 = try-body, 5 = try-catch, 6 = try-table
+				entryReachable:Bool,
+				entryChecks:Map<Int, Int>,
+				entryNonNull:Map<Int, Bool>,
+				catchChecks:Null<Map<Int, Int>>,
+				catchNonNull:Null<Map<Int, Bool>>,
+				hasExit:Bool,
+				exitChecks:Null<Map<Int, Int>>,
+				exitNonNull:Null<Map<Int, Bool>>
 			}> = [];
 		function copyChecks(src:Map<Int, Int>):Map<Int, Int> {
 			var dst = new Map<Int, Int>();
@@ -356,15 +367,19 @@ class WasmOptimizer {
 				dst.set(k, v);
 			return dst;
 		}
-		function killWrittenInLoop(start:Int):Void {
+		function killWrittenInBody(start:Int, stopAtCatch:Bool, checks:Map<Int, Int>, flags:Map<Int, Bool>):Void {
 			var depth = 1, i = start + 1;
 			while (i < len && depth > 0) {
 				switch body[i] {
-					case Block(_) | Loop(_) | If(_) | TryTable(_, _): depth++;
-					case End: depth--;
+					case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _):
+						depth++;
+					case Catch(_) if (stopAtCatch && depth == 1):
+						break;
+					case End:
+						depth--;
 					case LocalSet(local) | LocalTee(local):
-						checkedCasts.remove(local);
-						nonNull.remove(local);
+						checks.remove(local);
+						flags.remove(local);
 					default:
 				}
 				i++;
@@ -384,6 +399,35 @@ class WasmOptimizer {
 					out.set(k, true);
 			return out;
 		}
+		function mergeIntoExit(target:{
+			hasExit:Bool,
+			exitChecks:Null<Map<Int, Int>>,
+			exitNonNull:Null<Map<Int, Bool>>
+		}, checks:Map<Int, Int>, flags:Map<Int, Bool>):Void {
+			if (!target.hasExit) {
+				target.hasExit = true;
+				target.exitChecks = copyChecks(checks);
+				target.exitNonNull = copyFlags(flags);
+			} else {
+				var existingChecks = target.exitChecks, existingFlags = target.exitNonNull;
+				if (existingChecks != null)
+					target.exitChecks = intersectChecks(existingChecks, checks);
+				if (existingFlags != null)
+					target.exitNonNull = intersectFlags(existingFlags, flags);
+			}
+		}
+		function mergeBranch(depth:Int):Void {
+			if (!reachable || depth < 0 || depth >= scopes.length)
+				return;
+			var target = scopes[scopes.length - 1 - depth];
+			if (target.kind != 1)
+				mergeIntoExit(target, checkedCasts, nonNull);
+		}
+		function makeUnreachable():Void {
+			reachable = false;
+			checkedCasts = new Map<Int, Int>();
+			nonNull = new Map<Int, Bool>();
+		}
 		function isAlwaysNonNull(ins:WasmInstruction):Bool
 			return switch ins {
 				case StructNew(_) | StructNewDefault(_) | ArrayNew(_) | ArrayNewDefault(_) | ArrayNewData(_, _): true;
@@ -392,142 +436,233 @@ class WasmOptimizer {
 		var index = 0;
 		while (index < len) {
 			var ins = body[index];
-			// Pattern 1: [LocalGet(local), I32Const(typeId), Call(checkNullableFunc)]
-			if (checkNullableFunc >= 0 && index + 2 < len) {
-				switch [ins, body[index + 1], body[index + 2]] {
-					case [LocalGet(local), I32Const(typeId), Call(callee)] if (callee == checkNullableFunc):
-						if (checkedCasts.get(local) == typeId) {
-							body[index] = Nop;
-							body[index + 1] = Nop;
-							body[index + 2] = Nop;
-							changed = true;
-						} else {
-							checkedCasts.set(local, typeId);
-						}
-						index += 3;
-						continue;
-					default:
-				}
-			}
-			// Pattern 2: [LocalGet(local), RefIsNull, If(null), ... (no else/nesting), Unreachable, End]
-			if (index + 4 < len) {
-				switch [ins, body[index + 1], body[index + 2]] {
-					case [LocalGet(local), RefIsNull, If(null)]:
-						var end = index + 3, valid = true;
-						while (end < len && end - index <= 8) {
-							switch body[end] {
-								case End: break;
-								case Else | Block(_) | Loop(_) | If(_) | TryTable(_, _):
-									valid = false;
-									break;
-								default:
-							}
-							end++;
-						}
-						if (valid && end < len && end > index + 3 && body[end] == End && body[end - 1] == Unreachable) {
-							if (nonNull.exists(local)) {
-								for (k in index...(end + 1))
-									body[k] = Nop;
+			if (reachable) {
+				// Pattern 1: [LocalGet(local), I32Const(typeId), Call(checkNullableFunc)]
+				if (checkNullableFunc >= 0 && index + 2 < len) {
+					switch [ins, body[index + 1], body[index + 2]] {
+						case [LocalGet(local), I32Const(typeId), Call(callee)] if (callee == checkNullableFunc):
+							if (checkedCasts.get(local) == typeId) {
+								body[index] = Nop;
+								body[index + 1] = Nop;
+								body[index + 2] = Nop;
 								changed = true;
 							} else {
-								nonNull.set(local, true);
+								checkedCasts.set(local, typeId);
 							}
-							index = end + 1;
-							continue;
-						}
-					default:
-				}
-			}
-			// Pattern 2b: [LocalGet(local), RefIsNull] folds to I32Const(0) when `local` is proven non-null;
-			// followed by BrIf(_), it proves `local` non-null on fallthrough.
-			if (index + 1 < len) {
-				switch [ins, body[index + 1]] {
-					case [LocalGet(local), RefIsNull]:
-						if (nonNull.exists(local)) {
-							body[index] = Nop;
-							body[index + 1] = I32Const(0);
-							changed = true;
-							index += 2;
-							continue;
-						}
-						if (index + 2 < len && body[index + 2].match(BrIf(_))) {
-							nonNull.set(local, true);
 							index += 3;
 							continue;
-						}
-					default:
+						default:
+					}
 				}
-			}
-			// Pattern 3: [LocalGet(local), RefCast({nullable: false})] proves local non-null afterwards.
-			if (index + 1 < len) {
-				switch [ins, body[index + 1]] {
-					case [LocalGet(local), RefCast(target)] if (!target.nullable):
-						nonNull.set(local, true);
-					// Pattern 4: StructGet / ArrayLen on a local traps on null, proving it non-null afterwards.
-					case [LocalGet(local),
-						StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayLen]:
-						nonNull.set(local, true);
-					default:
+				// Pattern 2: [LocalGet(local), RefIsNull, If(null), ... (straight-line, no branches/nesting), Unreachable, End]
+				if (index + 4 < len) {
+					switch [ins, body[index + 1], body[index + 2]] {
+						case [LocalGet(local), RefIsNull, If(null)]:
+							var end = index + 3, valid = true;
+							while (end < len && end - index <= 8) {
+								switch body[end] {
+									case End: break;
+									case Else | Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _) | Catch(_)
+										| Br(_) | BrIf(_) | BrTable(_, _):
+										valid = false;
+										break;
+									default:
+								}
+								end++;
+							}
+							if (valid && end < len && end > index + 3 && body[end] == End
+								&& body[end - 1] == Unreachable) {
+								if (nonNull.exists(local)) {
+									for (k in index...(end + 1))
+										body[k] = Nop;
+									changed = true;
+								} else {
+									nonNull.set(local, true);
+								}
+								index = end + 1;
+								continue;
+							}
+						default:
+					}
+				}
+				// Pattern 2b: [LocalGet(local), RefIsNull] folds to I32Const(0) when `local` is proven non-null;
+				// followed by BrIf(depth), it merges the null-taken branch and proves `local` non-null on fallthrough.
+				if (index + 1 < len) {
+					switch [ins, body[index + 1]] {
+						case [LocalGet(local), RefIsNull]:
+							if (nonNull.exists(local)) {
+								if (index + 2 < len && body[index + 2].match(BrIf(_))) {
+									body[index] = Nop;
+									body[index + 1] = Nop;
+									body[index + 2] = Nop;
+									changed = true;
+									index += 3;
+									continue;
+								}
+								body[index] = Nop;
+								body[index + 1] = I32Const(0);
+								changed = true;
+								index += 2;
+								continue;
+							}
+							if (index + 2 < len)
+								switch body[index + 2] {
+									case BrIf(depth):
+										mergeBranch(depth);
+										nonNull.set(local, true);
+										index += 3;
+										continue;
+									default:
+								}
+						default:
+					}
+				}
+				// Pattern 3 & 4: RefCast(!nullable) / StructGet / ArrayLen on a local traps on null, proving it non-null afterwards.
+				if (index + 1 < len) {
+					switch [ins, body[index + 1]] {
+						case [LocalGet(local), RefCast(target)] if (!target.nullable):
+							nonNull.set(local, true);
+						case [
+							LocalGet(local),
+							StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayLen
+						]:
+							nonNull.set(local, true);
+						default:
+					}
 				}
 			}
 			switch ins {
-				case Block(_) | TryTable(_, _):
+				case Block(_):
 					scopes.push({
 						kind: 0,
-						savedChecks: copyChecks(checkedCasts),
-						savedNonNull: copyFlags(nonNull),
-						thenChecks: null,
-						thenNonNull: null
+						entryReachable: reachable,
+						entryChecks: copyChecks(checkedCasts),
+						entryNonNull: copyFlags(nonNull),
+						catchChecks: null,
+						catchNonNull: null,
+						hasExit: false,
+						exitChecks: null,
+						exitNonNull: null
 					});
 				case Loop(_):
+					if (reachable)
+						killWrittenInBody(index, false, checkedCasts, nonNull);
 					scopes.push({
 						kind: 1,
-						savedChecks: copyChecks(checkedCasts),
-						savedNonNull: copyFlags(nonNull),
-						thenChecks: null,
-						thenNonNull: null
+						entryReachable: reachable,
+						entryChecks: copyChecks(checkedCasts),
+						entryNonNull: copyFlags(nonNull),
+						catchChecks: null,
+						catchNonNull: null,
+						hasExit: false,
+						exitChecks: null,
+						exitNonNull: null
 					});
-					// Kill facts only for locals modified inside this loop; invariant locals keep dominating facts.
-					killWrittenInLoop(index);
 				case If(_):
 					scopes.push({
 						kind: 2,
-						savedChecks: copyChecks(checkedCasts),
-						savedNonNull: copyFlags(nonNull),
-						thenChecks: null,
-						thenNonNull: null
+						entryReachable: reachable,
+						entryChecks: copyChecks(checkedCasts),
+						entryNonNull: copyFlags(nonNull),
+						catchChecks: null,
+						catchNonNull: null,
+						hasExit: false,
+						exitChecks: null,
+						exitNonNull: null
 					});
 				case Else:
 					if (scopes.length > 0) {
 						var top = scopes[scopes.length - 1];
+						if (reachable)
+							mergeIntoExit(top, checkedCasts, nonNull);
 						top.kind = 3;
-						top.thenChecks = checkedCasts;
-						top.thenNonNull = nonNull;
-						checkedCasts = copyChecks(top.savedChecks);
-						nonNull = copyFlags(top.savedNonNull);
+						reachable = top.entryReachable;
+						checkedCasts = copyChecks(top.entryChecks);
+						nonNull = copyFlags(top.entryNonNull);
 					}
-				case End:
+				case Try(_):
+					var catchChecks = copyChecks(checkedCasts),
+						catchNonNull = copyFlags(nonNull);
+					if (reachable)
+						killWrittenInBody(index, true, catchChecks, catchNonNull);
+					scopes.push({
+						kind: 4,
+						entryReachable: reachable,
+						entryChecks: copyChecks(checkedCasts),
+						entryNonNull: copyFlags(nonNull),
+						catchChecks: catchChecks,
+						catchNonNull: catchNonNull,
+						hasExit: false,
+						exitChecks: null,
+						exitNonNull: null
+					});
+				case Catch(_):
 					if (scopes.length > 0) {
-						var top = scopes.pop();
-						if (top != null) {
-							var thenChecks = top.thenChecks, thenNonNull = top.thenNonNull;
-							if (top.kind == 3 && thenChecks != null && thenNonNull != null) {
-								checkedCasts = intersectChecks(thenChecks, checkedCasts);
-								nonNull = intersectFlags(thenNonNull, nonNull);
-							} else if (top.kind == 2) {
-								checkedCasts = intersectChecks(top.savedChecks, checkedCasts);
-								nonNull = intersectFlags(top.savedNonNull, nonNull);
-							} else if (top.kind == 1) {
-								checkedCasts = intersectChecks(top.savedChecks, checkedCasts);
-								nonNull = intersectFlags(top.savedNonNull, nonNull);
-							} else {
-								// Branches to a block can skip straight-line facts added inside it.
-								checkedCasts = intersectChecks(top.savedChecks, checkedCasts);
-								nonNull = intersectFlags(top.savedNonNull, nonNull);
+						var top = scopes[scopes.length - 1];
+						if (reachable)
+							mergeIntoExit(top, checkedCasts, nonNull);
+						top.kind = 5;
+						reachable = top.entryReachable;
+						checkedCasts = top.catchChecks != null ? copyChecks(top.catchChecks) : new Map<Int, Int>();
+						nonNull = top.catchNonNull != null ? copyFlags(top.catchNonNull) : new Map<Int, Bool>();
+					}
+				case TryTable(_, catches):
+					if (reachable) {
+						var safeChecks = copyChecks(checkedCasts),
+							safeNonNull = copyFlags(nonNull);
+						killWrittenInBody(index, false, safeChecks, safeNonNull);
+						for (clause in catches) {
+							var label = switch clause {
+								case Tag(_, target) | CatchAll(target): target;
+							};
+							if (label >= 0 && label < scopes.length) {
+								var target = scopes[scopes.length - 1 - label];
+								if (target.kind != 1)
+									mergeIntoExit(target, safeChecks, safeNonNull);
 							}
 						}
 					}
-				case LocalSet(local) | LocalTee(local):
+					scopes.push({
+						kind: 6,
+						entryReachable: reachable,
+						entryChecks: copyChecks(checkedCasts),
+						entryNonNull: copyFlags(nonNull),
+						catchChecks: null,
+						catchNonNull: null,
+						hasExit: false,
+						exitChecks: null,
+						exitNonNull: null
+					});
+				case End:
+					if (scopes.length > 0) {
+						var top = scopes.pop();
+						if (top != null && top.kind != 1) {
+							if (reachable)
+								mergeIntoExit(top, checkedCasts, nonNull);
+							if (top.kind == 2 && top.entryReachable)
+								mergeIntoExit(top, top.entryChecks, top.entryNonNull);
+							if (top.hasExit) {
+								reachable = true;
+								checkedCasts = top.exitChecks != null ? top.exitChecks : new Map<Int, Int>();
+								nonNull = top.exitNonNull != null ? top.exitNonNull : new Map<Int, Bool>();
+							} else {
+								makeUnreachable();
+							}
+						}
+					}
+				case Br(depth):
+					mergeBranch(depth);
+					makeUnreachable();
+				case BrIf(depth):
+					mergeBranch(depth);
+				case BrTable(targets, defaultDepth):
+					for (depth in targets)
+						mergeBranch(depth);
+					mergeBranch(defaultDepth);
+					makeUnreachable();
+				case Unreachable | Return | Throw(_):
+					makeUnreachable();
+				case LocalSet(local) | LocalTee(local) if (reachable):
 					checkedCasts.remove(local);
 					if (index > 0 && isAlwaysNonNull(body[index - 1]))
 						nonNull.set(local, true);
@@ -539,12 +674,18 @@ class WasmOptimizer {
 								nonNull.set(local, true);
 							case RefCast(target) if (!target.nullable):
 								nonNull.set(local, true);
-							case RefIsNull if (index + 2 < len && body[index + 2].match(BrIf(_))):
-								nonNull.set(local, true);
+							case RefIsNull if (index + 2 < len):
+								switch body[index + 2] {
+									case BrIf(depth):
+										if (!nonNull.exists(local))
+											mergeBranch(depth);
+										nonNull.set(local, true);
+										index += 3;
+										continue;
+									default:
+								}
 							default:
 						}
-				case Unreachable | Return | Br(_) | Throw(_):
-				// Dead until next Else/End; keep facts empty so nothing bogus propagates if merged.
 				default:
 			}
 			index++;

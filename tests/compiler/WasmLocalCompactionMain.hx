@@ -7,6 +7,7 @@ import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.lower.WasmBodyScratch;
+import compiler.backend.wasm.lower.WasmExceptionLowering;
 import compiler.backend.wasm.lower.WasmFailureOutlining;
 import compiler.backend.wasm.lower.WasmOptimizer;
 import platform.HostFiles;
@@ -112,6 +113,136 @@ class WasmLocalCompactionMain {
 		if (plan.functions.length != module.functions.length - 1 || written >= module.typeCount())
 			throw 'Unused functions or types were kept: ${plan.functions.length} functions, $written types';
 		return WasmEncoder.encode(module, null, plan);
+	}
+
+	/**
+	 * `dropRedundantChecks` preserves null checks across `block` early-branch exits, `if`/`else` `br 0` exits,
+	 * `try`/`catch` and `try_table` exception handlers, loops containing `try`, and `local.tee` + `ref.is_null` +
+	 * `br_if`, while still folding genuinely dominated `ref.is_null` checks.
+	 */
+	static function redundantCheckDataflow():Bytes {
+		var module = new WasmModule("redundant-check-dataflow"),
+			record = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Struct([{type: Value(I32), mutable: true}])
+			}),
+			unary:WasmFunctionType = {parameters: [I32], results: [I32]},
+			refType:WasmValueType = Ref({nullable: true, heap: Type(record)}),
+			object:WasmLocal = {type: refType};
+		module.exceptionTagType = module.typeIndex({parameters: [I32], results: []});
+		function add(name:String, locals:Array<WasmLocal>, body:Array<WasmInstruction>):Int {
+			var index:Int = module.addFunction(new WasmFunction(name, unary, locals, body));
+			module.exports.push({name: name, functionIndex: index});
+			return index;
+		}
+		// 1. Early `br` from `block` after assigning null, while fallthrough assigns non-null.
+		add("blockBrNull", [object], [
+			StructNewDefault(record), LocalSet(1),
+			Block(null),
+			LocalGet(0), I32Eqz, If(null),
+			RefNull(Type(record)), LocalSet(1), Br(1),
+			End,
+			StructNewDefault(record), LocalSet(1),
+			End,
+			LocalGet(1), RefIsNull, If(I32),
+			I32Const(-1),
+			Else,
+			LocalGet(1), StructGet(record, 0),
+			End,
+			Return
+		]);
+		// 2. `try`/`catch`: local mutated to null in `try` before throwing must not stay non-null in `catch`.
+		add("tryCatchKills", [object], [
+			StructNewDefault(record), LocalSet(1),
+			Try(null),
+			RefNull(Type(record)), LocalSet(1),
+			LocalGet(0), If(null), I32Const(1), Throw(0), End,
+			StructNewDefault(record), LocalSet(1),
+			Catch(0),
+			Drop,
+			LocalGet(1), RefIsNull, If(I32),
+			I32Const(-2),
+			Else,
+			LocalGet(1), StructGet(record, 0),
+			End,
+			Return,
+			End,
+			LocalGet(1), StructGet(record, 0), Return
+		]);
+		// 3. `try`/`catch` inside `block`: scope stack stays balanced so inner `br_if` non-null fact does not leak.
+		add("tryScopeBalance", [object], [
+			Block(null),
+			Try(null),
+			LocalGet(0), If(null), StructNewDefault(record), LocalSet(1), End,
+			Block(null),
+			LocalGet(1), RefIsNull, BrIf(0),
+			LocalGet(1), StructGet(record, 0), Drop,
+			End,
+			Catch(0),
+			Drop,
+			End,
+			LocalGet(1), RefIsNull, If(I32), I32Const(-3), Else, I32Const(7), End, Return,
+			End,
+			I32Const(0), Return
+		]);
+		// 4. `loop` containing `try`: `End` of `try` must not stop the loop-write kill scan early.
+		add("loopWithTryKills", [object], [
+			StructNewDefault(record), LocalSet(1),
+			Loop(null),
+			Try(null), Nop, Catch(0), Drop, End,
+			LocalGet(1), RefIsNull, If(null), I32Const(-4), Return, End,
+			RefNull(Type(record)), LocalSet(1),
+			LocalGet(0), I32Const(1), I32Sub, LocalTee(0), BrIf(0),
+			End,
+			I32Const(9), Return
+		]);
+		// 5. `local.tee` + `ref.is_null` + `br_if`: taken branch has null, fallthrough has non-null.
+		add("localTeeBrIfNull", [object], [
+			Block(null),
+			LocalGet(0), If(refType), RefNull(Type(record)), Else, StructNewDefault(record), End,
+			LocalTee(1), RefIsNull, BrIf(0),
+			I32Const(11), Return,
+			End,
+			LocalGet(1), RefIsNull, If(I32), I32Const(-5), Else, I32Const(22), End, Return
+		]);
+		// 6. `try_table` catch branching to outer `block` after mutating local to null.
+		add("tryTableCatchKills", [object], [
+			StructNewDefault(record), LocalSet(1),
+			Block(I32),
+			TryTable(null, [Tag(0, 0)]),
+			RefNull(Type(record)), LocalSet(1),
+			LocalGet(0), If(null), I32Const(1), Throw(0), End,
+			StructNewDefault(record), LocalSet(1),
+			End,
+			I32Const(0), Return,
+			End,
+			Drop,
+			LocalGet(1), RefIsNull, If(I32), I32Const(-6), Else, I32Const(33), End, Return
+		]);
+		// 7. `if`/`else` with `br 0` exiting `then` with null while `else` keeps non-null.
+		add("ifBrZeroNull", [object], [
+			StructNewDefault(record), LocalSet(1),
+			LocalGet(0), If(null),
+			RefNull(Type(record)), LocalSet(1), Br(0),
+			Else,
+			Nop,
+			End,
+			LocalGet(1), RefIsNull, If(I32), I32Const(-7), Else, I32Const(44), End, Return
+		]);
+		// 8. Positive: dominated `ref.is_null` checks on a freshly allocated struct are still eliminated.
+		var dominated = add("dominatedCheckRemoved", [object], [
+			LocalGet(0), StructNew(record), LocalSet(1),
+			Nop,
+			LocalGet(1), StructGet(record, 0), Drop,
+			LocalGet(1), RefIsNull, If(null), Unreachable, End,
+			LocalGet(1), RefIsNull, If(I32), I32Const(-99), Else, LocalGet(1), StructGet(record, 0), End, Return
+		]);
+		WasmOptimizer.compactAndOptimizeModule(module);
+		if (module.functionAt(dominated).body.any(i -> i.match(RefIsNull)))
+			throw 'Dominated ref.is_null check was not removed: ${module.functionAt(dominated).body}';
+		WasmExceptionLowering.lower(module);
+		return WasmEncoder.encode(module);
 	}
 
 	/**
@@ -607,6 +738,11 @@ class WasmLocalCompactionMain {
 				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports,traps=(f,x)=>{try{f(x)}catch(e){if(e instanceof WebAssembly.RuntimeError)return true;throw e}return false};if(e.unused||e.construct(4)!==7||e.clobbered(5)!==895||e.dead(6)!==6||!traps(e.dead,0)||e.constants(2)!==129.25||e.negativeZero()!==-Infinity)throw Error("a whole-module pass changed a value: "+[e.construct(4),e.clobbered(5),e.dead(6),e.constants(2),e.negativeZero()]);for(let i=0;i<8;i++)if(e["check"+i](i+2)!==2||!traps(e["check"+i],i-1))throw Error("shared failure "+i)';
 			if (ProcessStatus.run("node", ["-e", js, path]) != 0)
 				throw "The passes over a whole module changed behavior";
+			HostFiles.writeBytes(path, redundantCheckDataflow());
+			var dataflowJs =
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;if(e.blockBrNull(0)!==-1||e.blockBrNull(1)!==0)throw Error("blockBrNull: "+[e.blockBrNull(0),e.blockBrNull(1)]);if(e.tryCatchKills(1)!==-2||e.tryCatchKills(0)!==0)throw Error("tryCatchKills: "+[e.tryCatchKills(1),e.tryCatchKills(0)]);if(e.tryScopeBalance(0)!==-3||e.tryScopeBalance(1)!==7)throw Error("tryScopeBalance: "+[e.tryScopeBalance(0),e.tryScopeBalance(1)]);if(e.loopWithTryKills(2)!==-4||e.loopWithTryKills(1)!==9)throw Error("loopWithTryKills: "+[e.loopWithTryKills(2),e.loopWithTryKills(1)]);if(e.localTeeBrIfNull(1)!==-5||e.localTeeBrIfNull(0)!==11)throw Error("localTeeBrIfNull: "+[e.localTeeBrIfNull(1),e.localTeeBrIfNull(0)]);if(e.tryTableCatchKills(1)!==-6||e.tryTableCatchKills(0)!==0)throw Error("tryTableCatchKills: "+[e.tryTableCatchKills(1),e.tryTableCatchKills(0)]);if(e.ifBrZeroNull(1)!==-7||e.ifBrZeroNull(0)!==44)throw Error("ifBrZeroNull: "+[e.ifBrZeroNull(1),e.ifBrZeroNull(0)]);if(e.dominatedCheckRemoved(42)!==42)throw Error("dominatedCheckRemoved: "+e.dominatedCheckRemoved(42))';
+			if (ProcessStatus.run("node", ["-e", dataflowJs, path]) != 0)
+				throw "dropRedundantChecks dataflow changed behavior";
 		} catch (error:Dynamic) {
 			if (HostFiles.exists(path))
 				HostFiles.deleteFile(path);
