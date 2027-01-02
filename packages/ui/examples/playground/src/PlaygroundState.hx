@@ -709,9 +709,21 @@ class PlaygroundState implements Observable {
 		return true;
 	}
 
+	/** Number of LSP folding ranges currently loaded for the active file (exposed in `Main.snapshot()`). */
+	public function foldingRangeCount():Int
+		return workspace.activeFile().foldingRanges.length;
+
 	/** Number of collapsed folds in the active file (exposed in `Main.snapshot()`). */
 	public function collapsedFoldCount():Int
 		return workspace.activeFile().collapsedFolds.length;
+
+	/** Total number of lines hidden inside collapsed folds in the active file (exposed in `Main.snapshot()`). */
+	public function collapsedFoldLineCount():Int {
+		var total = 0;
+		for (r in workspace.activeFile().collapsedFolds)
+			total += r.endLine - r.startLine;
+		return total;
+	}
 
 	public function runCodeLens(index:Int):Void {
 		final lenses = workspace.activeFile().codeLenses;

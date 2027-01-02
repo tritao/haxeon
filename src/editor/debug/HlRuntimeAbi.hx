@@ -1,5 +1,19 @@
 package editor.debug;
 
+import platform.HostSystem;
+
+/**
+ * Target OS/CPU ABI for platform-dependent C runtime fields such as `jmp_buf` inside `hl_trap_ctx` and `hl_thread_info`.
+ */
+enum HlTargetAbi {
+	Win64X64;
+	Win32X86;
+	LinuxX64;
+	LinuxArm64;
+	MacX64;
+	MacArm64;
+}
+
 /**
  * HashLink C runtime struct sizes, field offsets, and flag constants used by the debugger when reading target process memory.
  *
@@ -28,6 +42,17 @@ class HlRuntimeAbi {
 	public static inline final EXC_CATCH_ALL = 2;
 	public static inline final EXC_IS_THROW = 4;
 	public static inline final THREAD_INVISIBLE = 16;
+
+	/** Target `sizeof(jmp_buf)` and unmangled saved-PC offsets (`hl_trap_ctx.buf`, `hl_thread_info.gc_regs`). */
+	public static inline final WIN64_JMP_BUF_SIZE = 256;
+	public static inline final WIN64_JMP_BUF_PC = 80; // MSVC `_JUMP_BUFFER.Rip` (`0x50`) & `jit_x86_64.c` `JIT_CUSTOM_LONGJUMP`
+	public static inline final WIN32_JMP_BUF_SIZE = 64;
+	public static inline final WIN32_JMP_BUF_PC = 20; // MSVC `__JUMP_BUFFER.Eip` (`0x14`)
+	public static inline final LINUX_X64_JMP_BUF_SIZE = 200; // glibc x86-64 `jmp_buf` (`JB_PC` is `PTR_MANGLE`d)
+	public static inline final LINUX_ARM64_JMP_BUF_SIZE = 312; // glibc AArch64 `jmp_buf` (`JB_LR` is `PTR_MANGLE`d)
+	public static inline final MAC_X64_JMP_BUF_SIZE = 148; // Darwin x86-64 `jmp_buf` (padded to 8-byte alignment in `hl_thread_info`)
+	public static inline final MAC_X64_JMP_BUF_PC = 56; // Darwin x86-64 `_setjmp` `JB_RIP` (`0x38`)
+	public static inline final MAC_ARM64_JMP_BUF_SIZE = 192; // Darwin ARM64 `jmp_buf` (saved LR is pointer-mangled / PAC-signed)
 
 	/** Target pointer width in bytes (`HL_WSIZE`: 8 on 64-bit, 4 on 32-bit). */
 	public final ptr:Int;
@@ -96,7 +121,7 @@ class HlRuntimeAbi {
 	public final threadsInfoThreads:Int;
 	public final threadsInfoGuidMap:Int;
 
-	// `hl_thread_info`: { thread_id, gc_blocking, stack_top, stack_cur, trap_current, trap_uncaught, exc_handler, exc_value, flags, exc_stack_count, thread_name[128], ... }
+	// `hl_thread_info`: { thread_id, gc_blocking, stack_top, stack_cur, trap_current, trap_uncaught, exc_handler, exc_value, flags, exc_stack_count, thread_name[128], gc_regs, ... }
 	public final threadInfoId:Int;
 	public final threadInfoStackTop:Int;
 	public final threadInfoTrapCurrent:Int;
@@ -104,6 +129,10 @@ class HlRuntimeAbi {
 	public final threadInfoFlags:Int;
 	public final threadInfoExcStackCount:Int;
 	public final threadInfoName:Int;
+	public final threadInfoGcRegs:Int;
+
+	// `hl_trap_ctx`: { jmp_buf buf, prev, tcheck, prof_depth }
+	public final trapCtxBuf:Int;
 
 	static final ABI_64 = new HlRuntimeAbi(8);
 	static final ABI_32 = new HlRuntimeAbi(4);
@@ -165,6 +194,18 @@ class HlRuntimeAbi {
 		threadInfoFlags = 8 + ptr * 6;
 		threadInfoExcStackCount = threadInfoFlags + 4;
 		threadInfoName = threadInfoFlags + 8;
+		threadInfoGcRegs = threadInfoName + THREAD_NAME_SIZE;
+
+		trapCtxBuf = 0;
+	}
+
+	/** Resolves the target OS/CPU ABI for platform-dependent `jmp_buf` layouts (`hl_trap_ctx` and `hl_thread_info`). */
+	public static function targetAbi(align:Align, arch:CpuArch, isWinCall:Bool):HlTargetAbi {
+		if (isWinCall)
+			return align.is64 ? Win64X64 : Win32X86;
+		if (HostSystem.isMac())
+			return arch == Arm64 ? MacArm64 : MacX64;
+		return arch == Arm64 ? LinuxArm64 : LinuxX64;
 	}
 
 	public static inline function forAlign(align:Align):HlRuntimeAbi
@@ -184,9 +225,45 @@ class HlRuntimeAbi {
 	public inline function vclosureStackSlotOffset(index:Int):Int
 		return vclosureSize + index * ptr;
 
-	/** Offset of `hl_thread_info.exc_stack_trace` for VM version `hlVersion` (assumes Win64 `sizeof(jmp_buf) == 256`). */
-	public inline function threadInfoExcStackOffset(hlVersion:Float):Int
-		return threadInfoFlags + 8 + 256 + (hlVersion >= 1.13 ? THREAD_NAME_SIZE : 0);
+	/**
+	 * Byte offset of the unmangled saved instruction pointer inside `hl_trap_ctx`, or `-1` when the target platform's
+	 * `setjmp` pointer-mangles / PAC-signs the saved PC (`LinuxX64`, `LinuxArm64`, `MacArm64`).
+	 *
+	 * HashLink's JIT populates `hl_trap_ctx.buf` via `SETJMP_FUN` (`vendor/hashlink/src/jit_emit.c`). On Win64,
+	 * `JIT_CUSTOM_LONGJUMP` (`vendor/hashlink/src/jit_x86_64.c`) also reads the saved RIP directly from `[buf + 0x50]`.
+	 */
+	public function trapCtxPcOffset(target:HlTargetAbi):Int
+		return switch (target) {
+			case Win64X64: trapCtxBuf + WIN64_JMP_BUF_PC;
+			case Win32X86: trapCtxBuf + WIN32_JMP_BUF_PC;
+			case MacX64: trapCtxBuf + MAC_X64_JMP_BUF_PC;
+			case LinuxX64, LinuxArm64, MacArm64: -1;
+		};
+
+	/** Stride of `hl_thread_info.gc_regs` (`sizeof(jmp_buf)` rounded up to `void *` alignment) before `exc_stack_trace`. */
+	public function jmpBufStride(target:HlTargetAbi):Int {
+		final size = switch (target) {
+			case Win64X64: WIN64_JMP_BUF_SIZE;
+			case Win32X86: WIN32_JMP_BUF_SIZE;
+			case LinuxX64: LINUX_X64_JMP_BUF_SIZE;
+			case LinuxArm64: LINUX_ARM64_JMP_BUF_SIZE;
+			case MacX64: MAC_X64_JMP_BUF_SIZE;
+			case MacArm64: MAC_ARM64_JMP_BUF_SIZE;
+		};
+		return (size + ptr - 1) & ~(ptr - 1);
+	}
+
+	/** Offset of `hl_thread_info.exc_stack_trace` for VM version `hlVersion` and target ABI `target`. */
+	public inline function threadInfoExcStackOffset(hlVersion:Float, target:HlTargetAbi):Int
+		return (hlVersion >= 1.13 ? threadInfoGcRegs : threadInfoName) + jmpBufStride(target);
+
+	/** Offset of `hl_thread_info.break_rip` (immediately after `exc_stack_trace[HL_EXC_MAX_STACK]`). */
+	public inline function threadInfoBreakRipOffset(hlVersion:Float, target:HlTargetAbi):Int
+		return threadInfoExcStackOffset(hlVersion, target) + EXC_MAX_STACK * ptr;
+
+	/** Offset of `hl_thread_info.break_regs[index]` relative to `break_rip`. */
+	public inline function breakRegOffset(index:Int):Int
+		return (index + 1) * ptr;
 
 	/** Named constants matching the `HX_DEBUG_ABI{64,32}_*` macros in `native/runtime/debug_abi_contract.h`. */
 	public function contractConstants():Map<String, Int> {
@@ -231,7 +308,9 @@ class HlRuntimeAbi {
 				prefix + "HL_THREAD_INFO_EXC_VALUE" => threadInfoExcValue,
 				prefix + "HL_THREAD_INFO_FLAGS" => threadInfoFlags,
 				prefix + "HL_THREAD_INFO_EXC_STACK_COUNT" => threadInfoExcStackCount,
-				prefix + "HL_THREAD_INFO_THREAD_NAME" => threadInfoName
+				prefix + "HL_THREAD_INFO_THREAD_NAME" => threadInfoName,
+				prefix + "HL_THREAD_INFO_GC_REGS" => threadInfoGcRegs,
+				prefix + "HL_TRAP_CTX_BUF" => trapCtxBuf
 			];
 		if (is64)
 			result.set(prefix + "VCLOSURE_STACK_COUNT", vclosureStackCount);
@@ -248,6 +327,15 @@ class HlRuntimeAbi {
 			"HX_DEBUG_ABI_EXC_RETHROW" => EXC_RETHROW,
 			"HX_DEBUG_ABI_EXC_CATCH_ALL" => EXC_CATCH_ALL,
 			"HX_DEBUG_ABI_EXC_IS_THROW" => EXC_IS_THROW,
-			"HX_DEBUG_ABI_THREAD_INVISIBLE" => THREAD_INVISIBLE
+			"HX_DEBUG_ABI_THREAD_INVISIBLE" => THREAD_INVISIBLE,
+			"HX_DEBUG_ABI_WIN64_JMP_BUF_SIZE" => WIN64_JMP_BUF_SIZE,
+			"HX_DEBUG_ABI_WIN64_JMP_BUF_PC" => WIN64_JMP_BUF_PC,
+			"HX_DEBUG_ABI_WIN32_JMP_BUF_SIZE" => WIN32_JMP_BUF_SIZE,
+			"HX_DEBUG_ABI_WIN32_JMP_BUF_PC" => WIN32_JMP_BUF_PC,
+			"HX_DEBUG_ABI_LINUX_X64_JMP_BUF_SIZE" => LINUX_X64_JMP_BUF_SIZE,
+			"HX_DEBUG_ABI_LINUX_ARM64_JMP_BUF_SIZE" => LINUX_ARM64_JMP_BUF_SIZE,
+			"HX_DEBUG_ABI_MAC_X64_JMP_BUF_SIZE" => MAC_X64_JMP_BUF_SIZE,
+			"HX_DEBUG_ABI_MAC_X64_JMP_BUF_PC" => MAC_X64_JMP_BUF_PC,
+			"HX_DEBUG_ABI_MAC_ARM64_JMP_BUF_SIZE" => MAC_ARM64_JMP_BUF_SIZE
 		];
 }

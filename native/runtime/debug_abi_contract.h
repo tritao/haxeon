@@ -57,6 +57,8 @@
 #define HX_DEBUG_ABI64_HL_THREAD_INFO_FLAGS 56
 #define HX_DEBUG_ABI64_HL_THREAD_INFO_EXC_STACK_COUNT 60
 #define HX_DEBUG_ABI64_HL_THREAD_INFO_THREAD_NAME 64
+#define HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS 192
+#define HX_DEBUG_ABI64_HL_TRAP_CTX_BUF 0
 
 /* 32-bit target layout (`Align.ptr == 4`) */
 #define HX_DEBUG_ABI32_HL_TYPE_SIZE 24
@@ -99,6 +101,8 @@
 #define HX_DEBUG_ABI32_HL_THREAD_INFO_FLAGS 32
 #define HX_DEBUG_ABI32_HL_THREAD_INFO_EXC_STACK_COUNT 36
 #define HX_DEBUG_ABI32_HL_THREAD_INFO_THREAD_NAME 40
+#define HX_DEBUG_ABI32_HL_THREAD_INFO_GC_REGS 168
+#define HX_DEBUG_ABI32_HL_TRAP_CTX_BUF 0
 
 /* Word-size-independent runtime constants */
 #define HX_DEBUG_ABI_DYNOBJ_INDEX_SHIFT 17
@@ -109,6 +113,17 @@
 #define HX_DEBUG_ABI_EXC_CATCH_ALL 2
 #define HX_DEBUG_ABI_EXC_IS_THROW 4
 #define HX_DEBUG_ABI_THREAD_INVISIBLE 16
+
+/* Target-platform jmp_buf sizes and unmangled saved-PC offsets (`hl_trap_ctx.buf`, `hl_thread_info.gc_regs`). */
+#define HX_DEBUG_ABI_WIN64_JMP_BUF_SIZE 256
+#define HX_DEBUG_ABI_WIN64_JMP_BUF_PC 80
+#define HX_DEBUG_ABI_WIN32_JMP_BUF_SIZE 64
+#define HX_DEBUG_ABI_WIN32_JMP_BUF_PC 20
+#define HX_DEBUG_ABI_LINUX_X64_JMP_BUF_SIZE 200
+#define HX_DEBUG_ABI_LINUX_ARM64_JMP_BUF_SIZE 312
+#define HX_DEBUG_ABI_MAC_X64_JMP_BUF_SIZE 148
+#define HX_DEBUG_ABI_MAC_X64_JMP_BUF_PC 56
+#define HX_DEBUG_ABI_MAC_ARM64_JMP_BUF_SIZE 192
 
 _Static_assert(HL_DYNOBJ_INDEX_SHIFT == HX_DEBUG_ABI_DYNOBJ_INDEX_SHIFT,
 	"HL_DYNOBJ_INDEX_SHIFT drifted from src/editor/debug/HlRuntimeAbi.hx");
@@ -186,8 +201,13 @@ _Static_assert(offsetof(hl_thread_info, thread_id) == HX_DEBUG_ABI64_HL_THREAD_I
 	&& offsetof(hl_thread_info, exc_value) == HX_DEBUG_ABI64_HL_THREAD_INFO_EXC_VALUE
 	&& offsetof(hl_thread_info, flags) == HX_DEBUG_ABI64_HL_THREAD_INFO_FLAGS
 	&& offsetof(hl_thread_info, exc_stack_count) == HX_DEBUG_ABI64_HL_THREAD_INFO_EXC_STACK_COUNT
-	&& offsetof(hl_thread_info, thread_name) == HX_DEBUG_ABI64_HL_THREAD_INFO_THREAD_NAME,
+	&& offsetof(hl_thread_info, thread_name) == HX_DEBUG_ABI64_HL_THREAD_INFO_THREAD_NAME
+	&& offsetof(hl_thread_info, gc_regs) == HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS
+	&& offsetof(hl_thread_info, break_rip) == offsetof(hl_thread_info, exc_stack_trace) + HX_DEBUG_ABI_EXC_MAX_STACK * sizeof(void *)
+	&& offsetof(hl_thread_info, break_regs) == offsetof(hl_thread_info, break_rip) + sizeof(void *),
 	"hl_thread_info layout drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_trap_ctx, buf) == HX_DEBUG_ABI64_HL_TRAP_CTX_BUF,
+	"hl_trap_ctx.buf offset drifted from src/editor/debug/HlRuntimeAbi.hx");
 #else
 _Static_assert(sizeof(void *) == 4 && HL_WSIZE == 4, "32-bit pointer width mismatch");
 _Static_assert(sizeof(hl_type) == HX_DEBUG_ABI32_HL_TYPE_SIZE,
@@ -249,8 +269,56 @@ _Static_assert(offsetof(hl_thread_info, thread_id) == HX_DEBUG_ABI32_HL_THREAD_I
 	&& offsetof(hl_thread_info, exc_value) == HX_DEBUG_ABI32_HL_THREAD_INFO_EXC_VALUE
 	&& offsetof(hl_thread_info, flags) == HX_DEBUG_ABI32_HL_THREAD_INFO_FLAGS
 	&& offsetof(hl_thread_info, exc_stack_count) == HX_DEBUG_ABI32_HL_THREAD_INFO_EXC_STACK_COUNT
-	&& offsetof(hl_thread_info, thread_name) == HX_DEBUG_ABI32_HL_THREAD_INFO_THREAD_NAME,
+	&& offsetof(hl_thread_info, thread_name) == HX_DEBUG_ABI32_HL_THREAD_INFO_THREAD_NAME
+	&& offsetof(hl_thread_info, gc_regs) == HX_DEBUG_ABI32_HL_THREAD_INFO_GC_REGS
+	&& offsetof(hl_thread_info, break_rip) == offsetof(hl_thread_info, exc_stack_trace) + HX_DEBUG_ABI_EXC_MAX_STACK * sizeof(void *)
+	&& offsetof(hl_thread_info, break_regs) == offsetof(hl_thread_info, break_rip) + sizeof(void *),
 	"hl_thread_info layout drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_trap_ctx, buf) == HX_DEBUG_ABI32_HL_TRAP_CTX_BUF,
+	"hl_trap_ctx.buf offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+#endif
+
+/* Platform-specific jmp_buf layout assertions (matches HlRuntimeAbi.jmpBufStride / trapCtxPcOffset). */
+#if defined(HL_WIN) && defined(HL_64) && (defined(_M_X64) || defined(__x86_64__))
+_Static_assert(sizeof(jmp_buf) == HX_DEBUG_ABI_WIN64_JMP_BUF_SIZE,
+	"Win64 sizeof(jmp_buf) drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(_JUMP_BUFFER, Rip) == HX_DEBUG_ABI_WIN64_JMP_BUF_PC,
+	"Win64 _JUMP_BUFFER.Rip offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_thread_info, exc_stack_trace)
+	== HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS + HX_DEBUG_ABI_WIN64_JMP_BUF_SIZE,
+	"Win64 hl_thread_info.exc_stack_trace offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+#elif defined(HL_WIN) && !defined(HL_64) && (defined(_M_IX86) || defined(__i386__))
+_Static_assert(sizeof(jmp_buf) == HX_DEBUG_ABI_WIN32_JMP_BUF_SIZE,
+	"Win32 sizeof(jmp_buf) drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(__JUMP_BUFFER, Eip) == HX_DEBUG_ABI_WIN32_JMP_BUF_PC,
+	"Win32 __JUMP_BUFFER.Eip offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_thread_info, exc_stack_trace)
+	== HX_DEBUG_ABI32_HL_THREAD_INFO_GC_REGS + HX_DEBUG_ABI_WIN32_JMP_BUF_SIZE,
+	"Win32 hl_thread_info.exc_stack_trace offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+#elif defined(HL_LINUX) && defined(__x86_64__) && defined(__GLIBC__)
+_Static_assert(sizeof(jmp_buf) == HX_DEBUG_ABI_LINUX_X64_JMP_BUF_SIZE,
+	"Linux x86-64 sizeof(jmp_buf) drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_thread_info, exc_stack_trace)
+	== HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS + HX_DEBUG_ABI_LINUX_X64_JMP_BUF_SIZE,
+	"Linux x86-64 hl_thread_info.exc_stack_trace offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+#elif defined(HL_LINUX) && defined(__aarch64__) && defined(__GLIBC__)
+_Static_assert(sizeof(jmp_buf) == HX_DEBUG_ABI_LINUX_ARM64_JMP_BUF_SIZE,
+	"Linux ARM64 sizeof(jmp_buf) drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_thread_info, exc_stack_trace)
+	== HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS + HX_DEBUG_ABI_LINUX_ARM64_JMP_BUF_SIZE,
+	"Linux ARM64 hl_thread_info.exc_stack_trace offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+#elif defined(HL_MAC) && defined(__x86_64__)
+_Static_assert(sizeof(jmp_buf) == HX_DEBUG_ABI_MAC_X64_JMP_BUF_SIZE,
+	"macOS x86-64 sizeof(jmp_buf) drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_thread_info, exc_stack_trace)
+	== HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS + ((HX_DEBUG_ABI_MAC_X64_JMP_BUF_SIZE + 7) & ~7),
+	"macOS x86-64 hl_thread_info.exc_stack_trace offset drifted from src/editor/debug/HlRuntimeAbi.hx");
+#elif defined(HL_MAC) && defined(__aarch64__)
+_Static_assert(sizeof(jmp_buf) == HX_DEBUG_ABI_MAC_ARM64_JMP_BUF_SIZE,
+	"macOS ARM64 sizeof(jmp_buf) drifted from src/editor/debug/HlRuntimeAbi.hx");
+_Static_assert(offsetof(hl_thread_info, exc_stack_trace)
+	== HX_DEBUG_ABI64_HL_THREAD_INFO_GC_REGS + HX_DEBUG_ABI_MAC_ARM64_JMP_BUF_SIZE,
+	"macOS ARM64 hl_thread_info.exc_stack_trace offset drifted from src/editor/debug/HlRuntimeAbi.hx");
 #endif
 
 #endif

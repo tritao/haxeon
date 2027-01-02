@@ -1722,15 +1722,31 @@ class Eval {
 		return new Value(v, t);
 	}
 
+	/** Resolves a field's byte offset in `o` from the bytecode prototype, falling back when field metadata is absent. */
+	function objectFieldOffset(o:ObjPrototype, name:String, fallback:Int):Int {
+		var field = module.getObjectProto(o, false).fields.get(name);
+		return field != null ? field.offset : fallback;
+	}
+
 	public function readArrayAddress(value:Value, index:Int):VarAddress {
 		switch (value.v) {
 			case VArray(t, len, _, ptr) if (index >= 0 && index < len && ptr != null):
 				var offset = align.typeSize(t) * index;
-				if (readType(ptr).match(HArray))
-					return AAddr(arrayElements(ptr).offset(offset), t);
-				// ArrayObj keeps a NativeArray of pointers, ArrayBytes its bytes
-				var content = readPointer(ptr.offset(align.ptr * 2));
-				return AAddr((t.isPtr() ? arrayElements(content) : content).offset(offset), t);
+				switch (readType(ptr)) {
+					case HArray:
+						return AAddr(arrayElements(ptr).offset(offset), t);
+					case HObj(o):
+						// ArrayObj keeps a NativeArray of pointers (`array`), ArrayBytes its raw bytes (`bytes`).
+						var proto = module.getObjectProto(o, false);
+						var field = proto.fields.get("array") ?? proto.fields.get("bytes");
+						var contentOffset = field != null ? field.offset : abi.vobjSize + align.ptr;
+						var isNativeArray = field != null ? field.t.match(HArray) : t.isPtr();
+						var content = readPointer(ptr.offset(contentOffset));
+						return AAddr((isNativeArray ? arrayElements(content) : content).offset(offset), t);
+					default:
+						var content = readPointer(ptr.offset(abi.vobjSize + align.ptr));
+						return AAddr((t.isPtr() ? arrayElements(content) : content).offset(offset), t);
+				}
 			default:
 		}
 		return ANone;
@@ -1761,38 +1777,39 @@ class Eval {
 						};
 						v = VString(str, p);
 					case "hl.types.ArrayObj":
-						var length = readI32(p.offset(align.ptr));
-						var nativeArray = readPointer(p.offset(align.ptr * 2));
+						var length = readI32(p.offset(objectFieldOffset(o, "length", abi.vobjSize)));
+						var nativeArray =
+							readPointer(p.offset(objectFieldOffset(o, "array", abi.vobjSize + align.ptr)));
 						var type = readType(nativeArray.offset(abi.varrayAt));
 						var elements = arrayElements(nativeArray);
 						v = VArray(type, length, function(i) return readVal(elements.offset(i * align.ptr), type), p);
 					case "hl.types.ArrayBytes_Int":
-						v = makeArrayBytes(p, HI32);
+						v = makeArrayBytes(p, o, HI32);
 					case "hl.types.ArrayBytes_Float":
-						v = makeArrayBytes(p, HF64);
+						v = makeArrayBytes(p, o, HF64);
 					case "hl.types.ArrayBytes_hl_F32":
-						v = makeArrayBytes(p, HF32);
+						v = makeArrayBytes(p, o, HF32);
 					case "hl.types.ArrayBytes_hl_UI16":
-						v = makeArrayBytes(p, HUi16);
+						v = makeArrayBytes(p, o, HUi16);
 					case "hl.types.ArrayBytes_hl_UI8":
-						v = makeArrayBytes(p, HUi8);
+						v = makeArrayBytes(p, o, HUi8);
 					case "hl.types.ArrayBytes_hl_I64":
-						v = makeArrayBytes(p, HI64);
+						v = makeArrayBytes(p, o, HI64);
 					case "hl.types.ArrayBytes_hl_GUID":
-						v = makeArrayBytes(p, HGUID);
+						v = makeArrayBytes(p, o, HGUID);
 					case "hl.types.ArrayDyn":
 						// hide implementation details, substitute underlying array
 						var array = readField(new Value(v, t), "array");
 						if (array != null) v = array.v;
 					case "haxe.ds.StringMap":
-						v = makeMap(readPointer(p.offset(align.ptr)), HBytes);
+						v = makeMap(readPointer(p.offset(objectFieldOffset(o, "h", abi.vobjSize))), HBytes);
 					case "haxe.ds.IntMap":
-						v = makeMap(readPointer(p.offset(align.ptr)), HI32);
+						v = makeMap(readPointer(p.offset(objectFieldOffset(o, "h", abi.vobjSize))), HI32);
 					case "haxe.ds.ObjectMap":
-						v = makeMap(readPointer(p.offset(align.ptr)), HDyn);
+						v = makeMap(readPointer(p.offset(objectFieldOffset(o, "h", abi.vobjSize))), HDyn);
 					case "haxe.io.Bytes":
-						var length = readI32(p.offset(align.ptr));
-						var bytes = readPointer(p.offset(align.ptr * 2));
+						var length = readI32(p.offset(objectFieldOffset(o, "length", abi.vobjSize)));
+						var bytes = readPointer(p.offset(objectFieldOffset(o, "b", abi.vobjSize + align.ptr)));
 						v = VBytes(length, function(i) return readMem(bytes.offset(i), 1).getUI8(0), p);
 					default:
 				}
@@ -1845,9 +1862,9 @@ class Eval {
 	function arrayElements(array:Pointer):Pointer
 		return readPointer(array.offset(abi.varrayData)).offset(abi.ptr);
 
-	function makeArrayBytes(p:Pointer, t:HLType):ValueRepr {
-		var length = readI32(p.offset(align.ptr));
-		var bytes = readPointer(p.offset(align.ptr * 2));
+	function makeArrayBytes(p:Pointer, o:ObjPrototype, t:HLType):ValueRepr {
+		var length = readI32(p.offset(objectFieldOffset(o, "length", abi.vobjSize)));
+		var bytes = readPointer(p.offset(objectFieldOffset(o, "bytes", abi.vobjSize + align.ptr)));
 		var size = align.typeSize(t);
 		return VArray(t, length, function(i) return readVal(bytes.offset(i * size), t), p);
 	}

@@ -6,6 +6,7 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import editor.debug.HlRuntimeAbi;
+import editor.debug.HlRuntimeAbi.HlTargetAbi;
 import platform.HostFiles;
 import runtime.NumberText;
 import runtime.ValueText;
@@ -136,6 +137,22 @@ class RuntimeNativeContractMain {
 			if (!expected.exists(name))
 				fail('$contractPath defines $name=$cValue, which HlRuntimeAbi does not verify');
 		}
+		final abi64 = HlRuntimeAbi.for64(), abi32 = HlRuntimeAbi.for32();
+		if (abi64.trapCtxPcOffset(Win64X64) != HlRuntimeAbi.WIN64_JMP_BUF_PC
+			|| abi32.trapCtxPcOffset(Win32X86) != HlRuntimeAbi.WIN32_JMP_BUF_PC
+			|| abi64.trapCtxPcOffset(MacX64) != HlRuntimeAbi.MAC_X64_JMP_BUF_PC
+			|| abi64.trapCtxPcOffset(LinuxX64) != -1
+			|| abi64.trapCtxPcOffset(LinuxArm64) != -1
+			|| abi64.trapCtxPcOffset(MacArm64) != -1)
+			fail("HlRuntimeAbi.trapCtxPcOffset violated target-platform jmp_buf PC contract");
+		if (abi64.threadInfoExcStackOffset(2.0, Win64X64) != 192 + 256
+			|| abi64.threadInfoExcStackOffset(2.0, LinuxX64) != 192 + 200
+			|| abi64.threadInfoExcStackOffset(2.0, LinuxArm64) != 192 + 312
+			|| abi64.threadInfoExcStackOffset(2.0, MacX64) != 192 + 152
+			|| abi64.threadInfoExcStackOffset(2.0, MacArm64) != 192 + 192
+			|| abi32.threadInfoExcStackOffset(2.0, Win32X86) != 168 + 64
+			|| abi64.threadInfoBreakRipOffset(2.0, LinuxX64) != 192 + 200 + HlRuntimeAbi.EXC_MAX_STACK * 8)
+			fail("HlRuntimeAbi.threadInfoExcStackOffset/breakRipOffset violated target-platform jmp_buf contract");
 		return checked;
 	}
 

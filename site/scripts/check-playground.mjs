@@ -189,18 +189,21 @@ async function clickControl(page, frame, box, id, options) {
 }
 
 async function waitForFold(page, frame, timeoutMs = 30_000) {
-  // foldingRange is fetched asynchronously right after LSP initialize; retry Ctrl+Shift+[ until it lands.
-  const deadline = Date.now() + timeoutMs;
-  let last = null;
-  while (Date.now() < deadline) {
-    last = await readSnapshot(frame);
-    if (last && last.collapsedFoldCount >= 1) return last;
-    if (last && last.collapsedFoldCount === 0) {
-      await page.keyboard.press('Control+Shift+BracketLeft');
-    }
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  }
-  throw new Error(`Timed out waiting for visual code fold; last snapshot: ${JSON.stringify(last)}`);
+  // Wait deterministically for LSP textDocument/foldingRange to settle before triggering the fold once.
+  const ready = await waitForSnapshot(
+    frame,
+    (s) => s.foldingRangeCount > 0,
+    'LSP folding ranges loaded',
+    timeoutMs,
+  );
+  const beforeFrame = ready.presentedFrame;
+  await page.keyboard.press('Control+Shift+BracketLeft');
+  return await waitForSnapshot(
+    frame,
+    (s) => s.collapsedFoldCount >= 1 && s.collapsedFoldLineCount >= 1 && s.presentedFrame > beforeFrame,
+    'visual code fold after Ctrl+Shift+[',
+    timeoutMs,
+  );
 }
 
 // At 1440 × 900 this strip contains only "You clicked N times". Hover and focus on the
@@ -694,7 +697,10 @@ try {
   await page.keyboard.press('Control+Shift+BracketRight');
   const unfoldedSnap = await waitForSnapshot(
     frame,
-    (s) => s.collapsedFoldCount === 0,
+    (s) =>
+      s.collapsedFoldCount === 0 &&
+      s.collapsedFoldLineCount === 0 &&
+      s.presentedFrame > foldedSnap.presentedFrame,
     'Ctrl+Shift+] unfold',
     15_000,
   );
@@ -1017,15 +1023,9 @@ try {
   await embedHost.waitFor();
   await embedHost.scrollIntoViewIfNeeded();
 
-  const embedIframeEl = embedHost.locator('iframe[data-pg-frame]');
-  await embedIframeEl.waitFor();
-  const deadline = Date.now() + 15_000;
-  let embedSrc = '';
-  while (Date.now() < deadline) {
-    embedSrc = (await embedIframeEl.getAttribute('src')) ?? '';
-    if (embedSrc) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
+  const embedIframeEl = embedHost.locator('iframe[data-pg-frame][src]');
+  await embedIframeEl.waitFor({ timeout: 15_000 });
+  const embedSrc = (await embedIframeEl.getAttribute('src')) ?? '';
   assert.ok(embedSrc.includes('/playground/app/index.html'), `Embed iframe src missing app path: ${embedSrc}`);
   assert.ok(embedSrc.includes('embed=1'), `Embed iframe src missing embed=1: ${embedSrc}`);
 

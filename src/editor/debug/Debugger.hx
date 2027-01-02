@@ -1011,15 +1011,17 @@ class Debugger {
 	function readThreads() {
 		threads = new Map();
 		var abi = HlRuntimeAbi.forAlign(jit.align);
+		var targetAbi = HlRuntimeAbi.targetAbi(jit.align, jit.arch, jit.isWinCall);
 		var count = eval.readI32(jit.threads.offset(abi.threadsInfoCount));
 		var tinfos = eval.readPointer(jit.threads.offset(abi.threadsInfoThreads));
 		var flagsPos = abi.threadInfoFlags;
 		var excPos = abi.threadInfoExcValue;
 		var excTrapPos = abi.threadInfoTrapCurrent;
+		var trapPcOffset = abi.trapCtxPcOffset(targetAbi);
 		var excStackCountPos = abi.threadInfoExcStackCount;
-		var excStackPos = abi.threadInfoExcStackOffset(jit.hlVersion);
+		var excStackPos = abi.threadInfoExcStackOffset(jit.hlVersion, targetAbi);
 		var namePos = jit.hlVersion >= 1.13 ? abi.threadInfoName : -1;
-		var breakPos = excStackPos + HlRuntimeAbi.EXC_MAX_STACK * jit.align.ptr;
+		var breakPos = abi.threadInfoBreakRipOffset(jit.hlVersion, targetAbi);
 		for (i in 0...count) {
 			var tinf = eval.readPointer(tinfos.offset(jit.align.ptr * i));
 			var tid = eval.readI32(tinf.offset(abi.threadInfoId));
@@ -1042,7 +1044,8 @@ class Debugger {
 				exception: flags & HlRuntimeAbi.EXC_IS_THROW == 0 ? null : tinf.offset(excPos),
 				exceptionStack: flags & HlRuntimeAbi.EXC_RETHROW == 0 ? null
 					: readVMExceptionStack(tinf.offset(excStackPos), eval.readI32(tinf.offset(excStackCountPos))),
-				exceptionTrap: trapCtx.isNull() ? null : eval.readPointer(trapCtx.offset(10 * 8)),
+				exceptionTrap: trapCtx.isNull() || trapPcOffset < 0
+					? null : eval.readPointer(trapCtx.offset(trapPcOffset)),
 				breakContext: readBreakContext(tinf.offset(breakPos)),
 				name: name
 			};
@@ -1057,12 +1060,13 @@ class Debugger {
 	function readBreakContext(base:Pointer):Null<BreakContext> {
 		if (jit.hlVersion < 2)
 			return null;
+		var abi = HlRuntimeAbi.forAlign(jit.align);
 		var rip = eval.readPointer(base);
 		if (rip.isNull() || !jit.isCodePtr(rip))
 			return null;
 		return {
 			rip: rip,
-			regs: [for (i in 0...HlRuntimeAbi.BREAK_REGS) eval.readPointer(base.offset((i + 1) * jit.align.ptr))]
+			regs: [for (i in 0...HlRuntimeAbi.BREAK_REGS) eval.readPointer(base.offset(abi.breakRegOffset(i)))]
 		};
 	}
 
