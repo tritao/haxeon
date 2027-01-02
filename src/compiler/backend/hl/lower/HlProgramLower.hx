@@ -278,6 +278,42 @@ class HlProgramLower {
 		var metadataDoneAt = Clock.unixTime() * 1000.0;
 		PeakProbe.mark("lower-metadata-done");
 		var allocationAfterMetadata = AllocationMeter.sample();
+		if (lower.layoutOnly) {
+			var fns = program.functions;
+			lower.code.functions = [];
+			lower.code.functions.reserve(fns.length);
+			for (fn in fns) {
+				var argTypes = fn.arguments.length == 0
+					? HlLower.EMPTY_IR_TYPES : [for (a in fn.arguments) a.type];
+				var fnType = lower.symbols.internType(IrType.Function(argTypes, fn.result));
+				var fnIndex = HlCallLower.requireFunction(lower, fn.name);
+				lower.code.functions.push(compiler.backend.hl.HlFunction.ofBody(fnType, fnIndex, [],
+					compiler.backend.hl.HlBody.EMPTY, null, []));
+			}
+			lower.code.entryPoint = HlCallLower.requireFunction(lower, program.entryPoint);
+			lower.code.ints = lower.symbols.ints;
+			lower.code.floats = lower.symbols.floats;
+			lower.code.strings = lower.symbols.stringTable();
+			lower.code.types = lower.symbols.types;
+			lower.code.globals = lower.symbols.globalTable();
+			lower.code.functionNames = [for (fn in fns) fn.name];
+			lower.code.globalNames = lower.symbols.globalNames();
+			var finalizedAt = Clock.unixTime() * 1000.0;
+			var allocationAfterFinalize = AllocationMeter.sample();
+			lower.allocationPhases = [
+				AllocationMeter.delta("backend-metadata", allocationAtStart, allocationAfterMetadata),
+				AllocationMeter.delta("backend-functions", allocationAfterMetadata, allocationAfterMetadata),
+				AllocationMeter.delta("backend-debug", allocationAfterMetadata, allocationAfterMetadata),
+				AllocationMeter.delta("backend-debug-span-groups", allocationAfterMetadata, allocationAfterMetadata),
+				AllocationMeter.delta("backend-debug-encode", allocationAfterMetadata, allocationAfterMetadata),
+				AllocationMeter.delta("backend-finalize", allocationAfterMetadata, allocationAfterFinalize)
+			];
+			lower.metadataMs = metadataDoneAt - startedAt;
+			lower.functionsMs = 0.0;
+			lower.debugMs = 0.0;
+			lower.finalizationMs = finalizedAt - metadataDoneAt;
+			return;
+		}
 		var chain = extended != null ? extended.chain : previousTables == null ? 0 : previousTables.chain + 1;
 		var current = new compiler.backend.hl.incremental.HlRequestAnswers(lower.requestKeys, lower.symbols,
 			lower.functionIndices,

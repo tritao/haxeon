@@ -588,6 +588,23 @@ class CModule {
 		collecting = false;
 		typeLimit = symbols.types.length;
 		globalLimit = symbols.globalCount;
+		// In layout-only assemblies (`HlModuleAssembler.layoutOnly`), HL function lowering was skipped, so `code.constants`
+		// has not yet been populated from the String literal globals collected by `collectFunctions`.
+		if (code.constants.length == 0) {
+			var literals = symbols.stringConstantGlobals();
+			if (literals.length > 0) {
+				for (literal in literals)
+					code.constants.push({
+						global: literal.global,
+						fields: [
+							symbols.internString(literal.value),
+							symbols.internInt(HlSymbolTable.utf8ByteLength(literal.value)),
+							symbols.internInt(0)
+						]
+					});
+				code.ints = symbols.ints;
+			}
+		}
 		// Collecting the functions can intern entries the lowering did not: the module takes the tables as they are now.
 		code.strings = symbols.stringTable();
 		code.globals = symbols.globalTable();

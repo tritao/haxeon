@@ -104,6 +104,7 @@ class CBackendSession implements CodegenBackendSession {
 			assembler = HlPlainBuild.assembler(false);
 		CRuntimeNatives.ensure(plain);
 		assembler.keepsProgram = true;
+		assembler.layoutOnly = true;
 		assembler.sources = context.sourceAnchors();
 		var assembly = assembler.assemble(plain, [for (fn in plain.functions) fn.name], Patch);
 		var assembledAt = Clock.unixTime() * 1000.0, allocationAfterAssembly = AllocationMeter.sample();

@@ -137,6 +137,12 @@ class HlLower {
 	final sectioned:Bool;
 
 	/**
+	 * When true, only declarations/types/globals/natives/function-slot skeletons are lowered; bytecode bodies, register
+	 * allocation, debug sections, and relocations are skipped (used by the C backend, which lowers directly from IR).
+	 */
+	final layoutOnly:Bool;
+
+	/**
 	 * The run of live builds this one belongs to (`HlRelocations.chain`): a live build's functions keep their slots and indices,
 	 * so they have identity relocations, and its sections are kept from the last build of the run.
 	 */
@@ -248,14 +254,15 @@ class HlLower {
 			?consumed:runtime.ObjectMap<IrBody, Bool>,
 			?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
 			?slots:compiler.backend.hl.incremental.HlFunctionSlots,
-			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):MeasuredHlCode {
+			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange,
+			layoutOnly:Bool = false):MeasuredHlCode {
 		var startedAt = Clock.unixTime() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
 		var cacheEmpty = published == null || !published.entries.iterator().hasNext();
 		// A build's final IR is verified where it is made (`IrPipeline.target`), once, whatever the backend, and so are the adapters
 		// the assembler makes for retired slots (`HlModuleAssembler.moveChangedSignatures`).
-		if (!irVerified)
+		if (!irVerified && !layoutOnly)
 			if (!trustCache || regenerated == null || cacheEmpty) {
 				// A frozen function (a retired signature, or a lambda the program dropped) is code the running module holds for
 				// its closures: the objects it names may be gone from the program, so it is lowered against the published types
@@ -278,10 +285,10 @@ class HlLower {
 			}
 		var verifiedAt = Clock.unixTime() * 1000.0,
 			allocationAfterVerification = AllocationMeter.sample(),
-			relocatable = !trustCache && (queries != null || checkReuse),
+			relocatable = !trustCache && !layoutOnly && (queries != null || checkReuse),
 			lowerer = new HlLower(program, symbols, indices, affected, runtimeNatives, fieldReserve,
 				developmentMetadata, published, trustCache, frozen, checkReuse, sources, relocatable,
-				liveChain, queries, previousTables, true, null, manifestInputs);
+				liveChain, queries, previousTables, !layoutOnly, null, manifestInputs, false, false, layoutOnly);
 		lowerer.consumed = consumed;
 		lowerer.slots = slots;
 		lowerer.programChange = programChange;
@@ -342,7 +349,7 @@ class HlLower {
 			relocatable:Bool = false, liveChain:Int = 0, ?queries:compiler.backend.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false,
 			?workerOf:HlLower, ?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
-			relocatableWorker:Bool = false, recordFacts:Bool = false) {
+			relocatableWorker:Bool = false, recordFacts:Bool = false, layoutOnly:Bool = false) {
 		var isWorker = workerOf != null;
 		var prog = program;
 		if (!isWorker && prog == null)
@@ -353,6 +360,7 @@ class HlLower {
 		this.frozen = isWorker ? null : frozen;
 		this.relocatable = isWorker ? false : relocatable;
 		this.sectioned = isWorker ? false : sectioned;
+		this.layoutOnly = isWorker ? false : layoutOnly;
 		this.symbols = workerOf != null ? workerOf.symbols : symbols;
 		var pureCalls = workerOf != null ? workerOf.pureNativeCalls
 			: compiler.ir.analysis.IrLoopBounds.pureNativeCalls((cast prog:IrProgram).natives);

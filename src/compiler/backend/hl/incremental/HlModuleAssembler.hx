@@ -256,6 +256,12 @@ class HlModuleAssembler {
 	public var keepsProgram = false;
 
 	/**
+	 * Lower only declarations, types, globals, natives, and function-slot skeletons (skipping HL bytecode lowering, register
+	 * allocation, debug sections, and relocations). Used by the C backend (`CBackendSession`), which lowers directly from IR.
+	 */
+	public var layoutOnly = false;
+
+	/**
 	 * Nothing reads the program given to `assemble` again (`CompileOptions.keepIr` off, no session): its bodies are edited in place
 	 * and let go once lowered (`IrBody.release`), so their blocks hold the code lowering makes.
 	 */
@@ -293,6 +299,7 @@ class HlModuleAssembler {
 		result.sectionDigests = sectionDigests;
 		result.pendingRenames = pendingRenames;
 		result.livePatching = livePatching;
+		result.layoutOnly = layoutOnly;
 		result.runtimeNatives = runtimeNatives;
 		result.dispatchNatives = dispatchNatives;
 		result.fieldReserve = fieldReserve;
@@ -1090,7 +1097,7 @@ class HlModuleAssembler {
 		// An assembly for another backend to lower again keeps what its session's plain builds lowered (`HlSessionProgram`), from the
 		// process's second one.
 		var forBackend = keepsProgram && !livePatching && !initialized;
-		if (forBackend && queries == null && program is HlSessionProgram) {
+		if (forBackend && !layoutOnly && queries == null && program is HlSessionProgram) {
 			var held = (cast program:HlSessionProgram).queries;
 			if (held.backendAssemblies++ > 0) {
 				queries = held;
@@ -1409,12 +1416,12 @@ class HlModuleAssembler {
 			sources, liveChain,
 			queries, livePatching ? null : loweredTables,
 			consumes ? IrFunction.soleBodies(ordered.functions) : null,
-			livePatching ? null : manifestInputs, slots, plain ? activeChange : null),
+			livePatching ? null : manifestInputs, slots, plain ? activeChange : null, layoutOnly),
 			module = lowered.code;
 		// A backend that reads the module reads dense functions, with the indices this build's tables give them.
-		if (forBackend && queries != null)
+		if (forBackend && !layoutOnly && queries != null)
 			materialize(module);
-		if (!livePatching)
+		if (!livePatching && !layoutOnly)
 			loweredTables = lowered.tables;
 		reusedFunctions = lowered.reusedFunctions;
 		movedFunctions = lowered.movedFunctions;
