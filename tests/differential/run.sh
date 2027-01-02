@@ -542,6 +542,11 @@ in_background run_compile_failure final-class-extend
 in_background run_compile_failure final-field-reassign
 in_background run_compile_failure final-local-reassign
 in_background run_compile_failure override-no-base-method
+in_background run_compile_failure override-final-method
+in_background run_compile_failure override-final-method-multilevel
+in_background run_compile_failure override-missing-keyword
+in_background run_compile_failure override-missing-keyword-private
+in_background run_case final-method-and-override-rules 0
 in_background run_compile_failure override-param-type-mismatch
 in_background run_compile_failure override-reduce-visibility
 in_background run_compile_failure interface-signature-mismatch

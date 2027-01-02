@@ -234,6 +234,7 @@ class SemanticSignature {
 		return fn.name
 			+ (fn.isDynamic == true ? " dynamic" : "")
 			+ (fn.isOverride == true ? " override" : "")
+			+ (fn.isFinal == true ? " final" : "")
 			+ (fn.isAbstract == true ? " abstract" : "")
 			+ (fn.isInline == true ? " inline" : "")
 			+ (isNoInline(fn) ? " noInline" : "")

@@ -131,13 +131,13 @@ internal class StyleBinding extends NodeBinding {
 		evaluate(false);
 	}
 
-	function compute():Void {
+	override function compute():Void {
 		target.value = base;
 		var run = write;
 		if (run != null) run(target);
 	}
 
-	function apply(edit:Bool):Void {
+	override function apply(edit:Bool):Void {
 		var bound = node;
 		if (bound == null) return;
 		// A component's root carries its callers' modifiers over what its body gave it: the binding restyles under them.
@@ -148,7 +148,7 @@ internal class StyleBinding extends NodeBinding {
 		else owner.restyleBody(bound, target.value);
 	}
 
-	function boundNode():Null<RenderNode> return node;
+	override function boundNode():Null<RenderNode> return node;
 
 	override public function releaseBuild():Void {
 		node = null;
@@ -181,7 +181,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 		evaluate(false);
 	}
 
-	function compute():Void {
+	override function compute():Void {
 		var run = read;
 		var next = run == null ? "" : run();
 		computed = next ?? "";
@@ -197,7 +197,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 		return node;
 	}
 
-	function apply(edit:Bool):Void {
+	override function apply(edit:Bool):Void {
 		var bound = liveNode();
 		if (bound == null) return;
 		// A component's root carries its callers' modifiers over what its body gave it: the label is the body's.
@@ -222,7 +222,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 		return current == null || current.label != computed;
 	}
 
-	function boundNode():Null<RenderNode> return liveNode();
+	override function boundNode():Null<RenderNode> return liveNode();
 
 	override public function releaseBuild():Void {
 		node = null;

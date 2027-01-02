@@ -805,6 +805,9 @@ typedef AstFunction = {
 
 	/** Explicit override modifier, checked against inherited instance methods. */
 	final ?isOverride:Bool;
+
+	/** Declared `final`: no subclass may override this method. */
+	final ?isFinal:Bool;
 	final ?isDynamic:Bool;
 
 	/**

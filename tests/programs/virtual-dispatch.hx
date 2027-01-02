@@ -14,7 +14,7 @@ class Child extends Base {
 		return 30;
 	}
 
-	public function first():Int {
+	override public function first():Int {
 		return 21;
 	}
 }

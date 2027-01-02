@@ -27,7 +27,48 @@ class FinalClassesMain {
 			+ "private final class Hidden { public function new() {} } final seed = 1; "
 			+ "function main():Int { new Hidden(); return new Leaf().v + seed; }");
 		Frontend.compile("extern final class Native {} final extern class Other {} function main():Int return 0;");
+		// Final methods and missing override keyword enforcement.
+		expectError("overriding a direct final method",
+			"class Base { public function new() {} public final function id():Int return 1; } "
+			+ "class Sub extends Base { public function new() super(); override public function id():Int return 2; } ",
+			"", "Cannot override final method id", "function id():Int return 2");
+		expectError("overriding a multi-level inherited final method",
+			"class Base { public function new() {} public final function id():Int return 1; } "
+			+ "class Mid extends Base { public function new() super(); } "
+			+ "class Leaf extends Mid { public function new() super(); override public function id():Int return 2; } ",
+			"", "Cannot override final method id", "function id():Int return 2");
+		expectError("overriding an intermediate override final method",
+			"class Base { public function new() {} public function id():Int return 1; } "
+			+ "class Mid extends Base { public function new() super(); override public final function id():Int return 2; } "
+			+ "class Leaf extends Mid { public function new() super(); override public function id():Int return 3; } ",
+			"", "Cannot override final method id", "function id():Int return 3");
+		expectError("static final method",
+			"class Base { public static final function id():Int return 1; } ", "",
+			"Invalid modifier combination: final + static", "public static final");
+		expectError("missing override on concrete inherited method",
+			"class Base { public function new() {} public function greet():Int return 1; } "
+			+ "class Sub extends Base { public function new() super(); public function greet():Int return 2; } ",
+			"", "Field greet should be declared with 'override' since it is inherited from superclass Base",
+			"function greet():Int return 2");
+		expectError("missing override on private inherited method",
+			"class Base { public function new() {} private function helper():Int return 1; } "
+			+ "class Sub extends Base { public function new() super(); private function helper():Int return 2; } ",
+			"", "Field helper should be declared with 'override' since it is inherited from superclass Base",
+			"function helper():Int return 2");
+		expectError("missing override on subclass of concrete abstract-method implementation",
+			"abstract class Shape { public function new() {} public abstract function area():Int; } "
+			+ "class Square extends Shape { public function new() super(); public function area():Int return 4; } "
+			+ "class Small extends Square { public function new() super(); public function area():Int return 1; } ",
+			"", "Field area should be declared with 'override' since it is inherited from superclass Square",
+			"function area():Int return 1");
+		// Valid cases: static method with same name, override final on non-final base.
+		Frontend.compile("class Base { public function new() {} public static function tag():Int return 1; "
+			+ "public function value():Int return 1; } "
+			+ "class Sub extends Base { public function new() super(); public static function tag():Int return 2; "
+			+ "override public final function value():Int return 2; } "
+			+ "function main():Int return Sub.tag() + new Sub().value();");
 		warmReject();
+		warmRejectFinalMethod();
 		println("PASS: no class extends a final class, warm or fresh");
 	}
 
@@ -61,6 +102,26 @@ class FinalClassesMain {
 			fresh = failure(() -> newCompiler(files).compile("Main"));
 		if (fresh == null || !fresh.contains("which is a final class"))
 			throw 'a fresh build should reject the subclass, got ${fresh ?? "no error"}';
+		if (warm != fresh)
+			throw 'the warm build reports ${warm ?? "no error"} where a fresh one reports "$fresh"';
+	}
+
+	/** A base method becomes final in its own module: the warm build must reject the overriding subclass. */
+	static function warmRejectFinalMethod():Void {
+		var files = [
+			"Base.hx" => "class Base { public function new() {} public function id():Int return 1; }",
+			"Sub.hx"
+				=> "class Sub extends Base { public function new() super(); override public function id():Int return 2; }",
+			"Main.hx" => "class Main { static function main():Int return new Sub().id(); }"
+		];
+		var compiler = newCompiler(files);
+		compiler.compile("Main");
+		files.set("Base.hx", "class Base { public function new() {} public final function id():Int return 1; }");
+		compiler.update("Base.hx", files.get("Base.hx") ?? "");
+		var warm = failure(() -> compiler.compile("Main")),
+			fresh = failure(() -> newCompiler(files).compile("Main"));
+		if (fresh == null || !fresh.contains("Cannot override final method id"))
+			throw 'a fresh build should reject overriding a final method, got ${fresh ?? "no error"}';
 		if (warm != fresh)
 			throw 'the warm build reports ${warm ?? "no error"} where a fresh one reports "$fresh"';
 	}

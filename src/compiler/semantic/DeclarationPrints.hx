@@ -1129,6 +1129,7 @@ class DeclarationPrints {
 		digest.bool(method.isStatic);
 		digest.int(cast method.visibility);
 		digest.int(flag(method.isOverride));
+		digest.int(flag(method.isFinal));
 		digest.int(flag(method.isDynamic));
 		digest.int(flag(method.isExtern));
 		digest.int(flag(method.isAbstract));

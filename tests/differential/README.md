@@ -29,6 +29,10 @@ the declaration's own type parameters, called from a generic and a concrete clas
 `lazy-own-type-parameters` covers bodies typed for their signature in their own
 type parameters: generic functions, a generic class's methods over `Array<T>`,
 and an abstract's unannotated constructor and instance methods.
+The `override-final-method*`, `override-missing-keyword*`, and
+`final-method-and-override-rules` fixtures cover `final` method override
+rejection (direct and multi-level), required `override` on inherited concrete
+methods (public and private), and valid `final`/static/abstract inheritance.
 
 ## Reference exception
 

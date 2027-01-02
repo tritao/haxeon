@@ -1564,13 +1564,13 @@ class Parser {
 			?metadata:Array<compiler.syntax.Ast.AstMetadata>, isInline:Bool = false,
 			visibility:AstVisibility = AstVisibility.Unwritten, isOverride:Bool = false,
 			isDynamic:Bool = false, isAbstract:Bool = false, isAsync:Bool = false,
-			?parameterPropertyFields:Array<AstField>):AstFunction {
+			?parameterPropertyFields:Array<AstField>, isFinal:Bool = false):AstFunction {
 		var outer = enterLambdaMember(name);
 		// Error recovery resumes outside this declaration, so the numbering is restored on errors too.
 		var parsed:AstFunction;
 		try {
 			parsed = parseFunctionDeclaration(start, name, allowMissingReturn, isStatic, isExtern, metadata, isInline,
-				visibility, isOverride, isDynamic, isAbstract, isAsync, parameterPropertyFields);
+				visibility, isOverride, isDynamic, isAbstract, isAsync, parameterPropertyFields, isFinal);
 		} catch (error:CompileError) {
 			leaveLambdaMember(outer);
 			throw error;
@@ -1715,7 +1715,7 @@ class Parser {
 			isExtern:Bool,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, isInline:Bool, visibility:AstVisibility,
 			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false, isAsync:Bool = false,
-			?parameterPropertyFields:Array<AstField>):AstFunction {
+			?parameterPropertyFields:Array<AstField>, isFinal:Bool = false):AstFunction {
 		// Every caller has just read the name.
 		var nameToken = previous(), nameSpan = textOf(nameToken) == name ? spanOf(nameToken) : null;
 		var typeConstraints:Array<AstTypeConstraint> = [],
@@ -1876,6 +1876,7 @@ class Parser {
 			isStatic: isStatic,
 			visibility: visibility,
 			isOverride: isOverride,
+			isFinal: isFinal ? true : null,
 			isDynamic: isDynamic,
 			isAbstract: isAbstract ? true : null,
 			// A function with `@:hlNative` is the native, as Haxe compiles it on HashLink: an extern one, whose body (if it has one)
@@ -2133,10 +2134,12 @@ class Parser {
 						fail(previous(), "A constructor cannot be abstract");
 					if (isAsync && methodName == "new")
 						fail(previous(), "A constructor cannot be async");
+					if (isStatic && isFinal)
+						failAt(modifierStart, "Invalid modifier combination: final + static");
 					methods.push(parseFunctionBody(functionStart, methodName, true, isStatic,
 						externBody(isExtern, isExternMember, isInline), memberMetadata, isInline, memberVisibility,
 						isOverride, isDynamic, isAbstractMember, isAsync,
-						(methodName == "new" && !isStatic) ? fields : null));
+						(methodName == "new" && !isStatic) ? fields : null, isFinal));
 				} else {
 					if (!isFinal && !check(TokenKind.Var) && isUnitDeclarationStart())
 						throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,

@@ -451,7 +451,8 @@ class SemanticProgram {
 			for (i in 0...p.prev.methods.length)
 				if (p.prev.methods[i].name != p.next.methods[i].name
 					|| p.prev.methods[i].isStatic != p.next.methods[i].isStatic
-					|| p.prev.methods[i].isOverride != p.next.methods[i].isOverride)
+					|| p.prev.methods[i].isOverride != p.next.methods[i].isOverride
+					|| p.prev.methods[i].isFinal != p.next.methods[i].isFinal)
 					return false;
 		}
 		return true;

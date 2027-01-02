@@ -31,11 +31,11 @@ internal class LiveTextBinding extends NodeBinding {
 		context.registerBinding(this);
 	}
 
-	function compute():Void {
+	override function compute():Void {
 		computed = read();
 	}
 
-	function apply(edit:Bool):Void {
+	override function apply(edit:Bool):Void {
 		if (value.equals(computed)) return;
 		value = computed;
 		var target = node;
@@ -53,7 +53,7 @@ internal class LiveTextBinding extends NodeBinding {
 		}
 	}
 
-	function boundNode():Null<RenderNode> return node;
+	override function boundNode():Null<RenderNode> return node;
 
 	public function rebind(escaping next:() -> StyledText):Void {
 		if (!attached) {

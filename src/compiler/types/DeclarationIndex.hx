@@ -2694,7 +2694,9 @@ class DeclarationIndex {
 	 */
 	function validateInheritedMethods(decl:AstClass):Void {
 		var own = declarationSubstitutions(decl.name, decl.typeParameters);
-		var overrides = new SymbolMap<String>(), dynamicOverrides = new SymbolMap<Bool>();
+		var overrides = new SymbolMap<String>(),
+			dynamicOverrides = new SymbolMap<Bool>(),
+			nearestAbstract = new SymbolMap<Bool>();
 		var base = decl.base == null ? null : resolve(decl.base, decl.span, own),
 			hasToleratedBase = decl.base != null && base != null && isToleratedSupertype(decl.base, base);
 		while (base != null) {
@@ -2714,8 +2716,11 @@ class DeclarationIndex {
 					if (recorder != null && recorder.recording)
 						recorder.readMember(FactAspect.Signature, baseName, original.name);
 					var methodSym = SymbolTable.intern(method.name);
-					if (!overrides.exists(methodSym))
+					if (!overrides.exists(methodSym)) {
 						overrides.set(methodSym, baseName);
+						if (original.isAbstract == true)
+							nearestAbstract.set(methodSym, true);
+					}
 					if (original.isDynamic == true)
 						dynamicOverrides.set(methodSym, true);
 					var member = decl.name + "." + method.name,
@@ -2723,6 +2728,8 @@ class DeclarationIndex {
 					if (method.isStatic != original.isStatic)
 						fail('Method "$member" conflicts with inherited "$ancestor": static and instance methods cannot share a slot',
 							method.span);
+					if (decl.isExtern != true && method.isAbstract != true && original.isFinal == true)
+						fail('Cannot override final method ${method.name}', method.span);
 					if (IntrinsicMembers.isMember(ancestor, original))
 						fail('Method "$member" cannot replace "$ancestor", which the compiler expands at each call',
 							method.span);
@@ -2750,11 +2757,12 @@ class DeclarationIndex {
 		for (method in decl.methods) {
 			var methodSym = SymbolTable.known(method.name),
 				overridden = methodSym.isNone() ? null : overrides.get(methodSym),
-				dynamicBase = !methodSym.isNone() && dynamicOverrides.exists(methodSym);
+				dynamicBase = !methodSym.isNone() && dynamicOverrides.exists(methodSym),
+				concreteBase = overridden != null && !nearestAbstract.exists(methodSym);
 			if (method.isOverride == true && overridden == null && !hasToleratedBase)
 				fail('Method "${decl.name}.${method.name}" is declared override but has no inherited instance method',
 					method.span);
-			if (dynamicBase && method.isOverride != true)
+			if (decl.isExtern != true && concreteBase && method.isAbstract != true && method.isOverride != true)
 				fail('Field ${method.name} should be declared with \'override\' since it is inherited from superclass $overridden',
 					method.span);
 			if ((dynamicBase && method.isInline == true)

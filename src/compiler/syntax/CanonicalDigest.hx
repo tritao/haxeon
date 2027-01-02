@@ -1120,6 +1120,7 @@ class CanonicalDigest {
 		optionalBool(node.isDynamic);
 		optionalBool(node.isAbstract);
 		optionalBool(node.isOverride);
+		optionalBool(node.isFinal);
 		optionalBool(node.isDefault);
 		interfaceDefault(node.interfaceDefault);
 		string(node.name);

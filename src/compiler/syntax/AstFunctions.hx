@@ -159,6 +159,7 @@ class AstFunctions {
 			span:SourceSpan, ?isExtern:Bool):AstFunction
 		return {
 			isOverride: fn.isOverride,
+			isFinal: fn.isFinal,
 			isAbstract: fn.isAbstract,
 			isDefault: fn.isDefault,
 			interfaceDefault: fn.interfaceDefault,

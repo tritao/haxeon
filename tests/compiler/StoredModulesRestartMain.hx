@@ -1186,7 +1186,7 @@ class StoredModulesRestartMain {
 	}
 
 	/**
-	 * A method that overrides an inherited one without saying so (`override` may be left out) takes away the inherited one's purity: what
+	 * A method that overrides an inherited one takes away the inherited one's purity: what
 	 * read it is typed again, in a running session and after a restart.
 	 */
 	static function plainOverrideMovesPurity():Void {
@@ -1207,18 +1207,16 @@ class StoredModulesRestartMain {
 				false;
 			} catch (error:Dynamic) ValueText.of(error).contains("nullable");
 		}
-		for (modifier in ["", "override "]) {
-			var first = compiler(sources), edited = sources.copy();
-			expect(!rejected(first), "a pure method keeps the narrowing across a call of it");
-			edited.set("Sub.hx", "class Sub extends Base { public function other():Int return 1; "
-				+ modifier + "public function visit(box:Box):Void box.text = null; }");
-			var restarted = loaded([save(first, true)]);
-			update(restarted, edited);
-			update(first, edited);
-			expect(rejected(compiler(edited)), "a fresh build keeps the narrowing across a call an override can take");
-			expect(rejected(first), 'a running session missed an "$modifier" override that writes');
-			expect(rejected(restarted), 'a restarted session missed an "$modifier" override that writes');
-		}
+		var first = compiler(sources), edited = sources.copy();
+		expect(!rejected(first), "a pure method keeps the narrowing across a call of it");
+		edited.set("Sub.hx", "class Sub extends Base { public function other():Int return 1; "
+			+ "override public function visit(box:Box):Void box.text = null; }");
+		var restarted = loaded([save(first, true)]);
+		update(restarted, edited);
+		update(first, edited);
+		expect(rejected(compiler(edited)), "a fresh build keeps the narrowing across a call an override can take");
+		expect(rejected(first), "a running session missed an override that writes");
+		expect(rejected(restarted), "a restarted session missed an override that writes");
 	}
 
 	/** The warnings of modules a restart does not load, their parse's and their typing's, are those a fresh build gives. */
