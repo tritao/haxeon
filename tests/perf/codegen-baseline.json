@@ -361,9 +361,10 @@
 			"why": "Median local HashLink JIT runtime in ms for collections (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_total_hl_bytes": {
-			"value": 55665,
+			"value": 57041,
 			"tolerance": 0.02,
-			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard)."
+			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard).",
+			"raise_reason": "BA1 stdlib iterator methods and BA2 unsafe stdlib source lines added ~1.3 KB total HL metadata across the 5 codegen fixtures (opcodes +0.28%, Wasm-GC -1.96%)"
 		},
 		"codegen_total_hl_opcodes": {
 			"value": 3874,

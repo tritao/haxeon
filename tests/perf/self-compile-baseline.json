@@ -1,6 +1,6 @@
 {
 	"about": "scripts/perf-guard.py: the compiler, built in release mode from the checkout, compiling the frozen input (its sources at input_revision, the same for every checkout, with the checkout's standard library). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it, and move input_revision only with a re-baseline. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"input_revision": "7b0e9c0ec10ffa4210bdbc37db39b18403010e63",
+	"input_revision": "60296208a618f5f4952a4d97f78ab2486d1639cd",
 	"metrics": {
 		"allocated_bytes": {
 			"value": 3508864512,
@@ -30,10 +30,10 @@
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
 		},
 		"peak_rss_bytes": {
-			"value": 793276416,
+			"value": 868327424,
 			"tolerance": 0.08,
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly.",
-			"raise_reason": "fd2cb59837 (#40) raised the one-shot phase trigger from 128 to 256 MB on purpose, for fewer instructions and pauses: 16 collections instead of 25 hold more garbage between them. The same tree at 128 MB measures 25 collections and 715714560 bytes."
+			"raise_reason": "frozen inputs moved to 60296208a618: BA2 enforced explicit unsafe regions (E1039) on RawPtr/Span across src/ and packages/ui"
 		},
 		"main_thread_instructions": {
 			"value": 150209354103,

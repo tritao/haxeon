@@ -37,9 +37,10 @@
 			"why": "Steady resident set (VmRSS) at the end of 10 warm .hx edits; catches unbounded RSS growth."
 		},
 		"lsp_hx_live_bytes": {
-			"value": 12897485,
+			"value": 13316915,
 			"tolerance": 0.03,
-			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
+			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines.",
+			"raise_reason": "BA1 added stdlib IteratorMethods/ArrayMethods adapters and BA2 added unsafe AST metadata kept by the resident stdlib LSP session (+0.4 MB)"
 		},
 		"lsp_hx_live_growth_bytes": {
 			"value": 0,
