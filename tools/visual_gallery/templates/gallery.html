@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__GALLERY_TITLE__</title>
+<style>
+/*__GALLERY_CSS__*/
+</style>
+</head>
+<body>
+<header>
+  <button class="mobile-menu-btn" id="mobileMenuBtn" title="Toggle navigation">&#9776;</button>
+  <div class="brand" id="brandHome" title="Back to Overview">
+    <span class="brand-dot"></span>
+    <h1>__GALLERY_HEADING__</h1>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="controls">
+    <input id="search" type="search" placeholder="Search journeys or steps… (/)">
+    <button id="qaToggle" style="display:none">Show QA tests</button>
+    <button id="onlyFindings">Findings only</button>
+    <button id="onlyDiff" style="display:none">Changed only</button>
+    <button id="themeToggle" style="display:none">Dark theme</button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="nav-tree" id="navTree">
+    <div class="nav-scroll" id="navScroll"></div>
+  </aside>
+  <div class="main-wrap">
+    <div class="breadcrumb-bar">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="nav-actions" id="navActions"></div>
+    </div>
+    <main id="mainPane">
+      <div class="content-inner" id="app"></div>
+    </main>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bar">
+    <div class="title" id="modalTitle"></div>
+    <button id="btnPrev">&larr; Prev</button>
+    <button id="btnNext">Next &rarr;</button>
+    <button id="btnOverlayFindings" class="active">Audit boxes</button>
+    <button id="btnOverlayWidgets">Widget boxes</button>
+    <button id="btnCompareDark" style="display:none">Light / Dark slider</button>
+    <button id="btnCompareDiff" style="display:none">Before / After</button>
+    <button id="btnDiffMask" style="display:none">Diff mask</button>
+    <button id="btnClose">Close (Esc)</button>
+  </div>
+  <div class="modal-stage">
+    <div class="stage-view">
+      <div class="frame-wrap" id="frameWrap">
+        <img id="modalImg" alt="">
+        <div class="compare-layer" id="compareLayer" style="display:none"><img id="compareImg" alt=""></div>
+        <div class="compare-line" id="compareLine" style="display:none"></div>
+        <input class="compare-slider" id="compareSlider" type="range" min="0" max="100" value="50" style="display:none">
+        <svg class="overlay-svg" id="overlaySvg"></svg>
+      </div>
+    </div>
+    <aside class="sidebar" id="sidebar"></aside>
+  </div>
+</div>
+
+<script id="gallery-data" type="application/json">__GALLERY_JSON__</script>
+<script>
+/*__GALLERY_JS__*/
+</script>
+</body>
+</html>
