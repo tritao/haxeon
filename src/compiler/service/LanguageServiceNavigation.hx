@@ -78,11 +78,46 @@ private typedef LocalEntry = {
 	final existingId:Null<SemanticSymbolId>;
 }
 
+/** Per-query symbol/type lookup cache for navigation and reference scans. */
+typedef NavLookupCache = {
+	final canonicalTypes:Map<String, Null<SemanticSymbolId>>;
+	final canonicalTypesKnown:Map<String, Bool>;
+	final canonicalSymbols:Map<String, Null<SemanticSymbolId>>;
+	final canonicalSymbolsKnown:Map<String, Bool>;
+	var moduleTypeIndex:Null<Map<String, SemanticSymbolId>>;
+	var moduleSymbolIndex:Null<Map<String, SemanticSymbolId>>;
+	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>>;
+	var anonymousAliases:Null<Array<{name:String, type:CompilerType}>>;
+	final resolveAnonymousAliases:Bool;
+}
+
 /**
  * Navigation, hover, signature help, and call/type hierarchy queries backed by `LanguageService`.
  */
 @:allow(compiler.service)
 class LanguageServiceNavigation {
+	static function withNavCache<T>(service:LanguageService, resolveAnonymousAliases:Bool, body:() -> T):T {
+		var prev = service.activeNavCache;
+		service.activeNavCache = {
+			canonicalTypes: [],
+			canonicalTypesKnown: [],
+			canonicalSymbols: [],
+			canonicalSymbolsKnown: [],
+			moduleTypeIndex: null,
+			moduleSymbolIndex: null,
+			typedClassesByName: null,
+			anonymousAliases: null,
+			resolveAnonymousAliases: resolveAnonymousAliases
+		};
+		try {
+			var result = body();
+			service.activeNavCache = prev;
+			return result;
+		} catch (error:Exception) {
+			service.activeNavCache = prev;
+			throw error;
+		}
+	}
 	public static function hover(service:LanguageService, path:String, position:Int):Null<String> {
 		var state = service.stateFor(path),
 			ast = state == null ? null : LanguageService.effectiveAst(state);
@@ -909,6 +944,11 @@ class LanguageServiceNavigation {
 	 * type-parameter scopes, `typedef` anonymous fields, module-scoped type references, and the semantic index.
 	 */
 	static function resolveCursor(service:LanguageService, state:ModuleState, position:Int):Null<ResolvedCursor> {
+		return withNavCache(service, true, () -> resolveCursorUncached(service, state, position));
+	}
+
+	static function resolveCursorUncached(service:LanguageService, state:ModuleState,
+			position:Int):Null<ResolvedCursor> {
 		var model = service.modelOf(state);
 		if (model == null)
 			return null;
@@ -991,7 +1031,10 @@ class LanguageServiceNavigation {
 			return result;
 		final activeModel:SemanticModel = model;
 		var ast = LanguageService.effectiveAst(state),
-			aliasHints = buildModuleAliasHints(service, state, ast),
+			cache = service.activeNavCache,
+			resolveAliases = cache == null || cache.resolveAnonymousAliases,
+			aliasHints:Map<String, SemanticSymbolId> = resolveAliases
+				? buildModuleAliasHints(service, state, ast) : [],
 			seenFunctions:Map<String, Bool> = [];
 		function visitFn(fn:TypedFunction):Void {
 			if (token != null)
@@ -1010,18 +1053,39 @@ class LanguageServiceNavigation {
 			if (token != null)
 				token.check();
 			var fn = service.readsSession && state.semanticModel == null ? service.typedBody(state, name) : unit.typed;
-			if (fn != null && (unit.typedAt == snapshotRev || fn.span.file.text == state.source.text))
+			if (fn != null && (unit.typedAt == snapshotRev || fn.span.file == state.source
+				|| fn.span.file.text == state.source.text))
 				visitFn(fn);
 		}
 		// Field initializers from the last typed program (e.g. `var x = getFoo().bar;`).
 		var typedProgram = service.compiler.semanticWorkspace.typedProgram();
-		if (typedProgram != null && ast != null) {
-			var owned:Map<String, Bool> = [];
-			for (decl in ast.classes)
-				owned.set(ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name, decl.visibility), true);
-			for (decl in typedProgram.classes) {
-				if (!owned.exists(decl.name))
-					continue;
+		if (typedProgram != null && ast != null && ast.classes.length > 0) {
+			var byName = cache == null ? null : cache.typedClassesByName;
+			if (cache != null && byName == null) {
+				byName = [];
+				for (decl in typedProgram.classes)
+					byName.set(decl.name, decl);
+				cache.typedClassesByName = byName;
+			}
+			var moduleClasses:Array<compiler.types.TypedAst.TypedClass> = [];
+			if (byName != null) {
+				for (decl in ast.classes) {
+					var canonical = ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name,
+						decl.visibility),
+						found = byName.get(canonical);
+					if (found != null)
+						moduleClasses.push(found);
+				}
+			} else {
+				var owned:Map<String, Bool> = [];
+				for (decl in ast.classes)
+					owned.set(ModuleCanonicalizer.typePath(state.name, ast.packageName, decl.name, decl.visibility),
+						true);
+				for (decl in typedProgram.classes)
+					if (owned.exists(decl.name))
+						moduleClasses.push(decl);
+			}
+			for (decl in moduleClasses) {
 				for (field in decl.fields) {
 					var initBody = field.initializer;
 					if (initBody == null)
@@ -1053,8 +1117,9 @@ class LanguageServiceNavigation {
 		return result;
 	}
 
-	static function isMatchingSource(span:SourceSpan, state:ModuleState):Bool
-		return span.file.path == state.source.path && span.file.text == state.source.text;
+	static inline function isMatchingSource(span:SourceSpan, state:ModuleState):Bool
+		return span.file == state.source
+			|| (span.file.path == state.source.path && span.file.text == state.source.text);
 
 	static function collectFunctionOccurrences(service:LanguageService, state:ModuleState, model:SemanticModel,
 			ast:Null<AstProgram>, tokens:TokenTable, fn:TypedFunction, aliasHints:Map<String, SemanticSymbolId>,
@@ -2237,6 +2302,8 @@ class LanguageServiceNavigation {
 			});
 		}
 		// 2. Anonymous structure field declarations inside `typedef Name = { field:Type, ... };`.
+		var cache = service.activeNavCache,
+			resolveAliases = cache == null || cache.resolveAnonymousAliases;
 		for (alias in ast.aliases) {
 			if (token != null)
 				token.check();
@@ -2244,6 +2311,21 @@ class LanguageServiceNavigation {
 				continue;
 			switch alias.type {
 				case AnonymousType(fields):
+					if (!resolveAliases) {
+						for (field in fields) {
+							var fieldSpan = anonymousFieldTokenInAlias(tokens, alias.span, field.name);
+							if (fieldSpan != null)
+								result.push({
+									span: fieldSpan,
+									target: AnonymousFieldTarget(null, TDynamic, field.name, fieldSpan, state,
+										TDynamic),
+									isAliasUse: false,
+									isWrite: true,
+									exprType: TDynamic
+								});
+						}
+						continue;
+					}
 					var aliasCanonical = ModuleCanonicalizer.typePath(state.name, ast.packageName, alias.name,
 						alias.visibility),
 						aliasId = resolveCanonicalSymbol(service, aliasCanonical, true),
@@ -2309,6 +2391,13 @@ class LanguageServiceNavigation {
 					});
 				continue;
 			}
+			// Skip unqualified builtin type names outside `import` / `using`.
+			if ((index == 0 || tokens.kind(TokenId.ofRow(index - 1)) != Dot) && !isInImportOrUsing(tokens, index))
+				switch tokText {
+					case "Int" | "Float" | "Bool" | "String" | "Void" | "Dynamic" | "Null" | "Any" | "Array" | "Map":
+						continue;
+					default:
+				}
 			// Module-scoped type resolution (handles import aliases, wildcards, and cross-package disambiguation).
 			var qualified = qualifiedTokenName(tokens, index),
 				resolved = resolveTypeRefInModule(service, state, ast, tokens, index, qualified, tokText);
@@ -2544,16 +2633,36 @@ class LanguageServiceNavigation {
 				return null;
 			default:
 		}
+		var cache = service.activeNavCache;
+		if (cache != null) {
+			if (preferType) {
+				if (cache.canonicalTypesKnown.exists(canonicalName))
+					return cache.canonicalTypes.get(canonicalName);
+			} else if (cache.canonicalSymbolsKnown.exists(canonicalName))
+				return cache.canonicalSymbols.get(canonicalName);
+		}
+		inline function finish(found:Null<SemanticSymbolId>):Null<SemanticSymbolId> {
+			if (cache != null) {
+				if (preferType) {
+					cache.canonicalTypesKnown.set(canonicalName, true);
+					cache.canonicalTypes.set(canonicalName, found);
+				} else {
+					cache.canonicalSymbolsKnown.set(canonicalName, true);
+					cache.canonicalSymbols.set(canonicalName, found);
+				}
+			}
+			return found;
+		}
 		var ws = service.compiler.semanticWorkspace,
 			direct = preferType ? ws.resolveTypeSymbolId(canonicalName) : ws.resolveSymbolId(canonicalName);
 		if (direct != null)
-			return direct;
+			return finish(direct);
 		if (preferType) {
 			var anyDirect = ws.resolveSymbolId(canonicalName);
 			if (anyDirect != null) {
 				var info = ws.indexedSymbol(anyDirect);
 				if (info != null && isTypeDeclaration(info.symbol.kind))
-					return anyDirect;
+					return finish(anyDirect);
 			}
 		}
 		// Exact scan over loaded modules matching the canonical module/package/type path (never forces full EditorModels).
@@ -2561,7 +2670,7 @@ class LanguageServiceNavigation {
 		if (moduleHit != null) {
 			var found = findSymbolInModule(moduleHit, canonicalName, preferType);
 			if (found != null)
-				return found;
+				return finish(found);
 		}
 		var split = canonicalName.splitOnceLast(".");
 		if (split != null && !split.before.isEmpty()) {
@@ -2569,7 +2678,7 @@ class LanguageServiceNavigation {
 			if (parentMod != null) {
 				var found = findSymbolInModule(parentMod, canonicalName, preferType);
 				if (found != null)
-					return found;
+					return finish(found);
 			}
 			var grandSplit = split.before.splitOnceLast(".");
 			if (grandSplit != null && !grandSplit.before.isEmpty()) {
@@ -2577,9 +2686,13 @@ class LanguageServiceNavigation {
 				if (grandMod != null) {
 					var found = findSymbolInModule(grandMod, canonicalName, preferType);
 					if (found != null)
-						return found;
+						return finish(found);
 				}
 			}
+		}
+		if (cache != null) {
+			var index = ensureModuleSymbolIndex(service, cache, preferType);
+			return finish(index.get(canonicalName));
 		}
 		for (candidate in service.compiler.modules) {
 			var found = findSymbolInModule(candidate, canonicalName, preferType);
@@ -2587,6 +2700,112 @@ class LanguageServiceNavigation {
 				return found;
 		}
 		return null;
+	}
+
+	/** Builds a flat O(1) lookup index over all loaded modules once per query, avoiding O(N_modules) fallback scans. */
+	static function ensureModuleSymbolIndex(service:LanguageService, cache:NavLookupCache,
+			preferType:Bool):Map<String, SemanticSymbolId> {
+		var existing = preferType ? cache.moduleTypeIndex : cache.moduleSymbolIndex;
+		if (existing != null)
+			return existing;
+		var typeIndex:Map<String, SemanticSymbolId> = [],
+			symIndex:Map<String, SemanticSymbolId> = [];
+		for (state in service.compiler.modules) {
+			var model = LanguageService.effectiveSemanticModel(state);
+			if (model != null) {
+				var pkg = model.program.packageName == null ? "" : '${model.program.packageName}.';
+				for (symbol in model.index.symbols) {
+					if (SemanticIndex.isLocal(symbol.id))
+						continue;
+					indexModuleEntry(state.name, pkg, symbol.name, symbol.id, isTypeDeclaration(symbol.kind),
+						typeIndex, symIndex);
+				}
+				continue;
+			}
+			var ast = LanguageService.effectiveAst(state);
+			if (ast == null)
+				continue;
+			var pkg = ast.packageName == null ? "" : '${ast.packageName}.';
+			for (decl in ast.classes) {
+				indexModuleEntry(state.name, pkg, decl.name,
+					new SemanticSymbolId(state.name, '${DeclarationKind.Class}:${decl.name}'), true, typeIndex,
+					symIndex);
+				for (field in decl.fields)
+					indexModuleEntry(state.name, pkg, decl.name + "." + field.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.Member}:${decl.name}.${field.name}'),
+						false, typeIndex, symIndex);
+				for (method in decl.methods)
+					indexModuleEntry(state.name, pkg, decl.name + "." + method.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.Member}:${decl.name}.${method.name}'),
+						false, typeIndex, symIndex);
+			}
+			for (decl in ast.interfaces) {
+				indexModuleEntry(state.name, pkg, decl.name,
+					new SemanticSymbolId(state.name, '${DeclarationKind.Interface}:${decl.name}'), true, typeIndex,
+					symIndex);
+				for (field in decl.fields)
+					indexModuleEntry(state.name, pkg, decl.name + "." + field.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.Member}:${decl.name}.${field.name}'),
+						false, typeIndex, symIndex);
+				for (method in decl.methods)
+					indexModuleEntry(state.name, pkg, decl.name + "." + method.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.Member}:${decl.name}.${method.name}'),
+						false, typeIndex, symIndex);
+			}
+			for (decl in ast.enums) {
+				indexModuleEntry(state.name, pkg, decl.name,
+					new SemanticSymbolId(state.name, '${DeclarationKind.Enum}:${decl.name}'), true, typeIndex,
+					symIndex);
+				for (item in decl.cases)
+					indexModuleEntry(state.name, pkg, decl.name + "." + item.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.EnumCase}:${decl.name}.${item.name}'),
+						false, typeIndex, symIndex);
+			}
+			for (decl in ast.abstracts) {
+				indexModuleEntry(state.name, pkg, decl.name,
+					new SemanticSymbolId(state.name, '${DeclarationKind.Abstract}:${decl.name}'), true, typeIndex,
+					symIndex);
+				for (value in decl.values ?? [])
+					indexModuleEntry(state.name, pkg, decl.name + "." + value.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.Member}:${decl.name}.${value.name}'),
+						false, typeIndex, symIndex);
+				for (method in decl.methods)
+					indexModuleEntry(state.name, pkg, decl.name + "." + method.name,
+						new SemanticSymbolId(state.name, '${DeclarationKind.Member}:${decl.name}.${method.name}'),
+						false, typeIndex, symIndex);
+			}
+			for (alias in ast.aliases)
+				indexModuleEntry(state.name, pkg, alias.name,
+					new SemanticSymbolId(state.name, '${DeclarationKind.Alias}:${alias.name}'), true, typeIndex,
+					symIndex);
+			for (fn in ast.functions)
+				indexModuleEntry(state.name, pkg, fn.name,
+					new SemanticSymbolId(state.name, '${DeclarationKind.Function}:${fn.name}'), false, typeIndex,
+					symIndex);
+		}
+		cache.moduleTypeIndex = typeIndex;
+		cache.moduleSymbolIndex = symIndex;
+		return preferType ? typeIndex : symIndex;
+	}
+
+	static inline function indexModuleEntry(moduleName:String, pkgPrefix:String, name:String, id:SemanticSymbolId,
+			isType:Bool, typeIndex:Map<String, SemanticSymbolId>, symIndex:Map<String, SemanticSymbolId>):Void {
+		var fullPkg = pkgPrefix.isEmpty() ? name : pkgPrefix + name,
+			fullMod = moduleName + "." + name;
+		if (!symIndex.exists(fullPkg))
+			symIndex.set(fullPkg, id);
+		if (!symIndex.exists(fullMod))
+			symIndex.set(fullMod, id);
+		if (pkgPrefix.isEmpty() && !symIndex.exists(name))
+			symIndex.set(name, id);
+		if (isType) {
+			if (!typeIndex.exists(fullPkg))
+				typeIndex.set(fullPkg, id);
+			if (!typeIndex.exists(fullMod))
+				typeIndex.set(fullMod, id);
+			if (pkgPrefix.isEmpty() && !typeIndex.exists(name))
+				typeIndex.set(name, id);
+		}
 	}
 
 	/** Looks up `canonicalName` in `state` without forcing on-demand full `EditorModels` on other modules. */
@@ -2794,8 +3013,12 @@ class LanguageServiceNavigation {
 			case TNullable(element):
 				return resolveMemberTarget(service, state, element, memberName, aliasHint);
 			case TAnonymous(_, fields):
+				var cache = service.activeNavCache,
+					resolveAliases = cache == null || cache.resolveAnonymousAliases;
 				for (field in fields)
 					if (field.name == memberName) {
+						if (!resolveAliases)
+							return AnonymousFieldTarget(null, followed, memberName, null, null, field.type);
 						var aliasId = aliasHint ?? resolveAnonymousAliasForType(service, state, followed),
 							decl = aliasId == null ? null : anonymousFieldDeclaration(service, aliasId, memberName);
 						return AnonymousFieldTarget(aliasId, followed, memberName,
@@ -3136,6 +3359,9 @@ class LanguageServiceNavigation {
 
 	static function resolveAnonymousAliasForType(service:LanguageService, state:ModuleState,
 			type:CompilerType):Null<SemanticSymbolId> {
+		var cache = service.activeNavCache;
+		if (cache != null && !cache.resolveAnonymousAliases)
+			return null;
 		var followed = Monomorphs.follow(type);
 		return switch followed {
 			case TNullable(element): resolveAnonymousAliasForType(service, state, element);
@@ -3145,15 +3371,27 @@ class LanguageServiceNavigation {
 				var semantic = service.compiler.state.semanticProgram;
 				if (semantic == null)
 					return null;
-				var matched:Array<String> = [];
-				for (alias in semantic.declarations.aliases.withoutReads()) {
-					if (alias.typeParameters.length > 0)
-						continue;
-					var resolved:Null<CompilerType> = try semantic.declarations.resolve(NamedType(alias.name),
-						alias.span) catch (_:Exception) null;
-					if (resolved != null && TypeRelations.equals(Monomorphs.follow(resolved), followed))
-						matched.push(alias.name);
+				var aliases = cache == null ? null : cache.anonymousAliases;
+				if (aliases == null) {
+					aliases = [];
+					for (alias in semantic.declarations.aliases.withoutReads()) {
+						if (alias.typeParameters.length > 0)
+							continue;
+						var resolved:Null<CompilerType> = try semantic.declarations.resolve(NamedType(alias.name),
+							alias.span) catch (_:Exception) null;
+						if (resolved != null) {
+							var followedAlias = Monomorphs.follow(resolved);
+							if (followedAlias.match(TAnonymous(_, _)))
+								aliases.push({name: alias.name, type: followedAlias});
+						}
+					}
+					if (cache != null)
+						cache.anonymousAliases = aliases;
 				}
+				var matched:Array<String> = [];
+				for (entry in aliases)
+					if (TypeRelations.equals(entry.type, followed))
+						matched.push(entry.name);
 				matched.length == 1 ? resolveCanonicalSymbol(service, matched[0], true) : null;
 			default: null;
 		};
@@ -3203,6 +3441,9 @@ class LanguageServiceNavigation {
 	static function inferAnonymousAlias(service:LanguageService, state:ModuleState, ast:Null<AstProgram>,
 			tokens:TokenTable, fn:TypedFunction, body:TypedBody, objId:TypedExprId, objType:CompilerType,
 			aliasHints:Map<String, SemanticSymbolId>):Null<SemanticSymbolId> {
+		var cache = service.activeNavCache;
+		if (cache != null && !cache.resolveAnonymousAliases)
+			return null;
 		var followed = Monomorphs.follow(objType);
 		if (!followed.match(TAnonymous(_, _)) && !followed.match(TNullable(TAnonymous(_, _))))
 			return null;

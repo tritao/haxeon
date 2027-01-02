@@ -480,6 +480,7 @@ class LanguageService {
 	var apiBuilderProgram:Null<compiler.semantic.SemanticProgram> = null;
 	var apiBuilderDeclarations:Null<compiler.types.DeclarationIndex> = null;
 	var apiBuilderDeclarationsRevision = -1;
+	var activeNavCache:Null<LanguageServiceNavigation.NavLookupCache> = null;
 	final structuralIndex:Map<String, StructuralIndexEntry> = [];
 	var editorDefines:Map<String, String> = [];
 

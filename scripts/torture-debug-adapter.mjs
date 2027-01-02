@@ -1121,10 +1121,18 @@ async function hotReload({ root, reloadProbe: p }) {
 	({ threadId, frame } = await adapter.stop({ file: "Value.hx", name: "twofold" }));
 	equal(await adapter.locals(frame), { amount: "42", twice: "84" }, "the added function's locals");
 	await adapter.ok("stepOut", { threadId });
-	// Back on the call's line, then past it, with the call's result in its local.
-	({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: valueLine }));
-	await adapter.ok("next", { threadId });
-	({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: valueLine + 1 }));
+	// Returning from `twofold(total)` lands either still on the call's line (when the JIT emits post-call
+	// code such as x86-64's debug frame write or a register move) or directly on the next line (when the
+	// return register already holds `added`, as on ARM64); in the first case one `next` steps past the call.
+	({ threadId, frame } = await adapter.stop({ file: "Value.hx", name: "Value.value" }));
+	check(
+		frame.line === valueLine || frame.line === valueLine + 1,
+		`stepOut stopped at line ${frame.line}, not ${valueLine} or ${valueLine + 1}: ${JSON.stringify(frame)}`,
+	);
+	if (frame.line === valueLine) {
+		await adapter.ok("next", { threadId });
+		({ threadId, frame } = await adapter.stop({ file: "Value.hx", line: valueLine + 1 }));
+	}
 	equal(await adapter.locals(frame), { total: "42", added: "84" }, "after the step out and over the call's line");
 
 	const returnLine = second.split("\n").findIndex((line) => line.includes("// @value")) + 1;

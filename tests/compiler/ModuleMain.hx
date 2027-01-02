@@ -48,7 +48,7 @@ class ModuleMain {
 			throw "Unchanged compilation did not reuse the last successful build";
 		var facts = compiler.state.declarationFacts,
 			mainReads = facts.unitRecord(facts.existing(FactAspect.Unit, "Main.main"));
-		if (mainReads == null || mainReads.reads.indexOf(facts.existing(FactAspect.Signature, "Math.add")) < 0)
+		if (mainReads == null || !mainReads.containsRead(facts.existing(FactAspect.Signature, "Math.add")))
 			throw "Typing did not record that main read the signature of the function it calls";
 		// The program's modules: its two and the standard library modules they reach.
 		if (first.metrics.modules <= 2 || first.metrics.retypedFunctions == 0 || first.metrics.moduleNatives <= 1

@@ -2,6 +2,7 @@ package compiler.service;
 
 import compiler.core.CancellationToken;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.QualifiedName;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.modules.ModuleState;
@@ -73,48 +74,90 @@ class LanguageServiceReferences {
 				});
 			}
 		}
-		switch target {
-			case SymbolTarget(id):
-				var family = LanguageServiceNavigation.hierarchySymbolFamily(service, id),
-					familySet:Map<String, Bool> = [for (memberId in family) '$memberId' => true],
-					isLocal = SemanticIndex.isLocal(id),
-					ownerModules:Map<String, Bool> = [];
-				for (memberId in family) {
-					var info = service.compiler.semanticWorkspace.indexedSymbol(memberId);
-					if (info != null)
-						ownerModules.set(info.state.name, true);
-				}
-				// Track exact TypedBody token-to-target bindings so misplaced SemanticIndex forward matches are excluded.
-				var exactNonFamilySpans:Map<String, Bool> = [];
-				for (moduleState in service.compiler.modules) {
-					if (token != null)
-						token.check();
-					if (onlyPath != null && moduleState.source.path != onlyPath)
-						continue;
-					if (isLocal && !ownerModules.exists(moduleState.name))
-						continue;
-					if (service.readsSession && !LanguageService.isProgramModule(moduleState))
-						continue;
-					if (moduleState.source.isStandardLibrarySource && !ownerModules.exists(moduleState.name))
-						continue;
-					var typed = LanguageServiceNavigation.collectModuleTypedOccurrences(service, moduleState, null,
-						token);
-					for (occ in typed) {
-						var key = occ.span.file.path + ":" + occ.span.start + ":" + occ.span.end;
-						switch occ.target {
-							case SymbolTarget(occId) if (familySet.exists('$occId')):
-								if (includeAliasUses || !occ.isAliasUse)
-									addLocation(moduleState, occ.span);
-								else
-									exactNonFamilySpans.set(key, true);
-							case _:
-								exactNonFamilySpans.set(key, true);
+		var resolveAnonymousAliases = target.match(AnonymousFieldTarget(_, _, _, _, _, _));
+		LanguageServiceNavigation.withNavCache(service, resolveAnonymousAliases, () -> {
+			switch target {
+				case SymbolTarget(id):
+					var family = LanguageServiceNavigation.hierarchySymbolFamily(service, id),
+						familySet:Map<String, Bool> = [for (memberId in family) '$memberId' => true],
+						isLocal = SemanticIndex.isLocal(id),
+						ownerModules:Map<String, Bool> = [],
+						candidateNeedles:Array<String> = [],
+						familyShortNames:Map<String, Bool> = [],
+						allowSuper = false,
+						canPrefilter = true;
+					inline function addNeedle(name:String):Void {
+						if (!name.isEmpty() && candidateNeedles.indexOf(name) < 0)
+							candidateNeedles.push(name);
+					}
+					for (memberId in family) {
+						var info = service.compiler.semanticWorkspace.indexedSymbol(memberId),
+							shortName = "";
+						if (info != null) {
+							ownerModules.set(info.state.name, true);
+							shortName = LanguageService.sourceName(info.symbol.name);
+							if (info.symbol.kind == DeclarationKind.Class
+								|| info.symbol.kind == DeclarationKind.Interface)
+								allowSuper = true;
+							if (shortName == "new") {
+								allowSuper = true;
+								var split = info.symbol.name.splitOnceLast(".");
+								if (split != null) {
+									var ownerShort = LanguageService.sourceName(split.before);
+									addNeedle(ownerShort);
+									familyShortNames.set(ownerShort, true);
+								}
+							}
+						} else {
+							var raw = '$memberId',
+								colon = raw.splitOnceLast(":");
+							if (colon != null)
+								shortName = LanguageService.sourceName(colon.after);
+						}
+						if (shortName.isEmpty())
+							canPrefilter = false;
+						else {
+							addNeedle(shortName);
+							familyShortNames.set(shortName, true);
+							if (shortName.startsWith("get_") || shortName.startsWith("set_")) {
+								var prop = shortName.removePrefix(shortName.startsWith("get_") ? "get_" : "set_");
+								addNeedle(prop);
+								familyShortNames.set(prop, true);
+							}
 						}
 					}
-					if (!isLocal) {
-						var decls = LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, moduleState,
-							null, token);
-						for (occ in decls) {
+					var indexedHits:Array<{state:ModuleState, span:SourceSpan}> = [],
+						indexedModules:Map<String, Bool> = [];
+					for (memberId in family) {
+						if (token != null)
+							token.check();
+						for (location in service.compiler.semanticWorkspace.indexedLocations(memberId, token)) {
+							if (onlyPath != null && location.span.file.path != onlyPath)
+								continue;
+							indexedHits.push(location);
+							indexedModules.set(location.state.name, true);
+						}
+					}
+					// Track exact TypedBody token-to-target bindings so misplaced SemanticIndex forward matches are excluded.
+					var exactNonFamilySpans:Map<String, Bool> = [];
+					for (moduleState in service.compiler.modules) {
+						if (token != null)
+							token.check();
+						if (onlyPath != null && moduleState.source.path != onlyPath)
+							continue;
+						if (isLocal && !ownerModules.exists(moduleState.name))
+							continue;
+						if (service.readsSession && !LanguageService.isProgramModule(moduleState))
+							continue;
+						if (moduleState.source.isStandardLibrarySource && !ownerModules.exists(moduleState.name))
+							continue;
+						if (canPrefilter && !ownerModules.exists(moduleState.name)
+							&& !indexedModules.exists(moduleState.name)
+							&& !moduleMayMentionSymbol(moduleState, candidateNeedles, allowSuper, familyShortNames))
+							continue;
+						var typed = LanguageServiceNavigation.collectModuleTypedOccurrences(service, moduleState, null,
+							token);
+						for (occ in typed) {
 							var key = occ.span.file.path + ":" + occ.span.start + ":" + occ.span.end;
 							switch occ.target {
 								case SymbolTarget(occId) if (familySet.exists('$occId')):
@@ -126,74 +169,112 @@ class LanguageServiceReferences {
 									exactNonFamilySpans.set(key, true);
 							}
 						}
+						if (!isLocal) {
+							var decls = LanguageServiceNavigation.collectModuleDeclarationOccurrences(service,
+								moduleState, null, token);
+							for (occ in decls) {
+								var key = occ.span.file.path + ":" + occ.span.start + ":" + occ.span.end;
+								switch occ.target {
+									case SymbolTarget(occId) if (familySet.exists('$occId')):
+										if (includeAliasUses || !occ.isAliasUse)
+											addLocation(moduleState, occ.span);
+										else
+											exactNonFamilySpans.set(key, true);
+									case _:
+										exactNonFamilySpans.set(key, true);
+								}
+							}
+						}
 					}
-				}
-				for (memberId in family) {
-					if (token != null)
-						token.check();
-					for (location in service.compiler.semanticWorkspace.indexedLocations(memberId, token)) {
+					for (location in indexedHits) {
 						var key = location.span.file.path + ":" + location.span.start + ":" + location.span.end;
 						if (!exactNonFamilySpans.exists(key))
 							addLocation(location.state, location.span);
 					}
-				}
-			case LocalTarget(ownerState, fnName, localIdentity, _, declaration, _):
-				addLocation(ownerState, declaration);
-				for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, ownerState, null, token))
-					switch occ.target {
-						case LocalTarget(_, occFn, occId, _, _, _)
-							if (occFn == fnName && occId == localIdentity):
-							addLocation(ownerState, occ.span);
-						default:
-					}
-			case TypeParameterTarget(ownerState, ownerKey, name, declaration, _, _):
-				addLocation(ownerState, declaration);
-				for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, ownerState, null,
-					token))
-					switch occ.target {
-						case TypeParameterTarget(_, occOwner, occName, _, _, _)
-							if (occOwner == ownerKey && occName == name):
-							addLocation(ownerState, occ.span);
-						default:
-					}
-			case AnonymousFieldTarget(aliasId, structType, fieldName, declaration, declarationState, _):
-				if (declaration != null && declarationState != null)
-					addLocation(declarationState, declaration);
-				var followedStruct = Monomorphs.follow(structType);
-				for (moduleState in service.compiler.modules) {
-					if (token != null)
-						token.check();
-					if (onlyPath != null && moduleState.source.path != onlyPath)
-						continue;
-					if (service.readsSession && !LanguageService.isProgramModule(moduleState))
-						continue;
-					if (moduleState.source.isStandardLibrarySource)
-						continue;
-					for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, moduleState, null,
+				case LocalTarget(ownerState, fnName, localIdentity, _, declaration, _):
+					addLocation(ownerState, declaration);
+					for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, ownerState, null,
 						token))
 						switch occ.target {
-							case AnonymousFieldTarget(occAlias, occStruct, occField, _, _, _)
-								if (occField == fieldName && sameAnonymousFieldFamily(aliasId, followedStruct,
-								occAlias, occStruct)):
-								addLocation(moduleState, occ.span);
+							case LocalTarget(_, occFn, occId, _, _, _)
+								if (occFn == fnName && occId == localIdentity):
+								addLocation(ownerState, occ.span);
 							default:
 						}
-					for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, moduleState,
-						null, token))
+				case TypeParameterTarget(ownerState, ownerKey, name, declaration, _, _):
+					addLocation(ownerState, declaration);
+					for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, ownerState, null,
+						token))
 						switch occ.target {
-							case AnonymousFieldTarget(occAlias, occStruct, occField, _, _, _)
-								if (occField == fieldName && sameAnonymousFieldFamily(aliasId, followedStruct,
-								occAlias, occStruct)):
-								addLocation(moduleState, occ.span);
+							case TypeParameterTarget(_, occOwner, occName, _, _, _)
+								if (occOwner == ownerKey && occName == name):
+								addLocation(ownerState, occ.span);
 							default:
 						}
-				}
-		}
+				case AnonymousFieldTarget(aliasId, structType, fieldName, declaration, declarationState, _):
+					if (declaration != null && declarationState != null)
+						addLocation(declarationState, declaration);
+					var followedStruct = Monomorphs.follow(structType);
+					for (moduleState in service.compiler.modules) {
+						if (token != null)
+							token.check();
+						if (onlyPath != null && moduleState.source.path != onlyPath)
+							continue;
+						if (service.readsSession && !LanguageService.isProgramModule(moduleState))
+							continue;
+						if (moduleState.source.isStandardLibrarySource)
+							continue;
+						if (!moduleState.source.text.contains(fieldName))
+							continue;
+						for (occ in LanguageServiceNavigation.collectModuleTypedOccurrences(service, moduleState, null,
+							token))
+							switch occ.target {
+								case AnonymousFieldTarget(occAlias, occStruct, occField, _, _, _)
+									if (occField == fieldName && sameAnonymousFieldFamily(aliasId, followedStruct,
+									occAlias, occStruct)):
+									addLocation(moduleState, occ.span);
+								default:
+							}
+						for (occ in LanguageServiceNavigation.collectModuleDeclarationOccurrences(service, moduleState,
+							null, token))
+							switch occ.target {
+								case AnonymousFieldTarget(occAlias, occStruct, occField, _, _, _)
+									if (occField == fieldName && sameAnonymousFieldFamily(aliasId, followedStruct,
+									occAlias, occStruct)):
+									addLocation(moduleState, occ.span);
+								default:
+							}
+					}
+			}
+		});
 		result.sort((left, right) -> {
 			var pathCmp = std.Comparison.compare(left.path, right.path);
 			return pathCmp == 0 ? std.Comparison.compare(left.span.start, right.span.start) : pathCmp;
 		});
 		return result.length > MAX_REFERENCE_RESULTS ? result.slice(0, MAX_REFERENCE_RESULTS) : result;
+	}
+
+	/**
+	 * Cheap substring + import-alias prefilter: a module can only contain a token referencing `family` if its source
+	 * contains one of the candidate short names, `super` (for class/constructor targets), or an active `import ... as Alias`
+	 * whose target short name matches the family.
+	 */
+	static function moduleMayMentionSymbol(moduleState:ModuleState, candidateNeedles:Array<String>, allowSuper:Bool,
+			familyShortNames:Map<String, Bool>):Bool {
+		var text = moduleState.source.text;
+		for (needle in candidateNeedles)
+			if (text.contains(needle))
+				return true;
+		if (allowSuper && text.contains("super"))
+			return true;
+		var ast = LanguageService.effectiveAst(moduleState);
+		if (ast != null)
+			for (entry in ast.imports) {
+				var alias = entry.alias;
+				if (alias != null && familyShortNames.exists(QualifiedName.last(entry.path)) && text.contains(alias))
+					return true;
+			}
+		return false;
 	}
 
 	static function sameAnonymousFieldFamily(leftAlias:Null<SemanticSymbolId>,
