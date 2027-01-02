@@ -42,4 +42,16 @@ class IrScratchArena {
 		if (arena.capacityBytes() > KEPT_BYTES && arena.usedBytes() == 0)
 			arena.trim();
 	}
+
+	/**
+	 * Disposes and releases the calling thread's scratch arena when no analysis scope is active on it.
+	 * An arena with active allocations (`usedBytes() > 0`) is left intact.
+	 */
+	public static function releaseThreadScratch():Void {
+		var current = threadArena.value;
+		if (current != null && !current.isDisposed() && current.usedBytes() == 0) {
+			current.dispose();
+			threadArena.value = null;
+		}
+	}
 }

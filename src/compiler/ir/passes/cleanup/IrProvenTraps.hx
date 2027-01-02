@@ -40,7 +40,7 @@ class IrProvenTraps {
 	static inline final MAX_PATH = 64;
 
 	@:processWide("per-thread scratch for parallel IR stages")
-	static final threadWorker = new std.thread.ThreadLocal<IrProvenTraps>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrProvenTraps>>();
 
 	public static function worker():IrProvenTraps {
 		var current = threadWorker.value;
@@ -50,6 +50,10 @@ class IrProvenTraps {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached proven-traps scratch. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Whether a block of `body` ends in a check. Reads the body alone, so a body without one costs no graph. */
 	public static function mayHaveCandidates(body:IrBody):Bool

@@ -886,19 +886,10 @@ class FrontendCompilation {
 		if (build == null)
 			throw new InternalError("The frontend ended with neither a result nor a build to lower");
 		FrontendIrAssemblyPhase.runIrPipeline(build);
-		compiler.ir.IrBody.releaseEditScratch();
-		if (!context.options.keepSession) {
-			compiler.ir.IrPassScratch.releaseThreadScratch();
-			compiler.ir.IrBodyBuilder.releaseThreadScratch();
-			compiler.ir.IrSsaVariables.IrBuilderScratch.releaseThreadScratch();
-			compiler.ir.passes.objects.IrDevirtualization.releaseThreadScratch();
-			compiler.ir.passes.cleanup.IrSccp.releaseThreadScratch();
-			compiler.ir.passes.scalars.IrEscapeSroa.releaseThreadScratch();
-			compiler.ir.analysis.IrExactValues.releaseThreadScratch();
-			compiler.ir.passes.arrays.IrBoundsCheckElimination.releaseThreadScratch();
-			compiler.ir.passes.IrLicm.releaseThreadScratch();
-			compiler.ir.passes.cleanup.IrGvn.releaseThreadScratch();
-		}
+		if (!context.options.keepSession)
+			compiler.ir.IrThreadScratch.release();
+		else
+			compiler.ir.IrBody.releaseEditScratch();
 		PeakProbe.mark("ir-done");
 		context.endPhase("ir", false);
 		FrontendIrAssemblyPhase.selectChangedFunctions(build);

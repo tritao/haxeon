@@ -44,6 +44,10 @@ class IrInlineValueLayout {
 	@:threadScoped("per-thread trie of pure deterministic slot-name strings")
 	static final slotCache = new std.thread.ThreadLocal<Null<Map<String, SlotNameNode>>>();
 
+	/** Releases the calling thread's cached inline-value slot-name trie. */
+	public static function releaseThreadScratch():Void
+		slotCache.value = null;
+
 	final objects:IrObjectTable;
 
 	public function new(objects:IrObjectTable)

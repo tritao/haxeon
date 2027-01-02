@@ -34,14 +34,11 @@ import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
-import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrPosition;
-import compiler.ir.IrPassScratch;
+import compiler.ir.IrThreadScratch;
 import compiler.core.ColdArena;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.codec.IrFunctionTable;
-import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryStore.SegmentChecksum;
@@ -145,10 +142,8 @@ class CompilerSession {
 				});
 			}
 		}
-		IrPassScratch.releaseThreadScratch();
-		IrBodyBuilder.releaseThreadScratch();
-		IrBuilderScratch.releaseThreadScratch();
-		IrDevirtualization.releaseThreadScratch();
+		IrThreadScratch.release();
+		// Frontend/typing thread-local scratch (separate from IR scratch).
 		PurityInference.releaseThreadScratch();
 		ScopeScratch.release();
 	}

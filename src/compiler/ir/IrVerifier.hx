@@ -207,7 +207,7 @@ class IrVerifier {
 	}
 
 	@:processWide("per-thread verification scratch for parallel IR verification")
-	static final tlsScratch = new std.thread.ThreadLocal<IrVerifyScratch>();
+	static final tlsScratch = new std.thread.ThreadLocal<Null<IrVerifyScratch>>();
 
 	static function verifyScratch():IrVerifyScratch {
 		var current = tlsScratch.value;
@@ -216,6 +216,16 @@ class IrVerifier {
 			tlsScratch.value = current;
 		}
 		return current;
+	}
+
+	/** Releases the calling thread's cached verification scratch buffers. */
+	public static function releaseThreadScratch():Void {
+		var current = tlsScratch.value;
+		if (current != null) {
+			current.graph.releaseBody();
+			current.handlerGraph.releaseBody();
+			tlsScratch.value = null;
+		}
 	}
 
 	static function expect(body:IrBody, value:IrValueId, type:IrType):Void {

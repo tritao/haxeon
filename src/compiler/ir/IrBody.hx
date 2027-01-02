@@ -677,8 +677,12 @@ class IrBody extends AtomicIntSpan {
 		return column == OPCODES ? (length - opcodesAt) << 2 : columnAt(column + 1) - columnAt(column);
 
 	/** Whether the block has room past the entries of its columns, which a packed form (`IrPackedBody`) would drop. */
-	function hasRoom():Bool
+	public inline function hasRoom():Bool
 		return length != usedWords();
+
+	/** Whether any thawed body currently shares this body's column block. */
+	public inline function hasLends():Bool
+		return lends > 0;
 
 	/** How many words the entries of the columns take. */
 	inline function usedWords():Int

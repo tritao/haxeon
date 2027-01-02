@@ -481,6 +481,7 @@ class TestCatalog {
 		"IrProvenTrapsMain",
 		"IrDevirtualizationMain",
 		"IrEscapeSroaMain",
+		"IrThreadScratchAndClaimMain",
 		"SafeAnyMain",
 		"OptionalNewMain",
 		"ResultTryAndRangeMain",

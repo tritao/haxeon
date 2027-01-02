@@ -44,7 +44,7 @@ class IrLoopBoundsVersioning {
 	static inline final MAX_MARGIN = IrLoopBounds.MAX_STEP;
 
 	@:processWide("per-thread IrLoopBoundsVersioning scratch for parallel IR stages")
-	static final threadWorker = new std.thread.ThreadLocal<IrLoopBoundsVersioning>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrLoopBoundsVersioning>>();
 
 	public static function worker():IrLoopBoundsVersioning {
 		var current = threadWorker.value;
@@ -54,6 +54,10 @@ class IrLoopBoundsVersioning {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached loop-bounds-versioning scratch. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Standalone entry point (mainly for unit tests). Returns the number of versioned loops. */
 	public static function runBody(body:IrBody, allArrayTypes:Bool = true, ?callees:IrCalleeEffects):Int {

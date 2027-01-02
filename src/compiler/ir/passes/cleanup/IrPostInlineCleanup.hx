@@ -230,10 +230,35 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return known == null ? null : new IrCalleeEffects(known, memos == null ? null : reader, FACT_CALLEE_EFFECTS);
 	}
 
+	/**
+	 * Returns an editable `IrBody` for `body`, claiming `body` in place when it is solely owned by this
+	 * function in a non-memoized run, or thawing a copy otherwise. Callers inside `transform` must store
+	 * the returned body in `editable` so `releaseUnpublished` guarantees re-freezing/packing (or recycling
+	 * a thawed copy) if `transform` exits without publishing a mutation.
+	 */
+	@:allow(IrThreadScratchAndClaimMain)
 	inline function acquireEditable(body:IrBody, s:IrPassScratch):IrBody {
 		var sole = soleBodies;
 		var claimed = sole != null && sole.get(body) == true ? body.claim() : null;
 		return claimed != null ? claimed : body.forEditing(s.bodyBuilder);
+	}
+
+	/**
+	 * Restores an acquired editable body when `transform` exits without publishing a mutation:
+	 * - A frozen sole-owner body claimed in place (`acquired == original`) is re-frozen and packed to
+	 *   exact size (`exact = true`) so it is never left unfrozen or expanded in the live heap.
+	 * - A thawed copy (`acquired != original`) is recycled so `original`'s lender count is decremented
+	 *   and any owned edit slab is returned to the thread's spare pool.
+	 */
+	@:allow(IrThreadScratchAndClaimMain)
+	static function releaseUnpublished(original:IrBody, originalFrozen:Bool, acquired:Null<IrBody>):Void {
+		if (acquired == null)
+			return;
+		if (acquired == original) {
+			if (originalFrozen && !acquired.frozen)
+				acquired.freeze(false, null, true);
+		} else
+			acquired.recycle();
 	}
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
@@ -293,8 +318,10 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (!maySroa && !maySccp && !mayBce && !mayLicm && !mayGvn && !mayFold && !maySelect && !mayTailRec)
 			return fn;
 
-		var currentBody = fn.encodedBody();
-		var edited:Null<IrBody> = null;
+		final originalBody = fn.encodedBody();
+		final originalFrozen = originalBody.frozen;
+		var currentBody = originalBody;
+		var editable:Null<IrBody> = null;
 		var mutated = false;
 		var localScratch:Null<IrPassScratch> = null;
 		var callees = calleesOf(reader);
@@ -304,9 +331,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		if (mayFold && hasFoldableStructureAccess(currentBody, reader)) {
 			var s = parallel() ? IrPassScratch.worker() : scratch;
 			localScratch = s;
-			var thawed = acquireEditable(currentBody, s);
+			var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 			IrStructureAccess.foldExactAccesses(thawed, (body, row) -> foldsStructureAccess(body, row, reader));
-			edited = thawed;
 			currentBody = thawed;
 			mutated = true;
 			maySroa = true;
@@ -321,12 +347,11 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				var s:IrPassScratch = localScratch != null
 					? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 				localScratch = s;
-				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+				var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 				var before = thawed.edits;
 				sroa.runOn(thawed, objects, preserveBindings);
 				// A phi web folded for a later round counts even when no allocation went with it: the body changed.
 				if (thawed.edits != before) {
-					edited = thawed;
 					currentBody = thawed;
 					mutated = true;
 					if (sroaStatsEnabled) {
@@ -347,7 +372,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				var s:IrPassScratch = localScratch != null
 					? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 				localScratch = s;
-				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+				var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 				if (thawed != currentBody && currentBody.edited)
 					sccp.analyze(thawed);
 				var before = thawed.edits;
@@ -357,7 +382,6 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					IrReceiverCheckElision.runBody(thawed, s);
 				}
 				if (thawed.edits != before) {
-					edited = thawed;
 					currentBody = thawed;
 					mutated = true;
 					if (sccpStatsEnabled) {
@@ -379,12 +403,11 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				var s:IrPassScratch = localScratch != null
 					? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 				localScratch = s;
-				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+				var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 				if (thawed != currentBody && currentBody.edited)
 					tailPlan = IrTailRecursion.analyze(thawed, fn.name);
 				if (tailPlan != null) {
 					IrTailRecursion.apply(thawed, tailPlan);
-					edited = thawed;
 					currentBody = thawed;
 					mutated = true;
 				}
@@ -404,17 +427,17 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var bce = IrBoundsCheckElimination.worker();
 			var count = bce.analyze(currentBody, allArrayTypes, flow, callees);
 			if (count > 0) {
-				if (edited == null) {
+				var active = mutated ? editable : null;
+				if (active == null) {
 					var s:IrPassScratch = localScratch != null
 						? localScratch : (parallel() ? IrPassScratch.worker() : scratch);
 					localScratch = s;
-					var thawed = acquireEditable(currentBody, s);
+					var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 					if (thawed != currentBody && currentBody.edited)
 						bce.analyze(thawed, allArrayTypes, flow, callees);
 					var before = thawed.edits;
 					bce.applyMarks(thawed);
 					if (thawed.edits != before) {
-						edited = thawed;
 						currentBody = thawed;
 						mutated = true;
 						if (bceStatsEnabled) {
@@ -426,9 +449,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 						}
 					}
 				} else {
-					var before = edited.edits;
-					bce.applyMarks(edited);
-					if (edited.edits != before) {
+					var before = active.edits;
+					bce.applyMarks(active);
+					if (active.edits != before) {
 						mutated = true;
 						if (bceStatsEnabled) {
 							eliminatedLoop += bce.lastLoop;
@@ -454,14 +477,14 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var gvn = IrGvn.worker();
 			var count = gvn.analyze(currentBody, flow, objects, flow.holds(currentBody), callees);
 			if (count > 0) {
-				if (edited == null) {
-					var thawed = acquireEditable(currentBody, s);
+				var active = mutated ? editable : null;
+				if (active == null) {
+					var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 					if (thawed != currentBody && currentBody.edited)
 						gvn.analyze(thawed, flow, objects, false, callees);
 					var before = thawed.edits;
 					gvn.apply(thawed);
 					if (thawed.edits != before) {
-						edited = thawed;
 						currentBody = thawed;
 						mutated = true;
 						gvnChanged = true;
@@ -473,9 +496,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 						}
 					}
 				} else {
-					var before = edited.edits;
-					gvn.apply(edited);
-					if (edited.edits != before) {
+					var before = active.edits;
+					gvn.apply(active);
+					if (active.edits != before) {
 						mutated = true;
 						gvnChanged = true;
 						if (gvnStatsEnabled) {
@@ -503,14 +526,14 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var licm = IrLicm.worker();
 			var count = licm.analyze(currentBody, flow, objects, callees, flow.holds(currentBody));
 			if (count > 0) {
-				if (edited == null) {
-					var thawed = acquireEditable(currentBody, s);
+				var active = mutated ? editable : null;
+				if (active == null) {
+					var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 					if (thawed != currentBody && currentBody.edited)
 						licm.analyze(thawed, flow, objects, callees);
 					var before = thawed.edits;
 					licm.applyMoves(thawed, flow);
 					if (thawed.edits != before) {
-						edited = thawed;
 						currentBody = thawed;
 						mutated = true;
 						licmChanged = true;
@@ -522,9 +545,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 						}
 					}
 				} else {
-					var before = edited.edits;
-					licm.applyMoves(edited, flow);
-					if (edited.edits != before) {
+					var before = active.edits;
+					licm.applyMoves(active, flow);
+					if (active.edits != before) {
 						mutated = true;
 						licmChanged = true;
 						if (licmStatsEnabled) {
@@ -541,18 +564,19 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		// 4.25. Post-LICM GVN on functions where LICM hoisted instructions: co-located hoisted ops in
 		//       preheaders now dominate each other and collapse to a single value (reusing LICM's IrBodyGraph).
-		if (licmChanged && edited != null && edited.rowLimit() >= 3) {
-			if (memos != null && IrGvn.mayReadObjectFacts(edited))
-				IrGvn.recordObjectFacts(edited, reader, FACT_OBJECT_IS_VALUE);
+		var postLicmBody = licmChanged && mutated ? editable : null;
+		if (postLicmBody != null && postLicmBody.rowLimit() >= 3) {
+			if (memos != null && IrGvn.mayReadObjectFacts(postLicmBody))
+				IrGvn.recordObjectFacts(postLicmBody, reader, FACT_OBJECT_IS_VALUE);
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var gvn2 = IrGvn.worker();
-			var count2 = gvn2.analyze(edited, flow, objects, true, callees);
+			var count2 = gvn2.analyze(postLicmBody, flow, objects, true, callees);
 			if (count2 > 0) {
-				var before = edited.edits;
-				gvn2.apply(edited);
-				if (edited.edits != before) {
+				var before = postLicmBody.edits;
+				gvn2.apply(postLicmBody);
+				if (postLicmBody.edits != before) {
 					if (gvnStatsEnabled) {
 						gvnPure += gvn2.lastPure;
 						gvnArraySize += gvn2.lastArraySize;
@@ -573,24 +597,24 @@ class IrPostInlineCleanup extends IrFunctionPass {
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			var target = currentBody;
-			var changed = IrLoopFieldCarry.run(target, flow, objects, () -> edited ?? acquireEditable(target, s),
-				callees);
+			var changed = IrLoopFieldCarry.run(target, flow, objects,
+				() -> editable ?? (editable = acquireEditable(target, s)), callees);
 			if (changed != null) {
-				edited = changed;
+				editable = changed;
 				currentBody = changed;
 				mutated = true;
 			}
 		}
 
 		// 4.5. Second-chance BCE on already-mutated bodies when LICM/GVN unified array/length values.
-		if ((licmChanged || gvnChanged) && edited != null
-			&& (edited.mayContain(IrOpcode.ArrayGet) || edited.mayContain(IrOpcode.ArraySet))) {
+		var bce2Body = (licmChanged || gvnChanged) && mutated ? editable : null;
+		if (bce2Body != null && (bce2Body.mayContain(IrOpcode.ArrayGet) || bce2Body.mayContain(IrOpcode.ArraySet))) {
 			var bce2 = IrBoundsCheckElimination.worker();
-			var count2 = bce2.analyze(edited, allArrayTypes, flow, callees);
+			var count2 = bce2.analyze(bce2Body, allArrayTypes, flow, callees);
 			if (count2 > 0) {
-				var before = edited.edits;
-				bce2.applyMarks(edited);
-				if (edited.edits != before && bceStatsEnabled) {
+				var before = bce2Body.edits;
+				bce2.applyMarks(bce2Body);
+				if (bce2Body.edits != before && bceStatsEnabled) {
 					eliminatedLoop += bce2.lastLoop;
 					eliminatedGuard += bce2.lastGuard;
 					eliminatedConst += bce2.lastConst;
@@ -605,9 +629,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			&& (currentBody.mayContain(IrOpcode.ArrayGet) || currentBody.mayContain(IrOpcode.ArraySet))) {
 			var s = flowScratch, target = currentBody;
 			var versioned = IrLoopBoundsVersioning.worker().run(target, flow, allArrayTypes, callees,
-				() -> edited ?? acquireEditable(target, s));
+				() -> editable ?? (editable = acquireEditable(target, s)));
 			if (versioned != null) {
-				edited = versioned;
+				editable = versioned;
 				currentBody = versioned;
 				mutated = true;
 				var bce3 = IrBoundsCheckElimination.worker();
@@ -629,9 +653,10 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		//       before their loop. It changes blocks, so the shared graph ends here.
 		if (IrProvenTraps.mayHaveCandidates(currentBody)) {
 			var s = flowScratch, target = currentBody;
-			var changed = IrProvenTraps.worker().run(target, flow, s, () -> edited ?? acquireEditable(target, s));
+			var changed = IrProvenTraps.worker().run(target, flow, s,
+				() -> editable ?? (editable = acquireEditable(target, s)));
 			if (changed != null) {
-				edited = changed;
+				editable = changed;
 				currentBody = changed;
 				mutated = true;
 			}
@@ -640,9 +665,10 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		// 4.8. Loop scalar promotion: sink non-aliasing scalar field/capture-cell stores out of trap-free loops to their exits.
 		if (IrLoopScalarPromotion.mayHaveCandidates(currentBody)) {
 			var s = flowScratch, target = currentBody;
-			var changed = IrLoopScalarPromotion.run(target, flow, objects, () -> edited ?? acquireEditable(target, s));
+			var changed = IrLoopScalarPromotion.run(target, flow, objects,
+				() -> editable ?? (editable = acquireEditable(target, s)));
 			if (changed != null) {
-				edited = changed;
+				editable = changed;
 				currentBody = changed;
 				mutated = true;
 			}
@@ -651,9 +677,9 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		// 4.9. On Wasm, an allocation moves past the calls between it and its first use, so the object is not live across them.
 		if (sinksAllocations && IrAllocationSinking.mayHaveCandidates(currentBody)) {
 			var s = flowScratch, target = currentBody;
-			var changed = IrAllocationSinking.run(target, () -> edited ?? acquireEditable(target, s));
+			var changed = IrAllocationSinking.run(target, () -> editable ?? (editable = acquireEditable(target, s)));
 			if (changed != null) {
-				edited = changed;
+				editable = changed;
 				currentBody = changed;
 				mutated = true;
 			}
@@ -661,17 +687,19 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		// 4.95. Post-GVN/LICM strength reduction (folds even_i32 * 0.5 -> >> 1 and I32 identities
 		//       newly exposed after GVN deduplicates expressions such as `i + j` in `eval_A`).
-		if (edited != null && IrStrengthReduction.mayHaveBodyCandidates(edited)) {
-			if (IrStrengthReduction.runBody(edited))
+		var srBody = mutated ? editable : null;
+		if (srBody != null && IrStrengthReduction.mayHaveBodyCandidates(srBody)) {
+			if (IrStrengthReduction.runBody(srBody))
 				mutated = true;
 		}
 
 		// 5. Dead pure value sweep on already-mutated bodies (cleans up pure rows exposed by SRoA/LICM/GVN).
-		if (mutated && edited != null) {
+		var deadBody = mutated ? editable : null;
+		if (deadBody != null) {
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
-			IrDeadPureValues.runBody(edited, s);
+			IrDeadPureValues.runBody(deadBody, s);
 		}
 
 		// 6. Post-cleanup jump threading: collapses empty jump blocks surviving inlining or exposed by
@@ -680,17 +708,17 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
-			if (edited != null) {
-				var before = edited.edits;
-				IrJumpThreading.runBody(edited, s);
-				if (edited.edits != before)
+			var active = mutated ? editable : null;
+			if (active != null) {
+				var before = active.edits;
+				IrJumpThreading.runBody(active, s);
+				if (active.edits != before)
 					mutated = true;
 			} else if (IrJumpThreading.hasCandidate(currentBody, s)) {
-				var thawed = acquireEditable(currentBody, s);
+				var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 				var before = thawed.edits;
 				IrJumpThreading.runBody(thawed, s);
 				if (thawed.edits != before) {
-					edited = thawed;
 					currentBody = thawed;
 					mutated = true;
 				}
@@ -703,16 +731,16 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
-			if (edited != null) {
-				if (IrSelectFolding.runBody(edited, s) > 0) {
-					IrJumpThreading.runBody(edited, s);
+			var active = mutated ? editable : null;
+			if (active != null) {
+				if (IrSelectFolding.runBody(active, s) > 0) {
+					IrJumpThreading.runBody(active, s);
 					mutated = true;
 				}
 			} else if (IrSelectFolding.hasCandidate(currentBody)) {
-				var thawed = acquireEditable(currentBody, s);
+				var thawed = editable ?? (editable = acquireEditable(currentBody, s));
 				if (IrSelectFolding.runBody(thawed, s) > 0) {
 					IrJumpThreading.runBody(thawed, s);
-					edited = thawed;
 					currentBody = thawed;
 					mutated = true;
 				}
@@ -721,11 +749,14 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		if (localScratch != null)
 			localScratch.releaseLargeBuffers();
-		if (!mutated || edited == null)
+		var published = mutated ? editable : null;
+		if (published == null) {
+			releaseUnpublished(originalBody, originalFrozen, editable);
 			return fn;
+		}
 		if (memos == null)
-			edited.freeze(false);
-		return IrFunction.ofOwnedBody(edited, fn);
+			published.freeze(false);
+		return IrFunction.ofOwnedBody(published, fn);
 	}
 
 	/**
