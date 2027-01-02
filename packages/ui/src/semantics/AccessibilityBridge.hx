@@ -14,6 +14,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitWindow;
 import nativekit.ffi.NativeKitWindowConstants;
 import nativekit.ffi.NativeKitWindowTypes.AccessibilityNode;
+import nativekit.ffi.NativeKitWindowTypes.AccessibilityNodeBuffer;
 import nativekit.ffi.NativeKitWindowTypes.AccessibilityUpdate;
 import nativekit.ffi.NativeKitWindowTypes.AccessibilityUpdateFlags;
 import std.bytes.Bytes;
@@ -33,9 +34,8 @@ internal class AccessibilityBridge implements Disposable {
 
 	/** The records one `send` passes on, kept so that a frame sending nothing allocates nothing. */
 	final sending:Array<AccessibilitySnapshotNode> = [];
-	// Only synchronous sends borrow this storage. Publicly returned batches own their records.
-	final nativeNodePool:Array<AccessibilityNode> = [];
-	final nativeNodes:Array<AccessibilityNode> = [];
+	// Only synchronous sends borrow this contiguous buffer; roots are cleared immediately after the call.
+	final nativeNodes = new AccessibilityNodeBuffer();
 	final nativeUpdate = AccessibilityUpdate();
 	var removedIds = EmptyRemovedBytes;
 	var disposed:Bool;
@@ -77,8 +77,8 @@ internal class AccessibilityBridge implements Disposable {
 		var sent = sending;
 		if (!all && sent.length == 0 && projection.removed.length == 0 && focus == sentFocus) return;
 		var removed = sentOnce ? projection.removed : EmptyRemoved;
-		preparePooledUpdate(nativeUpdate, nativeNodePool, nativeNodes, sent, focus, coordinateScale);
-		defer releasePooledNodes(nativeNodes);
+		preparePackedUpdate(nativeUpdate, nativeNodes, sent, focus, coordinateScale);
+		defer releasePackedNodes(nativeUpdate, nativeNodes);
 		removedIds = packRemoved(removed, removedIds);
 		NativeKitWindow.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
 			nativeUpdate, removedIds);
@@ -122,53 +122,27 @@ internal class AccessibilityBridge implements Disposable {
 			}
 		}
 		var update = AccessibilityUpdate();
-		prepareUpdate(update, [], sent, focusTarget, coordinateScale);
+		preparePackedUpdate(update, new AccessibilityNodeBuffer(sent.length), sent, focusTarget, coordinateScale);
 		return AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
 	}
 
-	static function preparePooledUpdate(update:AccessibilityUpdate, pool:Array<AccessibilityNode>,
-			active:Array<AccessibilityNode>, sent:Array<AccessibilitySnapshotNode>, focus:Int,
-			coordinateScale:Float):Void {
-		active.truncate(0);
-		for (index in 0...sent.length) {
-			if (index == pool.length) pool.push(AccessibilityNode());
-			var node = pool[index];
-			writeNode(node, sent[index], coordinateScale);
-			active.push(node);
-		}
-		update.struct_size = AccessibilityUpdate.byteSize();
-		update.flags = AccessibilityUpdateFlags.Focus;
-		update.set_nodes(active);
-		update.node_count = active.length;
-		update.removed_node_count = 0;
-		update.focus = focus;
-		update.reserved = 0;
-	}
-
-	/** Clears string roots on borrowed native nodes and empties the active slice once the native call returns. */
-	static function releasePooledNodes(active:Array<AccessibilityNode>):Void {
-		for (node in active) {
-			node.label = null;
-			node.value = null;
-		}
-		active.truncate(0);
-	}
-
-	static function prepareUpdate(update:AccessibilityUpdate, nodes:Array<AccessibilityNode>,
+	static function preparePackedUpdate(update:AccessibilityUpdate, nodes:AccessibilityNodeBuffer,
 			sent:Array<AccessibilitySnapshotNode>, focus:Int, coordinateScale:Float):Void {
-		// Drop obsolete records and their string roots when the batch shrinks.
-		if (nodes.length > sent.length) nodes.truncate(sent.length);
-		for (index in 0...sent.length) {
-			if (index == nodes.length) nodes.push(AccessibilityNode());
-			writeNode(nodes[index], sent[index], coordinateScale);
-		}
+		nodes.resize(sent.length);
+		for (index in 0...sent.length)
+			writeBufferedNode(nodes, index, sent[index], coordinateScale);
 		update.struct_size = AccessibilityUpdate.byteSize();
 		update.flags = AccessibilityUpdateFlags.Focus;
-		update.set_nodes(nodes);
-		update.node_count = nodes.length;
+		update.set_nodes_packed(nodes);
 		update.removed_node_count = 0;
 		update.focus = focus;
 		update.reserved = 0;
+	}
+
+	/** Clears string roots on borrowed packed nodes and resets the active length once the native call returns. */
+	static function releasePackedNodes(update:AccessibilityUpdate, nodes:AccessibilityNodeBuffer):Void {
+		nodes.clear();
+		update.node_count = 0;
 	}
 
 	static function packRemoved(removed:Array<Int>, previous:Null<Bytes>):Bytes {
@@ -208,6 +182,45 @@ internal class AccessibilityBridge implements Disposable {
 		if (!surface.isDisposed())
 			NativeKitWindow.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = true;
+	}
+
+	static function writeBufferedNode(nodes:AccessibilityNodeBuffer, index:Int, item:AccessibilitySnapshotNode,
+			coordinateScale:Float):Void {
+		nodes.set_struct_size(index, AccessibilityNode.byteSize());
+		nodes.set_id(index, item.id);
+		nodes.set_parent_id(index, item.parentId);
+		nodes.set_child_index(index, item.childIndex);
+		nodes.set_role(index, item.role);
+		nodes.set_states(index, item.states);
+		nodes.set_actions(index, item.actions);
+		nodes.set_flags(index, cast item.flags);
+		nodes.set_x(index, item.bounds.x * coordinateScale);
+		nodes.set_y(index, item.bounds.y * coordinateScale);
+		nodes.set_width(index, item.bounds.width * coordinateScale);
+		nodes.set_height(index, item.bounds.height * coordinateScale);
+		nodes.set_clip_x(index, item.clip.x * coordinateScale);
+		nodes.set_clip_y(index, item.clip.y * coordinateScale);
+		nodes.set_clip_width(index, item.clip.width * coordinateScale);
+		nodes.set_clip_height(index, item.clip.height * coordinateScale);
+		nodes.set_label(index, item.label);
+		nodes.set_value(index, item.value);
+		nodes.set_numeric_value(index, item.numericValue);
+		nodes.set_numeric_minimum(index, item.semantics.numericMinimum);
+		nodes.set_numeric_maximum(index, item.numericMaximum);
+		nodes.set_text_start(index, item.textStart);
+		nodes.set_document_length(index, item.documentLength);
+		nodes.set_selection_start(index, item.selectionStart);
+		nodes.set_selection_end(index, item.selectionEnd);
+		nodes.set_set_size(index, item.semantics.setSize);
+		nodes.set_position_in_set(index, item.semantics.positionInSet);
+		nodes.set_row_count(index, item.semantics.rowCount);
+		nodes.set_column_count(index, item.semantics.columnCount);
+		nodes.set_row_index(index, item.semantics.rowIndex);
+		nodes.set_column_index(index, item.semantics.columnIndex);
+		nodes.set_row_span(index, item.semantics.rowSpan);
+		nodes.set_column_span(index, item.semantics.columnSpan);
+		nodes.set_hierarchy_level(index, item.semantics.hierarchyLevel);
+		nodes.set_orientation(index, item.semantics.orientation);
 	}
 
 	static function writeNode(node:AccessibilityNode, item:AccessibilitySnapshotNode, coordinateScale:Float):Void {

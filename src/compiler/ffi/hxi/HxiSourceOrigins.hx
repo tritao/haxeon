@@ -9,6 +9,9 @@ class HxiSourceOrigins {
 	public static function forModule(plan:HaxeProjectionModel, kind:String):Map<String, SourceSpan> {
 		var result:Map<String, SourceSpan> = [],
 			declarations:Map<String, HxiDeclaration> = [];
+		if (plan.visibleDeclarations != null)
+			for (name => declaration in plan.visibleDeclarations)
+				declarations.set(name, declaration);
 		for (declaration in plan.source.declarations)
 			declarations.set(HxiHaxeEmitter.declarationName(declaration), declaration);
 		var profile = plan.profile;
@@ -45,7 +48,9 @@ class HxiSourceOrigins {
 			}
 			for (structure in plan.structures) {
 				var declaration = declarations.get(structure.nativeName);
-				result.set(structure.name, span(declaration));
+				var origin = span(declaration);
+				result.set(structure.name, origin);
+				result.set(structure.name + "Buffer", origin);
 				switch declaration {
 					case Structure(_, fields, _):
 						var fieldNames = [for (field in structure.fields) field.name];
@@ -70,13 +75,22 @@ class HxiSourceOrigins {
 		}
 		if (functions) {
 			for (fn in plan.functions) {
-				var origin = span(declarations.get(fn.nativeName));
+				var declaration = declarations.get(fn.nativeName);
+				var origin = span(declaration);
 				result.set(fn.name, origin);
 				result.set(fn.rawName, origin);
 				if (fn.checked != null)
 					result.set(fn.checked.name, origin);
 				if (fn.byteSliceName != null)
 					result.set(fn.byteSliceName, origin);
+				switch declaration {
+					case Function(_, parameters, _, _, _, _, _, _)
+						if (HxiHaxeEmitter.hasStructInputArray(parameters, declarations)):
+						result.set(fn.name + "_packed", origin);
+						if (fn.checked != null)
+							result.set(fn.name + "_packed" + fn.checked.policy.checkedSuffix, origin);
+					case _:
+				}
 			}
 			result.set(profile.functionModule == null ? plan.source.name : profile.functionModule, plan.source.span);
 		}

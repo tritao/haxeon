@@ -162,6 +162,7 @@ class HxiWrapperEmitter {
 				argumentTypes =
 					[for (index in 0...argumentTypes.length) if (index != pair.userData) argumentTypes[index]];
 			}
+			var hasPackedStructArray = hasStructInputArray(parameters, declarations);
 			if (projectedFunction.hasOutputParameters) {
 				var nativeSymbol = switch functions.get(fn.name) {
 					case Function(_, _, _, symbol, _, _, _, _): symbol == null ? fn.name : symbol;
@@ -175,6 +176,13 @@ class HxiWrapperEmitter {
 							aggregateResult == null ? null : aggregateResult.name,
 							HxiCNativeEmitter.nativeFlagsMask(fn.result, abi),
 							HxiCNativeEmitter.nativeEnumDecoder(fn.result, abi, profile));
+						if (hasPackedStructArray)
+							emitOutputWrapper(output, fn.name, publicName, parameters, argumentTypes, resultType, abi,
+								profile, library, nativeSymbol, signature, pointerOwnedSlotHelper,
+								model.documentation.get(fn.name), functionModule, frame, ownedHandleResult,
+								aggregateResult == null ? null : aggregateResult.name,
+								HxiCNativeEmitter.nativeFlagsMask(fn.result, abi),
+								HxiCNativeEmitter.nativeEnumDecoder(fn.result, abi, profile), true);
 					case NoOutputWrapper:
 						throw new InternalError('Output parameters were not normalized for "${fn.name}"');
 				}
@@ -222,9 +230,14 @@ class HxiWrapperEmitter {
 				emitByteSliceWrapper(output, fn.name, publicName, parameters, argumentTypes, resultType,
 					byteWrapperResult, abi, byteIndex, profile);
 			}
-			if (projectedFunction.checked != null)
+			var checked = projectedFunction.checked;
+			if (checked != null) {
 				emitCheckedResultWrapper(output, model, declarations, fn.name, publicName, parameters, argumentTypes,
-					projectedFunction.checked, abi, profile, successMembers);
+					checked, abi, profile, successMembers);
+				if (hasPackedStructArray)
+					emitCheckedResultWrapper(output, model, declarations, fn.name, publicName, parameters,
+						argumentTypes, checked, abi, profile, successMembers, true);
+			}
 			var spanInputs = spanCompanionInputs(fn.semantics);
 			if (spanInputs != null)
 				emitSpanCompanion(output, library, fn.symbol, signature, fn.blocking, fn.name, publicName, parameters,
@@ -236,7 +249,7 @@ class HxiWrapperEmitter {
 			declarations:Map<String, HxiDeclaration>, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>, rawArgumentTypes:Array<String>,
 			planned:ProjectedCheckedFunction, abi:HxiAbi,
-			profile:HxiProjectionProfile, successMembers:Map<String, String>):Void {
+			profile:HxiProjectionProfile, successMembers:Map<String, String>, packed:Bool = false):Void {
 		var policy = planned.policy;
 		var queriedCounts = queriedCountParameters(parameters),
 			arrayCounts:Map<String, String> = [],
@@ -257,7 +270,7 @@ class HxiWrapperEmitter {
 						callArguments.push(parameter.name);
 					}
 				case InArray(_):
-					var argumentType = inputArrayType(parameter.type, abi, profile);
+					var argumentType = inputArrayType(parameter.type, abi, profile, packed);
 					arguments.push('${parameter.name}:$argumentType');
 					callArguments.push(parameter.name);
 				case InOut:
@@ -288,12 +301,13 @@ class HxiWrapperEmitter {
 				diagnosticFunction = policy.diagnosticFunction,
 				diagnostic = diagnosticFunction == null ? "null" : diagnosticFunction.contains(".")
 				? diagnosticFunction : HxiNameValidator.projectedFunctionName(diagnosticFunction, profile),
-				checkedName = planned.name;
+				targetPublicName = packed ? publicName + "_packed" : publicName,
+				checkedName = packed ? publicName + "_packed" + policy.checkedSuffix : planned.name;
 		successMembers.set(successKey, success);
 
-		output.append('/** Calls $publicName and throws what the failure function of its result policy gives when its result is not successful. */\n');
+		output.append('/** Calls $targetPublicName and throws what the failure function of its result policy gives when its result is not successful. */\n');
 		output.append('function $checkedName(${arguments.join(", ")}):$returnType {\n');
-		output.append('\tvar __result = $publicName(${callArguments.join(", ")});\n');
+		output.append('\tvar __result = $targetPublicName(${callArguments.join(", ")});\n');
 		if (hasOutputs) {
 			output.append('\tvar __status = __result.status;\n');
 			statusField = "__status";
@@ -695,7 +709,7 @@ class HxiWrapperEmitter {
 			signature:String, pointerOwnedSlotHelper:String, documentation:Null<HxiDocumentation>, moduleName:String,
 			frame:Array<Int>, ?ownedHandleResult:String,
 			?aggregateResultType:String, ?nativeResultMask:String,
-			?nativeResultDecoder:String):Void {
+			?nativeResultDecoder:String, packed:Bool = false):Void {
 		var arguments:Array<String> = [],
 			queryArguments:Array<String> = [],
 			callArguments:Array<String> = [],
@@ -744,8 +758,8 @@ class HxiWrapperEmitter {
 						arguments.push('${parameter.name}:std.bytes.Bytes');
 						pass(parameter.name);
 					} else {
-						arguments.push('${parameter.name}:${inputArrayType(parameter.type, abi, profile)}');
-						for (statement in inputArraySetup(parameter, abi, profile))
+						arguments.push('${parameter.name}:${inputArrayType(parameter.type, abi, profile, packed)}');
+						for (statement in inputArraySetup(parameter, abi, profile, packed))
 							setup.push(statement);
 						pass(inputArrayNativeValue(parameter));
 					}
@@ -886,7 +900,7 @@ class HxiWrapperEmitter {
 			resultOnly = values.length == 0;
 		var wrapperResult = direct ? values[0].type : resultOnly
 			? managedResultType : HxiNameValidator.upperFirst(publicName) + "OutResult";
-		if (!direct && !resultOnly) {
+		if (!packed && !direct && !resultOnly) {
 			// A value: it comes back in the caller's slots, so a call with outputs allocates no result object (ADR 0017).
 			output.append('struct $wrapperResult {\n');
 			var fields:Array<{name:String, type:String}> = [];
@@ -901,8 +915,12 @@ class HxiWrapperEmitter {
 				output.append('\t\tthis.${field.name} = ${field.name};\n');
 			output.append('\t}\n}\n');
 		}
-		HxiNameValidator.emitDocumentationValue(output, documentation);
-		output.append('function $publicName(${arguments.join(", ")}):$wrapperResult {\n');
+		if (packed)
+			output.append('/** Calls $publicName with its structure arrays read in place from packed buffers without copying them. */\n');
+		else
+			HxiNameValidator.emitDocumentationValue(output, documentation);
+		var emittedName = packed ? publicName + "_packed" : publicName;
+		output.append('function $emittedName(${arguments.join(", ")}):$wrapperResult {\n');
 		for (statement in setup)
 			output.append('\t$statement\n');
 		var status = resultType == "Void" ? "" : "__status = ",
@@ -1170,19 +1188,34 @@ class HxiWrapperEmitter {
 		};
 	}
 
+	public static function hasStructInputArray(parameters:Array<HxiParameter>,
+			declarations:Map<String, HxiDeclaration>):Bool {
+		for (parameter in parameters)
+			switch parameter.direction {
+				case InArray(_) if (!isByteArray(parameter.type) && !HxiCNativeEmitter.utf8ArrayPointer(parameter.type))
+					:
+					if (HxiCNativeEmitter.structurePointerType(parameter.type, declarations, null) != null)
+						return true;
+				case _:
+			}
+		return false;
+	}
+
 	static function inputArrayType(type:compiler.ffi.hxi.HxiModel.HxiType, abi:HxiAbi,
-			profile:HxiProjectionProfile):String {
+			profile:HxiProjectionProfile, packed:Bool = false):String {
 		if (isByteArray(type))
 			return "std.bytes.Bytes";
 		if (HxiCNativeEmitter.utf8ArrayPointer(type))
 			return "Array<String>";
-		return 'Array<${arrayElementInfo(type, abi, profile).haxeType}>';
+		var element = arrayElementInfo(type, abi, profile);
+		return packed && element.structure ? '${element.haxeType}Buffer' : 'Array<${element.haxeType}>';
 	}
 
 	static function inputArrayNativeValue(parameter:HxiParameter):String
 		return isByteArray(parameter.type) ? parameter.name : '__array_${parameter.name}';
 
-	static function inputArraySetup(parameter:HxiParameter, abi:HxiAbi, profile:HxiProjectionProfile):Array<String> {
+	static function inputArraySetup(parameter:HxiParameter, abi:HxiAbi, profile:HxiProjectionProfile,
+			packed:Bool = false):Array<String> {
 		if (isByteArray(parameter.type))
 			return [];
 		var name = parameter.name;
@@ -1195,7 +1228,9 @@ class HxiWrapperEmitter {
 		var element = arrayElementInfo(parameter.type, abi, profile);
 		if (element.structure)
 			return [
-				'if ($name.length > ${maxArrayCount(element.size)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = ${element.haxeType}.arrayOf($name);'
+				packed
+					? 'if ($name.length > ${maxArrayCount(element.size)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = $name.__hxi_bytes();'
+					: 'if ($name.length > ${maxArrayCount(element.size)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = ${element.haxeType}.arrayOf($name);'
 			];
 		var access = HxiCNativeEmitter.structAccess(element.code),
 			value = element.code == 15

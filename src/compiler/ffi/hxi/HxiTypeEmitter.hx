@@ -291,13 +291,8 @@ class HxiTypeEmitter {
 										rootSlot = Math.trunc(fieldOffset / pointerSize) + 1;
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								target.append('\tpublic function set_$fieldName(values:Array<$pointed>):Void { var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $lengthExpression); }\n');
-								var pointedStruct = plan.structures.find(value -> value.name == pointed);
-								if (pointedStruct != null
-									&& HxiCNativeEmitter.pointerFreeValue(Named(pointedStruct.nativeName),
-									declarations, [])) {
-									var packedLength = "values.length";
-									target.append('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
-								}
+								var packedLength = "values.length";
+								target.append('\tpublic function set_${fieldName}_packed(values:${pointed}Buffer):Void { var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this, ${rootSlots + 1})[$rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this, $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this, ${abi.fieldOffset(name, lengthField.name)}, $packedLength); }\n');
 								continue;
 							}
 							var lengthField = fields.find(candidate -> candidate.name == field.lengthField);
@@ -462,41 +457,138 @@ class HxiTypeEmitter {
 							declarations);
 					}
 					target.append('}\n');
+					var bufferSizeOffset = sizeField == null ? -1 : abi.fieldOffset(name, sizeField.name);
 					if (pointerFree) {
-						target.append('/** Owned contiguous records. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length) abstract ${projectedName}Buffer(runtime.StructBufferStorage) {\n');
-						var bufferSizeOffset = sizeField == null ? -1 : abi.fieldOffset(name, sizeField.name);
-						target.append('\tpublic function new(length:Int) { this = new runtime.StructBufferStorage(length, $size, $bufferSizeOffset); }\n');
+						target.append('/** Owned contiguous records. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length, capacity) abstract ${projectedName}Buffer(runtime.StructBufferStorage) {\n');
+						target.append('\tpublic function new(length:Int = 0) { this = new runtime.StructBufferStorage(length, $size, $bufferSizeOffset); }\n');
 						target.append('\tpublic inline function __hxi_bytes():std.bytes.Bytes return this.bytes;\n');
+						target.append('\tpublic inline function reserve(minCapacity:Int):Void this.reserve(minCapacity);\n');
+						target.append('\tpublic inline function resize(newLength:Int):Void this.resize(newLength);\n');
+						target.append('\tpublic inline function truncate(newLength:Int):Void this.truncate(newLength);\n');
+						target.append('\tpublic inline function clear():Void this.clear();\n');
 						target.append('\tpublic function copy(index:Int):$projectedName return cast ${model.name}.__hxi_struct_slice(this.bytes, this.offset(index), $size);\n');
 						target.append('\tpublic function set(index:Int, value:$projectedName):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index), value, $size);\n');
-						for (field in fields) {
-							var projectedField = projectedStruct.fields.find(value -> value.nativeName == field.name);
-							if (projectedField == null)
+					} else {
+						var managedPointerOffsets:Array<Int> = [];
+						collectManagedPointerOffsets(Named(name), 0, declarations, abi, managedPointerOffsets, []);
+						if (managedPointerOffsets.length > 0)
+							usage.usesUtf8Fields = true;
+						target.append('/** Owned contiguous records with managed root tracking. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length, capacity) abstract ${projectedName}Buffer(runtime.StructBufferStorage) {\n');
+						target.append('\tpublic function new(length:Int = 0) { this = new runtime.StructBufferStorage(length, $size, $bufferSizeOffset, $rootSlots); }\n');
+						target.append('\tpublic inline function __hxi_bytes():std.bytes.Bytes return this.bytes;\n');
+						target.append('\tpublic inline function reserve(minCapacity:Int):Void this.reserve(minCapacity);\n');
+						target.append('\tpublic function copy(index:Int):$projectedName { var offset = this.offset(index); var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this.bytes, offset, $size)); ${model.name}.__hxi_struct_move_roots(this.bytes, index * $rootSlots + 1, bytes, 1, $rootSlots, ${rootSlots + 1}); return cast bytes; }\n');
+						target.append('\tpublic function set(index:Int, value:$projectedName):Void { var offset = this.offset(index); ${model.name}.__hxi_struct_copy(this.bytes, offset, value, $size); ${model.name}.__hxi_struct_move_roots(value, 1, this.bytes, index * $rootSlots + 1, $rootSlots, this.rootSlotCount()); }\n');
+						target.append('\tpublic function truncate(newLength:Int):Void { this.checkTruncate(newLength); if (newLength < this.length) {');
+						if (managedPointerOffsets.length > 0) {
+							target.append(' if (${model.name}.__hxi_struct_get_roots(this.bytes) != null) for (index in newLength...this.length) { var base = index * $size;');
+							for (ptrOffset in managedPointerOffsets)
+								target.append(' ${model.name}.__hxi_struct_set_utf8(this.bytes, base + $ptrOffset, null, true);');
+							target.append(' }');
+						}
+						target.append(' this.clearRootsRange(newLength, this.length); this.finishTruncate(newLength); } }\n');
+						target.append('\tpublic inline function clear():Void truncate(0);\n');
+						target.append('\tpublic function resize(newLength:Int):Void { if (newLength < this.length) truncate(newLength); else this.growTo(newLength); }\n');
+					}
+					for (field in fields) {
+						var projectedField = projectedStruct.fields.find(value -> value.nativeName == field.name);
+						if (projectedField == null)
+							continue;
+						var fieldName = projectedField.name,
+							fieldOffset = abi.fieldOffset(name, field.name);
+						if (field.lengthField != null) {
+							var pointed = HxiCNativeEmitter.structurePointerType(field.type, declarations, profile);
+							var lengthField = fields.find(candidate -> candidate.name == field.lengthField);
+							if (lengthField == null)
 								continue;
-							var fieldName = projectedField.name,
-								fieldOffset = abi.fieldOffset(name, field.name);
-							var nested = HxiCNativeEmitter.structureType(field.type, declarations, profile, abi);
-							if (nested != null) {
-								target.append('\tpublic function set_$fieldName(index:Int, value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index) + $fieldOffset, value, ${nested.size});\n');
+							var lengthValue = abi.classify(lengthField.type),
+								lengthAccess = switch lengthValue {
+									case IntegerValue(64, _): "I64";
+									case IntegerValue(_, _): "I32";
+									case _: continue;
+								},
+									lengthOffset = abi.fieldOffset(name, lengthField.name),
+									rootSlot = Math.trunc(fieldOffset / pointerSize) + 1;
+							if (pointed != null) {
+								target.append('\tpublic function set_$fieldName(index:Int, values:Array<$pointed>):Void { var offset = this.offset(index); var bytes = $pointed.arrayOf(values); ${model.name}.__hxi_struct_roots(this.bytes, this.rootSlotCount())[index * $rootSlots + $rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this.bytes, offset + $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this.bytes, offset + $lengthOffset, values.length); }\n');
+								target.append('\tpublic function set_${fieldName}_packed(index:Int, values:${pointed}Buffer):Void { var offset = this.offset(index); var bytes = values.__hxi_bytes(); ${model.name}.__hxi_struct_roots(this.bytes, this.rootSlotCount())[index * $rootSlots + $rootSlot] = bytes; ${model.name}.__hxi_struct_set_borrowed_bytes(this.bytes, offset + $fieldOffset, bytes); ${model.name}.__hxi_struct_set$lengthAccess(this.bytes, offset + $lengthOffset, values.length); }\n');
 								continue;
 							}
-							// Arrays can be filled by constructing a record and set(); scalar and
-							// nested-record setters cover direct packed publication without views.
-							if (HxiCNativeEmitter.arrayType(field.type, declarations) != null)
-								continue;
-							var value = HxiCNativeEmitter.project(abi.classify(field.type), false, profile);
-							if (value == null || value.code == 11)
-								continue;
-							var access = value.code == 15 ? "I32" : HxiCNativeEmitter.structAccess(value.code);
-							if (access == null)
-								continue;
-							var write = value.code == 15
-								? "value ? 1 : 0" : (HxiCNativeEmitter.isHandleAbi(abi.classify(field.type))
-								|| abi.isEnumValue(abi.classify(field.type))) ? "value.rawValue" : "value";
-							target.append('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void ${model.name}.__hxi_struct_set${access}(this.bytes, this.offset(index) + $fieldOffset, $write);\n');
+							if (!HxiCNativeEmitter.utf8PointerArray(field.type))
+								target.append('\tpublic function set_${fieldName}_bytes(index:Int, value:std.bytes.Bytes):Void { var offset = this.offset(index); ${model.name}.__hxi_struct_roots(this.bytes, this.rootSlotCount())[index * $rootSlots + $rootSlot] = value; ${model.name}.__hxi_struct_set_borrowed_bytes(this.bytes, offset + $fieldOffset, value); ${model.name}.__hxi_struct_set$lengthAccess(this.bytes, offset + $lengthOffset, value.length); }\n');
+							continue;
 						}
-						target.append('}\n');
+						var array = HxiCNativeEmitter.arrayType(field.type, declarations);
+						if (array != null) {
+							var nestedElement = HxiCNativeEmitter.structureType(array.element, declarations, profile,
+								abi);
+							if (nestedElement != null) {
+								if (HxiCNativeEmitter.pointerFreeValue(array.element, declarations, [])) {
+									target.append('\tpublic function set_$fieldName(index:Int, elementIndex:Int, value:${nestedElement.name}):Void { if (elementIndex < 0 || elementIndex >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index) + $fieldOffset + elementIndex * ${nestedElement.size}, value, ${nestedElement.size}); }\n');
+								} else {
+									var nestedSlots = Math.ceil(nestedElement.size / pointerSize),
+										baseSlot = Math.trunc(fieldOffset / pointerSize);
+									target.append('\tpublic function set_$fieldName(index:Int, elementIndex:Int, value:${nestedElement.name}):Void { if (elementIndex < 0 || elementIndex >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = this.offset(index) + $fieldOffset + elementIndex * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this.bytes, offset, value, ${nestedElement.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this.bytes, index * $rootSlots + $baseSlot + elementIndex * $nestedSlots + 1, $nestedSlots, this.rootSlotCount()); }\n');
+								}
+								continue;
+							}
+							if (HxiCNativeEmitter.arrayType(array.element, declarations) != null)
+								continue;
+							var element = HxiCNativeEmitter.project(abi.classify(array.element), false, profile);
+							if (element == null || element.code == 11)
+								continue;
+							var arrayAccess = HxiCNativeEmitter.structAccess(element.code),
+								elementStride = HxiCNativeEmitter.structSize(element.code);
+							if (arrayAccess == null || elementStride == 0)
+								continue;
+							var arrayWrite = (HxiCNativeEmitter.isHandleAbi(abi.classify(array.element))
+								|| abi.isEnumValue(abi.classify(array.element))) ? "value.rawValue" : "value";
+							target.append('\tpublic function set_$fieldName(index:Int, elementIndex:Int, value:${element.haxeType}):Void { if (elementIndex < 0 || elementIndex >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_set${arrayAccess}(this.bytes, this.offset(index) + $fieldOffset + elementIndex * $elementStride, $arrayWrite); }\n');
+							if (element.code == 1 || element.code == 2)
+								target.append('\tpublic function set_${fieldName}_bytes(index:Int, value:std.bytes.Bytes):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index) + $fieldOffset, value, ${array.length});\n');
+							continue;
+						}
+						var nested = HxiCNativeEmitter.structureType(field.type, declarations, profile, abi);
+						if (nested != null) {
+							if (HxiCNativeEmitter.pointerFreeValue(field.type, declarations, [])) {
+								target.append('\tpublic function set_$fieldName(index:Int, value:${nested.name}):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index) + $fieldOffset, value, ${nested.size});\n');
+							} else {
+								var nestedSlots = Math.ceil(nested.size / pointerSize),
+									baseSlot = Math.trunc(fieldOffset / pointerSize);
+								target.append('\tpublic function set_$fieldName(index:Int, value:${nested.name}):Void { var offset = this.offset(index) + $fieldOffset; ${model.name}.__hxi_struct_copy(this.bytes, offset, value, ${nested.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this.bytes, index * $rootSlots + $baseSlot + 1, $nestedSlots, this.rootSlotCount()); }\n');
+							}
+							continue;
+						}
+						if (HxiCNativeEmitter.isConstFieldType(field.type, declarations))
+							continue;
+						var value = HxiCNativeEmitter.project(abi.classify(field.type), false, profile);
+						if (value == null)
+							continue;
+						if (value.code == 13) {
+							var skipNull = value.nullable
+								? ' if (value == null && ${model.name}.__hxi_struct_get_roots(this.bytes) == null) return;'
+								: "";
+							target.append('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void { var offset = this.offset(index) + $fieldOffset;$skipNull ${model.name}.__hxi_struct_roots(this.bytes, this.rootSlotCount()); ${model.name}.__hxi_struct_set_utf8(this.bytes, offset, value, ${value.nullable}); }\n');
+							continue;
+						}
+						if (value.code == 11 && value.nativePointer && (switch (field.ownership) {
+							case Borrowed: true;
+							default: false;
+						})) {
+							target.append('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void ${model.name}.__hxi_struct_set_pointer(this.bytes, this.offset(index) + $fieldOffset, cast value, ${value.nullable});\n');
+							continue;
+						}
+						if (value.code == 11)
+							continue;
+						var access = value.code == 15 ? "I32" : HxiCNativeEmitter.structAccess(value.code);
+						if (access == null)
+							continue;
+						var write = value.code == 15
+							? "value ? 1 : 0" : (HxiCNativeEmitter.isHandleAbi(abi.classify(field.type))
+							|| abi.isEnumValue(abi.classify(field.type))) ? "value.rawValue" : "value";
+						target.append('\tpublic function set_$fieldName(index:Int, value:${value.haxeType}):Void ${model.name}.__hxi_struct_set${access}(this.bytes, this.offset(index) + $fieldOffset, $write);\n');
 					}
+					target.append('}\n');
 				case _:
 			}
 	}
@@ -612,5 +704,56 @@ class HxiTypeEmitter {
 		output.append('\tpublic inline function get_$name():$type return $read;\n');
 		if (writable)
 			output.append('\tpublic inline function set_$name(value:$type):$type { $write; return value; }\n');
+	}
+
+	static function collectManagedPointerOffsets(type:compiler.ffi.hxi.HxiModel.HxiType, baseOffset:Int,
+			declarations:Map<String, HxiDeclaration>, abi:HxiAbi, outOffsets:Array<Int>,
+			visiting:Map<String, Bool>):Void {
+		switch type {
+			case Const(element) | Nullable(element):
+				collectManagedPointerOffsets(element, baseOffset, declarations, abi, outOffsets, visiting);
+			case Named(name):
+				if (visiting.exists(name))
+					return;
+				visiting.set(name, true);
+				switch declarations.get(name) {
+					case Alias(_, target, _):
+						collectManagedPointerOffsets(target, baseOffset, declarations, abi, outOffsets, visiting);
+					case Structure(_, fields, _):
+						for (field in fields) {
+							var fieldOffset = baseOffset + abi.fieldOffset(name, field.name);
+							if (field.lengthField != null) {
+								outOffsets.push(fieldOffset);
+								continue;
+							}
+							var array = HxiCNativeEmitter.arrayType(field.type, declarations);
+							if (array != null) {
+								var elementName = HxiCNativeEmitter.structureName(array.element, declarations);
+								if (elementName != null) {
+									var elementSize = abi.structLayout(elementName).size;
+									for (elementIndex in 0...array.length)
+										collectManagedPointerOffsets(Named(elementName),
+											fieldOffset + elementIndex * elementSize, declarations, abi, outOffsets,
+											visiting);
+								}
+								continue;
+							}
+							var nestedName = HxiCNativeEmitter.structureName(field.type, declarations);
+							if (nestedName != null) {
+								collectManagedPointerOffsets(Named(nestedName), fieldOffset, declarations, abi,
+									outOffsets, visiting);
+								continue;
+							}
+							switch abi.classify(field.type) {
+								case Utf8Value(_):
+									outOffsets.push(fieldOffset);
+								case _:
+							}
+						}
+					case _:
+				}
+				visiting.remove(name);
+			case _:
+		}
 	}
 }

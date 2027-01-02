@@ -18,6 +18,17 @@ interface NumericStorage @target("x86_64-linux-gnu") @library("unused_numeric_st
   count: u32;
  }
  struct Sized { struct_size: u32 @struct_size; x: i32; }
+ struct PathOp { verb: i32; coords: array<f32, 4>; }
+ struct Labelled {
+  struct_size: u32 @struct_size;
+  id: i32;
+  label: nullable<utf8>;
+  value: nullable<utf8>;
+ }
+ struct LabelledList {
+  items: ptr<const<Labelled>> @borrowed @length_field("count");
+  count: u32;
+ }
  struct Batch { points: array<PointAlias,2>; }
  struct Mixed {
   point: PointAlias;
@@ -92,6 +103,67 @@ function main():Int {
  if (emptyHolder.get_count() != 0) return 14;
  var sizedBuffer = new SizedBuffer(2);
  if (sizedBuffer.copy(0).get_struct_size() != 8 || sizedBuffer.copy(1).get_struct_size() != 8) return 15;
+ // Reusable plain buffer: growth preserves values, clear zeroes slots and preserves @struct_size, steady-state reuse allocates nothing.
+ var reusableSized = new SizedBuffer();
+ reusableSized.resize(2);
+ reusableSized.set_x(0, 11);
+ reusableSized.set_x(1, 22);
+ reusableSized.resize(6);
+ if (reusableSized.length != 6 || reusableSized.capacity < 6
+  || reusableSized.copy(0).get_x() != 11 || reusableSized.copy(1).get_x() != 22
+  || reusableSized.copy(5).get_struct_size() != 8 || reusableSized.copy(5).get_x() != 0) return 18;
+ reusableSized.clear();
+ reusableSized.resize(2);
+ if (reusableSized.copy(0).get_x() != 0 || reusableSized.copy(0).get_struct_size() != 8) return 19;
+ var reuseBefore = std.memory.Collector.allocatedBytes();
+ for (i in 0...500) {
+  reusableSized.clear();
+  reusableSized.resize(4);
+  reusableSized.set_x(0, i);
+  reusableSized.set_x(3, i + 1);
+ }
+ if (std.memory.Collector.allocatedBytes() - reuseBefore > 1024) return 20;
+ // Fixed scalar array field setter on a packed buffer.
+ var pathOps = new PathOpBuffer();
+ pathOps.resize(2);
+ pathOps.set_verb(0, 1);
+ pathOps.set_coords(0, 0, 1.5);
+ pathOps.set_coords(0, 3, 4.5);
+ pathOps.set_verb(1, 2);
+ pathOps.set_coords(1, 2, -3.25);
+ var op0 = pathOps.copy(0), op1 = pathOps.copy(1);
+ if (op0.get_verb() != 1 || op0.get_coords(0) != 1.5 || op0.get_coords(3) != 4.5
+  || op1.get_verb() != 2 || op1.get_coords(2) != -3.25) return 21;
+ // Root-bearing packed buffer: UTF-8 roots survive growth and GC, and clear() releases them.
+ var labelled = new LabelledBuffer();
+ labelled.resize(2);
+ labelled.set_id(0, 101);
+ labelled.set_label(0, "alpha");
+ labelled.set_value(0, "one");
+ labelled.set_id(1, 202);
+ labelled.set_label(1, "beta");
+ labelled.set_value(1, null);
+ labelled.resize(6);
+ labelled.set_id(5, 606);
+ labelled.set_label(5, "zeta");
+ var labelledHolder = new LabelledList();
+ labelledHolder.set_items_packed(labelled);
+ std.memory.Collector.collectFully();
+ var l0 = labelled.copy(0), l1 = labelled.copy(1), l5 = labelled.copy(5);
+ if (labelledHolder.get_count() != 6 || l0.get_struct_size() != Labelled.byteSize()
+  || l0.get_id() != 101 || l0.get_label() != "alpha" || l0.get_value() != "one"
+  || l1.get_id() != 202 || l1.get_label() != "beta" || l1.get_value() != null
+  || l5.get_id() != 606 || l5.get_label() != "zeta") return 22;
+ labelled.clear();
+ var clearedRoots = CopyNative.roots(labelled.__hxi_bytes());
+ if (clearedRoots != null) {
+  for (slot in 1...clearedRoots.length)
+   if (clearedRoots[slot] != null) return 23;
+ }
+ labelled.resize(2);
+ var reset0 = labelled.copy(0);
+ if (reset0.get_struct_size() != Labelled.byteSize() || reset0.get_id() != 0
+  || reset0.get_label() != null || reset0.get_value() != null) return 24;
  var retainedList = packedList();
  var zero = new Point();
  if (zero.get_x() != 0 || zero.get_y() != 0) return 1;

@@ -1102,11 +1102,16 @@ class HxiParserMain {
 		var borrowedArraySource = HxiProjection.source(borrowedArray);
 		expect(borrowedArraySource.contains("static function arrayOf(values:Array<item>)")
 			&& borrowedArraySource.contains("function set_items(values:Array<item>)")
+			&& borrowedArraySource.contains("function set_items_packed(values:itemBuffer)")
+			&& borrowedArraySource.contains("abstract itemBuffer(runtime.StructBufferStorage)")
+			&& borrowedArraySource.contains("public function set_name(index:Int, value:String)")
+			&& borrowedArraySource.contains("public function truncate(newLength:Int):Void")
+			&& borrowedArraySource.contains("this.clearRootsRange(newLength, this.length)")
 			&& borrowedArraySource.contains("item.arrayOf(values)")
 			&& borrowedArraySource.contains("__hxi_struct_set_borrowed_bytes(this, 0, bytes)")
 			&& borrowedArraySource.contains("__hxi_struct_roots(this, 3)[1] = bytes")
 			&& borrowedArraySource.contains("__hxi_struct_setI32(this, 8, values.length)"),
-			"borrowed structure arrays should pack elements, set their count, and retain the packed bytes");
+			"borrowed structure arrays should pack elements, expose root-safe packed buffers, set their count, and retain the packed bytes");
 		var borrowedStrings = parseValidated("borrowed-strings.hxi",
 			'interface strings @target("x86_64-linux-gnu") @library("strings") { struct holder { paths: ptr<utf8> @borrowed @length_field("count"); count: u32; } }');
 		var borrowedStringsSource = HxiProjection.source(borrowedStrings);
@@ -1116,16 +1121,22 @@ class HxiParserMain {
 			&& borrowedStringsSource.contains("roots[index + 1] = __text"),
 			"borrowed UTF-8 pointer tables should expose managed string arrays with retained backing storage");
 		var inputArrays = parseValidated("input-arrays.hxi",
-			'interface inputs @target("x86_64-linux-gnu") @library("inputs") { struct item { name: utf8; } extern fn send(items: ptr<const<item>> @in_array("count"), count: u32) -> i32; extern fn paths(items: ptr<utf8> @in_array("count"), count: u32) -> i32; extern fn bytes(data: ptr<const<u8>> @in_array("size"), size: u32) -> i32; }');
-		var inputArraySource = HxiProjection.source(inputArrays);
-		expect(inputArraySource.contains("function send(items:Array<item>):Int")
+			'interface inputs @target("x86_64-linux-gnu") @library("inputs") { enum status : i32 { OK = 0; FAIL = 1; } struct item { name: utf8; coords: array<f32, 4>; } extern fn send(items: ptr<const<item>> @in_array("count"), count: u32) -> status; extern fn paths(items: ptr<utf8> @in_array("count"), count: u32) -> i32; extern fn bytes(data: ptr<const<u8>> @in_array("size"), size: u32) -> i32; }');
+		var inputArrayProfile = HxiProjectionProfile.parse("inputs.hxmap",
+			'{"interface":"inputs","resultPolicies":{"status":{"successValue":"OK","failure":"Fail.fail","checkedSuffix":"_checked"}}}');
+		var inputArraySource = HxiProjection.source(inputArrays, null, null, null, inputArrayProfile);
+		expect(inputArraySource.contains("function send(items:Array<item>):Status")
+			&& inputArraySource.contains("function send_packed(items:itemBuffer):Status")
+			&& inputArraySource.contains("function send_packed_checked(items:itemBuffer):Void")
+			&& inputArraySource.contains("var __array_items = items.__hxi_bytes();")
+			&& inputArraySource.contains("public function set_coords(index:Int, elementIndex:Int, value:Float)")
 			&& inputArraySource.contains("function paths(items:Array<String>):Int")
 			&& inputArraySource.contains("function bytes(data:std.bytes.Bytes):Int")
 			&& inputArraySource.contains("function bytes_slice(data:std.bytes.Bytes, offset:Int, length:Int):Int")
 			&& inputArraySource.contains("std.bytes.Bytes.view(data, offset, length)")
 			&& inputArraySource.contains("item.arrayOf(items)")
 			&& inputArraySource.contains("items.length"),
-			"input arrays should hide count parameters and project managed Haxe arrays");
+			"input arrays should hide count parameters, project managed Haxe arrays, and emit zero-copy packed struct companions");
 		expectError('interface bad @target("x86_64-linux-gnu") { struct holder { data: ptr<u8> @length_field("size"); size: u64; } }',
 			"requires a borrowed byte, void, or structure pointer");
 		expectError('interface bad @target("x86_64-linux-gnu") { struct holder { data: ptr<u8> @borrowed @length_field("missing"); size: u64; } }',

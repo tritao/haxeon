@@ -323,6 +323,14 @@ class HxiProjectionProfileValidator {
 					if (HxiHaxeEmitter.byteArrayParameter(parameters) != null)
 						HxiHaxeEmitter.addProjectedName(path, "module", publicName + "_slice",
 							'byte-slice wrapper for "$name"', functionModuleNames);
+					if (HxiHaxeEmitter.hasStructInputArray(parameters, declarations)) {
+						HxiHaxeEmitter.addProjectedName(path, "module", publicName + "_packed",
+							'packed struct-array wrapper for "$name"', functionModuleNames);
+						if (resultPolicy != null)
+							HxiHaxeEmitter.addProjectedName(path, "module",
+								publicName + "_packed" + resultPolicy.checkedSuffix,
+								'checked packed struct-array wrapper for "$name"', functionModuleNames);
+					}
 					if (parameters.any(parameter -> parameter.direction.match(InArray(_)))) {
 						HxiHaxeEmitter.addProjectedName(path, "module", publicName + "_span",
 							'span wrapper for "$name"', functionModuleNames);

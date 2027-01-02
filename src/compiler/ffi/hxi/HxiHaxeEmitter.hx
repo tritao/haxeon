@@ -135,6 +135,10 @@ class HxiHaxeEmitter {
 	public static function byteArrayParameter(parameters:Array<HxiParameter>):Null<Int>
 		return HxiWrapperEmitter.byteArrayParameter(parameters);
 
+	public static function hasStructInputArray(parameters:Array<HxiParameter>,
+			declarations:Map<String, HxiDeclaration>):Bool
+		return HxiWrapperEmitter.hasStructInputArray(parameters, declarations);
+
 	public static function emit(plan:HaxeProjectionModel):String
 		return sourceRaw(plan);
 

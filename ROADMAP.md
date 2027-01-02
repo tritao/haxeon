@@ -131,11 +131,13 @@ repository. It is built and tested by the `nativekit-packages` workflow.
     drawer now has a close button and Inspect closes an open drawer; measure what is left of the 17% with the soak's
     allocation census.
   - Arrays for native code built once and updated: `LayoutTransaction` writes directly into native `LayoutSceneStore`
-    memory, `AccessibilityBridge` pools `AccessibilityNode` records and clears string/snapshot roots after each send,
-    `UiContext` pools `NativeWindowDecorationRegion` and `treeOrder` buffers, and `packages/ui` reuses pooled
-    `PathBuilder` scratch storage (`PathScratch` and `TextEditorWhitespace`) across paint paths. Compiler-generated FFI
-    array marshalling (`AccessibilityNode.arrayOf`, `nkcanvas_path_element.arrayOf`) still copies into fresh contiguous
-    native struct buffers per call; re-measure the remaining share with the soak's allocation census.
+    memory, and HXI now generates reusable contiguous struct buffers (`TBuffer`, including root-bearing records with
+    `resize`/`truncate`/`clear` root cleanup) plus zero-copy `_packed` / `_packed_checked` wrappers for `@in_array`
+    struct parameters and `set_*_packed` fields. `AccessibilityBridge` (`AccessibilityNodeBuffer` +
+    `set_nodes_packed`), `PathBuilder` (`nkcanvas_path_elementBuffer` + `nkcanvas_path_create_packed`), and `UiContext`
+    (`WindowDecorationRegionBuffer` + `nk_window_set_decoration_regions_packed_checked`) submit packed struct buffers
+    directly without per-call `arrayOf` marshalling copies; re-measure the remaining share with the soak's allocation
+    census.
   - Nodes reused across rebuilds: a rebuilt widget makes a new `RenderNode` and `LayoutNode`, keys and a style fork even
     where the result equals the previous frame's node, about 35-40% (`RenderNode.new`, `BuildContext.createNode`,
     widget constructors, `KeyHash.addString`). The largest item, and a design step first; it continues

@@ -8,7 +8,7 @@ import haxeon.platform.window.Surface;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitWindowTypes;
 import nativekit.ffi.NativeKitWindowTypes.NativeCursorShape;
-import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
+import nativekit.ffi.NativeKitWindowTypes.WindowDecorationRegionBuffer as NativeWindowDecorationRegionBuffer;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutSession.RenderPlanReuse;
@@ -199,7 +199,7 @@ class UiContext implements Disposable {
 	var accessibilitySurface:Null<Surface>;
 	var decorationWindow:Null<WindowHandle>;
 
-	static final EmptyDecorationRegions:Array<NativeWindowDecorationRegion> = [];
+	static final EmptyDecorationRegions = new NativeWindowDecorationRegionBuffer(0);
 	static final treeOrderPathA:Array<RenderNode> = [];
 	static final treeOrderPathB:Array<RenderNode> = [];
 
@@ -213,9 +213,8 @@ class UiContext implements Disposable {
 
 	/** The decorated nodes of this frame, in tree order. */
 	final decorationOrder:Array<RenderNode> = [];
-	// Borrowed only for the synchronous native decoration update; active slice is cleared right after.
-	final nativeDecorationRegionPool:Array<NativeWindowDecorationRegion> = [];
-	final nativeDecorationRegions:Array<NativeWindowDecorationRegion> = [];
+	// Borrowed only for the synchronous native decoration update; active count is cleared right after.
+	final nativeDecorationRegions = new NativeWindowDecorationRegionBuffer();
 	var decorationCapabilityChecked:Bool;
 	var decorationAvailable:Bool;
 	var cursorHandler:Null<(UiCursorShape) -> Void>;
@@ -1801,25 +1800,23 @@ class UiContext implements Disposable {
 		decorationOrder.truncate(0);
 		if (sameDecorations()) return;
 		var regions = nativeDecorationRegions;
-		regions.truncate(0);
-		defer regions.truncate(0);
+		var regionCount = Math.trunc(frameDecorations.length / 6);
+		regions.resize(regionCount);
+		defer regions.clear();
 		var index = 0;
 		var regionIndex = 0;
 		while (index < frameDecorations.length) {
-			if (regionIndex == nativeDecorationRegionPool.length)
-				nativeDecorationRegionPool.push(NativeWindowDecorationRegion());
-			var region = nativeDecorationRegionPool[regionIndex++];
-			region.set_x(frameDecorations[index]);
-			region.set_y(frameDecorations[index + 1]);
-			region.set_width(frameDecorations[index + 2]);
-			region.set_height(frameDecorations[index + 3]);
-			region.set_kind(cast frameDecorations[index + 4].toInt());
-			region.set_cursor_shape(cast frameDecorations[index + 5].toInt());
-			regions.push(region);
+			regions.set_x(regionIndex, frameDecorations[index]);
+			regions.set_y(regionIndex, frameDecorations[index + 1]);
+			regions.set_width(regionIndex, frameDecorations[index + 2]);
+			regions.set_height(regionIndex, frameDecorations[index + 3]);
+			regions.set_kind(regionIndex, cast frameDecorations[index + 4].toInt());
+			regions.set_cursor_shape(regionIndex, cast frameDecorations[index + 5].toInt());
+			regionIndex++;
 			index += 6;
 		}
 		var window:WindowHandle = cast decorationWindow;
-		NativeKitWindow.nk_window_set_decoration_regions_checked(window, regions);
+		NativeKitWindow.nk_window_set_decoration_regions_packed_checked(window, regions);
 		sentDecorations.truncate(0);
 		for (value in frameDecorations) sentDecorations.push(value);
 	}
@@ -1868,7 +1865,7 @@ class UiContext implements Disposable {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
 		try {
 			var window:WindowHandle = cast decorationWindow;
-			NativeKitWindow.nk_window_set_decoration_regions_checked(window, EmptyDecorationRegions);
+			NativeKitWindow.nk_window_set_decoration_regions_packed_checked(window, EmptyDecorationRegions);
 		} catch (_:Exception) {
 			// Context disposal must remain best-effort if the host already destroyed the window.
 		}

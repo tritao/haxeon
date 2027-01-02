@@ -12,17 +12,14 @@ class Path extends CanvasResource {
 
 /** Mutable encoder for immutable Path geometry. */
 class PathBuilder {
-	var elements:Array<nkcanvas_path_element>;
-	final elementScratch:Array<nkcanvas_path_element> = [];
+	final elements = new nkcanvas_path_elementBuffer();
 
 	/** An empty builder. */
-	public function new() {
-		elements = [];
-	}
+	public function new() {}
 
 	/** Removes everything built, and returns the builder. */
 	public function clear():PathBuilder {
-		elements.truncate(0);
+		elements.clear();
 		return this;
 	}
 
@@ -95,7 +92,7 @@ class PathBuilder {
 	public function build():Path {
 		if (elements.length == 0)
 			throw Exception("Cannot build an empty path");
-		var made = NativeKitCanvas.nkcanvas_path_create(elements);
+		var made = NativeKitCanvas.nkcanvas_path_create_packed(elements);
 		CanvasResult.check(made.status, "path.build");
 		return Path(made.out_path);
 	}
@@ -103,15 +100,13 @@ class PathBuilder {
 	function append(verb:CanvasPathVerb, count:Int = 0, a:Float = 0.0, b:Float = 0.0, c:Float = 0.0,
 			d:Float = 0.0, e:Float = 0.0, f:Float = 0.0):Void {
 		var index = elements.length;
-		if (index == elementScratch.length) elementScratch.push(new nkcanvas_path_element());
-		var element = elementScratch[index];
-		element.set_verb(verb);
-		if (count > 0) element.set_values(0, a);
-		if (count > 1) element.set_values(1, b);
-		if (count > 2) element.set_values(2, c);
-		if (count > 3) element.set_values(3, d);
-		if (count > 4) element.set_values(4, e);
-		if (count > 5) element.set_values(5, f);
-		elements.push(element);
+		elements.resize(index + 1);
+		elements.set_verb(index, verb);
+		if (count > 0) elements.set_values(index, 0, a);
+		if (count > 1) elements.set_values(index, 1, b);
+		if (count > 2) elements.set_values(index, 2, c);
+		if (count > 3) elements.set_values(index, 3, d);
+		if (count > 4) elements.set_values(index, 4, e);
+		if (count > 5) elements.set_values(index, 5, f);
 	}
 }
