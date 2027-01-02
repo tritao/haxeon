@@ -297,8 +297,20 @@ if(WIN32)
 endif()
 set_target_properties(hlc_stack PROPERTIES OUTPUT_NAME haxeon-stack C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 
+# The entry point and module startup of release executables compiled ahead of time without static native libraries or custom
+# compile defines (the SDK's lib/<target>/libhaxeon-aot-main), the same for every such program, so no program's build compiles
+# them.
+add_library(hlc_main STATIC native/app/haxeon_app.c native/aot/hlc_main.c)
+target_include_directories(hlc_main PRIVATE vendor/hashlink/src native/aot native/shared)
+target_compile_options(hlc_main PRIVATE ${HAXEON_C_MODULE_OPTIONS} $<IF:$<BOOL:${MSVC}>,$<$<NOT:$<CONFIG:Debug>>:/O2>,-O2>)
+if(WIN32)
+  target_compile_definitions(hlc_main PRIVATE HL_IMPORT=extern)
+endif()
+set_target_properties(hlc_main PROPERTIES OUTPUT_NAME haxeon-aot-main C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+
 set(_sdk_files)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlc_stack haxeon-stack)
+haxeon_stage_library(_sdk_files "${_sdk_lib}" hlc_main haxeon-aot-main)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm hl)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_aot hl-aot)
 haxeon_stage_library(_sdk_files "${_sdk_lib}" hlvm_debug hl-debug)

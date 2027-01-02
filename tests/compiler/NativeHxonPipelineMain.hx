@@ -553,6 +553,22 @@ hxon = { target = "demo" }
 		expectContains(winRel, "deps = msvc", "msvc AOT uses deps = msvc");
 		expectContains(winRel, "/STACK:8388608", "msvc AOT sets 8MiB stack");
 		expectContains(winRel, "/WHOLEARCHIVE:", "msvc exports uses /WHOLEARCHIVE");
+
+		// When the SDK ships precompiled libhaxeon-aot-main.a and no custom defines/flags/override are set,
+		// release builds link it directly instead of recompiling haxeon_app.c and hlc_main.c.
+		HostFiles.writeText(Paths.join([fakeSdk, "lib", linuxTarget.toString(), "libhaxeon-aot-main.a"]), "");
+		var linuxPrebuiltMain = AotNinjaBuilder.generate({
+			sdk: fakeSdk,
+			target: linuxTarget,
+			cSourcesDir: cDir,
+			buildDir: Paths.join([tmpRoot, "aot-linux-prebuilt-main"]),
+			outputExecutable: Paths.join([tmpRoot, "aot-linux-prebuilt-main", "bin", "demo"]),
+			exports: false,
+			development: false
+		});
+		expectContains(linuxPrebuiltMain, "libhaxeon-aot-main.a", "release links prebuilt libhaxeon-aot-main.a");
+		expectNotContains(linuxPrebuiltMain, "hlc_main.c.o: cc", "prebuilt main skips compiling hlc_main.c");
+		expectNotContains(linuxPrebuiltMain, "haxeon_app.c.o: cc", "prebuilt main skips compiling haxeon_app.c");
 	}
 
 	/** MSVC links are named by path: a bare `link` under Git Bash is GNU coreutils'. Uses `testAotNinjaBuilder`'s tree. */

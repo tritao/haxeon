@@ -139,7 +139,7 @@ class NativeCompilerSpec {
 	public static function isClangCompiler(cc:String):Bool {
 		if (compilerName(cc).contains("clang"))
 			return true;
-		var out = HostCommand.text(cc, ["--version"]);
+		var out = HostCommand.cachedText(cc, ["--version"]);
 		return out != null && out.toLowerCase().contains("clang");
 	}
 
@@ -152,7 +152,7 @@ class NativeCompilerSpec {
 	 */
 	public static function fastLinkerFlag(cc:String):Null<String> {
 		for (linker in ["mold", "lld"])
-			if (HostCommand.text(cc, ['-fuse-ld=$linker', "-Wl,--version"]) != null)
+			if (HostCommand.cachedText(cc, ['-fuse-ld=$linker', "-Wl,--version"], ['ld.$linker']) != null)
 				return '-fuse-ld=$linker';
 		return null;
 	}
@@ -163,7 +163,8 @@ class NativeCompilerSpec {
 	 * release binaries).
 	 */
 	public static function releaseLinkerFlag(cc:String):Null<String>
-		return HostCommand.text(cc, ["-fuse-ld=lld", "-Wl,--version"]) != null ? "-fuse-ld=lld" : null;
+		return HostCommand.cachedText(cc, ["-fuse-ld=lld", "-Wl,--version"], ["ld.lld"]) != null
+			? "-fuse-ld=lld" : null;
 
 	/** An `objcopy` that runs on this host, or null without one. */
 	public static function resolveObjcopy(sdk:String, zigActive:Bool):Null<String> {
@@ -173,14 +174,14 @@ class NativeCompilerSpec {
 				return objcopy;
 		}
 		for (name in ["objcopy", "llvm-objcopy"])
-			if (HostCommand.text(name, ["--version"]) != null)
+			if (HostCommand.cachedText(name, ["--version"]) != null)
 				return name;
 		return null;
 	}
 
 	/** A `dsymutil` that runs on this host, as Xcode's command line tools have it, or null without one. */
 	public static function resolveDsymutil():Null<String>
-		return HostCommand.text("dsymutil", ["--version"]) != null ? "dsymutil" : null;
+		return HostCommand.cachedText("dsymutil", ["--version"]) != null ? "dsymutil" : null;
 
 	public static function define(name:String, msvc:Bool):String
 		return (msvc ? "/D" : "-D") + NinjaWriter.shellArg(name, msvc);

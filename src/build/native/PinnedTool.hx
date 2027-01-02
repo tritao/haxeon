@@ -36,7 +36,7 @@ class PinnedTool {
 		versionsMutex.release();
 		if (known != null)
 			return known;
-		var output = HostCommand.text(executable, ["--version"]);
+		var output = HostCommand.cachedText(executable, ["--version"]);
 		if (output == null || output.isEmpty())
 			return null;
 		versionsMutex.acquire();

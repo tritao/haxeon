@@ -96,8 +96,13 @@ class AotNinjaBuilder {
 			hlDebug = Paths.join([libDir, '${libPrefix}hl-debug$libSuffix']),
 			hlAot = Paths.join([libDir, '${libPrefix}hl-aot$libSuffix']),
 			hlStack = Paths.join([libDir, '${libPrefix}haxeon-stack$libSuffix']),
+			hlAotMain = Paths.join([libDir, '${libPrefix}haxeon-aot-main$libSuffix']),
 			hlFfi = Paths.join([libDir, '${libPrefix}ffi$libSuffix']),
 			hasFfi = HostFiles.exists(hlFfi),
+			usePrebuiltMain = !fullDebugInfo && !zigActive && options.compilerOverride == null
+				&& (options.extraDefines == null || options.extraDefines.length == 0)
+				&& (options.extraCompileFlags == null || options.extraCompileFlags.length == 0)
+				&& HostFiles.exists(hlAotMain),
 			sdkInclude = Sdk.includeDirectory(sdk),
 			sdkSrc = Paths.join([sdk, "src"]);
 
@@ -142,7 +147,7 @@ class AotNinjaBuilder {
 			// The same flags but for the C standard.
 			cxxFlagsStr = cFlags.filter(flag -> !flag.startsWith("-std=") && flag != "/std:c11"
 				&& flag != "/experimental:c11atomics").join(" "),
-			allSources = cSources.concat([
+			allSources = usePrebuiltMain ? cSources.copy() : cSources.concat([
 				Paths.join([sdkSrc, "haxeon_app.c"]),
 				Paths.join([sdkSrc, "hlc_main.c"])
 			]);
@@ -167,6 +172,8 @@ class AotNinjaBuilder {
 
 		var extraStaticLibs = [for (lib in options.extraStaticLibs ?? []) Paths.normalize(lib)],
 			implicitDeps:Array<String> = extraStaticLibs.concat([hlDebug, hlAot]);
+		if (usePrebuiltMain)
+			implicitDeps.push(hlAotMain);
 		if (!options.development)
 			implicitDeps.push(hlStack);
 		if (hasFfi)
@@ -187,7 +194,8 @@ class AotNinjaBuilder {
 				linkFlags.push(fast);
 		}
 		var libs = buildLinkLibs(target, exports, options.development, isMsvc, hlDebug, hlAot, hlStack,
-			hasFfi ? hlFfi : null, extraStaticLibs, options.extraLinkArguments ?? [], options.extraSysLibs ?? []);
+			usePrebuiltMain ? hlAotMain : null, hasFfi ? hlFfi : null, extraStaticLibs,
+			options.extraLinkArguments ?? [], options.extraSysLibs ?? []);
 
 		ninja.blank();
 		ninja.build([output], "link_exe", objects, implicitDeps, [
@@ -256,13 +264,15 @@ class AotNinjaBuilder {
 	}
 
 	static function buildLinkLibs(target:Target, exports:Bool, development:Bool, isMsvc:Bool, hlDebug:String,
-			hlAot:String, hlStack:String, hlFfi:Null<String>, extraStaticLibs:Array<String>,
+			hlAot:String, hlStack:String, hlAotMain:Null<String>, hlFfi:Null<String>, extraStaticLibs:Array<String>,
 			extraLinkArguments:Array<String>, extraSysLibs:Array<String>):Array<String> {
 		var libs:Array<String> = [];
 		for (archive in extraStaticLibs)
 			libs.push(NinjaWriter.shellArg(archive, isMsvc));
 		for (argument in extraLinkArguments)
 			libs.push(NinjaWriter.escapeDollar(argument));
+		if (hlAotMain != null)
+			libs.push(NinjaWriter.shellArg(hlAotMain, isMsvc));
 		if (!development)
 			libs.push(NinjaWriter.shellArg(hlStack, isMsvc));
 		libs.push(NinjaWriter.shellArg(hlDebug, isMsvc));

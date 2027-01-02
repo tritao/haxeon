@@ -501,8 +501,8 @@ class IrFunctionStages {
 	 * `--check-reuse` (`IrStageMemos.checks`) each reused memo is computed again and compared. A stage that runs once per part of
 	 * the program (an element type) names the `part`: its runs share the stage's kind, each with keys of its own.
 	 */
-	public static inline final PARALLEL_MIN_FUNCTIONS = 64;
-	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 64;
+	public static inline final PARALLEL_MIN_FUNCTIONS = 600;
+	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 600;
 
 	public static function irThreads():Int
 		return compiler.core.Parallel.configuredThreads("HAXEON_IR_THREADS");
