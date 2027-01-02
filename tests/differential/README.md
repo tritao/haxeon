@@ -35,8 +35,13 @@ and an abstract's unannotated constructor and instance methods.
 `exception-loop-control` uses Haxe 4.3.7's interpreter as its reference. With the
 pinned HashLink backend, reference Haxe prints `control:12`; its interpreter
 prints `control:14`, agreeing with this compiler. The assignment `total += i`
-at `i == 2` must survive the throw. Other runtime fixtures use reference Haxe
-compiled to HashLink. The two source files for each new fixture are identical.
+at `i == 2` must survive the throw. `map-object-enum-keys` also uses the
+interpreter as its reference so `ObjectMap.remove` is covered consistently across
+environments. Other runtime fixtures use reference Haxe compiled to HashLink.
+The two source files for each new fixture are identical except for stdlib API
+names (such as `Sys.println` vs `println`, `haxe.io.BytesBuffer` vs
+`std.bytes.BytesBuffer`, `StringBuf` vs `std.text.StringBuilder`, or Haxeon's
+opt-in `implements Hashable` on payload enum map keys).
 
 ## No-return operands
 

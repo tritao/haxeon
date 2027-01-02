@@ -527,6 +527,38 @@ in_background run_error_case key-value-for-in-missing
 in_background run_error_case key-value-entry-fields
 # A generic class whose members hold its parameter in a structure, read at a type argument (TypeRepresentation).
 in_background run_case generic-structure-iterator 0 hl main
+# Collections: Array slice/splice, search/mutation, higher-order/sort, Map (Int/String/Object/Enum), BytesBuffer, StringBuf/StringBuilder and custom iterables.
+in_background run_case array-slice-splice 0
+in_background run_case array-search-mutate 0
+in_background run_case array-higher-order-sort 0
+in_background run_case map-int-string-operations 0
+# Uses Haxe's interpreter oracle so ObjectMap.remove is exercised consistently regardless of local HL stdlib overrides.
+in_background run_case map-object-enum-keys 0 interp
+in_background run_case bytes-buffer-operations 0
+in_background run_case string-buffer-operations 0
+in_background run_case iterable-custom-loops 0
+# Diagnostics: final, override, interface conformance, invariance, generic constraints, loop control, callbacks, defaults, abstract classes, visibility, returns and duplicate fields.
+in_background run_compile_failure final-class-extend
+in_background run_compile_failure final-field-reassign
+in_background run_compile_failure final-local-reassign
+in_background run_compile_failure override-no-base-method
+in_background run_compile_failure override-param-type-mismatch
+in_background run_compile_failure override-reduce-visibility
+in_background run_compile_failure interface-signature-mismatch
+in_background run_compile_failure interface-method-missing
+in_background run_compile_failure array-covariance-error
+in_background run_compile_failure generic-constraint-violation
+in_background run_compile_failure break-outside-loop
+in_background run_compile_failure continue-outside-loop
+in_background run_compile_failure callback-arity-mismatch
+in_background run_compile_failure default-argument-type-mismatch
+in_background run_compile_failure abstract-class-instantiate
+in_background run_compile_failure abstract-method-unimplemented
+in_background run_compile_failure private-member-access
+in_background run_error_case private-constructor-access
+in_background run_compile_failure return-missing-value
+in_background run_compile_failure return-value-in-void
+in_background run_compile_failure duplicate-class-field
 status=0
 for index in "${!pids[@]}"; do
 	wait "${pids[$index]}" || status=1

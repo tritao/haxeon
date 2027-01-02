@@ -234,6 +234,7 @@ class AbiMatrixMain {
 				throw 'field added without the running layout: expected a reload, got $other';
 		}
 		assertReasonSchema(fixtures);
+		assertRequiresFreshLayout();
 		println('PASS: ${fixtures.length} ABI compatibility policy fixtures');
 		assertAlignment();
 		var sourceFixtures:Array<SourceFixture> = [
@@ -375,6 +376,74 @@ class AbiMatrixMain {
 			sourceFixture("static no longer read",
 				"class State { public static var value = 2; } function main():Int { return 40 + State.value; }",
 				"class State { public static var value = 2; } function main():Int { return 40; }", BodyPatch),
+			sourceFixture("value class field addition",
+				"@:value class Pair { public final a:Int; public function new(a:Int) { this.a = a; } } function main():Int { return new Pair(40).a; }",
+				"@:value class Pair { public final a:Int; public final b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } } function main():Int { return new Pair(40, 2).a; }",
+				ReloadFor(ObjectLayoutChanged("Pair"))),
+			sourceFixture("value class field type change",
+				"@:value class Pair { public final a:Int; public function new(a:Int) { this.a = a; } } function main():Int { return new Pair(40).a; }",
+				"@:value class Pair { public final a:Float; public function new(a:Float) { this.a = a; } } function main():Int { new Pair(40.0); return 40; }",
+				ReloadFor(ObjectLayoutChanged("Pair"))),
+			sourceFixture("value class field removal",
+				"@:value class Pair { public final a:Int; public final b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } } function main():Int { return new Pair(40, 2).a; }",
+				"@:value class Pair { public final a:Int; public function new(a:Int) { this.a = a; } } function main():Int { return new Pair(40).a; }",
+				ReloadFor(ObjectLayoutChanged("Pair"))),
+			sourceFixture("enum case removal",
+				"enum Reply { Ok; Error; } function main():Int { return 40; }",
+				"enum Reply { Ok; } function main():Int { return 40; }",
+				ReloadFor(EnumChanged("Reply"))),
+			sourceFixture("enum payload type change",
+				"enum Reply { Ok(code:Int); } function main():Int { var r = Ok(40); return 40; }",
+				"enum Reply { Ok(code:Float); } function main():Int { var r = Ok(40.0); return 40; }",
+				ReloadFor(EnumChanged("Reply"))),
+			sourceFixture("enum case reorder",
+				"enum Reply { Ok; Error; } function main():Int { return 40; }",
+				"enum Reply { Error; Ok; } function main():Int { return 40; }",
+				ReloadFor(EnumChanged("Reply"))),
+			sourceFixture("interface added with new implementer",
+				"interface Readable { function read():Int; } class Reader implements Readable { public function new() {} public function read():Int return 40; } function main():Int { var r:Readable = new Reader(); return r.read(); }",
+				"interface Readable { function read():Int; } class Reader implements Readable { public function new() {} public function read():Int return 40; } interface Plugin { function extra():Int; } class Tool implements Plugin { public function new() {} public function extra():Int return 2; } function main():Int { var r:Readable = new Reader(); var p:Plugin = new Tool(); return r.read() + p.extra(); }",
+				BodyPatch),
+			sourceFixture("existing class adds interface",
+				"interface Plugin { function read():Int; } class Editor { public function new() {} public function read():Int return 40; } function main():Int { return new Editor().read(); }",
+				"interface Plugin { function read():Int; } class Editor implements Plugin { public function new() {} public function read():Int return 40; } function main():Int { var p:Plugin = new Editor(); return p.read(); }",
+				ReloadFor(ObjectLayoutChanged("Editor"))),
+			sourceFixture("existing class removes interface",
+				"interface Plugin { function read():Int; } class Editor implements Plugin { public function new() {} public function read():Int return 40; } function main():Int { var p:Plugin = new Editor(); return p.read(); }",
+				"interface Plugin { function read():Int; } class Editor { public function new() {} public function read():Int return 40; } function main():Int { return new Editor().read(); }",
+				ReloadFor(ObjectLayoutChanged("Editor"))),
+			sourceFixture("interface method signature change",
+				"interface Plugin { function read():Int; } class Editor implements Plugin { public function new() {} public function read():Int return 40; } function main():Int { var p:Plugin = new Editor(); return p.read(); }",
+				"interface Plugin { function read():Float; } class Editor implements Plugin { public function new() {} public function read():Float return 40.0; } function main():Int { var p:Plugin = new Editor(); p.read(); return 40; }",
+				ReloadFor(InterfaceChanged("Plugin"))),
+			sourceFixture("override removal",
+				"class Base { public function new():Void {} public function read():Int { return 40; } } class Editor extends Base { public function new():Void { super(); } override public function read():Int { return 42; } } function main():Int { return new Editor().read(); }",
+				"class Base { public function new():Void {} public function read():Int { return 40; } } class Editor extends Base { public function new():Void { super(); } } function main():Int { return new Editor().read(); }",
+				ReloadFor(ObjectMethodDispatchChanged("Editor.read"))),
+			sourceFixture("toString method addition",
+				"class Editor { public function new():Void {} public function read():Int { return 40; } } function main():Int { return new Editor().read(); }",
+				"class Editor { public function new():Void {} public function read():Int { return 40; } public function toString():String { return \"ed\"; } } function main():Int { return new Editor().read(); }",
+				ReloadFor(ObjectMethodDispatchChanged("Editor.__string"))),
+			sourceFixture("static method signature change",
+				"class MathUtil { public static function calc(x:Int):Int return x + 1; } function main():Int { return MathUtil.calc(39); }",
+				"class MathUtil { public static function calc(x:Int, y:Int):Int return x + y; } function main():Int { return MathUtil.calc(39, 3); }",
+				BodyPatch),
+			sourceFixture("base class field addition inherited by subclass",
+				"class Base { public var value:Int = 1; public function new() {} } class Child extends Base { public function new() super(); } function main():Int { return new Child().value; }",
+				"class Base { public var value:Int = 1; public var extra:Int = 2; public function new() {} } class Child extends Base { public function new() super(); } function main():Int { return new Child().extra; }",
+				BodyPatch),
+			sourceFixture("base class field type change inherited by subclass",
+				"class Base { public var value:Int = 1; public function new() {} } class Child extends Base { public function new() super(); } function main():Int { return new Child().value; }",
+				"class Base { public var value:Float = 1.0; public function new() {} } class Child extends Base { public function new() super(); } function main():Int { new Child(); return 1; }",
+				ReloadFor(ObjectFieldTypeChanged("Base.value"))),
+			sourceFixture("class removal",
+				"class OldPanel { public function new() {} public function size():Int return 40; } function main():Int { return new OldPanel().size(); }",
+				"function main():Int { return 40; }",
+				ReloadFor(ObjectRemoved("OldPanel"))),
+			sourceFixture("abstract underlying type change on static field",
+				"abstract Id(Int) from Int to Int {} class State { public static var id:Id = 1; } function main():Int { return State.id; }",
+				"abstract Id(Float) from Float to Float {} class State { public static var id:Id = 1.5; } function main():Int { var x:Float = State.id; return x > 0 ? 1 : 0; }",
+				ReloadFor(GlobalLayoutChanged("State.id"))),
 			sourceFixture("invalid return", "function main():Int { return 40; }",
 				"function main():Int { return \"bad\"; }", RejectWith("E1003"))
 		];
@@ -420,6 +489,71 @@ class AbiMatrixMain {
 			if (!error.message.contains("Unknown ABI change code"))
 				throw error;
 		}
+	}
+
+	static function assertRequiresFreshLayout():Void {
+		var cases:Array<{name:String, decision:PatchDecision, expected:Bool}> = [
+			{name: "patch", decision: Patch, expected: false},
+			{name: "reject", decision: Reject(["E1003"]), expected: false},
+			{name: "function added", decision: ReloadDomain([FunctionAdded("f")]), expected: false},
+			{
+				name: "function signature changed",
+				decision: ReloadDomain([FunctionSignatureChanged("f")]),
+				expected: false
+			},
+			{
+				name: "generated functions renumbered",
+				decision: ReloadDomain([GeneratedFunctionsRenumbered("g")]),
+				expected: false
+			},
+			{name: "regular function removed", decision: ReloadDomain([FunctionRemoved("helper")]), expected: false},
+			{name: "constructor removed", decision: ReloadDomain([FunctionRemoved("Editor.new")]), expected: true},
+			{name: "object layout changed", decision: ReloadDomain([ObjectLayoutChanged("Editor")]), expected: true},
+			{
+				name: "object field type changed",
+				decision: ReloadDomain([ObjectFieldTypeChanged("Editor.value")]),
+				expected: true
+			},
+			{
+				name: "object field reserve exhausted",
+				decision: ReloadDomain([ObjectFieldReserveExhausted("Editor")]),
+				expected: true
+			},
+			{
+				name: "object method dispatch changed",
+				decision: ReloadDomain([ObjectMethodDispatchChanged("Editor.read")]),
+				expected: true
+			},
+			{
+				name: "closure layout changed",
+				decision: ReloadDomain([ClosureLayoutChanged("$lambda-env:main:1")]),
+				expected: true
+			},
+			{name: "interface changed", decision: ReloadDomain([InterfaceChanged("Plugin")]), expected: true},
+			{name: "enum changed", decision: ReloadDomain([EnumChanged("Reply")]), expected: true},
+			{
+				name: "global layout changed",
+				decision: ReloadDomain([GlobalLayoutChanged("State.value")]),
+				expected: true
+			},
+			{name: "global initialized", decision: ReloadDomain([GlobalInitialized("State.value")]), expected: true},
+			{
+				name: "mixed soft reasons only",
+				decision: ReloadDomain([FunctionAdded("f"), FunctionSignatureChanged("g")]),
+				expected: false
+			},
+			{
+				name: "mixed soft and layout reason",
+				decision: ReloadDomain([FunctionAdded("f"), EnumChanged("Reply")]),
+				expected: true
+			}
+		];
+		for (entry in cases) {
+			var actual = PatchPlanner.requiresFreshLayout(entry.decision);
+			if (actual != entry.expected)
+				throw 'requiresFreshLayout(${entry.name}): expected ${entry.expected}, got $actual';
+		}
+		println('PASS: ${cases.length} requiresFreshLayout fixtures');
 	}
 
 	static function fixture(name:String, previous:Null<RuntimeAbiDescriptor>, next:RuntimeAbiDescriptor,
