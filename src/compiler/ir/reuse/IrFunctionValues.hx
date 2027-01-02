@@ -4,7 +4,6 @@ import compiler.ir.IrFunction;
 import compiler.query.NarrowColumn;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
-import compiler.query.QueryKind.QueryRead;
 
 /**
  * What a whole-program step over the final IR works out from one function alone (its signature text, the natives its rows call, the
@@ -35,15 +34,30 @@ class IrFunctionValues<V> extends QueryKindBase {
 	 */
 	var values:Array<Null<V>> = [];
 
+	/** Sparse backing for lazily loaded kinds until many entries are decoded/kept, avoiding a dense pointer array of nulls. */
+	var sparseValues:Null<Map<Int, V>> = null;
+
+	var sparseValueCount = 0;
+
 	var from = new NarrowColumn();
 	var askedIn = new NarrowColumn();
+
+	/** Uniform `askedIn` revision for entries `0...loadedAskedCount` when `askedIn` has not yet needed per-entry tracking. */
+	var loadedAskedIn = 0;
+
+	var loadedAskedCount = 0;
+
 	var keptAt = new NarrowColumn();
+
+	/** Sparse `keptAt` for lazily loaded kinds (only entries kept in this process have a non-zero revision). */
+	var sparseKeptAt:Null<Map<Int, Int>> = null;
+
 	var keys = new NarrowColumn();
 	var next = new NarrowColumn();
 
 	/**
-	 * For values loaded lazily from a query store: byte offset + 1 (0 for not lazy), shared per-segment sources, and (only when
-	 * more than one segment loaded into this kind) per-entry source indices.
+	 * For values loaded lazily from a query store: byte offset + 1 (0 for not lazy), shared per-segment sources, and (only for
+	 * entries from segments after the first) per-entry source indices.
 	 */
 	var lazyOffsets = new NarrowColumn();
 
@@ -52,7 +66,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		segment:compiler.ir.codec.IrFunctionTable.IrFunctionSegment
 	}> = [];
 
-	var lazySourceIds:Array<Int> = [];
+	var lazySourceIds:Null<Map<Int, Int>> = null;
 
 	/** By key, its first entry plus one, 0 for none. */
 	var heads = new NarrowColumn();
@@ -99,13 +113,15 @@ class IrFunctionValues<V> extends QueryKindBase {
 			if (v != 0)
 				live++;
 		var bytes = from.bytes() + askedIn.bytes() + keptAt.bytes() + keys.bytes() + next.bytes() + heads.bytes()
-			+ lazyOffsets.bytes() + lazySourceIds.length * 4 + values.length * 8;
+			+ lazyOffsets.bytes() + (lazySourceIds != null ? compiler.core.Maps.size(lazySourceIds) * 16 : 0)
+			+ values.length * 8 + (sparseValues != null ? sparseValueCount * 24 : 0)
+			+ (sparseKeptAt != null ? compiler.core.Maps.size(sparseKeptAt) * 16 : 0);
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
 			declared: memoryClassDeclared,
 			persists: persists(),
-			entries: values.length,
+			entries: from.length,
 			liveEntries: live,
 			estimatedBytes: bytes,
 			historyBytes: 0,
@@ -128,6 +144,91 @@ class IrFunctionValues<V> extends QueryKindBase {
 	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
 		return table;
 
+	inline function valueAt(entry:Int):Null<V>
+		return sparseValues != null ? sparseValues.get(entry) : (entry < values.length ? values[entry] : null);
+
+	function setValueAt(entry:Int, value:Null<V>):Void {
+		var sparse = sparseValues;
+		if (sparse != null) {
+			if (value == null) {
+				if (sparse.remove(entry))
+					sparseValueCount--;
+			} else {
+				if (!sparse.exists(entry))
+					sparseValueCount++;
+				sparse.set(entry, value);
+				if (sparseValueCount > 512)
+					materializeValues();
+			}
+			return;
+		}
+		if (entry >= values.length)
+			values.resize(entry + 1);
+		values[entry] = value;
+	}
+
+	function materializeValues():Void {
+		var sparse = sparseValues;
+		if (sparse == null)
+			return;
+		sparseValues = null;
+		sparseValueCount = 0;
+		values.reserve(from.length + 64);
+		values.resize(from.length);
+		for (entry => value in sparse)
+			if (entry < values.length)
+				values[entry] = value;
+	}
+
+	inline function getAskedIn(entry:Int):Int
+		return askedIn.length > 0 ? (entry < askedIn.length ? askedIn[entry] : 0)
+			: (entry < loadedAskedCount ? loadedAskedIn : 0);
+
+	function setAskedIn(entry:Int, revision:Int):Void {
+		if (askedIn.length == 0 && loadedAskedCount > 0) {
+			if (entry < loadedAskedCount && revision == loadedAskedIn)
+				return;
+			materializeAskedIn();
+		}
+		askedIn[entry] = revision;
+	}
+
+	function materializeAskedIn():Void {
+		if (askedIn.length > 0 || loadedAskedCount == 0)
+			return;
+		var len = from.length;
+		askedIn.reserve(len + 64);
+		askedIn.resize(len);
+		var fill = loadedAskedCount < len ? loadedAskedCount : len;
+		for (i in 0...fill)
+			askedIn[i] = loadedAskedIn;
+		loadedAskedCount = 0;
+		loadedAskedIn = 0;
+	}
+
+	inline function getKeptAt(entry:Int):Int {
+		var sparse = sparseKeptAt;
+		return sparse != null ? (sparse.get(entry) ?? 0) : (entry < keptAt.length ? keptAt[entry] : 0);
+	}
+
+	inline function setKeptAt(entry:Int, revision:Int):Void {
+		var sparse = sparseKeptAt;
+		if (sparse != null) {
+			if (revision == 0)
+				sparse.remove(entry);
+			else
+				sparse.set(entry, revision);
+		} else
+			keptAt[entry] = revision;
+	}
+
+	inline function nextOf(entry:Int):Int
+		return entry < next.length ? next[entry] : 0;
+
+	inline function setNext(entry:Int, link:Int):Void
+		if (link != 0 || entry < next.length)
+			next[entry] = link;
+
 	/** The value made from `fn`; null when there is none, and the caller makes it (`keep`). */
 	public function of(fn:IrFunction):Null<V> {
 		ensureLoaded();
@@ -135,9 +236,9 @@ class IrFunctionValues<V> extends QueryKindBase {
 		if (entry < 0)
 			return null;
 		var revision = database.revision;
-		askedIn[entry] = revision;
+		setAskedIn(entry, revision);
 		usedAt = revision;
-		var value = values[entry];
+		var value = valueAt(entry);
 		if (value == null && lazyOffsets[entry] != 0)
 			return decodeEntry(entry);
 		return value;
@@ -150,10 +251,13 @@ class IrFunctionValues<V> extends QueryKindBase {
 			table = this.table;
 		if (atPlus == 0 || codec == null || table == null)
 			throw new compiler.core.InternalError('lazy value of $kindName has no reader');
-		var srcIdx = entry < lazySourceIds.length ? lazySourceIds[entry] : 0;
+		var srcIds = lazySourceIds;
+		var srcIdx = srcIds != null ? (srcIds.get(entry) ?? 0) : 0;
 		var source = lazySources[srcIdx];
 		var reader = source.reader, at = atPlus - 1, segment = source.segment;
 		lazyOffsets[entry] = 0;
+		if (srcIds != null)
+			srcIds.remove(entry);
 		var saved = reader.tell();
 		reader.seek(at);
 		var value = try {
@@ -163,7 +267,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 			throw error;
 		};
 		reader.seek(saved);
-		values[entry] = value;
+		setValueAt(entry, value);
 		return value;
 	}
 
@@ -174,7 +278,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 			var entry = link - 1;
 			if (from[entry] == version)
 				return entry;
-			link = next[entry];
+			link = nextOf(entry);
 		}
 		return -1;
 	}
@@ -202,7 +306,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 			return false;
 		ensureLoaded();
 		var entry = entryOf(fn.symbol.functionKey(), fn.version);
-		return entry >= 0 && (values[entry] != null || lazyOffsets[entry] != 0);
+		return entry >= 0 && (valueAt(entry) != null || lazyOffsets[entry] != 0);
 	}
 
 	/**
@@ -229,7 +333,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 	public function keep(fn:IrFunction, value:V):V {
 		ensureLoaded();
 		var revision = database.revision;
-		keptAt[set(fn.symbol.functionKey(), fn.version, value, revision)] = revision;
+		setKeptAt(set(fn.symbol.functionKey(), fn.version, value, revision), revision);
 		return value;
 	}
 
@@ -244,28 +348,32 @@ class IrFunctionValues<V> extends QueryKindBase {
 			}
 			if (freed != 0) {
 				entry = freed - 1;
-				freed = next[entry];
+				freed = nextOf(entry);
 			} else {
 				entry = from.length;
-				values.push(null);
+				if (sparseValues == null)
+					values.push(null);
 				from.push(0);
-				askedIn.push(0);
-				keptAt.push(0);
+				if (askedIn.length > 0 || loadedAskedCount == 0)
+					askedIn.push(0);
+				if (sparseKeptAt == null)
+					keptAt.push(0);
 				keys.push(0);
-				next.push(0);
+				if (next.length > 0)
+					next.push(0);
 				lazyOffsets.push(0);
-				if (lazySourceIds.length > 0)
-					lazySourceIds.push(0);
 			}
 			from[entry] = version;
 			keys[entry] = key;
-			next[entry] = heads[key];
+			setNext(entry, heads[key]);
 			heads[key] = entry + 1;
 			grown = true;
 		}
-		values[entry] = value;
+		setValueAt(entry, value);
 		lazyOffsets[entry] = 0;
-		askedIn[entry] = revision;
+		if (lazySourceIds != null)
+			lazySourceIds.remove(entry);
+		setAskedIn(entry, revision);
 		usedAt = revision;
 		return entry;
 	}
@@ -274,10 +382,10 @@ class IrFunctionValues<V> extends QueryKindBase {
 	function setLazy(key:Int, version:Int, at:Int, sourceIdx:Int, revision:Int):Int {
 		var entry = set(key, version, null, revision);
 		lazyOffsets[entry] = at + 1;
-		if (sourceIdx > 0 || lazySourceIds.length > 0) {
-			if (entry >= lazySourceIds.length)
-				QueryRead.extend(lazySourceIds, from.length);
-			lazySourceIds[entry] = sourceIdx;
+		if (sourceIdx > 0) {
+			if (lazySourceIds == null)
+				lazySourceIds = new Map<Int, Int>();
+			lazySourceIds.set(entry, sourceIdx);
 		}
 		return entry;
 	}
@@ -285,6 +393,13 @@ class IrFunctionValues<V> extends QueryKindBase {
 	override function changedSince(since:Int):Bool {
 		if (pendingDatabase != null || codec == null)
 			return false;
+		var sparse = sparseKeptAt;
+		if (sparse != null) {
+			for (entry => rev in sparse)
+				if (entry < from.length && from[entry] != 0 && rev > since)
+					return true;
+			return false;
+		}
 		for (entry in 0...from.length)
 			if (from[entry] != 0 && keptAt[entry] > since)
 				return true;
@@ -296,13 +411,20 @@ class IrFunctionValues<V> extends QueryKindBase {
 		var codec = this.codec, table = this.table, identity = keyIdentity;
 		if (codec == null || table == null || identity == null)
 			return;
-		var written = [
-			for (entry in 0...from.length) if (from[entry] != 0 && (since == 0 || keptAt[entry] > since)) entry
-		];
+		var written:Array<Int>;
+		var sparse = sparseKeptAt;
+		if (since != 0 && sparse != null) {
+			written = [for (entry => rev in sparse) if (entry < from.length && from[entry] != 0 && rev > since) entry];
+			written.sort((a, b) -> a - b);
+		} else {
+			written = [
+				for (entry in 0...from.length) if (from[entry] != 0 && (since == 0 || getKeptAt(entry) > since)) entry
+			];
+		}
 		output.int(written.length);
 		for (entry in written) {
 			// A kept entry holds its value or, loaded from a store and not read since, its offset there.
-			var key = keys[entry], value = values[entry] ?? decodeEntry(entry);
+			var key = keys[entry], value = valueAt(entry) ?? decodeEntry(entry);
 			identity.write(key, output);
 			table.version(from[entry], output);
 			var section = output.beginSection();
@@ -333,19 +455,20 @@ class IrFunctionValues<V> extends QueryKindBase {
 			var named = compiler.ir.IrSymbol.functionKeysGiven();
 			if (named > heads.length)
 				heads.extend(named + (named >> 4));
-			values.resize(count);
+			var cap = count + 64;
+			sparseValues = new Map<Int, V>();
+			sparseValueCount = 0;
+			sparseKeptAt = new Map<Int, Int>();
+			from.reserve(cap);
 			from.extend(count);
-			askedIn.extend(count);
-			keptAt.extend(count);
+			keys.reserve(cap);
 			keys.extend(count);
-			next.extend(count);
+			lazyOffsets.reserve(cap);
 			lazyOffsets.extend(count);
 			var out = 0,
 				heads = this.heads,
 				from = this.from,
-				askedIn = this.askedIn,
 				keys = this.keys,
-				next = this.next,
 				lazyOffsets = this.lazyOffsets;
 			for (_ in 0...count) {
 				var key = names != null && pages != null ? input.namedWithPages(names, pages) : identity.read(input);
@@ -357,24 +480,25 @@ class IrFunctionValues<V> extends QueryKindBase {
 						heads.extend(length + (length >> 4));
 					}
 					from[out] = version;
-					askedIn[out] = revision;
 					keys[out] = key;
-					next[out] = heads[key];
+					var prevHead = heads[key];
+					if (prevHead != 0)
+						next[out] = prevHead;
 					heads[key] = out + 1;
 					lazyOffsets[out] = at + 1;
 					out++;
 				}
 			}
 			if (out < count) {
-				values.resize(out);
 				from.resize(out);
-				askedIn.resize(out);
-				keptAt.resize(out);
 				keys.resize(out);
-				next.resize(out);
 				lazyOffsets.resize(out);
+				if (next.length > out)
+					next.resize(out);
 			}
 			if (out > 0) {
+				loadedAskedIn = revision;
+				loadedAskedCount = out;
 				grown = true;
 				usedAt = revision;
 			}
@@ -385,7 +509,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 				version = table.loadedVersion(input),
 				at = input.skipSection();
 			if (key >= 0 && version > 0)
-				keptAt[setLazy(key, version, at, sourceIdx, revision)] = 0;
+				setKeptAt(setLazy(key, version, at, sourceIdx, revision), 0);
 		}
 	}
 
@@ -404,6 +528,12 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	/** Calls `visit` with every currently decoded value held in this table (does not decode lazy entries). */
 	public function eachValue(visit:(V) -> Void):Void {
+		var sparse = sparseValues;
+		if (sparse != null) {
+			for (value in sparse)
+				visit(value);
+			return;
+		}
 		for (value in values)
 			if (value != null)
 				visit(cast value);
@@ -413,14 +543,19 @@ class IrFunctionValues<V> extends QueryKindBase {
 	public function clear():Void {
 		cancelPendingLoad();
 		values = [];
+		sparseValues = null;
+		sparseValueCount = 0;
 		from = new NarrowColumn();
 		askedIn = new NarrowColumn();
+		loadedAskedIn = 0;
+		loadedAskedCount = 0;
 		keptAt = new NarrowColumn();
+		sparseKeptAt = null;
 		keys = new NarrowColumn();
 		next = new NarrowColumn();
 		lazyOffsets = new NarrowColumn();
 		lazySources = [];
-		lazySourceIds = [];
+		lazySourceIds = null;
 		heads = new NarrowColumn();
 		freed = 0;
 		grown = false;
@@ -437,7 +572,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		heads[key] = 0;
 		while (link != 0) {
 			var entry = link - 1;
-			link = next[entry];
+			link = nextOf(entry);
 			release(entry);
 		}
 	}
@@ -445,9 +580,11 @@ class IrFunctionValues<V> extends QueryKindBase {
 	/** Gives back `entry`, no longer in its key's chain. `keptAt` stays: it is read of an entry in use alone, and taking the entry again sets it. */
 	function release(entry:Int):Void {
 		from[entry] = 0;
-		values[entry] = null;
+		setValueAt(entry, null);
 		lazyOffsets[entry] = 0;
-		next[entry] = freed;
+		if (lazySourceIds != null)
+			lazySourceIds.remove(entry);
+		setNext(entry, freed);
 		freed = entry + 1;
 	}
 
@@ -455,14 +592,14 @@ class IrFunctionValues<V> extends QueryKindBase {
 	function unlink(entry:Int):Void {
 		var key = keys[entry], link = heads[key];
 		if (link == entry + 1) {
-			heads[key] = next[entry];
+			heads[key] = nextOf(entry);
 			return;
 		}
 		while (link != 0) {
 			var previous = link - 1;
-			link = next[previous];
+			link = nextOf(previous);
 			if (link == entry + 1) {
-				next[previous] = next[entry];
+				setNext(previous, nextOf(entry));
 				return;
 			}
 		}
@@ -479,6 +616,13 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	/** `sweep` of a kind that keeps none unasked: they are found by entry, without walking each key's chain. */
 	function sweepUnasked(since:Int):Int {
+		if (askedIn.length == 0) {
+			if (loadedAskedCount == 0 || loadedAskedIn >= since)
+				return 0;
+			materializeAskedIn();
+		}
+		if (askedIn.length < from.length)
+			askedIn.extend(from.length);
 		var dropped = 0, entry = askedIn.nextUsedBelow(from, since, 0);
 		while (entry >= 0) {
 			unlink(entry);
@@ -494,13 +638,17 @@ class IrFunctionValues<V> extends QueryKindBase {
 	 * one links to can go, so the entries in use that link to one are what is looked through.
 	 */
 	function sweepSuperseded(since:Int):Int {
+		if (next.length == 0)
+			return 0;
+		if (next.length < from.length)
+			next.extend(from.length);
 		var dropped = 0, entry = next.nextUsedSet(from, 0);
 		while (entry >= 0) {
 			var link = next[entry];
-			while (link != 0 && askedIn[link - 1] < since) {
+			while (link != 0 && getAskedIn(link - 1) < since) {
 				var older = link - 1;
-				link = next[older];
-				next[entry] = link;
+				link = nextOf(older);
+				setNext(entry, link);
 				release(older);
 				dropped++;
 			}

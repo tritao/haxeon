@@ -959,16 +959,55 @@ class FrontendLoweringPhase {
 				break;
 			}
 		}
-		if (!hasDeferred && compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly)) {
-			build.demandReached = null;
-			build.demandStubs = [];
-			build.demandLowered = 0;
-			build.demandSkipped = 0;
-			context.state.lastBuild.demandLowered = 0;
-			context.state.lastBuild.demandSkipped = 0;
-			build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
-			build.irGenerationDoneAt = now();
-			return;
+		if (compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly)) {
+			if (!hasDeferred) {
+				build.demandReached = null;
+				build.demandStubs = [];
+				build.demandLowered = 0;
+				build.demandSkipped = 0;
+				context.state.lastBuild.demandLowered = 0;
+				context.state.lastBuild.demandSkipped = 0;
+				build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
+				build.irGenerationDoneAt = now();
+				return;
+			}
+			if (!checkReuse && !context.livePatching && !context.isWasmTarget()
+				&& context.state.lastBuild.demandAllReadyReached
+				&& session != null && session.storedPipelineSnapshot.hasPending()) {
+				var stubs:Array<IrFunction> = [],
+					stubNames = context.state.lastBuild.demandStubNames,
+					ok = true;
+				if (stubNames.length > 0) {
+					var owners = build.semanticAssembly.owners,
+						generation = context.state.irGeneration;
+					for (stubName in stubNames) {
+						var keptStub = generation.kept(IrSymbol.of(stubName).id);
+						if (keptStub != null) {
+							stubs.push(keptStub);
+							continue;
+						}
+						var owner = owners.get(stubName),
+							mod = owner == null ? null : modules.get(owner),
+							typedFn = mod == null ? null : mod.units.typed(stubName);
+						if (typedFn == null) {
+							ok = false;
+							break;
+						}
+						stubs.push(generator.generateDeclarationStub(typedFn));
+					}
+				}
+				if (ok) {
+					build.demandReached = null;
+					build.demandStubs = stubs;
+					build.demandLowered = 0;
+					build.demandSkipped = 0;
+					context.state.lastBuild.demandLowered = 0;
+					context.state.lastBuild.demandSkipped = 0;
+					build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
+					build.irGenerationDoneAt = now();
+					return;
+				}
+			}
 		}
 		FrontendIrAssemblyPhase.prepareDemandTables(build);
 		var typedNew = build.typed(),
@@ -1289,6 +1328,10 @@ class FrontendLoweringPhase {
 					filteredStubs.push(stub);
 			demandStubs = filteredStubs;
 		}
+		if (session != null && demandStubs.length > 0) {
+			var generation = context.state.irGeneration, queries = context.state.queries;
+			demandStubs = [for (stub in demandStubs) generation.put(queries, stub.symbol.id, stub)];
+		}
 
 		if (declaredMethods) {
 			var runtimeSymbols:Map<String, String> = [
@@ -1333,6 +1376,14 @@ class FrontendLoweringPhase {
 			std.Comparison.sort(build.unreachedFastPaths);
 		}
 
+		var allReadyReached = true;
+		for (symId in readyIr.keys())
+			if (!walk.reached.exists(symId)) {
+				allReadyReached = false;
+				break;
+			}
+		var sortedStubNames = [for (stub in demandStubs) stub.name];
+		std.Comparison.sort(sortedStubNames);
 		build.demandReached = walk.reached;
 		build.demandStubs = demandStubs;
 		build.demandLowered = walk.loweredCount + fastLowered;
@@ -1340,6 +1391,8 @@ class FrontendLoweringPhase {
 		build.demandSkippedIds = walk.skippedIds;
 		context.state.lastBuild.demandLowered = build.demandLowered;
 		context.state.lastBuild.demandSkipped = build.demandSkipped;
+		context.state.lastBuild.demandAllReadyReached = allReadyReached;
+		context.state.lastBuild.demandStubNames = sortedStubNames;
 		if (session != null && !checkReuse) {
 			var snap = new compiler.ir.gen.IrDemandWalk.DemandIrSnapshot(build.semanticAssembly.entryPoint,
 				context.exportedFunctions(), declaredMethods,

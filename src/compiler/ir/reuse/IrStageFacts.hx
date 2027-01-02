@@ -538,6 +538,13 @@ class IrStageFacts extends QueryKindBase {
 		var head = readerHead[id];
 		if (head != 0 && edgeReader[head - 1] == slot)
 			return;
+		if (edgeReader.length == 0 && spaceOf.length >= 1024) {
+			var hint = spaceOf.length * 8;
+			if (hint > 262144)
+				hint = 262144;
+			edgeReader.reserve(hint);
+			edgeNext.reserve(hint);
+		}
 		edgeReader.push(slot);
 		edgeNext.push(head - 1);
 		readerHead[id] = edgeReader.length;

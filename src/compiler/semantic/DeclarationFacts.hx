@@ -128,6 +128,16 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 		return copy;
 	}
 
+	/** Creates a `UnitReads` directly over an already-allocated `ColdIntPool` slice (used by `DeclarationFacts.loadMemos`). */
+	public static function fromPoolSlice(revision:Int, chunk:Null<IntColumn>, start:Int, readCount:Int, specCount:Int,
+			hasSpecs:Bool, module:String, standalone:Bool, request:Null<GenericSpecializationRequest>):UnitReads {
+		var made = new UnitReads(revision, [], module, null, standalone, request);
+		made.specsMeta = (standalone ? 1 : 0) | ((hasSpecs ? specCount + 1 : 0) << 1);
+		if (chunk != null && (readCount > 0 || specCount > 0))
+			made.initSlice(chunk, start, readCount);
+		return made;
+	}
+
 	/**
 	 * Whether typing the unit made nothing besides its function and the helpers it asked for (no lambda, generic owner, enum
 	 * representation, key path or structure): a generated helper so made can be kept as it is while what it read holds.
@@ -1493,9 +1503,22 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			printChangedAt[id] = input.int();
 			stateChangedAt[id] = input.int();
 			var count = input.int();
-			goThrough(id, count < 0 ? null : [for (_ in 0...count) loadedFact(input.int())]);
+			if (count < 0) {
+				throughAt[id] = 0;
+				throughLen[id] = 0;
+			} else if (count == 0) {
+				throughAt[id] = 0;
+				throughLen[id] = 1;
+			} else {
+				var chunk = throughPool.allocate(count), start = throughPool.lastStart;
+				for (i in 0...count)
+					chunk[start + i] = loadedFact(input.int());
+				throughLen[id] = count + 1;
+				throughAt[id] = throughPool.lastHandle + 1;
+			}
 		}
 		var types = new compiler.types.CompilerTypeCodec.CompilerTypeReader(input);
+		var scratchReads:Array<Int> = [], scratchSpecs:Array<Int> = [];
 		// A record one of whose reads this process does not have cannot say when the unit changes: the unit is typed again.
 		for (_ in 0...input.count()) {
 			var id = loadedFact(input.int());
@@ -1505,22 +1528,21 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			}
 			var revision = input.int(), module = input.text(), known = true;
 			var readCount = input.count();
-			var reads:Array<Int> = [];
-			reads.resize(readCount);
+			if (scratchReads.length < readCount)
+				scratchReads.resize(readCount);
 			for (r in 0...readCount) {
 				var read = load.read(input.int());
 				if (read < 0)
 					known = false;
-				reads[r] = read;
+				scratchReads[r] = read;
 			}
-			var specializations:Null<Array<Int>> = null;
-			if (input.flag()) {
-				var specCount = input.count();
-				var specs:Array<Int> = [];
-				specs.resize(specCount);
+			var hasSpecs = input.flag(), specCount = 0;
+			if (hasSpecs) {
+				specCount = input.count();
+				if (scratchSpecs.length < specCount)
+					scratchSpecs.resize(specCount);
 				for (s in 0...specCount)
-					specs[s] = loadedFact(input.int());
-				specializations = specs;
+					scratchSpecs[s] = loadedFact(input.int());
 			}
 			var flags = input.scalar(), standalone = (flags & STANDALONE) != 0;
 			if ((flags & ~(STANDALONE | HAS_REQUEST)) != 0)
@@ -1530,7 +1552,19 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				dropLoadedRecord(id);
 				continue;
 			}
-			restoreResult(id, new UnitReads(revision, reads, module, specializations, standalone, request, readPool));
+			var total = readCount + specCount;
+			var chunk:Null<IntColumn> = null, start = 0;
+			if (total > 0) {
+				chunk = readPool.allocate(total);
+				start = readPool.lastStart;
+				for (r in 0...readCount)
+					chunk[start + r] = scratchReads[r];
+				for (s in 0...specCount)
+					chunk[start + readCount + s] = scratchSpecs[s];
+			}
+			restoreResult(id,
+				UnitReads.fromPoolSlice(revision, chunk, start, readCount, specCount, hasSpecs, module, standalone,
+				request));
 		}
 	}
 

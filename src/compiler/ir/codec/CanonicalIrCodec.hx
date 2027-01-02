@@ -83,8 +83,20 @@ class CanonicalIrCodec {
 		return output.toBytes();
 	}
 
+	/** Streaming 128-bit digest of `encodeTables(program)` without allocating output byte buffers. */
+	public static function digestTables(program:IrProgram):compiler.core.WideDigest {
+		var output = new DigestOutput();
+		writeTo(output, program, false);
+		return output.finish();
+	}
+
 	static function write(program:IrProgram, withFunctions:Bool):Bytes {
 		var output = new BytesWriter();
+		writeTo(output, program, withFunctions);
+		return output.toBytes();
+	}
+
+	static function writeTo(output:BytesWriter, program:IrProgram, withFunctions:Bool):Void {
 		output.writeString(MAGIC);
 		output.writeUInt8(VERSION);
 		IrTypeCodec.writeString(output, program.entryPoint);
@@ -97,7 +109,6 @@ class CanonicalIrCodec {
 		writeClassIds(output, program.classIds);
 		if (withFunctions)
 			writeFunctions(output, program.functions);
-		return output.toBytes();
 	}
 
 	public static function decode(bytes:Bytes):IrProgram

@@ -584,7 +584,7 @@ class SessionState {
 				.persistAs(symbolKeys,
 				new compiler.query.QueryStore.QueryValueCodec<IrStaticReferences>((references, _,
 				output) -> IrStaticReferences.write(references, output),
-				(input, _) -> IrStaticReferences.read(input)), functions), Decides);
+				(input, _) -> IrStaticReferences.read(input))), Decides);
 			var moduleInputs = inputs;
 			declarationKeys = queries.register(new ComputedQueryKind<ModuleDeclarationKeys>("declaration-keys",
 				(left, right) -> left == right, null, moduleInputs.moduleName, true), Recomputable);

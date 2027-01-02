@@ -2,7 +2,7 @@
 	"about": "scripts/perf-guard.py, incremental-scenarios part: the compile server built in release mode from the checkout, on the VM, on the compile-speed benchmark's generated program in development mode: restarted from its query store (1200 units), and, at 300 units, body edits compiled to C and to Wasm-GC, the builds after a syntax and a type error, and a module added and deleted. Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or amounts (tolerance_abs).",
 	"metrics": {
 		"restarted_noop_allocated_bytes": {
-			"value": 262045976,
+			"value": 185679056,
 			"tolerance": 0.03,
 			"why": "What the server allocates for the first build after a restart from the query store, with nothing changed: it loads the store and restores every module. Deterministic to about half a percent; work that follows the program's size (a module parsed or a body decoded again) shows here."
 		},
@@ -12,7 +12,7 @@
 			"why": "The store holds what typing made of each module, so a restart with nothing changed types nothing."
 		},
 		"restarted_body_edit_allocated_bytes": {
-			"value": 330988704,
+			"value": 265761264,
 			"tolerance": 0.03,
 			"why": "What the server allocates for a one-file body edit that follows the restart's no-op: the stored bodies the edit reads are decoded here for the first time."
 		},
@@ -22,7 +22,7 @@
 			"why": "The edited function and what is typed with it, as in a warm session: a restart must not widen an edit. Deterministic."
 		},
 		"restarted_idle_rss_bytes": {
-			"value": 359837696,
+			"value": 305000000,
 			"tolerance": 0.08,
 			"why": "The restarted server's resident set once it has been idle for its pause: the store written, the heap compacted and the store's mapped segments evicted (MADV_DONTNEED). Those segments were about 95 MB of it before the pause, so a pause that keeps them fails; runs agree to about 2%."
 		},
@@ -32,7 +32,7 @@
 			"why": "The part of that resident set backed by files (RssFile): the store's segments, about 95 MB before the pause, and the VM's own code. The slack covers which pages of the VM and its libraries a machine has touched."
 		},
 		"restarted_body_edit_ms": {
-			"value": 703,
+			"value": 346,
 			"tolerance": 3.0,
 			"why": "Wall of the restarted body edit, the least of three restarts. Wall varies threefold with the machine's load, so only a stall or a restart that builds the program again fails it, and the counts and bytes above catch the rest; not measured under --machine-independent."
 		},

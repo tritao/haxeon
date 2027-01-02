@@ -1903,9 +1903,11 @@ class IrFunctionStages {
 					reqIndices.push(index);
 			}
 			copies += output == null ? count : 2 * count;
-			var nextInput = IrFunctionList.of(functions, prevInput);
+			var nextInput = IrFunctionList.of(functions, prevInput ?? memos.lastStageList);
+			var nextBaseline = output == null ? null : IrFunctionList.of(output, nextInput);
 			runState.lastInput = nextInput;
-			runState.lastBaseline = output == null ? null : IrFunctionList.of(output, nextInput);
+			runState.lastBaseline = nextBaseline;
+			memos.lastStageList = nextBaseline ?? nextInput;
 			runState.borrowedArray = output == null || !pass.finishReadsOnly() ? null : copyWithHeadroom(output);
 			runState.lastSlots = cachedSlots;
 			runState.lastSummaries = hasSummary ? sliceWithHeadroom(summaries, count) : null;
@@ -1923,7 +1925,9 @@ class IrFunctionStages {
 		var result = finishMemoized(output ?? functions, output != null, false, new IrStageRun(runNumber, 0, null),
 			count);
 		if (part == null && !checks && pass.finishAppends() && runState.lastBaseline == null && result != functions) {
-			runState.lastBaseline = IrFunctionList.of(result, runState.lastInput);
+			var appendedBaseline = IrFunctionList.of(result, runState.lastInput);
+			runState.lastBaseline = appendedBaseline;
+			memos.lastStageList = appendedBaseline;
 			if (pass.finishReadsOnly())
 				runState.borrowedArray = copyWithHeadroom(result);
 		}

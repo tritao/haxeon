@@ -48,6 +48,11 @@ class LastBuild {
 
 	public var demandSkipped = 0;
 
+	/** Whether every unit holding IR in the last demand-walk build was reached, and the declaration stubs emitted then. */
+	public var demandAllReadyReached = false;
+
+	public var demandStubNames:Array<String> = [];
+
 	public function new() {}
 
 	public function copy():LastBuild {
@@ -64,6 +69,8 @@ class LastBuild {
 		result.anonymousTypes = anonymousTypes;
 		result.demandLowered = demandLowered;
 		result.demandSkipped = demandSkipped;
+		result.demandAllReadyReached = demandAllReadyReached;
+		result.demandStubNames = demandStubNames;
 		return result;
 	}
 
@@ -77,5 +84,7 @@ class LastBuild {
 		demandRoots = restored.demandRoots;
 		typeDescriptors = restored.typeDescriptors;
 		anonymousTypes = restored.anonymousTypes;
+		demandAllReadyReached = restored.demandAllReadyReached;
+		demandStubNames = restored.demandStubNames;
 	}
 }

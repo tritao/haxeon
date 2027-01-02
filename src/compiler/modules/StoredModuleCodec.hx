@@ -47,7 +47,9 @@ typedef RestoredDeclarations = {
 	demandRoots:String,
 	typeDescriptors:Array<StoredTypeDescriptor>,
 	anonymousTypes:Array<TypedAnonymous>,
-	lifetimeGroups:Map<String, String>
+	lifetimeGroups:Map<String, String>,
+	demandAllReadyReached:Bool,
+	demandStubNames:Array<String>
 }
 
 /**
@@ -919,6 +921,8 @@ class StoredModuleCodec {
 			for (field in structure.fields)
 				writer.types.anonymousField(field);
 		}
+		output.flag(declarations.demandAllReadyReached);
+		writer.texts(declarations.demandStubNames);
 	}
 
 	public static function readDeclarations(reader:ModuleRecordReader):RestoredDeclarations {
@@ -1014,6 +1018,7 @@ class StoredModuleCodec {
 				name: structureName, fields: fields
 			};
 		}];
+		var demandAllReadyReached = input.flag(), demandStubNames = reader.texts();
 		return {
 			declarations: new TypedDeclarations(classes, enums, [], [], aliases),
 			pure: pure,
@@ -1029,7 +1034,9 @@ class StoredModuleCodec {
 			demandRoots: demandRoots,
 			typeDescriptors: typeDescriptors,
 			anonymousTypes: anonymousTypes,
-			lifetimeGroups: lifetimeGroups
+			lifetimeGroups: lifetimeGroups,
+			demandAllReadyReached: demandAllReadyReached,
+			demandStubNames: demandStubNames
 		};
 	}
 }
@@ -1069,13 +1076,16 @@ class StoredDeclarations {
 	/** Lifetime groups as key, group pairs, by key. */
 	public final lifetimeGroups:Array<String>;
 
+	public final demandAllReadyReached:Bool;
+	public final demandStubNames:Array<String>;
+
 	function new(present:Bool, classes:Array<TypedClass>, enums:Array<TypedEnum>, aliases:Array<String>,
 			pure:Array<String>, noReturn:Array<String>, outsidePure:Array<String>, outsideNoReturn:Array<String>,
 			annotatedPure:Array<String>, purityTables:Null<PurityTables>,
 			moduleOrder:Array<String>,
 			entryModule:String, aliasUniverseDigest:String, nativeAbiTarget:String, nativeOrder:Array<String>,
 			demandRoots:String, typeDescriptors:Array<StoredTypeDescriptor>, anonymousTypes:Array<TypedAnonymous>,
-			lifetimeGroups:Array<String>) {
+			lifetimeGroups:Array<String>, demandAllReadyReached:Bool = false, ?demandStubNames:Array<String>) {
 		this.present = present;
 		this.classes = classes;
 		this.enums = enums;
@@ -1095,6 +1105,8 @@ class StoredDeclarations {
 		this.typeDescriptors = typeDescriptors;
 		this.anonymousTypes = anonymousTypes;
 		this.lifetimeGroups = lifetimeGroups;
+		this.demandAllReadyReached = demandAllReadyReached;
+		this.demandStubNames = demandStubNames ?? [];
 	}
 
 	public static function of(declarations:Null<TypedDeclarations>, state:Null<SessionState>):StoredDeclarations {
@@ -1157,7 +1169,8 @@ class StoredDeclarations {
 			annotatedPure,
 			tables, moduleOrder,
 			entryModule, aliasUniverseDigest, nativeAbiTarget, nativeOrder, demandRoots, typeDescriptors,
-			anonymousTypes, lifetimeGroups);
+			anonymousTypes, lifetimeGroups, state == null ? false : state.lastBuild.demandAllReadyReached,
+			state == null ? [] : state.lastBuild.demandStubNames);
 	}
 
 	/**
@@ -1205,7 +1218,9 @@ class StoredDeclarations {
 			|| !sameArray(outsideNoReturn, other.outsideNoReturn) || !sameArray(annotatedPure, other.annotatedPure)
 			|| PurityInference.differentIndexes(purityTables, other.purityTables) != null
 			|| !sameArray(moduleOrder, other.moduleOrder)
-			|| !sameArray(nativeOrder, other.nativeOrder) || !sameArray(lifetimeGroups, other.lifetimeGroups))
+			|| !sameArray(nativeOrder, other.nativeOrder) || !sameArray(lifetimeGroups, other.lifetimeGroups)
+			|| other.demandAllReadyReached != demandAllReadyReached
+			|| !sameArray(demandStubNames, other.demandStubNames))
 			return false;
 		for (index in 0...classes.length)
 			if (other.classes[index] != classes[index])

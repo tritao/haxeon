@@ -25,6 +25,8 @@ import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.passes.cleanup.IrStaticConstants.IrStaticConstant;
 import compiler.ir.passes.cleanup.IrStaticConstants.IrStaticConstantResult;
 import compiler.ir.pipeline.IrFunctionStages;
+import compiler.ir.reuse.IrContributionKey;
+import compiler.ir.reuse.IrResultCodec;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStepKey;
 import std.collections.ReadonlyArray;
@@ -582,6 +584,34 @@ class IrNullFoldSession {
 		return made;
 	}
 
+	/** Persisted reachability walk for plain dev builds (`pruneOnly`), backed by `DISPATCH_EDGES` so restarts decode 0 unchanged bodies. */
+	public function pruneReach(program:IrProgram, exported:Null<Array<String>>,
+			?stageRun:compiler.ir.pipeline.IrFunctionPass.IrStageRun):IrFoldReach {
+		var memo = IrWholeProgramNullFold.PRUNE_WALK.of(memos),
+			edgeValues = IrWholeProgramNullFold.DISPATCH_EDGES.of(memos),
+			database = memos.database;
+		var readEdges = (fn:IrFunction) -> edgeValues.made(fn, f -> IrEdges.ofDispatch(f.encodedBody()));
+		var kept = memo.kept(database, program, program.functions,
+			exported == null ? [program.entryPoint] : [program.entryPoint].concat(exported), [], readEdges,
+			stageRun);
+		if (kept != null) {
+			if (checks && !sameReach(IrWholeProgramNullFold.reach(program, exported), kept))
+				throw new InternalError('--check-reuse: the post-inline prune walk reused a result that differs from walking the program now');
+			return kept;
+		}
+		memo.begin(database);
+		var walk = IrWholeProgramNullFold.walk(program, exported, {
+			edges: fn -> memo.summary(fn),
+			find: memo.functionOf,
+			signature: memo.signature,
+			followed: memo.followEdges(edges -> edges)
+		});
+		var made = IrWholeProgramNullFold.keeps(program, walk);
+		memo.end(database, made,
+			(grown, growth) -> walk.goOn(grown, growth) ? IrWholeProgramNullFold.keeps(grown, walk) : null);
+		return made;
+	}
+
 	static function sameReach(a:IrFoldReach, b:IrFoldReach):Bool
 		return IrDeclarationEquality.sameSymbolSet(a.reachable, b.reachable)
 			&& IrDeclarationEquality.sameSymbolSet(a.declared, b.declared);
@@ -677,6 +707,29 @@ class IrWholeProgramNullFold {
 		for (round in 0...MAX_ROUNDS + 1)
 			new IrStepKey<IrNullFoldFacts, IrFoldReach>("post-inline-walk-" + round, IrNullFoldFacts.sameWalked)
 	];
+
+	/** Persisted per-function dispatch edges for plain dev builds' `post-inline-prune`. */
+	@:processWide("a step's declaration, only ever read")
+	public static final DISPATCH_EDGES = new IrContributionKey<IrEdges>("post-inline-dispatch-edges", IrEdges.same,
+		IrEdges.write, IrEdges.read);
+
+	/** Persisted post-inliner reachability walk for plain dev builds (`pruneOnly`), reusing persisted `DISPATCH_EDGES`. */
+	@:processWide("a step's declaration, only ever read")
+	public static final PRUNE_WALK = IrStepKey.withValues<IrEdges, IrFoldReach>("post-inline-prune-walk",
+		IrEdges.same, DISPATCH_EDGES, foldReachCodec());
+
+	static function foldReachCodec():IrResultCodec<IrFoldReach>
+		return new IrResultCodec<IrFoldReach>((reach, _, output) -> {
+			IrResultCodec.writeSymbolSet(reach.reachable, output);
+			var declared = reach.declared;
+			output.flag(declared != null);
+			if (declared != null)
+				IrResultCodec.writeSymbolSet(declared, output);
+		}, (_, input) -> {
+			var reachable = IrResultCodec.readSymbolSet(input);
+			var declared = input.flag() ? IrResultCodec.readSymbolSet(input) : null;
+			{reachable: reachable, declared: declared};
+		});
 
 	/** Prunes unreachable post-inliner functions in place without running release null-folding rounds (plain dev builds). */
 	public static function pruneOnly(program:IrProgram, exportedFunctions:Null<Array<String>>,
@@ -1006,7 +1059,8 @@ class IrWholeProgramNullFold {
 			stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>,
 			received:Int, mayMutateOutput:Bool = true):Null<Array<Int>> {
 		var reach = session == null ? reachReading(program, exportedFunctions,
-			reads ?? new IrNullFoldReads()) : session.reach(program, exportedFunctions, round, stageRun),
+			reads ?? new IrNullFoldReads()) : (!mayMutateOutput ? session.pruneReach(program, exportedFunctions,
+			stageRun) : session.reach(program, exportedFunctions, round, stageRun)),
 			declared = reach.declared,
 			fns = program.functions,
 			before = fns.length;

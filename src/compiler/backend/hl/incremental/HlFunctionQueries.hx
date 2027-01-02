@@ -185,7 +185,7 @@ class HlFunctionQueries {
 	 */
 	public function startLowering(view:compiler.backend.hl.lower.HlLoweringView):Bool {
 		loweredLoaded = true;
-		var space = view.space, previous = lastLowering.value(0);
+		var space = view.ensureFactRun(), previous = lastLowering.value(0);
 		previousLowering = facts.previousRun(space);
 		var anyMarked = if (!database.checkReuse && previous != null && previousLowering == previous.revision
 			&& view.sameFacts(previous.inputs))

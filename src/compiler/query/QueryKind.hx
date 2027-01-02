@@ -208,6 +208,10 @@ class QueryKindBase {
 	/** Where in a store being loaded this kind's memos start, after its keys (`loadKeys`). */
 	var loadedMemosAt = -1;
 
+	/** Whether this kind still has a deferred load pending from a query store segment. */
+	public inline function hasPendingLoad():Bool
+		return pendingDatabase != null;
+
 	/** The database holding a deferred query store load for this kind; null once loaded or when none is pending. */
 	@:allow(compiler.query)
 	var pendingDatabase:Null<QueryDatabase> = null;

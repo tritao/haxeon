@@ -636,6 +636,20 @@ class QueryStoreReader {
 	inline function bodyEnd():Int
 		return end;
 
+	/** Backing segment bytes (read-only mapped buffer when opened from disk), for zero-copy slice indexing. */
+	public inline function sourceBytes():Bytes
+		return source;
+
+	/** Verifies and skips `size` bytes starting at `position` (padded to 4), returning the start offset without allocating a `Bytes` view. */
+	public function readBytesOffset(size:Int):Int {
+		if (size < 0 || position + size > end)
+			throw new InternalError("truncated query store");
+		ensureVerified(position, size);
+		var at = position;
+		position += (size + 3) & ~3;
+		return at;
+	}
+
 	public inline function int():Int {
 		if (position + 4 > end)
 			throw new InternalError("truncated query store");

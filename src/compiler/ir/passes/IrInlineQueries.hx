@@ -262,37 +262,46 @@ class IrInlineQueries {
 	 * whatever was dropped (`rolledBack`).
 	 */
 	public function pruneDropped(rolledBack = false):Void {
-		// `capacity` loads what a store holds lazily, which drops the memos it cannot keep: the counts are read after it.
-		var cap = forms.capacity(), calleeCap = callees.capacity(), drops = forms.drops + callees.drops;
+		// Kinds still pending lazy load from a query store have no in-memory slot metadata or reverse indexes to prune.
+		var formsPending = forms.hasPendingLoad(), calleesPending = callees.hasPendingLoad();
+		if (formsPending && calleesPending)
+			return;
+		var cap = formsPending ? 0 : forms.capacity(),
+			calleeCap = calleesPending ? 0 : callees.capacity(),
+			drops = (formsPending ? 0 : forms.drops) + (calleesPending ? 0 : callees.drops);
 		if (drops == prunedDrops && !rolledBack) {
-			if (database.checkReuse)
+			if (database.checkReuse && !formsPending)
 				for (slot in 0...(cleaned.length > cap ? cap : cleaned.length))
 					if ((cleaned[slot] != null || inputs[slot] != 0) && forms.verifiedIn(slot) == 0)
 						throw new InternalError('--check-reuse: the inliner holds metadata of slot $slot, which has no memo and was not dropped');
 			return;
 		}
 		prunedDrops = drops;
-		var limit = cleaned.length;
-		if (limit > cap)
-			limit = cap;
-		for (slot in 0...limit)
-			if ((cleaned[slot] != null || inputs[slot] != 0) && forms.verifiedIn(slot) == 0) {
-				inputs[slot] = 0;
-				asIs[slot] = false;
-				cleaned[slot] = null;
-			}
-		var formRevLimit = formCallers.slotLimit();
-		if (formRevLimit > cap)
-			formRevLimit = cap;
-		for (slot in 0...formRevLimit)
-			if (formCallers.hasSlot(slot) && forms.verifiedIn(slot) == 0)
-				formCallers.clearSlot(slot);
-		var calleeRevLimit = calleeCallers.slotLimit();
-		if (calleeRevLimit > calleeCap)
-			calleeRevLimit = calleeCap;
-		for (slot in 0...calleeRevLimit)
-			if (calleeCallers.hasSlot(slot) && callees.verifiedIn(slot) == 0)
-				calleeCallers.clearSlot(slot);
+		if (!formsPending) {
+			var limit = cleaned.length;
+			if (limit > cap)
+				limit = cap;
+			for (slot in 0...limit)
+				if ((cleaned[slot] != null || inputs[slot] != 0) && forms.verifiedIn(slot) == 0) {
+					inputs[slot] = 0;
+					asIs[slot] = false;
+					cleaned[slot] = null;
+				}
+			var formRevLimit = formCallers.slotLimit();
+			if (formRevLimit > cap)
+				formRevLimit = cap;
+			for (slot in 0...formRevLimit)
+				if (formCallers.hasSlot(slot) && forms.verifiedIn(slot) == 0)
+					formCallers.clearSlot(slot);
+		}
+		if (!calleesPending) {
+			var calleeRevLimit = calleeCallers.slotLimit();
+			if (calleeRevLimit > calleeCap)
+				calleeRevLimit = calleeCap;
+			for (slot in 0...calleeRevLimit)
+				if (calleeCallers.hasSlot(slot) && callees.verifiedIn(slot) == 0)
+					calleeCallers.clearSlot(slot);
+		}
 	}
 
 	/** Removes retired object entries from `objectFacts` when the program's object table changes. */

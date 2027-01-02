@@ -350,6 +350,22 @@ class IrFunctionTable extends QueryObjectTable {
 		return known;
 	}
 
+	static function writeCompressedBlob(raw:std.bytes.Bytes, output:QueryStoreWriter):Void {
+		if (compiler.core.HostCompression.available && raw.length >= 128) {
+			var maxPacked = compiler.core.HostCompression.maxCompressedSize(raw.length);
+			var packed = std.bytes.Bytes.alloc((maxPacked + 3) & ~3);
+			var packedSize = compiler.core.HostCompression.compressInto(raw, raw.length, packed,
+				compiler.core.HostCompression.FAST);
+			if (packedSize > 0 && packedSize < raw.length) {
+				output.int(raw.length);
+				output.ownedBytes(packed, packedSize);
+				return;
+			}
+		}
+		output.int(0);
+		output.ownedBytes(raw, raw.length);
+	}
+
 	function save(output:QueryStoreWriter):Void {
 		// The functions' bodies are numbered first: a function is written as the number of its body.
 		// The identities follow the bodies, whose writing names them.
@@ -359,23 +375,11 @@ class IrFunctionTable extends QueryObjectTable {
 		output.int(next - pending.length);
 		output.int(pending.length);
 		IrBodyCodec.writeSharedCompressed(pendingBodies, identities, output);
-		var idBytes = identities.toBytes();
-		if (compiler.core.HostCompression.available && idBytes.length >= 128) {
-			var maxPacked = compiler.core.HostCompression.maxCompressedSize(idBytes.length);
-			var packed = std.bytes.Bytes.alloc((maxPacked + 3) & ~3);
-			var packedSize = compiler.core.HostCompression.compressInto(idBytes, idBytes.length, packed,
-				compiler.core.HostCompression.FAST);
-			if (packedSize > 0 && packedSize < idBytes.length) {
-				output.int(idBytes.length);
-				output.ownedBytes(packed, packedSize);
-			} else {
-				output.int(0);
-				output.ownedBytes(idBytes, idBytes.length);
-			}
-		} else {
-			output.int(0);
-			output.ownedBytes(idBytes, idBytes.length);
-		}
+		var split = identities.toSplitBytes();
+		writeCompressedBlob(split.header, output);
+		output.int(split.anchorCount);
+		output.int(split.positionCount);
+		output.bytes(split.body);
 		output.ints(functionBodies, 0, functionBodies.length);
 		var mapped:Array<Int> = [];
 		for (version in versions)
@@ -387,7 +391,7 @@ class IrFunctionTable extends QueryObjectTable {
 			output.int(numbersByVersion[version] - 1);
 		}
 		written = keepsWritten ? pending : [];
-		writtenIdentities = keepsWritten ? identities.resolved(idBytes) : null;
+		writtenIdentities = keepsWritten ? identities.resolved(split.header) : null;
 		pending = [];
 		pendingBodies = [];
 		versions = [];
@@ -427,9 +431,9 @@ class IrFunctionTable extends QueryObjectTable {
 		evicted.resize(bodyCount);
 		at.resize(bodyCount);
 		lengths.resize(bodyCount);
-		readBodies(input, bodyCount, identities, (index, bytes, end) -> {
-			lengths[index] = bytes.length;
-			at[index] = end - ((bytes.length + 3) & ~3);
+		readBodies(input, bodyCount, identities, (index, bodyAt, bodyLength) -> {
+			at[index] = bodyAt;
+			lengths[index] = bodyLength;
 		}, (index, size, headers, headerOffset, opcodeOffset, identities) -> {
 			var shared = held;
 			if (shared == null)
@@ -456,7 +460,7 @@ class IrFunctionTable extends QueryObjectTable {
 	 * `known`, for a caller that has them, else the segment's.
 	 */
 	static function readBodies(input:QueryStoreReader, bodyCount:Int, known:Null<IrIdentityReader>,
-			body:(Int, std.bytes.Bytes, Int) -> Void,
+			body:(Int, Int, Int) -> Void,
 			header:(Int, Int, std.bytes.Bytes, Int, Int, IrIdentityReader) -> Void):IrIdentityReader {
 		var uncompressedSizes:Array<Int> = [];
 		uncompressedSizes.resize(bodyCount);
@@ -465,11 +469,14 @@ class IrFunctionTable extends QueryObjectTable {
 			if (uncompressedSize < 0)
 				throw new InternalError("invalid uncompressed IR body size in query store");
 			uncompressedSizes[index] = uncompressedSize;
-			var bytes = input.bytesInPlace();
-			body(index, bytes, input.tell());
+			var size = input.int();
+			var at = input.readBytesOffset(size);
+			body(index, at, size);
 		}
 		var headersBytes = input.bytesInPlace();
 		var identities = known ?? readIdentities(input);
+		if (known != null)
+			skipIdentities(input);
 		var headerPos = 0, headersLength = headersBytes.length;
 		for (index in 0...bodyCount) {
 			if (headerPos + 24 > headersLength)
@@ -495,15 +502,28 @@ class IrFunctionTable extends QueryObjectTable {
 		return identities;
 	}
 
-	/** Reads the identities of a segment's bodies, which follow their headers. */
+	/** Reads the split identities of a segment's bodies, keeping anchors and position chunks compressed until touched. */
 	static function readIdentities(input:QueryStoreReader):IrIdentityReader {
-		var idUncompressedSize = input.int();
-		if (idUncompressedSize < 0)
-			throw new InternalError("invalid uncompressed IR identity table size in query store");
-		var idRaw = input.bytesInPlace();
-		var idBytes = idUncompressedSize > 0
-			? compiler.core.HostCompression.decompress(idRaw, 0, idRaw.length, idUncompressedSize) : idRaw;
-		return IrIdentityReader.of(idBytes);
+		var headerUncompressed = input.int();
+		if (headerUncompressed < 0)
+			throw new InternalError("invalid uncompressed IR identity header size in query store");
+		var headerRaw = input.bytesInPlace();
+		var headerBytes = headerUncompressed > 0
+			? compiler.core.HostCompression.decompress(headerRaw, 0, headerRaw.length, headerUncompressed) : headerRaw;
+		var anchorCount = input.int(), positionCount = input.int();
+		if (anchorCount < 0 || positionCount < 0)
+			throw new InternalError("invalid IR body identity counts in query store");
+		var bodyRaw = input.bytesInPlace();
+		return IrIdentityReader.ofSplit(headerBytes, bodyRaw, anchorCount, positionCount);
+	}
+
+	/** Steps over the split identities when the caller already holds `writtenIdentities` (`evict`). */
+	static function skipIdentities(input:QueryStoreReader):Void {
+		input.int();
+		input.skipBytes();
+		input.int();
+		input.int();
+		input.skipBytes();
 	}
 
 	function load(input:QueryStoreReader):Void {
@@ -522,15 +542,22 @@ class IrFunctionTable extends QueryObjectTable {
 			loadedBodyBase = 0;
 			loadedFuncBase = 0;
 		}
-		var bodies:Array<Null<std.bytes.Bytes>> = [];
-		bodies.resize(bodyCount);
+		var bodyOffsets:Array<Int> = [], bodyLengths:Array<Int> = [];
+		bodyOffsets.resize(bodyCount);
+		bodyLengths.resize(bodyCount);
 		loadedBodies.resize(bodyBase + bodyCount);
-		reading = readBodies(input, bodyCount, null, (index, bytes, _) -> bodies[index] = bytes,
-			(index, size, headers, headerOffset, opcodeOffset, identities) -> {
-				var bodyNumber = bodyBase + index;
-				loadedBodies[bodyNumber] = new IrStoredBody(this, epoch, bodyNumber, cast bodies[index], size, headers,
-					headerOffset, opcodeOffset, identities);
-			});
+		var segmentBytes = input.sourceBytes(), shared:Null<IrStoredSegment> = null;
+		reading = readBodies(input, bodyCount, null, (index, at, length) -> {
+			bodyOffsets[index] = at;
+			bodyLengths[index] = length;
+		}, (index, size, headers, headerOffset, opcodeOffset, identities) -> {
+			var seg = shared;
+			if (seg == null)
+				shared = seg = new IrStoredSegment(this, epoch, segmentBytes, headers, identities);
+			var bodyNumber = bodyBase + index;
+			loadedBodies[bodyNumber] = new IrStoredBody(seg, bodyNumber, bodyOffsets[index], bodyLengths[index], size,
+				headerOffset, opcodeOffset);
+		});
 		storedBodies += bodyCount;
 		nextBody = loadedBodies.length;
 		loaded.resize(funcBase + count);
@@ -618,37 +645,49 @@ private class IrFunctionTableState implements compiler.query.QueryStore.QueryTab
 	}
 }
 
+/** What the stored bodies loaded from one segment share (`IrFunctionTable.load`): the table, epoch, mapped bytes, headers, and identities. */
+private class IrStoredSegment {
+	public final table:IrFunctionTable;
+	public final epoch:Int;
+	public final bytes:std.bytes.Bytes;
+	public final headers:std.bytes.Bytes;
+	public final identities:IrIdentityReader;
+
+	public function new(table:IrFunctionTable, epoch:Int, bytes:std.bytes.Bytes, headers:std.bytes.Bytes,
+			identities:IrIdentityReader) {
+		this.table = table;
+		this.epoch = epoch;
+		this.bytes = bytes;
+		this.headers = headers;
+		this.identities = identities;
+	}
+}
+
 /**
  * A body a query store holds, as the store wrote it until it is first read: a restarted build decodes the bodies it works on, not
  * every body it holds. The functions that share it share one decoded body, which the table numbers as the store's (`decoded`).
  */
 private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
-	final table:IrFunctionTable;
-
-	/** The table's epoch when this body was loaded (`IrFunctionTable.epoch`), in which `number` is its number. */
+	var segment:Null<IrStoredSegment>;
 	final epoch:Int;
-
 	final number:Int;
-	var bytes:Null<std.bytes.Bytes>;
+	final at:Int;
+	final length:Int;
 	final uncompressedSize:Int;
-	var headers:Null<std.bytes.Bytes>;
 	final headerOffset:Int;
 	final opcodeOffset:Int;
-	var identities:Null<IrIdentityReader>;
 	var decoded:Null<compiler.ir.IrBody> = null;
 
-	public function new(table:IrFunctionTable, epoch:Int, number:Int, bytes:std.bytes.Bytes,
-			uncompressedSize:Int, headers:std.bytes.Bytes, headerOffset:Int, opcodeOffset:Int,
-			identities:IrIdentityReader) {
-		this.table = table;
-		this.epoch = epoch;
+	public function new(segment:IrStoredSegment, number:Int, at:Int, length:Int, uncompressedSize:Int,
+			headerOffset:Int, opcodeOffset:Int) {
+		this.segment = segment;
+		this.epoch = segment.epoch;
 		this.number = number;
-		this.bytes = bytes;
+		this.at = at;
+		this.length = length;
 		this.uncompressedSize = uncompressedSize;
-		this.headers = headers;
 		this.headerOffset = headerOffset;
 		this.opcodeOffset = opcodeOffset;
-		this.identities = identities;
 	}
 
 	/** A function of this body, made from its compact header without decompressing the body; reading its body decodes this one. */
@@ -656,35 +695,36 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 		var known = decoded;
 		if (known != null)
 			return IrFunction.ofBody(known);
-		var headers = this.headers, identities = this.identities;
-		if (headers == null || identities == null)
+		var seg = segment;
+		if (seg == null)
 			throw new InternalError('query store body $number has neither its header nor a decoded form');
-		return IrBodyCodec.decodeSharedHeader(headers, headerOffset, identities, this);
+		return IrBodyCodec.decodeSharedHeader(seg.headers, headerOffset, seg.identities, this);
 	}
 
 	public function mayContain(opcode:compiler.ir.IrOpcode):Bool {
-		var bytes = headers;
-		// Another reference to this body may already have decoded it and released the header.
-		if (bytes == null)
+		var seg = segment;
+		// Another reference to this body may already have decoded it and released the segment reference.
+		if (seg == null)
 			return body().mayContain(opcode);
-		return bytes.getInt32(opcodeOffset + opcode.setWord() * 4) & opcode.setBit() != 0;
+		return seg.headers.getInt32(opcodeOffset + opcode.setWord() * 4) & opcode.setBit() != 0;
 	}
 
 	public function body():compiler.ir.IrBody {
 		var known = decoded;
 		if (known != null)
 			return known;
-		var bytes = this.bytes, identities = this.identities;
-		if (bytes == null || identities == null)
+		var seg = segment;
+		if (seg == null)
 			throw new InternalError('query store body $number has neither its bytes nor a decoded form');
+		var bytes = seg.bytes;
 		var raw = uncompressedSize > 0
-			? compiler.core.HostCompression.decompress(bytes, 0, bytes.length, uncompressedSize) : bytes;
-		var made = IrBodyCodec.decodeShared(raw, identities);
+			? compiler.core.HostCompression.decompress(bytes, at, length, uncompressedSize)
+			: std.bytes.Bytes.view(bytes,
+			at, length);
+		var made = IrBodyCodec.decodeShared(raw, seg.identities);
 		decoded = made;
-		this.bytes = null;
-		this.headers = null;
-		this.identities = null;
-		table.bodyDecoded(made, number, epoch);
+		segment = null;
+		seg.table.bodyDecoded(made, number, epoch);
 		return made;
 	}
 

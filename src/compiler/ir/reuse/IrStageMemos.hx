@@ -124,6 +124,9 @@ class IrStageMemos {
 	 */
 	public var borrowedBaseline:Null<Array<IrFunction>> = null;
 
+	/** Last stage's `IrFunctionList` in the pipeline run, so consecutive first-run stages share unchanged 64-entry pages. */
+	public var lastStageList:Null<IrFunctionList> = null;
+
 	/** Changes produced at the end of `IrPipeline.assembly` for `IrPipeline.target` to continue when given the same program. */
 	public var assemblyChanges:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges> = null;
 
@@ -172,6 +175,7 @@ class IrStageMemos {
 	public function releaseRunBuffers():Void {
 		runChain = null;
 		borrowedBaseline = null;
+		lastStageList = null;
 		runOutputsA.truncate(0);
 		runOutputsB.truncate(0);
 	}

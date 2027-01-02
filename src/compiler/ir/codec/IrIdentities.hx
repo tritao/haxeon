@@ -62,6 +62,110 @@ class IrIdentityWriter {
 		return result;
 	}
 
+	/** Positions per independently compressed chunk in `toSplitBytes` (2048 * 44 B = 90 KB uncompressed). */
+	@:allow(compiler.ir.codec)
+	static inline final POSITION_CHUNK_SHIFT = 11;
+
+	@:allow(compiler.ir.codec)
+	static inline final POSITION_CHUNK_SIZE = 1 << POSITION_CHUNK_SHIFT;
+
+	@:allow(compiler.ir.codec)
+	static inline final POSITION_CHUNK_MASK = POSITION_CHUNK_SIZE - 1;
+
+	/**
+	 * Splits the identity table into header-needed sections (`STRING_ENDS`, `STRING_BYTES`, `TYPE_ENDS`, `TYPE_BYTES`, `SYMBOLS`)
+	 * and chunked, independently LZ4-compressed body-only sections (`ANCHORS`, `POSITION_TABLE`) so restarted builds that decode
+	 * 0 bodies decompress nothing and builds that decode a handful of bodies decompress only the touched position chunks.
+	 */
+	public function toSplitBytes():{header:Bytes, body:Bytes, anchorCount:Int, positionCount:Int} {
+		var lengths = [for (_ in 0...IrBodyCodec.SECTIONS) 0], offsets = lengths.copy();
+		lengths[IrBodyCodec.STRING_ENDS] = strings.length;
+		lengths[IrBodyCodec.STRING_BYTES] = stringSize;
+		lengths[IrBodyCodec.TYPE_ENDS] = typeEnds.length;
+		lengths[IrBodyCodec.TYPE_BYTES] = typeBytes.length;
+		lengths[IrBodyCodec.SYMBOLS] = symbols.length;
+		var header = Bytes.alloc(IrBodyCodec.place(lengths, offsets));
+		IrBodyCodec.writeHead(header, 0, IrBodyCodec.IDENTITIES, lengths, offsets);
+		var endAt = offsets[IrBodyCodec.STRING_ENDS], textAt = offsets[IrBodyCodec.STRING_BYTES], end = 0;
+		for (text in strings) {
+			Bytes.setString(header, textAt + end, text);
+			end += text.byteLength();
+			header.setInt32(endAt, end);
+			endAt += 4;
+		}
+		typeEnds.writeTo(header, offsets[IrBodyCodec.TYPE_ENDS]);
+		symbols.writeTo(header, offsets[IrBodyCodec.SYMBOLS]);
+		var types = typeBytes.toBytes();
+		header.blit(offsets[IrBodyCodec.TYPE_BYTES], types, 0, types.length);
+
+		var anchorCount = anchors.length,
+			positionCount = positions.length,
+			anchorRaw = Bytes.alloc(anchorCount * 4);
+		anchors.writeTo(anchorRaw, 0);
+		var anchorComp = compiler.core.HostCompression.available && anchorRaw.length >= 256
+			? compiler.core.HostCompression.compress(anchorRaw, compiler.core.HostCompression.FAST) : null,
+			anchorUncomp = anchorComp != null && anchorComp.length < anchorRaw.length ? anchorRaw.length : 0,
+			anchorStored = anchorUncomp > 0 && anchorComp != null ? anchorComp : anchorRaw;
+
+		var chunkCount = positionCount == 0 ? 0 : ((positionCount - 1) >> POSITION_CHUNK_SHIFT) + 1,
+			chunkStored:Array<Bytes> = [],
+			chunkUncomp:Array<Int> = [],
+			maxChunkRaw = POSITION_CHUNK_SIZE * IrBodyCodec.POSITION_STRIDE * 4,
+			chunkBuf = chunkCount > 0 ? Bytes.alloc(maxChunkRaw) : Bytes.alloc(0),
+			compBuf = chunkCount > 0 && compiler.core.HostCompression.available
+				? Bytes.alloc(compiler.core.HostCompression.maxCompressedSize(maxChunkRaw)) : null,
+			chunksTotalBytes = 0;
+		for (chunk in 0...chunkCount) {
+			var startIdx = chunk << POSITION_CHUNK_SHIFT,
+				count = positionCount - startIdx;
+			if (count > POSITION_CHUNK_SIZE)
+				count = POSITION_CHUNK_SIZE;
+			var rawLen = count * IrBodyCodec.POSITION_STRIDE * 4;
+			writePositionRange(chunkBuf, 0, startIdx, count);
+			var compLen = compBuf != null && rawLen >= 256
+				? compiler.core.HostCompression.compressInto(chunkBuf, rawLen, compBuf,
+				compiler.core.HostCompression.FAST) : 0;
+			if (compBuf != null && compLen > 0 && compLen < rawLen) {
+				chunkUncomp.push(rawLen);
+				chunkStored.push(compBuf.sub(0, compLen));
+				chunksTotalBytes += compLen;
+			} else {
+				chunkUncomp.push(0);
+				chunkStored.push(chunkBuf.sub(0, rawLen));
+				chunksTotalBytes += rawLen;
+			}
+		}
+
+		// Layout: [anchorCount, positionCount, anchorUncomp, anchorStoredLen, chunkCount,
+		//          chunkTable (chunkCount * 12 bytes: offset, storedLen, uncompLen),
+		//          anchorStoredBytes, chunk0Bytes, ...]
+		var tableAt = 20,
+			anchorAt = tableAt + chunkCount * 12,
+			chunksAt = anchorAt + anchorStored.length,
+			body = Bytes.alloc(chunksAt + chunksTotalBytes);
+		body.setInt32(0, anchorCount);
+		body.setInt32(4, positionCount);
+		body.setInt32(8, anchorUncomp);
+		body.setInt32(12, anchorStored.length);
+		body.setInt32(16, chunkCount);
+		body.blit(anchorAt, anchorStored, 0, anchorStored.length);
+		var pos = chunksAt;
+		for (chunk in 0...chunkCount) {
+			var entryAt = tableAt + chunk * 12, data = chunkStored[chunk];
+			body.setInt32(entryAt, pos);
+			body.setInt32(entryAt + 4, data.length);
+			body.setInt32(entryAt + 8, chunkUncomp[chunk]);
+			body.blit(pos, data, 0, data.length);
+			pos += data.length;
+		}
+		return {
+			header: header,
+			body: body,
+			anchorCount: anchorCount,
+			positionCount: positionCount
+		};
+	}
+
 	/**
 	 * A reader of `table`, what `toBytes` made of this table, for the process that wrote it: it has the ids of this process each index
 	 * stands for, and of the table's bytes only the strings, which are the smaller part.
@@ -182,9 +286,12 @@ class IrIdentityWriter {
 		return index;
 	}
 
-	/** Expand each id once into its final nine words. Only file-local indexes go on disk. */
-	function writePositions(bytes:Bytes, at:Int):Void {
-		for (index in 0...positions.length) {
+	/** Expand each id once into its final words. Only file-local indexes go on disk. */
+	function writePositions(bytes:Bytes, at:Int):Void
+		writePositionRange(bytes, at, 0, positions.length);
+
+	function writePositionRange(bytes:Bytes, at:Int, startIdx:Int, count:Int):Void {
+		for (index in startIdx...startIdx + count) {
 			var position = IrPosition.ofInt(positions[index]),
 				reason = position.generatedReasonSymbol(),
 				located = position.located();
@@ -307,8 +414,21 @@ class IrIdentityReader {
 	final stringCount:Int;
 	final typeCount:Int;
 	final symbolCount:Int;
-	final anchorCount:Int;
-	final positionCount:Int;
+	var anchorCount:Int;
+	var positionCount:Int;
+
+	// Deferred chunked body-only sections (`ANCHORS` + per-chunk `POSITION_TABLE`) kept compressed in the mapped store.
+	var splitBody:Null<Bytes> = null;
+	var splitAnchorAt:Int = 0;
+	var splitAnchorLen:Int = 0;
+	var splitAnchorUncomp:Int = 0;
+	var splitAnchorsBytes:Null<Bytes> = null;
+	var splitChunkCount:Int = 0;
+	var splitPosChunks:Null<Array<Null<Bytes>>> = null;
+	var splitPosCaches:Null<Array<Null<IntColumn>>> = null;
+	#if hl
+	var bodyLock:Null<std.thread.Mutex> = null;
+	#end
 
 	// Lazily allocated on first access per table so a restarted build that decodes 0 bodies allocates nothing for unused tables.
 	var strings:Null<Array<Null<String>>> = null;
@@ -328,6 +448,150 @@ class IrIdentityReader {
 		return new IrIdentityReader(bytes, offsets, lengths);
 	}
 
+	/** A split identity table (`IrIdentityWriter.toSplitBytes`): header sections ready now, anchors & position chunks decompressed on demand. */
+	public static function ofSplit(headerBytes:Bytes, bodyRaw:Bytes, anchorCount:Int,
+			positionCount:Int):IrIdentityReader {
+		if (bodyRaw.length < 20)
+			throw new InternalError("Truncated IR body identity table");
+		var aCount = bodyRaw.getInt32(0),
+			pCount = bodyRaw.getInt32(4),
+			aUncomp = bodyRaw.getInt32(8),
+			aLen = bodyRaw.getInt32(12),
+			chunkCount = bodyRaw.getInt32(16);
+		var expectedChunks = pCount == 0 ? 0 : ((pCount - 1) >> IrIdentityWriter.POSITION_CHUNK_SHIFT) + 1;
+		var anchorAt = 20 + chunkCount * 12;
+		if (aCount != anchorCount || pCount != positionCount || chunkCount != expectedChunks || aUncomp < 0 || aLen < 0
+			|| anchorAt + aLen > bodyRaw.length)
+			throw new InternalError("Invalid IR body identity table");
+		var reader = of(headerBytes);
+		reader.anchorCount = anchorCount;
+		reader.positionCount = positionCount;
+		reader.splitBody = bodyRaw;
+		reader.splitAnchorAt = anchorAt;
+		reader.splitAnchorLen = aLen;
+		reader.splitAnchorUncomp = aUncomp;
+		reader.splitChunkCount = chunkCount;
+		if (chunkCount > 0) {
+			reader.splitPosChunks = [for (_ in 0...chunkCount) null];
+			reader.splitPosCaches = [for (_ in 0...chunkCount) null];
+		}
+		#if hl
+		reader.bodyLock = new std.thread.Mutex();
+		#end
+		return reader;
+	}
+
+	function ensureSplitAnchors():Bytes {
+		var known = splitAnchorsBytes;
+		if (known != null)
+			return known;
+		#if hl
+		var lock = bodyLock;
+		if (lock != null)
+			lock.acquire();
+		try {
+		#end
+		var existing = splitAnchorsBytes;
+		if (existing != null) {
+			#if hl
+			if (lock != null)
+				lock.release();
+			#end
+			return existing;
+		}
+		var body = splitBody;
+		if (body == null)
+			throw new InternalError("Missing IR body identity table");
+		var raw = splitAnchorUncomp > 0
+			? compiler.core.HostCompression.decompress(body, splitAnchorAt, splitAnchorLen, splitAnchorUncomp)
+			: Bytes.view(body, splitAnchorAt, splitAnchorLen);
+		if (raw.length != anchorCount * 4)
+			throw new InternalError("Invalid IR anchor identity table");
+		publish();
+		splitAnchorsBytes = raw;
+		#if hl
+		if (lock != null)
+			lock.release();
+		#end
+		return raw;
+		#if hl
+	} catch (error:Exception) {
+		if (lock != null)
+			lock.release();
+		throw error;
+	}
+		#end
+	}
+
+	function ensurePositionChunk(chunk:Int):Bytes {
+		var chunks = splitPosChunks;
+		if (chunks == null || chunk < 0 || chunk >= splitChunkCount)
+			throw new InternalError('IR body names position chunk $chunk, which it does not have');
+		var known = chunks[chunk];
+		if (known != null)
+			return known;
+		#if hl
+		var lock = bodyLock;
+		if (lock != null)
+			lock.acquire();
+		try {
+		#end
+		var existing = chunks[chunk];
+		if (existing != null) {
+			#if hl
+			if (lock != null)
+				lock.release();
+			#end
+			return existing;
+		}
+		var body = splitBody;
+		if (body == null)
+			throw new InternalError("Missing IR body identity table");
+		var entryAt = 20 + chunk * 12,
+			offset = body.getInt32(entryAt),
+			storedLen = body.getInt32(entryAt + 4),
+			uncompLen = body.getInt32(entryAt + 8);
+		if (offset < 0 || storedLen < 0 || offset + storedLen > body.length || uncompLen < 0)
+			throw new InternalError("Invalid IR position chunk in query store");
+		var raw = uncompLen > 0
+			? compiler.core.HostCompression.decompress(body, offset, storedLen, uncompLen)
+			: Bytes.view(body, offset, storedLen);
+		publish();
+		chunks[chunk] = raw;
+		#if hl
+		if (lock != null)
+			lock.release();
+		#end
+		return raw;
+		#if hl
+	} catch (error:Exception) {
+		if (lock != null)
+			lock.release();
+		throw error;
+	}
+		#end
+	}
+
+	function ensurePositionChunkCache(chunk:Int):IntColumn {
+		var caches = splitPosCaches;
+		if (caches == null)
+			throw new InternalError("Missing IR position cache");
+		var known = caches[chunk];
+		if (known != null)
+			return known;
+		var startIdx = chunk << IrIdentityWriter.POSITION_CHUNK_SHIFT,
+			count = positionCount - startIdx;
+		if (count > IrIdentityWriter.POSITION_CHUNK_SIZE)
+			count = IrIdentityWriter.POSITION_CHUNK_SIZE;
+		var cache = new IntColumn();
+		cache.resize(count);
+		for (i in 0...count)
+			cache[i] = -1;
+		publish();
+		caches[chunk] = cache;
+		return cache;
+	}
+
 	/** A reader of `table` with every index but the strings' resolved (`IrIdentityWriter.resolved`), holding a copy of the strings alone. */
 	@:allow(compiler.ir.codec)
 	static function ofResolved(table:Bytes, types:Array<Int>, symbols:Array<Int>, anchors:Array<Int>,
@@ -345,6 +609,8 @@ class IrIdentityReader {
 		reader.symbols = symbols;
 		reader.anchors = anchors;
 		reader.positions = positions;
+		reader.anchorCount = anchors.length;
+		reader.positionCount = positions.length;
 		return reader;
 	}
 
@@ -373,6 +639,19 @@ class IrIdentityReader {
 	/** Moves the texts and the positions out of the heap (`ColdArena`), for a table a waiting server keeps to read bodies by. */
 	public function keepCold():Void {
 		compiler.core.ColdArena.keep(bytes);
+		var anc = splitAnchorsBytes;
+		if (anc != null && splitAnchorUncomp > 0)
+			compiler.core.ColdArena.keep(anc);
+		var chunks = splitPosChunks;
+		if (chunks != null)
+			for (chunk in chunks)
+				if (chunk != null)
+					compiler.core.ColdArena.keep(chunk);
+		var caches = splitPosCaches;
+		if (caches != null)
+			for (cache in caches)
+				if (cache != null)
+					cache.keepCold();
 		var positions = this.positions;
 		if (positions != null)
 			positions.keepCold();
@@ -414,7 +693,7 @@ class IrIdentityReader {
 		var start = index == 0 ? 0 : int(IrBodyCodec.TYPE_ENDS, index - 1), end = int(IrBodyCodec.TYPE_ENDS, index);
 		if (start < 0 || end < start || end > lengths[IrBodyCodec.TYPE_BYTES])
 			throw new InternalError("Invalid IR body type table");
-		var input = new BytesReader(bytes.sub(offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
+		var input = new BytesReader(Bytes.view(bytes, offsets[IrBodyCodec.TYPE_BYTES] + start, end - start));
 		var type = try IrTypeCodec.readType(input, end - start,
 			0) catch (_:EndOfBytes) throw new InternalError("Truncated IR body type");
 		if (input.position != end - start)
@@ -453,7 +732,8 @@ class IrIdentityReader {
 		var known = cache[index];
 		if (known >= 0)
 			return known;
-		var parts = text(int(IrBodyCodec.ANCHORS, index)).splitOnce("\n");
+		var textIndex = splitBody != null ? ensureSplitAnchors().getInt32(index * 4) : int(IrBodyCodec.ANCHORS, index);
+		var parts = text(textIndex).splitOnce("\n");
 		if (parts == null || parts.before.isEmpty())
 			throw new InternalError("Invalid IR source anchor");
 		var id = compiler.core.SourceAnchor.of(parts.before, parts.after).id;
@@ -485,6 +765,18 @@ class IrIdentityReader {
 	public function position(index:Int):IrPosition {
 		if (index < 0 || index >= positionCount)
 			throw new InternalError('IR body names position $index, which it does not have');
+		if (splitBody != null) {
+			var chunk = index >> IrIdentityWriter.POSITION_CHUNK_SHIFT,
+				local = index & IrIdentityWriter.POSITION_CHUNK_MASK,
+				chunkCache = ensurePositionChunkCache(chunk),
+				known = chunkCache[local];
+			if (known >= 0)
+				return IrPosition.ofInt(known);
+			var raw = ensurePositionChunk(chunk),
+				pos = decodePositionAt(raw, local * IrBodyCodec.POSITION_STRIDE * 4, index, this);
+			chunkCache[local] = pos.toInt();
+			return pos;
+		}
 		var cache = positions;
 		if (cache == null) {
 			cache = new IntColumn();
@@ -497,9 +789,28 @@ class IrIdentityReader {
 		var known = cache[index];
 		if (known >= 0)
 			return IrPosition.ofInt(known);
-		var pos = decodePosition(bytes, offsets[IrBodyCodec.POSITION_TABLE], index, this);
+		var pos = decodePositionAt(bytes, offsets[IrBodyCodec.POSITION_TABLE] + index * IrBodyCodec.POSITION_STRIDE * 4,
+			index, this);
 		cache[index] = pos.toInt();
 		return pos;
+	}
+
+	static function decodePositionAt(source:Bytes, base:Int, index:Int, identities:IrIdentityReader):IrPosition {
+		var flags = source.getInt32(base);
+		if (flags < 0 || flags > 15)
+			throw new InternalError("Invalid IR position flags");
+		var reason = flags & IrBodyCodec.GENERATED != 0 ? identities.text(source.getInt32(base + 4)) : null;
+		var position = flags & IrBodyCodec.LOCATED == 0 ? IrPosition.make(false, 0, 0, 0, 0, 0, 0, 0, false,
+			reason) : IrPosition.make(true, identities.anchor(source.getInt32(base + 8)), source.getInt32(base + 12),
+			source.getInt32(base + 16), source.getInt32(base + 20), source.getInt32(base + 24),
+			source.getInt32(base + 28), source.getInt32(base + 32), flags & IrBodyCodec.GENERATED_TEXT != 0, reason);
+		if (flags & IrBodyCodec.INLINED == 0)
+			return position;
+		var call = source.getInt32(base + 40);
+		if (call < 0 || call >= index)
+			throw new InternalError("Invalid IR inline site");
+		return position.inlinedFrom(IrSymbol.of(identities.text(source.getInt32(base + 36))).id,
+			identities.position(call));
 	}
 
 	inline function int(section:Int, index:Int):Int

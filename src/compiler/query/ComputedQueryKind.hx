@@ -150,7 +150,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return requiredStoreTable;
 
 	override function needsAllTables():Bool
-		return codec != null && requiredStoreTable == null;
+		return false;
 
 	/** Whether loaded values are decoded on first read (`persistLazyAs`) instead of during `loadMemos`. */
 	var lazy = false;
@@ -467,11 +467,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (count == 0)
 			return;
 		if (count > keys.length)
-			grow(count);
+			growWithHeadroom(count, 32);
 		var hintFn = names != null ? names.maxKeyHint : null, hint = hintFn != null ? hintFn() : count;
 		var targetSlots = hint > count ? hint : count;
-		if (slots.length < targetSlots)
+		if (slots.length < targetSlots) {
+			slots.reserve(targetSlots + 64);
 			slots.extend(targetSlots);
+		}
 		// The keys are read into the list first, then replaced by their slots.
 		if (dense && names != null)
 			input.readNamedBatch(names, count, loadedSlotOf);
@@ -677,6 +679,23 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		keys[slot] = key;
 		slots[key] = slot + 1;
 		return slot;
+	}
+
+	function growWithHeadroom(length:Int, headroom:Int):Void {
+		var cap = length + headroom;
+		values.reserve(cap);
+		keys.reserve(cap);
+		verifiedAt.reserve(cap);
+		changes.reserve(cap);
+		computedAt.reserve(cap);
+		if (readsAt.length > 0)
+			readsAt.reserve(cap);
+		if (lazy) {
+			lazyReaders.reserve(cap);
+			lazyOffsets.reserve(cap);
+			lazyDecoders.reserve(cap);
+		}
+		grow(length);
 	}
 
 	function grow(length:Int):Void {

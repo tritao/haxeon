@@ -78,9 +78,16 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		return current == null ? null : current.snapshot;
 	}
 
+	/** Whether a persisted pipeline snapshot is loaded or pending lazy materialization. */
+	public function hasPending():Bool {
+		ensureLoaded();
+		return pending != null || recorded != null;
+	}
+
 	/**
 	 * Checks whether the stored snapshot matches `inputs` without decoding its final IR or tables on a function/environment/facts
-	 * mismatch. Materializes and returns the full `PipelineSnapshot` only when those cheap checks pass.
+	 * mismatch. On a full hit (including byte-identical `InputTables`), skips decoding `InputTables` and materializes only the
+	 * final result IR.
 	 */
 	public function match(inputs:PipelineInputs, profile:TargetProfile):{
 		snapshot:Null<PipelineSnapshot>,
@@ -97,12 +104,15 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			return {snapshot: null, mismatch: "environment"};
 		var reader = held.reader;
 		var savedPos = reader.tell();
+		var resultAt = -1;
 		var fnMismatch = try {
 			table.withSegment(held.segment, () -> {
 				reader.seek(held.functionsAt);
 				var mismatch = matchFunctionList(reader, table, inputs.functions, "function");
 				if (mismatch == null)
 					mismatch = matchFunctionList(reader, table, inputs.initializers, "initializer");
+				if (mismatch == null)
+					resultAt = reader.tell();
 				mismatch;
 			});
 		} catch (error:Exception) {
@@ -115,6 +125,12 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		var afterFacts = inputs.factsState ?? (inputs.facts != null ? inputs.facts.inputState(profile) : null);
 		if (afterFacts == null || parts[SnapshotPart.Facts].bytes().toString() != afterFacts)
 			return {snapshot: null, mismatch: "generator facts"};
+		var tablesDigest = CanonicalIrCodec.digestTables(inputs.tables);
+		if (resultAt >= 0 && tablesDigest.first == held.tablesDigest0 && tablesDigest.second == held.tablesDigest1
+			&& tablesDigest.third == held.tablesDigest2 && tablesDigest.fourth == held.tablesDigest3) {
+			var loaded = materializeResultOnly(held, resultAt, inputs, afterFacts, profile);
+			return {snapshot: loaded.snapshot, mismatch: null};
+		}
 		var loaded = materializePending();
 		return loaded == null ? {snapshot: null, mismatch: "no earlier build"} : {
 			snapshot: loaded.snapshot,
@@ -181,6 +197,11 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			current.factsState = facts.inputState(profile);
 		}
 		output.text(inputs.environment);
+		var tablesDigest = CanonicalIrCodec.digestTables(inputs.tables);
+		output.int(tablesDigest.first);
+		output.int(tablesDigest.second);
+		output.int(tablesDigest.third);
+		output.int(tablesDigest.fourth);
 		final last = written;
 		for (part in 0...PARTS)
 			parts[part].write(output, encodePart(cast part, current), since != 0,
@@ -216,6 +237,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		if (!input.flag())
 			return;
 		var environment = input.text();
+		var d0 = input.int(), d1 = input.int(), d2 = input.int(), d3 = input.int();
 		for (part in parts)
 			part.load(input);
 		var functionsAt = input.tell();
@@ -225,8 +247,44 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			reader: input,
 			segment: table.currentSegment(),
 			environment: environment,
+			tablesDigest0: d0,
+			tablesDigest1: d1,
+			tablesDigest2: d2,
+			tablesDigest3: d3,
 			functionsAt: functionsAt
 		};
+	}
+
+	function materializeResultOnly(held:PendingSnapshot, resultAt:Int, inputs:PipelineInputs, factsState:String,
+			profile:TargetProfile):RecordedSnapshot {
+		pending = null;
+		var input = held.reader, savedPos = input.tell();
+		var loaded = try {
+			table.withSegment(held.segment, () -> {
+				input.seek(resultAt);
+				var ir = CanonicalIrCodec.decodeTables(parts[SnapshotPart.ResultTables].bytes());
+				decodeClasses(parts[SnapshotPart.Classes].bytes(), ir);
+				ir.functions = readFunctions(input);
+				ir.positionalFingerprints = readStringMap(input);
+				ir.prunedFunctions = readSymbolSet(input);
+				ir.stubbedFunctions = readSymbolSet(input);
+				ir.uninitializedGlobals = readFlagMap(input);
+				ir.reachedNatives = readOptionalSymbolSet(input);
+				ir.mainFunction = input.flag() ? input.text() : null;
+				({
+					snapshot: new PipelineSnapshot(inputs, ir, profile),
+					factsState: factsState,
+					profile: profile
+				}:RecordedSnapshot);
+			});
+		} catch (error:Exception) {
+			input.seek(savedPos);
+			throw error;
+		};
+		input.seek(savedPos);
+		recorded = loaded;
+		written = loaded;
+		return loaded;
 	}
 
 	function materializePending():Null<RecordedSnapshot> {
@@ -420,5 +478,9 @@ private typedef PendingSnapshot = {
 	final reader:QueryStoreReader;
 	final segment:compiler.ir.codec.IrFunctionTable.IrFunctionSegment;
 	final environment:String;
+	final tablesDigest0:Int;
+	final tablesDigest1:Int;
+	final tablesDigest2:Int;
+	final tablesDigest3:Int;
 	final functionsAt:Int;
 }

@@ -147,9 +147,12 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** By class and field name, the key of the field's fact, made once per lowering. */
 	final fieldKeys:SymbolMap<SymbolMap<SymbolId>> = new SymbolMap();
 
+	/** Whether `queries.facts.run` has been started for this view (deferred until facts are actually read or marked). */
+	var factRunStarted = false;
+
 	/**
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
-	 * `queries`, a run of lowering's facts in the session's database, which the functions lowered from here on read.
+	 * `queries`, a run of lowering's facts in the session's database is started lazily when first needed.
 	 */
 	public function new(typedKeys:SymbolMap<String>, ?objects:SymbolMap<IrObject>,
 			?queries:compiler.backend.hl.incremental.HlFunctionQueries, settings = "", checkObjects = false) {
@@ -158,8 +161,15 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		this.queries = queries;
 		this.settings = settings;
 		this.checkObjects = checkObjects;
-		if (queries != null)
+	}
+
+	/** Starts this view's `IrStageFacts` run lazily on first use and returns its space id. */
+	public function ensureFactRun():Int {
+		if (!factRunStarted && queries != null) {
+			factRunStarted = true;
 			queries.facts.run(queries.database, SPACE, this);
+		}
+		return space;
 	}
 
 	/** Keep just the inputs to `factOf`, without retaining this run's per-function lookup caches. */
@@ -239,9 +249,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		var kept = queries;
 		if (kept == null)
 			return;
+		var sp = ensureFactRun();
 		var table = known[kind], id = table.get(symbol);
 		if (id == null) {
-			id = kept.facts.idBySymbol(space, kind, symbol);
+			id = kept.facts.idBySymbol(sp, kind, symbol);
 			table.set(symbol, id);
 		}
 		kept.facts.read(kept.database, id);

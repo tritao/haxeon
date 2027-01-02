@@ -896,7 +896,8 @@ class FrontendIrAssemblyPhase {
 			dropUnusedKeyPathFields(build.typed(), cached, modules, names);
 			return;
 		}
-		var arranged = order.arranged(modules, names, name -> ownedFunction(build, name));
+		var arranged = demandStubs.length == 0 ? order.arranged(modules, names,
+			name -> ownedFunction(build, name)) : null;
 		if (arranged != null) {
 			build.cachedNames = order.names;
 			build.cached = arranged;
@@ -913,10 +914,21 @@ class FrontendIrAssemblyPhase {
 						cachedNames.push(fn.name);
 				}
 		}
+		var stubsByName:Null<Map<String, IrFunction>> = null;
+		if (demandStubs.length > 0) {
+			stubsByName = [];
+			for (stub in demandStubs) {
+				stubsByName.set(stub.name, stub);
+				cachedNames.push(stub.name);
+			}
+		}
 		std.Comparison.sort(cachedNames);
 		cachedNames = FrontendCompilation.uniqueSorted(cachedNames);
 		build.cachedNames = cachedNames;
-		var cached = [for (functionName in cachedNames) ownedFunction(build, functionName)];
+		var cached = [for (functionName in cachedNames) {
+			var stub = stubsByName == null ? null : stubsByName.get(functionName);
+			stub != null ? stub : ownedFunction(build, functionName);
+		}];
 		order.keep(cached);
 		build.cached = cached;
 		dropUnusedKeyPathFields(build.typed(), cached);

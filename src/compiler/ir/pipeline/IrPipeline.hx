@@ -230,6 +230,7 @@ class IrPipeline {
 		];
 		for (walk in compiler.ir.passes.cleanup.IrWholeProgramNullFold.WALKS)
 			steps.push(walk);
+		steps.push(compiler.ir.passes.cleanup.IrWholeProgramNullFold.PRUNE_WALK);
 		return new compiler.ir.reuse.IrMemoDeclarations([
 			compiler.abi.PositionalName.PRINTS,
 			IrClassTypeTests.PLANS,
@@ -252,7 +253,8 @@ class IrPipeline {
 			IrOwnedRecordSummary.SUMMARIES,
 			IrProgramAssembler.RUNTIME_NEEDS,
 			IrEntryPrune.INITIALIZER_SUMMARY,
-			compiler.ir.analysis.IrFunctionEffects.BODIES
+			compiler.ir.analysis.IrFunctionEffects.BODIES,
+			compiler.ir.passes.cleanup.IrWholeProgramNullFold.DISPATCH_EDGES
 		], steps, [
 			IrUninstantiatedTypeNulls.CREATIONS,
 			ENUM_MENTIONS,
