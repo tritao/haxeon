@@ -520,7 +520,9 @@ hxon = { target = "demo" }
 		expectContains(linuxRel, "libmylib.a", "extra static library linked");
 		expectContains(linuxRel, "-lz", "extra sysLib linked");
 		expectContains(linuxRel, "linker = g++", "usesCxx switches GCC AOT linker to g++");
+		expectContains(linuxRel, "-Wl,--as-needed", "Linux release uses --as-needed");
 		expectContains(linuxRel, "-Wl,--gc-sections", "non-export release uses gc-sections");
+		expectContains(linuxRel, "-fno-plt", "Linux x64 release uses -fno-plt");
 		expectNotContains(linuxRel, "hlc_stack.c", "release omits hlc_stack.c");
 
 		var linuxDev = AotNinjaBuilder.generate({

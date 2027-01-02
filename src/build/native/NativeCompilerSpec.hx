@@ -146,8 +146,7 @@ class NativeCompilerSpec {
 
 	/**
 	 * `-fuse-ld` for mold or lld where `cc` can link with one, or null. A development build links the whole program again
-	 * after every edit, which GNU ld takes most of that time to do; a release build keeps the compiler's own linker, whose
-	 * executables are the smallest.
+	 * after every edit, which GNU ld takes most of that time to do.
 	 */
 	public static function fastLinkerFlag(cc:String):Null<String> {
 		for (linker in ["mold", "lld"])
@@ -155,6 +154,14 @@ class NativeCompilerSpec {
 				return '-fuse-ld=$linker';
 		return null;
 	}
+
+	/**
+	 * `-fuse-ld=lld` where `cc` can link with LLVM's linker, or null. Unlike GNU ld, `lld` runs `--gc-sections` before
+	 * `--as-needed` (dropping `libm.so.6` when dead VM code was its only user) and packs ELF segments tightly (smaller
+	 * release binaries).
+	 */
+	public static function releaseLinkerFlag(cc:String):Null<String>
+		return HostCommand.text(cc, ["-fuse-ld=lld", "-Wl,--version"]) != null ? "-fuse-ld=lld" : null;
 
 	/** An `objcopy` that runs on this host, or null without one. */
 	public static function resolveObjcopy(sdk:String, zigActive:Bool):Null<String> {

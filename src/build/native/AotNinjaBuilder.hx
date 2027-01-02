@@ -179,8 +179,10 @@ class AotNinjaBuilder {
 
 		var linkFlags = [for (flag in options.extraLinkFlags ?? []) NinjaWriter.escapeDollar(flag)]
 			.concat(buildLinkFlags(target, exports, fullDebugInfo, isMsvc));
-		if (options.development && target.os == TargetOs.Linux && !isMsvc && !zigActive) {
-			var fast = NativeCompilerSpec.fastLinkerFlag(cc);
+		if (target.os == TargetOs.Linux && !isMsvc && !zigActive) {
+			var fast = options.development
+				? NativeCompilerSpec.fastLinkerFlag(linker)
+				: NativeCompilerSpec.releaseLinkerFlag(linker);
 			if (fast != null)
 				linkFlags.push(fast);
 		}
@@ -204,6 +206,8 @@ class AotNinjaBuilder {
 		];
 		for (flag in NativeCompilerSpec.aotModuleFlags(isMsvc, isClang, target.arch, fullDebugInfo))
 			flags.push(flag);
+		if (!development && !isMsvc && target.os == TargetOs.Linux && target.arch == Target.TargetArch.X64)
+			flags.push("-fno-plt");
 		var defines:Array<String> = [];
 		if (development)
 			defines.push("HLC_EXACT_FRAMES");
@@ -239,6 +243,7 @@ class AotNinjaBuilder {
 					flags.push("-Wl,-dead_strip");
 			} else {
 				flags.push(NativeCompilerSpec.ORIGIN_RPATH);
+				flags.push("-Wl,--as-needed");
 				if (exports)
 					flags.push("-Wl,--export-dynamic");
 				else

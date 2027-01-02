@@ -144,6 +144,12 @@ function(haxeon_add_c_executable target)
     target_compile_options(${target} PRIVATE $<IF:$<BOOL:${C_DEVELOPMENT}>,/Od,/O2>)
   else()
     target_compile_options(${target} PRIVATE $<IF:$<BOOL:${C_DEVELOPMENT}>,-O0,-O2>)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT C_DEVELOPMENT)
+      haxeon_target_architecture(_haxeon_arch)
+      if(_haxeon_arch STREQUAL "x86_64")
+        target_compile_options(${target} PRIVATE -fno-plt)
+      endif()
+    endif()
   endif()
   # The stack traces are the same for every program, so a release build links them as the SDK built them (Haxeon::stack); a
   # development build's exact frames are another build of the same file.
@@ -175,6 +181,9 @@ function(haxeon_add_c_executable target)
     endif()
   else()
     haxeon_link_whole_archive(${target} Haxeon::aot)
+  endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(${target} PRIVATE -Wl,--as-needed)
   endif()
   # With MSVC the link writes the PDB the stack traces read in both modes; identical functions are not
   # folded and the link is not incremental, so each generated function keeps an address of its own, with no jump thunk.
