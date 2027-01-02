@@ -118,7 +118,7 @@ class IconData {
 	}
 
 	static function settings():Path {
-		var path = PathBuilder();
+		var path = PathScratch.begin();
 		for (index in 0...32) {
 			var angle = -Float.PI / 2 + index * Float.PI / 16;
 			var radius = index % 4 == 0 || index % 4 == 3 ? 8 : 10;
@@ -128,7 +128,7 @@ class IconData {
 		}
 		path.close();
 		circle(path, 12.0, 12.0, 3.0);
-		return path.build();
+		return PathScratch.finish();
 	}
 
 	static function circle(path:PathBuilder, cx:Float, cy:Float, r:Float):Void {
@@ -141,7 +141,7 @@ class IconData {
 	}
 
 	static function decode(spec:String):Path {
-		var path = PathBuilder();
+		var path = PathScratch.begin();
 		var cursor = TextCursor(spec);
 		while (!cursor.atEnd()) {
 			var op = cursor.advance();
@@ -165,7 +165,7 @@ class IconData {
 				circle(path, cx, cy, r);
 			}
 		}
-		return path.build();
+		return PathScratch.finish();
 	}
 
 	static function readNum(cursor:TextCursor):Float {

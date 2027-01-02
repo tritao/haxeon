@@ -31,9 +31,8 @@ private struct SelectionIndicatorView implements View implements Equatable {
 		var color = this.color;
 		indicator.onPaint((canvas, geometry) -> {
 			var centerY = geometry.height * 0.5;
-			var path = PathBuilder().moveTo(10.0,
-				centerY).lineTo(13.0, centerY + 3.0).lineTo(18.0, centerY - 3.0).build();
-			canvas.strokeTransient(path, color, 1.75, LineCap.Round, LineJoin.Round);
+			PathScratch.begin().moveTo(10.0, centerY).lineTo(13.0, centerY + 3.0).lineTo(18.0, centerY - 3.0);
+			canvas.strokeTransient(PathScratch.finish(), color, 1.75, LineCap.Round, LineJoin.Round);
 		});
 	}
 

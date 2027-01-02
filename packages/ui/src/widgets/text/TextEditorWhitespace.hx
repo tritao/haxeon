@@ -12,6 +12,23 @@ import haxeon.ui.widgets.text.TextEditorState.TextSelection;
  * Keeps source offsets and shaping untouched.
  */
 internal class TextEditorWhitespace {
+	// Reused across paints so visible whitespace markers do not allocate PathBuilders each frame.
+	static final scratchDots:Array<PathBuilder> = [PathBuilder(), PathBuilder()];
+	static final scratchArrows:Array<PathBuilder> = [PathBuilder(), PathBuilder()];
+	static final scratchDotCounts:Array<Int> = [0, 0];
+	static final scratchArrowCounts:Array<Int> = [0, 0];
+
+	static function clearScratch():Void {
+		scratchDots[0].clear();
+		scratchDots[1].clear();
+		scratchArrows[0].clear();
+		scratchArrows[1].clear();
+		scratchDotCounts[0] = 0;
+		scratchDotCounts[1] = 0;
+		scratchArrowCounts[0] = 0;
+		scratchArrowCounts[1] = 0;
+	}
+
 	/** Renders visible whitespace markers across `[minY, maxY]` and `[minX, maxX]`. */
 	internal static function paint(owner:TextEditorLayout, canvas:Canvas, mode:String,
 			selections:Array<TextSelection>, color:Color, selectedColor:Color,
@@ -24,10 +41,12 @@ internal class TextEditorWhitespace {
 
 		var fontSize = owner.textStyle.fontSize;
 		var docLength = owner.offsets.codepointCount;
-		var dots = [PathBuilder(), PathBuilder()];
-		var arrows = [PathBuilder(), PathBuilder()];
-		var dotCounts = [0, 0];
-		var arrowCounts = [0, 0];
+		clearScratch();
+		defer clearScratch();
+		var dots = scratchDots;
+		var arrows = scratchArrows;
+		var dotCounts = scratchDotCounts;
+		var arrowCounts = scratchArrowCounts;
 		var rangeIndex = 0;
 		var probeLeft = minX.max(0.0);
 		var probeRight = maxX.min(owner.map.summary().width.max(owner.width));

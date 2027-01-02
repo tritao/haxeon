@@ -1469,7 +1469,7 @@ private struct TreeViewRow implements Component implements Equatable {
 					// Read as it paints, so a fade repaints the guides without building the rows.
 					var guideColor = Color.rgba(border.red, border.green, border.blue,
 						border.alpha * guideFade.opacity());
-					var path = PathBuilder();
+					var path = PathScratch.begin();
 					var hasSegments = false;
 					var centerY = geometry.height * 0.5;
 					for (level in 2...depth) {
@@ -1490,11 +1490,13 @@ private struct TreeViewRow implements Component implements Equatable {
 						hasSegments = true;
 					}
 					if (hasSegments && guideColor.alpha > 0.0) {
-						canvas.strokeTransient(path.build(),
+						canvas.strokeTransient(PathScratch.finish(),
 							guideColor,
 							1.0,
 							LineCap.Butt,
 							LineJoin.Miter);
+					} else {
+						path.clear();
 					}
 				});
 				node.add(guideNode);

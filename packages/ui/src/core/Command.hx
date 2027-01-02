@@ -1,7 +1,25 @@
 package haxeon.ui.core;
 
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.editing.EditorDocument;
+
+/**
+ * Reversible history or document contract carried by `CommandContext` and `CommandRegistry`
+ * without coupling `core` to `editing`. Implemented by `haxeon.ui.editing.EditHistory` and
+ * `haxeon.ui.editing.EditorDocument`.
+ */
+interface Undoable {
+	/** Whether there is an edit to undo. */
+	function hasUndo():Bool;
+
+	/** Whether there is an edit to redo. */
+	function hasRedo():Bool;
+
+	/** Undoes the latest edit. */
+	function undo():Bool;
+
+	/** Redoes the latest undone edit. */
+	function redo():Bool;
+}
 
 /** An application action exposed to menus, toolbars, palettes, and shortcuts. */
 class Command {
@@ -313,7 +331,7 @@ typedef PropertyEditEvent = {
 /** Stable invocation data shared by menus, shortcuts, palettes, and scripts. */
 class CommandContext {
 	/** The document the command acts on, if any. */
-	public final document:Null<EditorDocument>;
+	public final document:Null<Undoable>;
 
 	/** The ids of what is selected in it. */
 	public final selection:Array<String>;
@@ -330,7 +348,7 @@ class CommandContext {
 	public var onPropertyEdit:Null<(PropertyEditEvent) -> Void> = null;
 
 	/** Invocation data for a command; everything is optional. */
-	public function new(?document:EditorDocument, ?selection:Array<String>,
+	public function new(?document:Undoable, ?selection:Array<String>,
 			?viewportId:String, ?parameters:CommandParameters, ?source:String) {
 		this.document = document;
 		this.selection = selection == null ? [] : selection.copy();

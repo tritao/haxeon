@@ -1,8 +1,10 @@
 package haxeon.ui.editing;
 
+import haxeon.ui.core.Command.Undoable;
 import haxeon.ui.editing.EditHistory;
+
 /** Document-owned history and savepoint state for editor applications. */
-class EditorDocument implements Observable {
+class EditorDocument implements Observable implements Undoable {
 	/** A stable identifier for the document. */
 	public final id:String;
 
@@ -40,6 +42,14 @@ class EditorDocument implements Observable {
 	public var canRedo:Bool {
 		inline get return history.canRedo;
 	}
+
+	/** Whether there is an edit to undo (`Undoable`). */
+	public function hasUndo():Bool
+		return canUndo;
+
+	/** Whether there is an edit to redo (`Undoable`). */
+	public function hasRedo():Bool
+		return canRedo;
 
 	/** Applies `operation` and records it in the history. */
 	public function apply(operation:EditOperation, ?coalesceKey:String):Bool

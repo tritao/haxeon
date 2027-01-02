@@ -68,7 +68,7 @@ struct Text implements View implements Equatable {
 	 * The class of a link's span (`StyledText.link`): the theme gives it the accent color and an underline, and marks it
 	 * while it is focused. Its rules may select on the link's hovered, pressed and focused states.
 	 */
-	public static final LinkClass = StyleClass("link");
+	public static final LinkClass = StyledText.LinkClass;
 
 	/**
 	 * The theme's rules for the text roles, over its tokens. A role sets only what makes it the role; the rest, the

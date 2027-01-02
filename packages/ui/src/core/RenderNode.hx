@@ -1127,8 +1127,7 @@ class RenderNode {
 	}
 
 	/** Sets the typography and color the node's text is laid out and drawn with. */
-	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets
-		.text.TextField) function applyTextComponents(text:TextStyle,
+	internal function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,
 			color:Color):RenderNode {
 		textColor = color;
@@ -1145,8 +1144,7 @@ class RenderNode {
 	}
 
 	/** A target-only bubble listener keeps its normal order after target-phase listeners. */
-	@:allow(haxeon.ui.widgets.scroll.ScrollView) @:allow(haxeon.ui.widgets
-		.controls.Tabs) function onTargetBubble(kind:UiEventKind,
+	internal function onTargetBubble(kind:UiEventKind,
 			escaping handler:(UiEvent) -> Void):RenderNode {
 		return addHandler(kind, handler, TargetBubbleHandler);
 	}

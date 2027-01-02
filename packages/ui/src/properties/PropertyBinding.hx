@@ -1,9 +1,10 @@
 package haxeon.ui.properties;
-import haxeon.ui.editing.EditHistory;
-import haxeon.ui.properties.PropertyDescriptor.PropertyCommitter;
 
 import haxeon.ui.core.Command;
+import haxeon.ui.editing.EditHistory;
+import haxeon.ui.editing.EditorDocument;
 import haxeon.ui.properties.PropertyDescriptor;
+import haxeon.ui.properties.PropertyDescriptor.PropertyCommitter;
 
 /**
  * Framework-owned bridge between a descriptor and an editor document.
@@ -85,7 +86,8 @@ class PropertyBinding {
 			}
 			return report(value, PropertyEditResult.Applied);
 		}
-		if (context.document == null)
+		final document = context.document as? EditorDocument;
+		if (document == null)
 			return report(value, PropertyEditResult.Rejected("Property editing requires an active document"));
 
 		var latest = value;
@@ -100,7 +102,7 @@ class PropertyBinding {
 				return latest != null;
 			}, value);
 		try {
-			context.document.apply(operation, key);
+			document.apply(operation, key);
 		} catch (error:Exception) {
 			return report(value,
 				PropertyEditResult.Rejected(error == null ? "Property edit failed" : '$error'));

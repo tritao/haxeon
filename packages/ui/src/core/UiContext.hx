@@ -199,6 +199,10 @@ class UiContext implements Disposable {
 	var accessibilitySurface:Null<Surface>;
 	var decorationWindow:Null<WindowHandle>;
 
+	static final EmptyDecorationRegions:Array<NativeWindowDecorationRegion> = [];
+	static final treeOrderPathA:Array<RenderNode> = [];
+	static final treeOrderPathB:Array<RenderNode> = [];
+
 	/**
 	 * The window's decoration regions as last sent, and as this frame places them: six numbers a region (x, y, width,
 	 * height in platform coordinates, kind, cursor), in tree order. They are sent only when they differ.
@@ -209,6 +213,9 @@ class UiContext implements Disposable {
 
 	/** The decorated nodes of this frame, in tree order. */
 	final decorationOrder:Array<RenderNode> = [];
+	// Borrowed only for the synchronous native decoration update; active slice is cleared right after.
+	final nativeDecorationRegionPool:Array<NativeWindowDecorationRegion> = [];
+	final nativeDecorationRegions:Array<NativeWindowDecorationRegion> = [];
 	var decorationCapabilityChecked:Bool;
 	var decorationAvailable:Bool;
 	var cursorHandler:Null<(UiCursorShape) -> Void>;
@@ -1793,10 +1800,15 @@ class UiContext implements Disposable {
 		}
 		decorationOrder.truncate(0);
 		if (sameDecorations()) return;
-		var regions:Array<NativeWindowDecorationRegion> = [];
+		var regions = nativeDecorationRegions;
+		regions.truncate(0);
+		defer regions.truncate(0);
 		var index = 0;
+		var regionIndex = 0;
 		while (index < frameDecorations.length) {
-			var region = NativeWindowDecorationRegion();
+			if (regionIndex == nativeDecorationRegionPool.length)
+				nativeDecorationRegionPool.push(NativeWindowDecorationRegion());
+			var region = nativeDecorationRegionPool[regionIndex++];
 			region.set_x(frameDecorations[index]);
 			region.set_y(frameDecorations[index + 1]);
 			region.set_width(frameDecorations[index + 2]);
@@ -1823,7 +1835,13 @@ class UiContext implements Disposable {
 	/** Orders two nodes of one tree as a depth-first walk meets them. */
 	static function treeOrder(a:RenderNode, b:RenderNode):Int {
 		if (a == b) return 0;
-		var pathA:Array<RenderNode> = [], pathB:Array<RenderNode> = [];
+		var pathA = treeOrderPathA, pathB = treeOrderPathB;
+		pathA.truncate(0);
+		pathB.truncate(0);
+		defer {
+			pathA.truncate(0);
+			pathB.truncate(0);
+		}
 		var at:Null<RenderNode> = a;
 		while (at != null) {
 			pathA.push(at);
@@ -1850,7 +1868,7 @@ class UiContext implements Disposable {
 		if (decorationWindow == null || !supportsWindowDecorations()) return;
 		try {
 			var window:WindowHandle = cast decorationWindow;
-			NativeKitWindow.nk_window_set_decoration_regions_checked(window, []);
+			NativeKitWindow.nk_window_set_decoration_regions_checked(window, EmptyDecorationRegions);
 		} catch (_:Exception) {
 			// Context disposal must remain best-effort if the host already destroyed the window.
 		}

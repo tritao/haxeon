@@ -3,18 +3,6 @@ package haxeon.ui.semantics;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.LiveSemantics;
-import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.Checkbox;
-import haxeon.ui.widgets.controls.ComboBox;
-import haxeon.ui.widgets.controls.ProgressBar;
-import haxeon.ui.widgets.controls.Radio;
-import haxeon.ui.widgets.controls.Select;
-import haxeon.ui.widgets.controls.Slider;
-import haxeon.ui.widgets.controls.Toggle;
-import haxeon.ui.widgets.overlays.Dialog;
-import haxeon.ui.widgets.overlays.Menu;
-import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextField;
 
 /** Small deterministic audit for common accessibility mistakes in resolved trees. */
 class AccessibilityAudit {

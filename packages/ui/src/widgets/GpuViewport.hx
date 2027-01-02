@@ -31,6 +31,8 @@ import std.reactive.ReactiveRuntime;
  * keeps simulation/CAD renderers independent from the UI tree.
  */
 struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
+	static final backgroundStops:Array<GradientStop> = [];
+
 	/** The style type of GpuViewport's nodes, "gpu-viewport". */
 	public static final Kind = StyleType("gpu-viewport");
 
@@ -193,15 +195,16 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 		}
 		var shown = view(state);
 		shownContent.revision();
+		backgroundStops.truncate(0);
+		backgroundStops.push(GradientStop(0.0, appearance.backgroundTop));
+		backgroundStops.push(GradientStop(1.0, appearance.backgroundBottom));
+		defer backgroundStops.truncate(0);
 		canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
 			0.0,
 			0.0,
 			0.0,
 			geometry.height,
-			[
-				GradientStop(0.0, appearance.backgroundTop),
-				GradientStop(1.0, appearance.backgroundBottom)
-			]);
+			backgroundStops);
 		canvas.withState(viewCanvas -> {
 			viewCanvas.translate(-shown.panX * shown.zoom, -shown.panY * shown.zoom);
 			viewCanvas.scale(shown.zoom, shown.zoom);
@@ -220,7 +223,7 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 		var startY = (topLeft.y / gridSize).floor().toInt() * gridSize;
 		var endX = (bottomRight.x / gridSize).ceil().toInt() * gridSize;
 		var endY = (bottomRight.y / gridSize).ceil().toInt() * gridSize;
-		var path = PathBuilder();
+		var path = PathScratch.begin();
 		var count = 0;
 		var x = startX;
 		while (x <= endX && count < 512) {
@@ -236,11 +239,13 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 			count++;
 		}
 		if (x != startX || y != startY) {
-			canvas.strokeTransient(path.build(),
+			canvas.strokeTransient(PathScratch.finish(),
 				appearance.gridColor,
 				1.0 / shown.zoom,
 				LineCap.Butt,
 				LineJoin.Miter);
+		} else {
+			path.clear();
 		}
 	}
 

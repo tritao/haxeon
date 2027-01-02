@@ -258,25 +258,28 @@ class SpinnerPainter implements Disposable {
 
 	static function createCircle():Path {
 		var k = 0.5522847498;
-		return PathBuilder().moveTo(1.0, 0.0)
+		PathScratch.begin().moveTo(1.0, 0.0)
 			.cubicTo(1.0, k, k, 1.0, 0.0, 1.0)
 			.cubicTo(-k, 1.0, -1.0, k, -1.0, 0.0)
 			.cubicTo(-1.0, -k, -k, -1.0, 0.0, -1.0)
 			.cubicTo(k, -1.0, 1.0, -k, 1.0, 0.0)
-			.close().build();
+			.close();
+		return PathScratch.finish();
 	}
 
 	static function createArc():Path {
 		var k = 0.5522847498;
-		return PathBuilder().moveTo(0.0, -1.0)
+		PathScratch.begin().moveTo(0.0, -1.0)
 			.cubicTo(k, -1.0, 1.0, -k, 1.0, 0.0)
 			.cubicTo(1.0, k, k, 1.0, 0.0, 1.0)
-			.cubicTo(-k, 1.0, -1.0, k, -1.0, 0.0).build();
+			.cubicTo(-k, 1.0, -1.0, k, -1.0, 0.0);
+		return PathScratch.finish();
 	}
 
 	static function createBar():Path {
-		return PathBuilder().moveTo(-0.11, -0.94).lineTo(0.11, -0.94)
-			.lineTo(0.11, -0.58).lineTo(-0.11, -0.58).close().build();
+		PathScratch.begin().moveTo(-0.11, -0.94).lineTo(0.11, -0.94)
+			.lineTo(0.11, -0.58).lineTo(-0.11, -0.58).close();
+		return PathScratch.finish();
 	}
 
 	static function sameColor(left:Color, right:Color):Bool

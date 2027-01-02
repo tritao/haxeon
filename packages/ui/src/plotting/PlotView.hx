@@ -83,20 +83,20 @@ struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 		var width = geometry.width - padding * 2.0;
 		var height = geometry.height - padding * 2.0;
 		var divisions = appearance.gridDivisions.min(64);
-		var grid = PathBuilder();
+		var grid = PathScratch.begin();
 		for (index in 0...(divisions + 1)) {
 			var x = left + width * index / divisions;
 			var y = top + height * index / divisions;
 			grid.moveTo(x, top).lineTo(x, top + height);
 			grid.moveTo(left, y).lineTo(left + width, y);
 		}
-		canvas.strokeTransient(grid.build(), appearance.gridColor, 1.0, LineCap.Butt, LineJoin.Miter);
-		var axes = PathBuilder().moveTo(left, top).lineTo(left, top + height).lineTo(left + width, top + height);
-		canvas.strokeTransient(axes.build(), appearance.axisColor, 1.0, LineCap.Butt, LineJoin.Miter);
+		canvas.strokeTransient(PathScratch.finish(), appearance.gridColor, 1.0, LineCap.Butt, LineJoin.Miter);
+		PathScratch.begin().moveTo(left, top).lineTo(left, top + height).lineTo(left + width, top + height);
+		canvas.strokeTransient(PathScratch.finish(), appearance.axisColor, 1.0, LineCap.Butt, LineJoin.Miter);
 
 		for (series in model.series()) {
 			if (!series.visible) continue;
-			var path = PathBuilder();
+			var path = PathScratch.begin();
 			var started = false;
 			// A line needs two distinct points; one point, or all at one pixel, strokes to nothing.
 			var firstX = 0.0, firstY = 0.0, spans = false;
@@ -116,8 +116,10 @@ struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 				}
 			}
 			if (spans) {
-				canvas.strokeTransient(path.build(), series.color, series.lineWidth, LineCap.Round,
+				canvas.strokeTransient(PathScratch.finish(), series.color, series.lineWidth, LineCap.Round,
 					LineJoin.Round);
+			} else {
+				path.clear();
 			}
 		}
 	}

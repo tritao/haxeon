@@ -130,8 +130,7 @@ class BuildContext {
 	/** The height of the viewport the UI is built for, in logical pixels. */
 	public private(set) var viewportHeight:Float;
 
-	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets
-		.collections.VirtualWindow) var styleParent:Null<ComputedStyle>;
+	internal var styleParent:Null<ComputedStyle>;
 
 	/** The sheets scoped to what is being built, nearest first; null outside every scope. */
 	var scopedSheets:Null<StyleScope> = null;
@@ -165,9 +164,7 @@ class BuildContext {
 	internal private(set) var keyCachePrunes:Int;
 
 	var rootSlot:Slot;
-	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
-		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets
-		.collections.VirtualWindow) var slot:Slot;
+	internal var slot:Slot;
 
 	/**
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
@@ -1135,10 +1132,7 @@ class BuildContext {
 
 	var touchEpoch:Int = 0;
 
-	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui
-		.core.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui
-		.core.RenderNode) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets
-		.collections.VirtualWindow) function touch(node:RenderNode):Void {
+	internal function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
 		frameTouched.push(node);

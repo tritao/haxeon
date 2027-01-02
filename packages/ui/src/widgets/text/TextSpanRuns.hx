@@ -5,6 +5,7 @@ import haxeon.ui.StyledText;
 import haxeon.ui.TextRuns;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.LiveTextBinding.TextSpanResolver;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleIdentity;
@@ -19,7 +20,7 @@ import haxeon.ui.style.TextCodes;
  * makes no shaping runs, and text no span paints apart no paint runs, so plain text has no runs at all. An inline icon's
  * span shapes as an object an em square in its text size, and keeps its color, in `iconColors`, for its icon to paint.
  */
-internal final class TextSpanRuns {
+internal final class TextSpanRuns implements TextSpanResolver {
 	final resolved:Array<ResolvedSpan> = [];
 
 	/** The color of each inline icon of the text `runs` last made runs of, in order. */
@@ -31,6 +32,10 @@ internal final class TextSpanRuns {
 	 */
 	public function new(final context:BuildContext, final paragraph:ComputedStyle, final base:TextStyle,
 			final baseColor:Color) {}
+
+	/** Resolves the runs of `value` with no link nodes (`TextSpanResolver`). */
+	public function resolveRuns(value:StyledText):Null<TextRuns>
+		return runs(value);
 
 	/**
 	 * The runs of `value`; null when no span shapes or paints its text apart from the paragraph. `links` are the nodes of

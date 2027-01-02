@@ -290,25 +290,26 @@ struct AngleDial implements Stateful<AngleDialState> implements Equatable {
 		if (face.radius <= 0.0) return;
 		var ink = enabled ? tokens.accent : tokens.textDisabled;
 		canvas.strokeTransient(face.arc(0.0, 360.0), tokens.borderStrong, 2.0);
-		var marks = PathBuilder();
+		var marks = PathScratch.begin();
 		for (hour in 0...12) face.addSpoke(marks, hour * 30.0, -4.0, 0.0);
-		canvas.strokeTransient(marks.build(), tokens.textSecondary, 1.0);
+		canvas.strokeTransient(PathScratch.finish(), tokens.textSecondary, 1.0);
 		// The part of the circle within the limits, between its two stops.
 		if (minimum != null && maximum != null && maximum - minimum < 360.0) {
 			canvas.strokeTransient(face.arc(minimum, maximum - minimum), ink, 2.0);
-			for (stop in [minimum, maximum]) {
-				canvas.strokeTransient(face.addSpoke(PathBuilder(), stop, -7.0, 5.0).build(), tokens.textPrimary,
-					2.0);
-			}
+			face.addSpoke(PathScratch.begin(), minimum, -7.0, 5.0);
+			canvas.strokeTransient(PathScratch.finish(), tokens.textPrimary, 2.0);
+			face.addSpoke(PathScratch.begin(), maximum, -7.0, 5.0);
+			canvas.strokeTransient(PathScratch.finish(), tokens.textPrimary, 2.0);
 		}
 		// Detents too close together to tell apart would only thicken the ring.
 		if (detents.length > 0 && detents.length <= 60) {
-			var notches = PathBuilder();
+			var notches = PathScratch.begin();
 			for (detent in detents) face.addSpoke(notches, detent, 0.0, 4.0);
-			canvas.strokeTransient(notches.build(), ink, 2.0);
+			canvas.strokeTransient(PathScratch.finish(), ink, 2.0);
 		}
 		if (initial != null) face.dot(canvas, initial, tokens.textPrimary);
-		canvas.strokeTransient(face.addSpoke(PathBuilder(), angle, -face.radius, -7.0).build(), ink, 3.0);
+		face.addSpoke(PathScratch.begin(), angle, -face.radius, -7.0);
+		canvas.strokeTransient(PathScratch.finish(), ink, 3.0);
 		canvas.fillRoundedRect(Rect(face.centerX - 3.0, face.centerY - 3.0, 6.0, 6.0), 3.0, ink);
 	}
 }
@@ -332,9 +333,9 @@ private struct DialFace {
 
 	/** The ring from the angle `from` on for `sweep` degrees. */
 	public function arc(from:Float, sweep:Float):Path {
-		var path = PathBuilder().moveTo(x(from, 0.0), y(from, 0.0));
+		var path = PathScratch.begin().moveTo(x(from, 0.0), y(from, 0.0));
 		for (part in 1...49) path.lineTo(x(from + sweep * part / 48.0, 0.0), y(from + sweep * part / 48.0, 0.0));
-		return path.build();
+		return PathScratch.finish();
 	}
 
 	/** Adds a line across the ring at `degrees`, from `inner` to `outer` off it, to `path`. */

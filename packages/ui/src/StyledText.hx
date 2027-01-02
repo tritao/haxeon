@@ -5,7 +5,6 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.text.Text;
 import std.text.StringBuilder;
 
 /**
@@ -88,13 +87,16 @@ abstract StyledText(StyledTextValue) {
 	public function styled(text:String, style:TextStyleOverride):StyledText
 		return append(text, TextSpan.identityOfClass(null), style);
 
+	/** The class of a link's span (`link`), re-exported as `Text.LinkClass`. */
+	public static final LinkClass = StyleClass("link");
+
 	/**
-	 * This text followed by `text` as a link to `target`, a span of `Text.LinkClass` with `style` over the class's style:
+	 * This text followed by `text` as a link to `target`, a span of `LinkClass` with `style` over the class's style:
 	 * activating it calls its `Text`'s `onLink` with `target`.
 	 */
 	public function link(text:String, target:String, ?style:TextStyleOverride):StyledText {
 		if (target == null) throw Exception("A link needs a target");
-		return append(text, TextSpan.identityOfClass(Text.LinkClass), style, target);
+		return append(text, TextSpan.identityOfClass(LinkClass), style, target);
 	}
 
 	/**

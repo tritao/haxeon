@@ -1,8 +1,5 @@
 package haxeon.ui.core;
 
-import haxeon.ui.editing.EditHistory;
-import haxeon.ui.editing.EditorDocument;
-
 import haxeon.ui.core.Command;
 import haxeon.ui.core.UiEvent;
 /**
@@ -391,20 +388,20 @@ class CommandRegistry implements Observable {
 	}
 
 	/** Adds standard undo/redo commands to this registry. */
-	public function installHistoryCommands(history:EditHistory,
+	public function installHistoryCommands(history:Undoable,
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (history == null)
 			throw Exception("History commands require an edit history");
 		registerAll([Command(undoId, "Undo", () -> {
 			history.undo();
-		}, Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
+		}, Shortcut(UiKey.Z, UiModifier.Control), () -> history.hasUndo()),
 			Command(redoId, "Redo", () -> {
 			history.redo();
-		}, Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo)]);
+		}, Shortcut(UiKey.Y, UiModifier.Control), () -> history.hasRedo())]);
 	}
 
 	/** Adds undo/redo commands that follow the document in the invocation context. */
-	public function installDocumentHistoryCommands(document:EditorDocument,
+	public function installDocumentHistoryCommands(document:Undoable,
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (document == null)
 			throw Exception("Document history commands require a document");
@@ -413,14 +410,14 @@ class CommandRegistry implements Observable {
 				return CommandResult.rejected("The active document changed");
 			return document.undo() ? CommandResult.executed() : CommandResult.rejected("Nothing to undo");
 		}, Shortcut(UiKey.Z, UiModifier.Control), context -> {
-			return context.document == document && document.canUndo;
+			return context.document == document && document.hasUndo();
 		}),
 			Command.contextual(redoId, "Redo", context -> {
 			if (context.document != document)
 				return CommandResult.rejected("The active document changed");
 			return document.redo() ? CommandResult.executed() : CommandResult.rejected("Nothing to redo");
 		}, Shortcut(UiKey.Y, UiModifier.Control), context -> {
-			return context.document == document && document.canRedo;
+			return context.document == document && document.hasRedo();
 		})]);
 	}
 

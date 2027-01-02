@@ -127,12 +127,14 @@ private struct ShortcutKeycap implements View implements Equatable {
 		var lipInset = compact ? 3.0 : 4.0;
 		surface.onPaint((canvas, geometry) -> {
 			if (geometry.width <= 2 || geometry.height <= 3) return;
-			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().roundRect(0.5, 0.5, geometry.width - 1,
-				geometry.height - 1, cornerRadius).build(),
+			haxeon.ui.Path.PathScratch.begin().roundRect(0.5, 0.5, geometry.width - 1,
+				geometry.height - 1, cornerRadius);
+			canvas.strokeTransient(haxeon.ui.Path.PathScratch.finish(),
 				border,
 				1.0);
-			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().moveTo(lipInset,
-				geometry.height - 1.5).lineTo(geometry.width - lipInset, geometry.height - 1.5).build(),
+			haxeon.ui.Path.PathScratch.begin().moveTo(lipInset,
+				geometry.height - 1.5).lineTo(geometry.width - lipInset, geometry.height - 1.5);
+			canvas.strokeTransient(haxeon.ui.Path.PathScratch.finish(),
 				border,
 				1.0);
 		});

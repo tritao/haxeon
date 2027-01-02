@@ -28,12 +28,16 @@ internal class AccessibilityBridge implements Disposable {
 	var sentScale:Float = 1.0;
 	/** The focus last sent. */
 	var sentFocus:Int = NativeKitWindowConstants.NK_ACCESSIBILITY_ROOT;
+	static final EmptyRemoved:Array<Int> = [];
+	static final EmptyRemovedBytes:Bytes = Bytes.alloc(0);
+
 	/** The records one `send` passes on, kept so that a frame sending nothing allocates nothing. */
 	final sending:Array<AccessibilitySnapshotNode> = [];
 	// Only synchronous sends borrow this storage. Publicly returned batches own their records.
+	final nativeNodePool:Array<AccessibilityNode> = [];
 	final nativeNodes:Array<AccessibilityNode> = [];
 	final nativeUpdate = AccessibilityUpdate();
-	var removedIds = Bytes.alloc(0);
+	var removedIds = EmptyRemovedBytes;
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
@@ -69,10 +73,12 @@ internal class AccessibilityBridge implements Disposable {
 		var all = !sentOnce || coordinateScale != sentScale;
 		var focus = projection.focusTarget();
 		projection.parentFirst(all, sending);
+		defer sending.truncate(0);
 		var sent = sending;
 		if (!all && sent.length == 0 && projection.removed.length == 0 && focus == sentFocus) return;
-		var removed = sentOnce ? projection.removed : [];
-		prepareUpdate(nativeUpdate, nativeNodes, sent, focus, coordinateScale);
+		var removed = sentOnce ? projection.removed : EmptyRemoved;
+		preparePooledUpdate(nativeUpdate, nativeNodePool, nativeNodes, sent, focus, coordinateScale);
+		defer releasePooledNodes(nativeNodes);
 		removedIds = packRemoved(removed, removedIds);
 		NativeKitWindow.nk_surface_accessibility_update_with_removed_ids_checked(surface.nativeHandle(),
 			nativeUpdate, removedIds);
@@ -120,6 +126,34 @@ internal class AccessibilityBridge implements Disposable {
 		return AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
 	}
 
+	static function preparePooledUpdate(update:AccessibilityUpdate, pool:Array<AccessibilityNode>,
+			active:Array<AccessibilityNode>, sent:Array<AccessibilitySnapshotNode>, focus:Int,
+			coordinateScale:Float):Void {
+		active.truncate(0);
+		for (index in 0...sent.length) {
+			if (index == pool.length) pool.push(AccessibilityNode());
+			var node = pool[index];
+			writeNode(node, sent[index], coordinateScale);
+			active.push(node);
+		}
+		update.struct_size = AccessibilityUpdate.byteSize();
+		update.flags = AccessibilityUpdateFlags.Focus;
+		update.set_nodes(active);
+		update.node_count = active.length;
+		update.removed_node_count = 0;
+		update.focus = focus;
+		update.reserved = 0;
+	}
+
+	/** Clears string roots on borrowed native nodes and empties the active slice once the native call returns. */
+	static function releasePooledNodes(active:Array<AccessibilityNode>):Void {
+		for (node in active) {
+			node.label = null;
+			node.value = null;
+		}
+		active.truncate(0);
+	}
+
 	static function prepareUpdate(update:AccessibilityUpdate, nodes:Array<AccessibilityNode>,
 			sent:Array<AccessibilitySnapshotNode>, focus:Int, coordinateScale:Float):Void {
 		// Drop obsolete records and their string roots when the batch shrinks.
@@ -140,6 +174,8 @@ internal class AccessibilityBridge implements Disposable {
 	static function packRemoved(removed:Array<Int>, previous:Null<Bytes>):Bytes {
 		// The native caller infers the count from the exact byte length.
 		var size = removed.length * 4;
+		if (size == 0)
+			return EmptyRemovedBytes;
 		var removedBytes = previous != null && previous.length == size ? previous : Bytes.alloc(size);
 		for (index in 0...removed.length) {
 			var offset = index * 4;

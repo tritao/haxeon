@@ -1,9 +1,15 @@
 package haxeon.ui.core;
 
 import haxeon.ui.StyledText;
+import haxeon.ui.TextRuns;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
-import haxeon.ui.widgets.text.TextSpanRuns;
+
+/** Resolves styled text spans into shaping and paint runs without coupling `core` to `widgets`. */
+internal interface TextSpanResolver {
+	/** Resolves the runs of `value`, or null when no span shapes or paints apart from the paragraph. */
+	function resolveRuns(value:StyledText):Null<TextRuns>;
+}
 
 /** Internal dependency owner for LiveText: the text of one live text node. */
 internal class LiveTextBinding extends NodeBinding {
@@ -89,7 +95,7 @@ internal class LiveTextNode extends RenderNode {
 	var submittedText:String;
 	var announcedText:String;
 	/* What styles its spans, from its last build; null before it is built. */
-	var spanRuns:Null<TextSpanRuns> = null;
+	var spanRuns:Null<TextSpanResolver> = null;
 
 	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String) {
 		super(id, LayoutVisualKind.Text);
@@ -99,10 +105,10 @@ internal class LiveTextNode extends RenderNode {
 	}
 
 	/** Takes `value`, its runs derived by `runs`, which its build made, so later values style their spans alike. */
-	@:allow(haxeon.ui.widgets.text.Text) function styleSpans(runs:TextSpanRuns, value:StyledText):Void {
+	internal function styleSpans(runs:TextSpanResolver, value:StyledText):Void {
 		refuseNodes(value);
 		spanRuns = runs;
-		textRuns = value.isPlain() ? null : runs.runs(value);
+		textRuns = value.isPlain() ? null : runs.resolveRuns(value);
 	}
 
 	public function setText(value:StyledText):Void {
@@ -111,7 +117,7 @@ internal class LiveTextNode extends RenderNode {
 		announcedText = shown;
 		text = shown;
 		var runs = spanRuns;
-		textRuns = value.isPlain() || runs == null ? null : runs.runs(value);
+		textRuns = value.isPlain() || runs == null ? null : runs.resolveRuns(value);
 	}
 
 	/**

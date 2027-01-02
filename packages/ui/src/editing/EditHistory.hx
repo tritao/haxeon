@@ -1,7 +1,9 @@
 package haxeon.ui.editing;
 
+import haxeon.ui.core.Command.Undoable;
+
 /** Reversible editor history with transactions and drag/coalescing hooks. */
-class EditHistory implements Observable {
+class EditHistory implements Observable implements Undoable {
 	final undoStack:Array<EditOperation>;
 	final redoStack:Array<EditOperation>;
 	var activeTransaction:Null<EditTransaction>;
@@ -60,6 +62,14 @@ class EditHistory implements Observable {
 			return redoStack.length > 0;
 		}
 	}
+
+	/** Whether there is an entry to undo (`Undoable`). */
+	public function hasUndo():Bool
+		return canUndo;
+
+	/** Whether there is an entry to redo (`Undoable`). */
+	public function hasRedo():Bool
+		return canRedo;
 
 	/** How many entries can be undone. */
 	public var undoCount:Int {

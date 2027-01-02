@@ -39,3 +39,13 @@ deny = [
   "compiler.*",
   "std.schema.*"
 ]
+
+[[boundaries]]
+name = "core-layering"
+roots = ["haxeon.ui.core.*"]
+deny = [
+  "haxeon.ui.debug.*",
+  "haxeon.ui.widgets.*",
+  "haxeon.ui.component.*",
+  "haxeon.ui.editing.*"
+]

@@ -110,21 +110,32 @@ point, which no CI step requires.
 `packages/ui` (`haxeon.ui`) is the retained UI framework above NativeKit and the largest Haxeon program in this
 repository. It is built and tested by the `nativekit-packages` workflow.
 
-- [~] One component model: the scoped model is used by two library widgets; the self-updating and retained-edit widgets
-  and the `context.state` callers still use the older mechanisms.
-- [ ] One frame render path in the native renderer (`api.cpp` has two largely duplicated ones).
-- [ ] `UiContext` and `BuildContext` split by responsibility, and `core` free of dependencies on `debug`, `widgets`,
-  `component` and `editing`.
-- [ ] One test harness style, with the framework smoke test split by feature.
-- [ ] Less garbage per frame. The showcase's 4,000-frame soak allocates about 209 KB in 3,350 blocks a frame; it is a
+- [x] One component model: library widgets use the scoped `Component` / `Stateful<S>` model (ADR 0044); the old
+  self-updating, retained-edit, and `context.state` mechanisms are gone.
+- [~] One frame render path in the native renderer: `vendor/nativekit/modules/canvas/src/api.cpp` has been split into
+  `api.cpp`, `api_resources.cpp`, `api_text.cpp`, `api_frame_prepare.cpp`, `api_render.cpp`, and
+  `api_display_list_frame.cpp`, and the layout path in `packages/ui/native/src/api_layout_frame.cpp` shares
+  `prepare_plan_resources`, `finalize_frame_plan`, `acquire_render_surface`, and `execute_render_plan` with it;
+  `api_display_list_frame.cpp` still invokes locking and submission directly instead of going through `FrameScope`.
+- [~] `UiContext` and `BuildContext` split by responsibility, and `core` free of dependencies on `debug`, `widgets`,
+  `component` and `editing`: `core` is now free of upward dependencies (enforced by `[[boundaries]]` `core-layering` in
+  `packages/ui/haxeon.toml` and `CoreLayeringTests`), and `CustomPaintCache` and `TreeDiff` have been extracted;
+  `UiContext` and `BuildContext` still await further splitting.
+- [~] One test harness style, with the framework smoke test split by feature: `packages/ui/tests/src/` uses `@:test`
+  uniformly (enforced by `ProjectLayoutTests`), while `FrameworkSmoke.hx` remains unsplit.
+- [~] Less garbage per frame. The showcase's 4,000-frame soak allocates about 209 KB in 3,350 blocks a frame; it is a
   worst case, a random walk of one input action a frame, so nearly every frame rebuilds part of the tree. In order:
   - The showcase's inspector could not be closed: once the soak's walk clicked Inspect, `UiExplorer` rebuilt the
     inspector's records and re-ran `auditAccessibility()` over the whole tree on nearly every frame until the next
     checkpoint, about 17% of its bytes (`ComputedStyle.entries`, `AccessibilityAudit.inspectNode`, `UiInspector`). The
     drawer now has a close button and Inspect closes an open drawer; measure what is left of the 17% with the soak's
     allocation census.
-  - Arrays for native code built once and updated: the accessibility tree (`AccessibilityNode.arrayOf`,
-    `toNativeNode`) and path elements are copied into fresh arrays every frame, about 6%.
+  - Arrays for native code built once and updated: `LayoutTransaction` writes directly into native `LayoutSceneStore`
+    memory, `AccessibilityBridge` pools `AccessibilityNode` records and clears string/snapshot roots after each send,
+    `UiContext` pools `NativeWindowDecorationRegion` and `treeOrder` buffers, and `packages/ui` reuses pooled
+    `PathBuilder` scratch storage (`PathScratch` and `TextEditorWhitespace`) across paint paths. Compiler-generated FFI
+    array marshalling (`AccessibilityNode.arrayOf`, `nkcanvas_path_element.arrayOf`) still copies into fresh contiguous
+    native struct buffers per call; re-measure the remaining share with the soak's allocation census.
   - Nodes reused across rebuilds: a rebuilt widget makes a new `RenderNode` and `LayoutNode`, keys and a style fork even
     where the result equals the previous frame's node, about 35-40% (`RenderNode.new`, `BuildContext.createNode`,
     widget constructors, `KeyHash.addString`). The largest item, and a design step first; it continues

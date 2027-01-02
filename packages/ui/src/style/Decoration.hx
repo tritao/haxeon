@@ -6,7 +6,7 @@ import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Color;
 import haxeon.ui.Image;
 import haxeon.ui.Paint;
-import haxeon.ui.Path.PathBuilder;
+import haxeon.ui.Path.PathScratch;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 
@@ -72,7 +72,7 @@ class Decoration {
 		var tr = limit.min(radii.topRight.max(0.0));
 		var br = limit.min(radii.bottomRight.max(0.0));
 		var bl = limit.min(radii.bottomLeft.max(0.0));
-		return PathBuilder().moveTo(tl, 0.0)
+		PathScratch.begin().moveTo(tl, 0.0)
 			.lineTo(width - tr, 0.0)
 			.arcTo(width, 0.0, width, tr, tr)
 			.lineTo(width, height - br)
@@ -81,8 +81,8 @@ class Decoration {
 			.arcTo(0.0, height, 0.0, height - bl, bl)
 			.lineTo(0.0, tl)
 			.arcTo(0.0, 0.0, tl, 0.0, tl)
-			.close()
-			.build();
+			.close();
+		return PathScratch.finish();
 	}
 
 	/** A copy of `left` before the midpoint of `amount`, and of `right` (or `left` without one) from it on. */
@@ -300,7 +300,7 @@ class BorderDecoration extends Decoration {
 		inline function corner(radius:Float):Float
 			return limit.min((radius - inset).max(0.0));
 		var tl = corner(topLeft), tr = corner(topRight), br = corner(bottomRight), bl = corner(bottomLeft);
-		var path = PathBuilder().moveTo(left + tl, top)
+		PathScratch.begin().moveTo(left + tl, top)
 			.lineTo(right - tr, top)
 			.arcTo(right, top, right, top + tr, tr)
 			.lineTo(right, bottom - br)
@@ -309,8 +309,8 @@ class BorderDecoration extends Decoration {
 			.arcTo(left, bottom, left, bottom - bl, bl)
 			.lineTo(left, top + tl)
 			.arcTo(left, top, left + tl, top, tl)
-			.close()
-			.build();
+			.close();
+		var path = PathScratch.finish();
 		canvas.strokeTransient(path, color, width, LineCap.Butt, LineJoin.Miter);
 	}
 
@@ -531,6 +531,7 @@ class NineSliceDecoration extends Decoration {
 
 /** Geometry-based rounded-rectangle shadow; distinct from subtree DropShadowEffect. */
 class ShadowDecoration extends Decoration {
+	static final scratchRadii:Array<Float> = [0.0, 0.0, 0.0, 0.0];
 	/** The shadow's color; the box's `ShadowColor` when null. */
 	public final color:Null<Color>;
 	/** How far it is moved right; the box's `ShadowOffsetX` when null. */
@@ -561,8 +562,12 @@ class ShadowDecoration extends Decoration {
 			return;
 		var radii = style.getRadii(StyleProperty.Radius);
 		var resolvedSpread = spread ?? style.getNumber(StyleProperty.ShadowSpread);
+		scratchRadii[0] = radii.topLeft;
+		scratchRadii[1] = radii.topRight;
+		scratchRadii[2] = radii.bottomRight;
+		scratchRadii[3] = radii.bottomLeft;
 		canvas.drawBoxShadow(Rect(0.0, 0.0, geometry.width, geometry.height), x, y, radius,
-			resolvedSpread, [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft], shadowColor);
+			resolvedSpread, scratchRadii, shadowColor);
 	}
 
 	override public function copy():Decoration
