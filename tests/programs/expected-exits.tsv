@@ -1001,3 +1001,5 @@ closure-inlining-defer	42
 dynamic-array-typed-cast	42
 nullable-collections-unboxed	42
 nullable-callable-abi	42
+optional-flat-bytes	42
+native-memory-optional-flat	42

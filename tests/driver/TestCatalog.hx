@@ -461,6 +461,7 @@ class TestCatalog {
 		"AnonymousConformanceMain",
 		"EnumEqualityIncrementalMain",
 		"StructPropertiesMain",
+		"OptionalFlatValuesMain",
 		"NativeMemoryMain",
 		"ModuleSourceLoaderCacheMain",
 		"CompilerTypeInternMain",

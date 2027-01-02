@@ -77,6 +77,23 @@ class StructProperties {
 		return switch type {
 			case TInstance(NominalKind.Enum, _, _) | TNullable(_) if (isTagEnum(declarations, type)):
 				{flat: true, portable: true, native: true, flatPath: null, portablePath: null};
+			case TNullable(inner):
+				var facts = evaluateAt(declarations, inner, path, visiting);
+				if (!facts.flat)
+					{
+						flat: false,
+						portable: false,
+						native: false,
+						flatPath: facts.flatPath == null ? path : facts.flatPath,
+						portablePath: facts.portablePath == null ? path : facts.portablePath
+					}
+				else {
+					flat: true,
+					portable: facts.portable,
+					native: false,
+					flatPath: null,
+					portablePath: facts.portable ? null : (facts.portablePath == null ? path : facts.portablePath)
+				};
 			case TInt | TInt64 | TBool | TFloat | TQuantity(_):
 				{
 					flat: true,

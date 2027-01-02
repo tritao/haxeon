@@ -27,6 +27,19 @@ typedef FlatStructLayout = {
 }
 
 /**
+ * The canonical C layout of an optional flat value `Null<S>`: `{ uint8_t present; <padding>; S value; }`.
+ * Absent values have `present == 0` and zeroed payload/padding bytes so records compare byte for byte.
+ */
+typedef FlatOptionalLayout = {
+	final size:Int;
+	final align:Int;
+	final valueOffset:Int;
+	final valueSize:Int;
+	final valueAlign:Int;
+	final inner:CompilerType;
+}
+
+/**
  * Where flat values lie in memory, for all that asks: `sizeof`, `alignof` and `offsetof`, `RawPtr`, and the struct operations of
  * `Bytes`, which an arena's slices are made of. The rules are those of the target's C ABI (`HxiAbi`).
  *
@@ -68,6 +81,9 @@ class FlatLayouts {
 			return {size: record.size, align: record.align};
 		if (structDeclaration(held) != null)
 			return null;
+		var optional = optionalLayout(held);
+		if (optional != null)
+			return {size: optional.size, align: optional.align};
 		var native = nativeLayout(held);
 		if (native != null)
 			return {size: native.size, align: native.alignment};
@@ -76,6 +92,31 @@ class FlatLayouts {
 			return null;
 		var abi = scalars ?? (scalars = HxiAbi.forTarget(session.nativeAbiTarget));
 		return abi.layout(nativeType);
+	}
+
+	/**
+	 * The canonical C layout of `type` when it is `Null<S>` for a flat `S` (excluding payload-free tag enums, which pack
+	 * absence into their four-byte tag); null for any other type.
+	 */
+	public function optionalLayout(type:CompilerType):Null<FlatOptionalLayout> {
+		var held = stored(type);
+		return switch held {
+			case TNullable(inner) if (!StructProperties.isTagEnum(session.declarations, held)):
+				var innerLayout = layout(inner);
+				if (innerLayout == null) null;
+				else {
+					var placed = HxiAbi.place([{size: 1, align: 1}, innerLayout]);
+					{
+						size: placed.size,
+						align: placed.align,
+						valueOffset: placed.offsets[1],
+						valueSize: innerLayout.size,
+						valueAlign: innerLayout.align,
+						inner: inner
+					};
+				}
+			default: null;
+		};
 	}
 
 	/** The layout native code knows `type` by, a native record or a struct with no type parameter in it; null for another type. */
@@ -94,8 +135,11 @@ class FlatLayouts {
 	 */
 	public function namesParameter(type:CompilerType):Bool {
 		var held = stored(type);
-		return held.match(TTypeParameter(_, _))
-			|| structDeclaration(held) != null && TypeRepresentation.mentionsTypeParameter(held);
+		return switch held {
+			case TNullable(inner): namesParameter(inner);
+			default: held.match(TTypeParameter(_, _))
+				|| structDeclaration(held) != null && TypeRepresentation.mentionsTypeParameter(held);
+		};
 	}
 
 	/** The layout of `type`, a flat struct whose type arguments are known, or null for any other type. */

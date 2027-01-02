@@ -18,6 +18,7 @@ import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.FlatLayouts;
+import compiler.types.typing.FlatLayouts.FlatOptionalLayout;
 import compiler.types.typing.FlatLayouts.FlatStructLayout;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.TypingSession;
@@ -105,7 +106,7 @@ class RawMemoryCalls {
 			case "store":
 				CallArguments.checkExactArity(arguments, 1, "RawPtr.store expects one value", span);
 				if (flatValueRecordName(pointee) == null && !TypeRepresentation.mentionsTypeParameter(pointee)
-					&& flatStruct(pointee) == null)
+					&& flatStruct(pointee) == null && optionalFlat(pointee) == null)
 					nativeMemoryLayout(pointee, span);
 				var valueId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, pointee), pointee,
 					"RawPtr.store value", DiagnosticCode.ASSIGNMENT_OR_BINDING);
@@ -173,6 +174,10 @@ class RawMemoryCalls {
 	function flatStruct(type:CompilerType):Null<FlatStructLayout>
 		return session.flatLayouts.structLayout(FlatLayouts.stored(type));
 
+	/** The layout of `type` when it is `Null<S>` for a flat `S`. */
+	function optionalFlat(type:CompilerType):Null<FlatOptionalLayout>
+		return session.flatLayouts.optionalLayout(type);
+
 	function nativePointerStride(type:CompilerType, span:SourceSpan):Int {
 		var layout = session.flatLayouts.layout(type);
 		if (layout != null)
@@ -233,14 +238,30 @@ class RawMemoryCalls {
 		};
 
 	/**
-	 * Where each scalar of the flat struct `type` lies, as `RawPtr.ref` gives it to the lowering of a struct with no native
-	 * layout: `path:offset:size:signed` for each, a nested struct's under its field's path.
+	 * Where each scalar and optional of the flat struct `type` lies, as `RawPtr.ref` gives it to the lowering of a struct
+	 * with no native layout: `path:offset:size:signed` for a scalar, `path:offset:size:valueOffset:O` for an optional struct,
+	 * and `path:offset:size:valueOffset:innerSize:innerSigned:OS` for an optional scalar.
 	 */
 	function scalarPlaces(type:CompilerType, path:String, offset:Int, places:Array<String>, span:SourceSpan):Void {
+		var optional = optionalFlat(type);
+		if (optional != null) {
+			var innerHeld = FlatLayouts.stored(optional.inner);
+			if (flatStruct(innerHeld) != null) {
+				places.push('$path:$offset:${optional.size}:${optional.valueOffset}:O');
+				scalarPlaces(innerHeld, path, offset + optional.valueOffset, places, span);
+			} else {
+				var loadType = compiler.types.StructProperties.isTagEnum(session.declarations,
+					innerHeld) ? TInt : innerHeld,
+					innerLayout = nativeMemoryLayout(loadType, span);
+				places.push('$path:$offset:${optional.size}:${optional.valueOffset}:${innerLayout.size}:${innerLayout.signed ? 1 : 0}:OS');
+			}
+			return;
+		}
 		var record = flatStruct(type);
 		if (record == null) {
 			var held = FlatLayouts.stored(type),
-				layout = nativeMemoryLayout(held, span);
+				loadType = compiler.types.StructProperties.isTagEnum(session.declarations, held) ? TInt : held,
+				layout = nativeMemoryLayout(loadType, span);
 			places.push('$path:$offset:${layout.size}:${layout.signed ? 1 : 0}');
 			return;
 		}
@@ -259,7 +280,7 @@ class RawMemoryCalls {
 		return switch name {
 			case "load" if (flatValueRecordName(pointee) != null):
 				b.emitCallIds("$rawptr.load.flat", b.commitExprIds([receiverId]), 1, pointee, span);
-			case "load" if (flatStruct(pointee) != null):
+			case "load" if (flatStruct(pointee) != null || optionalFlat(pointee) != null):
 				calls.bytesStructs.pointerLoadId(pointee, receiverId, span);
 			case "load":
 				var layout = nativeMemoryLayout(pointee, span);
@@ -270,7 +291,7 @@ class RawMemoryCalls {
 				]), 3, pointee, span);
 			case "store" if (flatValueRecordName(pointee) != null):
 				b.emitCallIds("$rawptr.store.flat", b.commitExprIds([receiverId, argumentIds[1]]), 2, TVoid, span);
-			case "store" if (flatStruct(pointee) != null):
+			case "store" if (flatStruct(pointee) != null || optionalFlat(pointee) != null):
 				calls.bytesStructs.pointerStoreId(pointee, receiverId, argumentIds[1], span);
 			case "store":
 				b.emitCallIds("$rawptr.store", b.commitExprIds([

@@ -666,24 +666,36 @@ class IrBodyPlaceLowering {
 					}
 				}
 			} else if (projection != null) {
-				var field = IrValueAndArrayLowering.flatFieldAtPath(gen, projection.recordName,
-					projection.path.concat([name]), projection.places),
-					layout = field.layout;
-				var ptrVal = lowerProjectedPointer(gen, body, projection, builder, localTypes);
-				if (builder.isTerminated())
-					return;
-				var assigned = IrBodyLowering.lowerExpr(gen, body, valId, builder, localTypes);
-				if (!builder.isTerminated()) {
-					var address = IrValueAndArrayLowering.flatFieldPointer(gen, ptrVal, field.offset, builder);
-					if (layout.inlineRecord) {
-						var nested = IrValueAndArrayLowering.nestedFlatName(gen, projection.recordName, field.field,
-							projection.places);
-						IrValueAndArrayLowering.lowerFlatValueStore(gen, nested, address, assigned, builder, [],
-							projection.places, projection.path.concat([name]));
-					} else {
-						if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
-							throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "${projection.recordName}"');
-						builder.memoryStore(address, assigned, layout.size);
+				var fullPath = projection.path.concat([name]),
+					optionalPlace = projection.places == null ? null : projection.places.optional(fullPath);
+				if (optionalPlace != null) {
+					var ptrVal = lowerProjectedPointer(gen, body, projection, builder, localTypes);
+					if (builder.isTerminated())
+						return;
+					var assigned = IrBodyLowering.lowerExpr(gen, body, valId, builder, localTypes);
+					if (!builder.isTerminated())
+						IrValueAndArrayLowering.lowerFlatOptionalStore(gen, optionalPlace, gen.lowerType(valType),
+							ptrVal, assigned, builder, [], projection.places, fullPath);
+				} else {
+					var field = IrValueAndArrayLowering.flatFieldAtPath(gen, projection.recordName, fullPath,
+						projection.places),
+						layout = field.layout;
+					var ptrVal = lowerProjectedPointer(gen, body, projection, builder, localTypes);
+					if (builder.isTerminated())
+						return;
+					var assigned = IrBodyLowering.lowerExpr(gen, body, valId, builder, localTypes);
+					if (!builder.isTerminated()) {
+						var address = IrValueAndArrayLowering.flatFieldPointer(gen, ptrVal, field.offset, builder);
+						if (layout.inlineRecord) {
+							var nested = IrValueAndArrayLowering.nestedFlatName(gen, projection.recordName, field.field,
+								projection.places);
+							IrValueAndArrayLowering.lowerFlatValueStore(gen, nested, address, assigned, builder, [],
+								projection.places, fullPath);
+						} else {
+							if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
+								throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "${projection.recordName}"');
+							builder.memoryStore(address, assigned, layout.size);
+						}
 					}
 				}
 			} else {

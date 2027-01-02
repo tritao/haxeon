@@ -138,16 +138,32 @@ not base classes or ordinary marker interfaces.
 - **`Flat`:** no managed references. A struct is flat when every field is one
   of these:
   - fixed-width scalars, `Int`, `Float`, `Bool`;
-  - an `enum abstract` over an integer type;
+  - an `enum abstract` over an integer type, or a payload-free tag enum;
   - `RawPtr<T>`;
-  - a flat struct, or a fixed array of a flat type.
+  - a flat struct, or a fixed array of a flat type;
+  - `Null<S>`, when `S` is `Flat`.
 
-  Strings, arrays, class instances, closures, `Dynamic` and enums that carry
-  data are not flat. A flat struct gets:
+  Strings, arrays, class instances, closures, `Dynamic`, enums that carry
+  data and `Null<R>` of any non-flat `R` are not flat. A flat struct gets:
   - a C layout wherever it is stored;
-  - use through `RawPtr<T>`, `NativeSpan<T>` and `NativeArena`;
+  - use through `RawPtr<T>`, `NativeSpan<T>`, `NativeArena` and `Bytes`;
   - a full descriptor, with offsets (see Reflection), and C header output.
-- **`Portable`:** flat, and no `RawPtr` anywhere, including in nested fields.
+
+  **Optional flat values (`Null<S>`):** when `S` is `Flat`, `Null<S>` is `Flat`,
+  and `Portable` iff `S` is `Portable` (for example `Null<Int>`, `Null<Rect>` are
+  `Portable`, while `Null<RawPtr<T>>` is `Flat` but not `Portable`). Its defined
+  C layout is `{ uint8_t present; <padding to S's alignment>; S value; }`, with
+  alignment `max(1, alignof(S))` and `value` at `alignUp(1, alignof(S))`.
+  (Payload-free tag enums keep their 4-byte tag where `0` denotes `null`.)
+  Absent values write `present = 0` and zero all padding and payload bytes, and
+  present values write `present = 1` with zeroed padding, so records compare
+  byte for byte. Generated C headers emit one named optional struct per distinct
+  use (for example `hx_optional_rect`). Wasm GC keeps its flattened managed form
+  in ordinary code; the C layout applies wherever bytes are exposed (`Bytes`,
+  `Arena`, `RawPtr`, `NativeSpan`, `sizeof`/`alignof`/`offsetof`, descriptors,
+  and C headers).
+- **`Portable`:** flat, and no `RawPtr` (or target-dependent C scalar) anywhere,
+  including in nested or optional fields.
   - Its layout is identical on every supported target. Pointer width is the
     only layout difference between `hl` (64-bit), `wasm32` and native
     x86-64/arm64, and all of them are little-endian.

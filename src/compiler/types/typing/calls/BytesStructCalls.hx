@@ -136,14 +136,19 @@ class BytesStructCalls {
 	function flatLayout(name:String, type:CompilerType, span:SourceSpan):{size:Int, align:Int} {
 		var shown = SemanticSignature.display(type),
 			held = FlatLayouts.stored(type);
-		if (scalarKind(held) != null)
+		var check = switch held {
+			case TNullable(inner) if (!StructProperties.isTagEnum(session.declarations, held)):
+				FlatLayouts.stored(inner);
+			default: held;
+		};
+		if (scalarKind(check) != null)
 			return knownLayout(held);
-		var declaration = session.flatLayouts.structDeclaration(held);
+		var declaration = session.flatLayouts.structDeclaration(check);
 		if (declaration == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
-				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is ${kind(held)}',
+				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is ${kind(check)}',
 				span));
-		var unsupported = unsupportedField(held, shown, []);
+		var unsupported = unsupportedField(check, shown, []);
 		if (unsupported != null)
 			fail(DiagnosticCode.TYPE_CONSTRAINT,
 				'Bytes.$name needs a flat type (a number, a Bool or a struct of them), and $shown is not one: field "${unsupported.path}" ${unsupported.reason}',
@@ -182,7 +187,7 @@ class BytesStructCalls {
 
 	/**
 	 * The first field of the struct `type` (at `path`) that is not flat, with the reason, or null when every field is: a
-	 * number, a Bool, an abstract of one, or a flat struct. `visiting` holds the structs the path is in.
+	 * number, a Bool, an abstract of one, a flat struct, or a `Null` of one. `visiting` holds the structs the path is in.
 	 */
 	function unsupportedField(type:CompilerType, path:String, visiting:Array<String>):Null<{path:String,
 		reason:String}> {
@@ -191,12 +196,17 @@ class BytesStructCalls {
 			return {path: path, reason: "contains itself"};
 		for (field in session.flatLayouts.storedFields(type, declaration)) {
 			var fieldPath = path + "." + field.name,
-				fieldType = FlatLayouts.stored(field.type);
-			if (scalarKind(fieldType) != null)
+				fieldType = FlatLayouts.stored(field.type),
+				checkType = switch fieldType {
+					case TNullable(inner) if (!StructProperties.isTagEnum(session.declarations, fieldType)):
+						FlatLayouts.stored(inner);
+					default: fieldType;
+				};
+			if (scalarKind(checkType) != null)
 				continue;
-			if (session.flatLayouts.structDeclaration(fieldType) == null)
-				return {path: fieldPath, reason: 'is ${SemanticSignature.display(field.type)}, ${kind(fieldType)}'};
-			var nested = unsupportedField(fieldType, fieldPath, visiting.concat([key]));
+			if (session.flatLayouts.structDeclaration(checkType) == null)
+				return {path: fieldPath, reason: 'is ${SemanticSignature.display(field.type)}, ${kind(checkType)}'};
+			var nested = unsupportedField(checkType, fieldPath, visiting.concat([key]));
 			if (nested != null)
 				return nested;
 		}
@@ -241,15 +251,19 @@ class BytesStructCalls {
 		return b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 	}
 
-	/** A local holding `valueId`, bound by a statement pushed to `b`, and its read. */
-	function bindId(b:TypedBodyBuilder, role:String, valueId:TypedExprId):TypedExprId {
+	/** A mutable local holding `valueId`, bound by a statement pushed to `b`, with both its local and its read. */
+	function bindMutableId(b:TypedBodyBuilder, role:String, valueId:TypedExprId):{local:TypedLocal, expr:TypedExprId} {
 		var context = session.currentContext.name,
 			local =
 				new TypedLocal('$' + 'bytes-struct-$role:$context:${session.counters.nextBuiltinTemporary(context)}'),
 			valueSpan = b.exprSpanAt(valueId);
 		b.pushStmt(b.emitVarId(local, valueId, valueSpan));
-		return b.emitLocal(local, b.exprTypeAt(valueId), valueSpan);
+		return {local: local, expr: b.emitLocal(local, b.exprTypeAt(valueId), valueSpan)};
 	}
+
+	/** A local holding `valueId`, bound by a statement pushed to `b`, and its read. */
+	function bindId(b:TypedBodyBuilder, role:String, valueId:TypedExprId):TypedExprId
+		return bindMutableId(b, role, valueId).expr;
 
 	/** Throws, as a Bytes method does, unless the `size` bytes at `positionId` are inside `bytesId`. */
 	function rangeCheckId(b:TypedBodyBuilder, bytesId:TypedExprId, positionId:TypedExprId, size:Int,
@@ -277,6 +291,22 @@ class BytesStructCalls {
 			case TAbstract(_, _, representation):
 				return b.emitCastId(readId(b, representation, bytesId, positionId, offset, span), type, span);
 			default:
+		}
+		var optional = session.flatLayouts.optionalLayout(type);
+		if (optional != null) {
+			var result = bindMutableId(b, "opt",
+				b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span)),
+				presentId = b.emitUnary(KNot,
+					b.emitBinary(KEqual,
+					calls.typedPlatformMethodCallId(bytesId, "get", [atId(b, positionId, offset, span)], span),
+					intId(b, 0, span), TBool, span),
+					TBool, span),
+				thenMark = b.markStmts();
+			var innerVal = readId(b, optional.inner, bytesId, positionId, offset + optional.valueOffset, span);
+			b.pushStmt(b.emitAssignId(result.local, b.emitNullableWrapId(innerVal, type, span), span));
+			var thenCount = b.markStmts() - thenMark, thenStart = b.commitStmts(thenMark);
+			b.pushStmt(b.emitIfId(presentId, thenStart, thenCount, 0, 0, span));
+			return result.expr;
 		}
 		var scalar = scalarKind(type);
 		if (scalar != null) {
@@ -311,6 +341,25 @@ class BytesStructCalls {
 				return;
 			default:
 		}
+		var optional = session.flatLayouts.optionalLayout(type);
+		if (optional != null) {
+			var localId = bindId(b, "opt", valueId);
+			// Always zero the full optional slot (present, padding, payload) so absent values and padding compare byte for byte.
+			b.pushStmt(b.emitExpressionStmtId(calls.typedPlatformMethodCallId(bytesId, "fill",
+				[atId(b, positionId, offset, span), intId(b, optional.size, span), intId(b, 0, span)], span), span));
+			var presentId = b.emitUnary(KNot,
+				b.emitBinary(KEqual, localId, b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span), TBool,
+				span),
+				TBool, span),
+				thenMark = b.markStmts();
+			b.pushStmt(b.emitExpressionStmtId(calls.typedPlatformMethodCallId(bytesId, "set",
+				[atId(b, positionId, offset, span), intId(b, 1, span)], span), span));
+			writeId(b, optional.inner, b.emitCastId(localId, optional.inner, span), bytesId, positionId,
+				offset + optional.valueOffset, span);
+			var thenCount = b.markStmts() - thenMark, thenStart = b.commitStmts(thenMark);
+			b.pushStmt(b.emitIfId(presentId, thenStart, thenCount, 0, 0, span));
+			return;
+		}
 		var scalar = scalarKind(type);
 		if (scalar != null) {
 			var carriedId = switch type {
@@ -335,8 +384,8 @@ class BytesStructCalls {
 	}
 
 	/**
-	 * The flat struct `type` at the pointer `pointerId`, whose range is the caller's to check. Every scalar of it is read before the
-	 * struct is made, as making it may collect the memory it is read from.
+	 * The flat value `type` at the pointer `pointerId`, whose range is the caller's to check. Every scalar of it is read before the
+	 * value is made, as making it may collect the memory it is read from.
 	 */
 	public function pointerLoadId(type:CompilerType, pointerId:TypedExprId, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
@@ -350,10 +399,21 @@ class BytesStructCalls {
 	/** Adds each scalar of `type` at `pointerId + offset` to `scalars`, in field order, those of nested structs in place. */
 	function loadScalars(b:TypedBodyBuilder, type:CompilerType, pointerId:TypedExprId, offset:Int,
 			scalars:Array<TypedExprId>, span:SourceSpan):Void {
-		var held = FlatLayouts.stored(type);
+		var held = FlatLayouts.stored(type),
+			optional = session.flatLayouts.optionalLayout(held);
+		if (optional != null) {
+			scalars.push(bindId(b, "present",
+				calls.rawMemory.rawPointerOperationId("load",
+				[pointerAtId(b, pointerId, TNativeScalar("u8"), offset, span)], span)));
+			loadScalars(b, optional.inner, pointerId, offset + optional.valueOffset, scalars, span);
+			return;
+		}
 		if (session.flatLayouts.structDeclaration(held) == null) {
-			scalars.push(bindId(b, "scalar",
-				calls.rawMemory.rawPointerOperationId("load", [pointerAtId(b, pointerId, held, offset, span)], span)));
+			var isTag = StructProperties.isTagEnum(session.declarations, held),
+				loadType = isTag ? TInt : held;
+			var loaded = calls.rawMemory.rawPointerOperationId("load",
+				[pointerAtId(b, pointerId, loadType, offset, span)], span);
+			scalars.push(bindId(b, "scalar", isTag ? b.emitCastId(loaded, held, span) : loaded));
 			return;
 		}
 		for (field in placedFields(held))
@@ -367,6 +427,22 @@ class BytesStructCalls {
 				return b.emitCastId(makeId(b, representation, scalars, span), type, span);
 			default:
 		}
+		var optional = session.flatLayouts.optionalLayout(type);
+		if (optional != null) {
+			var presentVal = scalars.pop()
+				?? throw new InternalError('An optional flat value is missing its presence scalar: $type'),
+				result = bindMutableId(b, "opt",
+					b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span)),
+				isPresent = b.emitUnary(KNot,
+					b.emitBinary(KEqual, b.emitCastId(presentVal, TInt, span), intId(b, 0, span), TBool, span),
+					TBool, span),
+				thenMark = b.markStmts();
+			var innerVal = makeId(b, optional.inner, scalars, span);
+			b.pushStmt(b.emitAssignId(result.local, b.emitNullableWrapId(innerVal, type, span), span));
+			var thenCount = b.markStmts() - thenMark, thenStart = b.commitStmts(thenMark);
+			b.pushStmt(b.emitIfId(isPresent, thenStart, thenCount, 0, 0, span));
+			return result.expr;
+		}
 		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null)
 			return scalars.pop() ?? throw new InternalError('A flat struct has fewer scalars than fields: $type');
@@ -378,7 +454,7 @@ class BytesStructCalls {
 		return madeId;
 	}
 
-	/** Writes `valueId`, of the flat struct `type`, at the pointer `pointerId`, whose range is the caller's to check. */
+	/** Writes `valueId`, of the flat value `type`, at the pointer `pointerId`, whose range is the caller's to check. */
 	public function pointerStoreId(type:CompilerType, pointerId:TypedExprId, valueId:TypedExprId,
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder,
@@ -398,15 +474,67 @@ class BytesStructCalls {
 				return;
 			default:
 		}
+		var optional = session.flatLayouts.optionalLayout(type);
+		if (optional != null) {
+			var localId = bindId(b, "opt", valueId);
+			zeroPointerBytesId(b, pointerId, offset, optional.size, span);
+			var isPresent = b.emitUnary(KNot,
+				b.emitBinary(KEqual, localId, b.emitNullableWrapId(b.emitNullLiteral(TNull, span), type, span), TBool,
+				span),
+				TBool, span),
+				thenMark = b.markStmts();
+			var oneByte = bodyTyper.elaborateCastId(intId(b, 1, span), TNativeScalar("u8"), span, false);
+			b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store",
+				[pointerAtId(b, pointerId, TNativeScalar("u8"), offset, span), oneByte], span), span));
+			storeScalars(b, optional.inner, b.emitCastId(localId, optional.inner, span), pointerId,
+				offset + optional.valueOffset, span);
+			var thenCount = b.markStmts() - thenMark, thenStart = b.commitStmts(thenMark);
+			b.pushStmt(b.emitIfId(isPresent, thenStart, thenCount, 0, 0, span));
+			return;
+		}
 		var declaration = session.flatLayouts.structDeclaration(type);
 		if (declaration == null) {
+			var isTag = StructProperties.isTagEnum(session.declarations, type),
+				storeType = isTag ? TInt : type;
+			var storedVal = isTag ? b.emitCastId(valueId, storeType, span) : valueId;
 			b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store",
-				[pointerAtId(b, pointerId, type, offset, span), valueId], span), span));
+				[pointerAtId(b, pointerId, storeType, offset, span), storedVal], span), span));
 			return;
 		}
 		for (field in placedFields(type))
 			storeScalars(b, field.type, fieldId(b, type, field.name, field.type, valueId, span), pointerId,
 				offset + field.offset, span);
+	}
+
+	/** Zeroes `size` bytes at `pointerId + offset`, byte by byte, so absent payloads and padding compare byte for byte. */
+	function zeroPointerBytesId(b:TypedBodyBuilder, pointerId:TypedExprId, offset:Int, size:Int,
+			span:SourceSpan):Void {
+		var zeroByte = bodyTyper.elaborateCastId(intId(b, 0, span), TNativeScalar("u8"), span, false);
+		if (size <= 16) {
+			for (i in 0...size)
+				b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store",
+					[pointerAtId(b, pointerId, TNativeScalar("u8"), offset + i, span), zeroByte], span), span));
+			return;
+		}
+		var index = bindMutableId(b, "zero", intId(b, 0, span)),
+			cond = b.emitBinary(KLess, index.expr, intId(b, size, span), TBool, span),
+			bodyMark = b.markStmts(),
+			bytePtr = pointerAtDynamicId(b, pointerId, TNativeScalar("u8"), atId(b, index.expr, offset, span), span);
+		b.pushStmt(b.emitExpressionStmtId(calls.rawMemory.rawPointerOperationId("store", [bytePtr, zeroByte], span),
+			span));
+		b.pushStmt(b.emitAssignId(index.local, b.emitBinary(KAdd, index.expr, intId(b, 1, span), TInt, span), span));
+		var bodyCount = b.markStmts() - bodyMark, bodyStart = b.commitStmts(bodyMark);
+		b.pushStmt(b.emitWhileId(cond, bodyStart, bodyCount, span));
+	}
+
+	/** `pointerId` moved by `offsetId` bytes, as a pointer to the scalar `type`. */
+	static function pointerAtDynamicId(b:TypedBodyBuilder, pointerId:TypedExprId, type:CompilerType,
+			offsetId:TypedExprId, span:SourceSpan):TypedExprId {
+		var pointerType = switch b.exprTypeAt(pointerId) {
+			case TAbstract(declaration, _, representation): CompilerType.TAbstract(declaration, [type], representation);
+			default: throw new InternalError("A raw pointer access on a value that is no RawPtr");
+		};
+		return b.emitCallIds("$rawptr.byteOffset", b.commitExprIds([pointerId, offsetId]), 2, pointerType, span);
 	}
 
 	/** `pointerId` moved by `offset` bytes, as a pointer to the scalar `type`. */

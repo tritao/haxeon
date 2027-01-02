@@ -14,17 +14,21 @@ class BytesStructMain {
 		+ "struct Holder { public var items:Array<Int>; public function new() { items = []; } }\n"
 		+ "struct Outer { public var count:Int; public var inner:Holder; public function new() { count = 0; inner = new Holder(); } }\n"
 		+ "struct Pair<T> { public var first:T; public var second:T; public function new(value:T) { first = value; second = value; } }\n"
-		+ "struct Maybe { public var value:Null<Int>; public function new() { value = null; } }\n"
+		+ "struct MaybeManaged { public var value:Null<String>; public function new() { value = null; } }\n"
+		+ "struct MaybeInt { public var value:Null<Int>; public function new() { value = null; } }\n"
 		+ "class Box { public var value = 0; public function new() {} }\n"
 		+ "function read<T>(bytes:Bytes):T return bytes.getStruct<T>(0);\n";
 
 	static function main():Void {
 		rejected('Bytes.sizeOf<Named>()', "E1003", 'Named is not one: field "Named.name" is String, a reference');
 		rejected('Bytes.alignOf<Outer>()', "E1003", 'field "Outer.inner.items" is Array<Int>, a reference');
-		rejected('Bytes.sizeOf<Maybe>()', "E1003", 'field "Maybe.value" is Null<Int>, nullable');
+		rejected('Bytes.sizeOf<MaybeManaged>()', "E1003", 'field "MaybeManaged.value" is Null<String>, a reference');
+		rejected('Bytes.sizeOf<Null<String>>()', "E1003", "Null<String> is a reference");
+		rejected('Bytes.sizeOf<Null<Named>>()', "E1003", 'field "Null<Named>.name" is String, a reference');
+		rejected('Bytes.sizeOf<Null<runtime.memory.RawPtr<Int>>>()', "E1003", "a pointer");
 		rejected('Bytes.sizeOf<String>()', "E1003", "String is a reference");
 		rejected('Bytes.sizeOf<Pair<String>>()', "E1003", 'field "Pair<String>.first" is String, a reference');
-		rejected('Bytes.sizeOf<Pair<Pair<Null<Int>>>>()', "E1003", 'first.first" is Null<Int>, nullable');
+		rejected('Bytes.sizeOf<Pair<Pair<Null<String>>>>()', "E1003", 'first.first" is Null<String>, a reference');
 		rejected('Bytes.sizeOf<Pair<runtime.memory.RawPtr<Int>>>()', "E1003", "a pointer");
 		rejected('bytes.getStruct<Box>(0)', "E1003", "Box is a class, whose values are references");
 		rejected('bytes.getStruct<Dynamic>(0)', "E1003", "Dynamic is a reference");
@@ -42,12 +46,12 @@ class BytesStructMain {
 		for (made in ["viewStructs", "ofStructs"]) {
 			rejected('Bytes.$made([new Named()]).length', "E1003", 'field "Named.name" is not Portable');
 			rejected('Bytes.$made([new Outer()]).length', "E1003", 'field "Outer.inner.items" is not Portable');
-			rejected('Bytes.$made([new Maybe()]).length', "E1003", 'field "Maybe.value" is not Portable');
+			rejected('Bytes.$made([new MaybeManaged()]).length', "E1003", 'field "MaybeManaged.value" is not Portable');
 			rejected('Bytes.$made([new Box()]).length', "E1003", "type Box is not Portable");
 			rejected('Bytes.$made([new Pair<String>("")]).length', "E1003", "is not Portable");
 		}
 		interpreted();
-		println("PASS: Bytes struct operations reject types that are not flat, and lay out type parameters by specialization");
+		println("PASS: Bytes struct operations reject types that are not flat, accept optional flat values, and lay out type parameters by specialization");
 	}
 
 	/** `expression`, an Int, in a program of `DECLARATIONS` with `bytes` in scope, fails with `code` and a message with `text`. */

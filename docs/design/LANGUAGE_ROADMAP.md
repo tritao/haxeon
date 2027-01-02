@@ -44,6 +44,7 @@ The rules for every entry:
 | Borrowed struct parameters | Not needed: passing a struct down calls allocates nothing on HashLink (measured; `struct-argument-passing.hx` keeps it so), so a struct `LayoutStyle` is not blocked on borrows. | [STRUCTS.md](STRUCTS.md#passing-structs-borrowed-parameters-not-needed) |
 | Equality through an interface | Values of an interface that extends `Equatable` are equal when they have one dynamic type and its `==` holds, so UI descriptions compare without a hand-written check. Implemented: `==` on such an interface, and a struct field or array element of one in synthesized equality, compares through the boxed values' dynamic equality; none hashes. | [ARCHITECTURE_NOTES.md](../../packages/ui/docs/ARCHITECTURE_NOTES.md#beyond-the-end-state-descriptions-as-values) |
 | Named arguments and memberwise initializers | Calls may name arguments in declaration order, skipping optional ones, and structs get a synthesized memberwise initializer and `with`. An extension: every Haxe call keeps its meaning. Implemented. | [NAMED_ARGUMENTS.md](NAMED_ARGUMENTS.md) |
+| Optional flat values in native layout | When `S` is `Flat`, `Null<S>` is `Flat` (and `Portable` when `S` is), with C layout `{ uint8_t present; padding; S value; }`, zeroed absent payload, named `hx_optional_*` C header typedefs, and cross-target `Bytes`/`RawPtr`/`NativeSpan` support. Implemented. | [STRUCTS.md](STRUCTS.md#flat-and-portable) |
 
 ### Raw-value enums (implemented)
 
@@ -201,13 +202,17 @@ format packages, networking), not ahead of one.
 
 ### Optional flat values in native layout
 
-`Null<S>` is not Flat today, so an optional value cannot appear in an FFI record, `RawPtr`/`NativeSpan` memory or a
-native node-store record; code must spell an explicit presence field and convert at the boundary. Decided: when `S` is
-Flat, `Null<S>` is Flat, with a defined C layout `{ uint8_t present; padding to S's alignment; S value; }` whose payload
-is zeroed when absent, so records compare byte for byte. It is Portable when `S` is. Generated C headers emit one named
-optional type per use (for example `hx_optional_rect`). Wasm GC keeps its flattened managed form; the C layout applies
-wherever bytes are exposed. Implement with native memory and the node-store prototype (ADR 0002 stage 2), with
-cross-target layout tests, and record it in STRUCTS.md "Flat and Portable".
+**Implemented.** When `S` is `Flat`, `Null<S>` is `Flat`, with the defined C
+layout `{ uint8_t present; padding to S's alignment; S value; }` whose payload
+and padding are zeroed when absent so records compare byte for byte, and it is
+`Portable` when `S` is. Generated C headers (`CHeaderEmitter`) emit one named
+optional struct type per use (for example `hx_optional_rect`). Wasm GC keeps its
+flattened managed form while applying the C layout wherever bytes are exposed
+(`Bytes.getStruct`/`setStruct`/`ofStructs`, `Arena`, `RawPtr`, `NativeSpan`,
+`sizeof`/`alignof`/`offsetof`, `NativeTypeDescriptor`). Recorded in
+[STRUCTS.md](STRUCTS.md#flat-and-portable) and covered by
+`OptionalFlatValuesMain`, `optional-flat-bytes.hx`, and
+`native-memory-optional-flat.hx`.
 
 ### Allocation-free iterator chains
 

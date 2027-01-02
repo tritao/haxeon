@@ -253,11 +253,33 @@ class IrValueAndArrayLowering {
 		var object = flatObject(gen, name, places);
 		var nextVisiting = visiting.concat([name]);
 		for (field in object.fields) {
+			var fieldPath = path.concat([field.name]),
+				optional = places == null ? null : places.optional(fieldPath);
+			if (optional != null) {
+				var presentPointer = flatFieldPointer(gen, pointer, optional.offset, builder);
+				scalars.push(builder.memoryLoad(presentPointer, I32, 1, false));
+				var innerScalar = optional.scalar;
+				if (innerScalar != null) {
+					var innerType = switch IrTypeTools.valueType(field.type) {
+						case Nullable(inner): inner;
+						default: IrTypeTools.valueType(field.type);
+					};
+					var valuePointer = flatFieldPointer(gen, pointer, innerScalar.offset, builder);
+					scalars.push(builder.memoryLoad(valuePointer, innerType, innerScalar.size, innerScalar.signed));
+				} else {
+					var innerName = switch IrTypeTools.valueType(field.type) {
+						case Nullable(Obj(sym)): sym.name();
+						default: throw new InternalError('Optional flat field "$name.${field.name}" has no struct type');
+					};
+					loadFlatScalars(gen, innerName, pointer, builder, nextVisiting, scalars, places, fieldPath);
+				}
+				continue;
+			}
 			var layout = flatFieldLayout(gen, name, field, path, places);
 			var fieldPointer = flatFieldPointer(gen, pointer, layout.offset, builder);
 			if (layout.inlineRecord)
 				loadFlatScalars(gen, nestedFlatName(gen, name, field, places), fieldPointer, builder, nextVisiting,
-					scalars, places, path.concat([field.name]));
+					scalars, places, fieldPath);
 			else {
 				if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 					throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "$name.${field.name}"');
@@ -273,9 +295,40 @@ class IrValueAndArrayLowering {
 		var object = flatObject(gen, name, places);
 		var result = builder.valueInit(name);
 		for (field in object.fields) {
+			var fieldPath = path.concat([field.name]),
+				optional = places == null ? null : places.optional(fieldPath);
+			if (optional != null) {
+				var present = scalars.pop();
+				if (present == null)
+					throw new InternalError('Flat optional field "$name.${field.name}" is missing its presence scalar');
+				var fieldType = IrTypeTools.valueType(field.type),
+					slotLocal = new TypedLocal('$' + 'flat-opt-load:${present.id}'),
+					presentBlock = builder.createBlock(),
+					doneBlock = builder.createBlock();
+				builder.store(slotLocal, builder.constNull(fieldType));
+				builder.branch(builder.equal(present, builder.constInt(0)), doneBlock, presentBlock);
+				builder.select(presentBlock);
+				var innerValue = if (optional.scalar != null) {
+					var popped = scalars.pop();
+					if (popped == null)
+						throw new InternalError('Flat optional scalar "$name.${field.name}" is missing its value');
+					popped;
+				} else {
+					var innerName = switch fieldType {
+						case Nullable(Obj(sym)): sym.name();
+						default: throw new InternalError('Optional flat field "$name.${field.name}" has no struct type');
+					};
+					makeFlatValue(gen, innerName, builder, scalars, places, fieldPath);
+				};
+				builder.store(slotLocal, gen.abiBoundaryCast(builder, innerValue, fieldType));
+				builder.jump(doneBlock);
+				builder.select(doneBlock);
+				builder.fieldSet(result, field.name, builder.load(slotLocal, fieldType));
+				continue;
+			}
 			var layout = flatFieldLayout(gen, name, field, path, places),
 				value = layout.inlineRecord ? makeFlatValue(gen, nestedFlatName(gen, name, field, places), builder,
-					scalars, places, path.concat([field.name])) : scalars.pop();
+					scalars, places, fieldPath) : scalars.pop();
 			if (value == null)
 				throw new InternalError('Flat value "$name" has fewer scalars than fields');
 			builder.fieldSet(result, field.name, value);
@@ -301,18 +354,76 @@ class IrValueAndArrayLowering {
 		var object = flatObject(gen, name, places), path = at ?? [];
 		var nextVisiting = visiting.concat([name]);
 		for (field in object.fields) {
-			var layout = flatFieldLayout(gen, name, field, path, places);
-			var fieldPointer = flatFieldPointer(gen, pointer, layout.offset, builder),
+			var fieldPath = path.concat([field.name]),
+				optional = places == null ? null : places.optional(fieldPath),
 				fieldValue = builder.fieldGet(value, field.name, IrTypeTools.valueType(field.type));
+			if (optional != null) {
+				lowerFlatOptionalStore(gen, optional, IrTypeTools.valueType(field.type), pointer, fieldValue, builder,
+					nextVisiting, places, fieldPath);
+				continue;
+			}
+			var layout = flatFieldLayout(gen, name, field, path, places);
+			var fieldPointer = flatFieldPointer(gen, pointer, layout.offset, builder);
 			if (layout.inlineRecord)
 				lowerFlatValueStore(gen, nestedFlatName(gen, name, field, places), fieldPointer, fieldValue, builder,
-					nextVisiting, places, path.concat([field.name]));
+					nextVisiting, places, fieldPath);
 			else {
 				if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 					throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "$name.${field.name}"');
 				builder.memoryStore(fieldPointer, fieldValue, layout.size);
 			}
 		}
+	}
+
+	/** Stores an optional flat field at `pointer + optional.offset`, zeroing all bytes first so absent payloads compare equal. */
+	static function lowerFlatOptionalStore(gen:IrGenerator, optional:compiler.ir.gen.FlatPlaces.FlatOptionalPlace,
+			fieldType:IrType, pointer:IrValue, value:IrValue, builder:IrBuilder, visiting:Array<String>,
+			places:Null<FlatPlaces>, fieldPath:Array<String>):Void {
+		var zeroByte = builder.constInt(0);
+		if (optional.size <= 16) {
+			for (i in 0...optional.size)
+				builder.memoryStore(flatFieldPointer(gen, pointer, optional.offset + i, builder), zeroByte, 1);
+		} else {
+			var idxLocal = new TypedLocal('$' + 'flat-opt-zero:${value.id}'),
+				loopHead = builder.createOpenBlock(),
+				loopBody = builder.createBlock(),
+				loopDone = builder.createBlock();
+			builder.store(idxLocal, builder.constInt(0));
+			builder.jump(loopHead);
+			builder.select(loopHead);
+			var idx = builder.load(idxLocal, I32);
+			builder.branch(builder.less(idx, builder.constInt(optional.size)), loopBody, loopDone);
+			builder.select(loopBody);
+			var bytePtr = builder.pointerOffset(flatFieldPointer(gen, pointer, optional.offset, builder), idx);
+			builder.memoryStore(bytePtr, zeroByte, 1);
+			builder.store(idxLocal, builder.add(idx, builder.constInt(1)));
+			builder.jump(loopHead);
+			builder.seal(loopHead);
+			builder.select(loopDone);
+		}
+		var presentBlock = builder.createBlock(),
+			doneBlock = builder.createBlock();
+		builder.branch(builder.equal(value, builder.constNull(fieldType)), doneBlock, presentBlock);
+		builder.select(presentBlock);
+		builder.memoryStore(flatFieldPointer(gen, pointer, optional.offset, builder), builder.constInt(1), 1);
+		var innerType = switch fieldType {
+			case Nullable(inner): inner;
+			default: fieldType;
+		};
+		var unwrapped = gen.abiBoundaryCast(builder, value, innerType),
+			innerScalar = optional.scalar;
+		if (innerScalar != null)
+			builder.memoryStore(flatFieldPointer(gen, pointer, innerScalar.offset, builder), unwrapped,
+				innerScalar.size);
+		else {
+			var innerName = switch innerType {
+				case Obj(sym): sym.name();
+				default: throw new InternalError('Optional flat field "${fieldPath.join(".")}" has no struct type');
+			};
+			lowerFlatValueStore(gen, innerName, pointer, unwrapped, builder, visiting, places, fieldPath);
+		}
+		builder.jump(doneBlock);
+		builder.select(doneBlock);
 	}
 
 	static function copyValue(gen:IrGenerator, builder:IrBuilder, source:IrValue, layout:ValueCopyLayout,

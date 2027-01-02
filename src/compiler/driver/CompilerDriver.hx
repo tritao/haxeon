@@ -300,7 +300,8 @@ class CompilerDriver {
 					compilerSession.inputsReport.of(compiler, result.moduleNames, request,
 					compilerSession.sourcePlaces));
 			if (request.ffiHeader != null && request.ffiLibrary != null)
-				DiskFiles.writeText(request.ffiHeader, CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary));
+				DiskFiles.writeText(request.ffiHeader,
+					CHeaderEmitter.emit(result.ir.natives, request.ffiLibrary, result.nativeTypeDescriptors));
 			// The module and what vouches for it. After a patch the host already runs, nothing waits on them but a reload, which
 			// waits for the marker, and the next request, which the server serves after these writes.
 			function writeFullModule():Void {
