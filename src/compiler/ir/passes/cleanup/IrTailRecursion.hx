@@ -36,8 +36,8 @@ class IrTailRecursion {
 		return body.mayContain(IrOpcode.Call) && body.mayContain(IrOpcode.Return);
 
 	/**
-	 * Read-only check whether `body` contains at least one self-call matching `fnName` (and passes the cheap
-	 * function-level eligibility gates). Allocates nothing, so callers can avoid thawing non-recursive bodies.
+	 * Read-only check whether `body` contains at least one self-call in tail or accumulator-tail position.
+	 * Allocates nothing, so callers can avoid thawing non-tail-recursive bodies.
 	 */
 	public static function hasCandidate(body:IrBody, fnName:String):Bool {
 		if (!mayHaveBodyCandidates(body) || fnName == "" || body.blockCount() < 1)
@@ -52,46 +52,51 @@ class IrTailRecursion {
 		var selfId = selfSym.id;
 		var paramCount = body.argumentCount();
 		var resultTypeId = body.result;
+		var firstEntry = body.firstRow(0);
+		if (firstEntry >= 0 && body.opcode(firstEntry) == IrOpcode.Phi)
+			return false;
 		var blocks = body.blockCount();
 		for (b in 0...blocks) {
-			var row = body.firstRow(b);
-			while (row >= 0) {
-				if (isSelfCall(body, row, selfId, paramCount, resultTypeId))
-					return true;
-				row = body.nextRow(row);
-			}
+			var term = body.terminatorRow(b);
+			if (term < 0)
+				continue;
+			var termOp = body.opcode(term);
+			if (termOp != IrOpcode.Return && termOp != IrOpcode.Jump)
+				continue;
+			if (hasTailCallBefore(body, body.previousRow(term), selfId, paramCount, resultTypeId))
+				return true;
 		}
 		return false;
 	}
 
 	/**
-	 * Attempts to rewrite self tail recursion in `body` (for function `fnName`) into a loop header right after the
-	 * entry block. Returns `true` if `body` was mutated. Safe to call in parallel from worker threads.
+	 * Read-only analysis of self tail recursion in `body` (frozen or editable). Returns a rewrite plan only when at
+	 * least one sound tail site exists; allocates nothing for non-tail-recursive functions.
 	 */
-	public static function runBody(body:IrBody, fnName:String):Bool {
+	public static function analyze(body:IrBody, fnName:String):Null<TailRecPlan> {
 		if (!mayHaveBodyCandidates(body) || fnName == "")
-			return false;
+			return null;
 		var blocks = body.blockCount();
 		if (blocks < 1)
-			return false;
+			return null;
 		// Skip any function with exception-handling regions.
 		if (body.mayContain(IrOpcode.BeginTry) || body.mayContain(IrOpcode.EndTry)
 			|| body.mayContain(IrOpcode.Catch) || body.mayContain(IrOpcode.Rethrow)) {
-			return false;
+			return null;
 		}
 		var selfSym = IrSymbol.known(fnName);
 		if (selfSym == null)
-			return false;
+			return null;
 		var selfId = selfSym.id;
 		var paramCount = body.argumentCount();
 		var resultTypeId = body.result;
 		var entryId = body.blockId(0);
 		var firstEntry = body.firstRow(0);
 		if (firstEntry >= 0 && body.opcode(firstEntry) == IrOpcode.Phi)
-			return false;
+			return null;
 
 		var maxBlockId = entryId;
-		var sites:Array<TailSite> = [];
+		var sites:Null<Array<TailSite>> = null;
 		var accOp:IrOpcode = IrOpcode.Unreachable; // sentinel: none yet
 		var hasAccSite = false;
 
@@ -106,15 +111,19 @@ class IrTailRecursion {
 			var succs = body.successorCount(term);
 			for (s in 0...succs) {
 				if (body.successor(term, s) == entryId)
-					return false;
+					return null;
 			}
+			var termOp = body.opcode(term);
+			if (termOp != IrOpcode.Return && termOp != IrOpcode.Jump)
+				continue;
+			var scanStart = body.previousRow(term);
+			if (!hasTailCallBefore(body, scanStart, selfId, paramCount, resultTypeId))
+				continue;
+
 			var retValOverride = IrValueId.of(-1);
 			var viaJumpBlockId = -1;
 			var viaJumpPhiRow = -1;
-			var scanStart = -1;
-			if (body.opcode(term) == IrOpcode.Return) {
-				scanStart = body.previousRow(term);
-			} else if (body.opcode(term) == IrOpcode.Jump) {
+			if (termOp == IrOpcode.Jump) {
 				var targetId = body.successor(term, 0);
 				if (targetId == bid || targetId == entryId)
 					continue;
@@ -124,9 +133,6 @@ class IrTailRecursion {
 				viaJumpBlockId = targetId;
 				viaJumpPhiRow = info.phiRow;
 				retValOverride = info.value;
-				scanStart = body.previousRow(term);
-			} else {
-				continue;
 			}
 
 			var site = matchTailSite(body, b, bid, term, scanStart, retValOverride, viaJumpBlockId, viaJumpPhiRow,
@@ -135,18 +141,72 @@ class IrTailRecursion {
 				continue;
 			if (site.isAccumulator) {
 				if (hasAccSite && site.accOp != accOp)
-					return false; // mixed Add + Mul accumulator sites: bail out
+					return null; // mixed Add + Mul accumulator sites: bail out
 				accOp = site.accOp;
 				hasAccSite = true;
 			}
+			if (sites == null)
+				sites = [];
 			sites.push(site);
 		}
 
-		if (sites.length == 0)
-			return false;
+		if (sites == null)
+			return null;
 
-		rewrite(body, sites, maxBlockId + 1, entryId, paramCount, resultTypeId, hasAccSite, accOp);
+		return new TailRecPlan(sites, maxBlockId + 1, entryId, paramCount, resultTypeId, hasAccSite, accOp);
+	}
+
+	/** Applies a plan produced by `analyze` to an editable `body`. */
+	public static function apply(body:IrBody, plan:TailRecPlan):Void {
+		rewrite(body, plan.sites, plan.loopId, plan.entryId, plan.paramCount, plan.resultTypeId, plan.hasAccSite,
+			plan.accOp);
+	}
+
+	/**
+	 * Attempts to rewrite self tail recursion in `body` (for function `fnName`) into a loop header right after the
+	 * entry block. Returns `true` if `body` was mutated. Safe to call in parallel from worker threads.
+	 */
+	public static function runBody(body:IrBody, fnName:String):Bool {
+		var plan = analyze(body, fnName);
+		if (plan == null)
+			return false;
+		apply(body, plan);
 		return true;
+	}
+
+	/** Zero-allocation check whether `scanStart` ends in a direct or accumulator-chain self-call. */
+	static function hasTailCallBefore(body:IrBody, scanStart:Int, selfId:Int, paramCount:Int,
+			resultTypeId:Int):Bool {
+		if (scanStart < 0)
+			return false;
+		if (resultTypeId == VOID_ID) {
+			var cur = scanStart;
+			while (cur >= 0 && body.opcode(cur) == IrOpcode.ConstVoid)
+				cur = body.previousRow(cur);
+			return cur >= 0 && isSelfCall(body, cur, selfId, paramCount, resultTypeId);
+		}
+		if (isSelfCall(body, scanStart, selfId, paramCount, resultTypeId))
+			return true;
+		if (resultTypeId != I32_ID && resultTypeId != I64_ID)
+			return false;
+		var cur = scanStart;
+		var hasOp = false;
+		while (cur >= 0) {
+			var op = body.opcode(cur);
+			if (op == IrOpcode.Call)
+				return hasOp && isSelfCall(body, cur, selfId, paramCount, resultTypeId);
+			if (op == IrOpcode.Add || op == IrOpcode.Mul) {
+				hasOp = true;
+				cur = body.previousRow(cur);
+				continue;
+			}
+			if (op == IrOpcode.ConstInt || op == IrOpcode.ConstInt64) {
+				cur = body.previousRow(cur);
+				continue;
+			}
+			return false;
+		}
+		return false;
 	}
 
 	static function matchTrivialReturnBlock(body:IrBody, targetId:Int, fromBlockId:Int,
@@ -568,6 +628,27 @@ class IrTailRecursion {
 				return true;
 		}
 		return false;
+	}
+}
+
+final class TailRecPlan {
+	public final sites:Array<TailSite>;
+	public final loopId:Int;
+	public final entryId:Int;
+	public final paramCount:Int;
+	public final resultTypeId:Int;
+	public final hasAccSite:Bool;
+	public final accOp:IrOpcode;
+
+	public function new(sites:Array<TailSite>, loopId:Int, entryId:Int, paramCount:Int, resultTypeId:Int,
+			hasAccSite:Bool, accOp:IrOpcode) {
+		this.sites = sites;
+		this.loopId = loopId;
+		this.entryId = entryId;
+		this.paramCount = paramCount;
+		this.resultTypeId = resultTypeId;
+		this.hasAccSite = hasAccSite;
+		this.accOp = accOp;
 	}
 }
 

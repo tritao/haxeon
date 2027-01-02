@@ -372,16 +372,22 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		}
 
 		// 1.6. Tail-recursion-to-loop elimination (direct + associative I32/I64 Add/Mul accumulator).
-		// Runs before BCE/GVN/LICM so the newly formed loop header participates in all downstream loop passes.
-		if (mayTailRec && IrTailRecursion.hasCandidate(currentBody, fn.name)) {
-			var s:IrPassScratch = localScratch != null
-				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
-			localScratch = s;
-			var thawed = edited != null ? edited : acquireEditable(currentBody, s);
-			if (IrTailRecursion.runBody(thawed, fn.name)) {
-				edited = thawed;
-				currentBody = thawed;
-				mutated = true;
+		// Runs read-only analysis first so non-tail-recursive functions are never thawed or claimed.
+		if (mayTailRec) {
+			var tailPlan = IrTailRecursion.analyze(currentBody, fn.name);
+			if (tailPlan != null) {
+				var s:IrPassScratch = localScratch != null
+					? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+				localScratch = s;
+				var thawed = edited != null ? edited : acquireEditable(currentBody, s);
+				if (thawed != currentBody && currentBody.edited)
+					tailPlan = IrTailRecursion.analyze(thawed, fn.name);
+				if (tailPlan != null) {
+					IrTailRecursion.apply(thawed, tailPlan);
+					edited = thawed;
+					currentBody = thawed;
+					mutated = true;
+				}
 			}
 		}
 
