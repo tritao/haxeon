@@ -339,7 +339,7 @@ class CompilerProvider {
 		return selfHosted || !listsSources(pkg) ? pkg.sourceRoots : pkg.sources;
 
 	static function listsSources(pkg:project.ResolvedPackage):Bool
-		return pkg.manifest.legacySources.length > 0;
+		return pkg.manifest.sources.length > 0;
 
 	/** Adds which FFI files `pkg` declares, for the keys of the units (`CompilerRequest.ffiOwners`). */
 	static function ffiOwners(pkg:project.ResolvedPackage, layout:TargetLayout, arguments:Array<String>):Void

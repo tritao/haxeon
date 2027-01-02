@@ -90,7 +90,7 @@ class WorkspacePathsMain {
 		same("sourceRoots", manifest.sourceRoots, ["src", "../../shared/src", "extra", "../.."]);
 		// `unscopedSourceRoots` must name a listed root: the two spellings of one directory match.
 		same("unscopedSourceRoots", manifest.unscopedSourceRoots, ["../../shared/src"]);
-		same("sources", manifest.legacySources, ["../../shared/src/Shared.hx", "src/Main.hx"]);
+		same("sources", manifest.sources, ["../../shared/src/Shared.hx", "src/Main.hx"]);
 		var native = manifest.native, cmake = native == null ? null : native.cmake;
 		if (native == null || cmake == null)
 			throw "Expected a native.cmake section";

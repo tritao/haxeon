@@ -400,7 +400,7 @@ typedef WorkspaceDefaults = {
 }
 
 /**
- * Cached `buildDir`, `[defaults]`, `[dependencies]`, `members` and `exclude` from an enclosing `*.workspace.toml` / `*.workspace.json`.
+ * Cached `buildDir`, `[defaults]`, `[dependencies]`, `members` and `exclude` from an enclosing `*.workspace.toml`.
  * `dependencies` holds those the file declares; the libraries its `members` match are looked for when a package names one.
  */
 typedef WorkspaceContext = {
@@ -807,7 +807,10 @@ class PackageManifest {
 	public final documentationRequired:Bool;
 
 	public final entry:Null<String>;
-	public final legacySources:Array<String>;
+
+	/** Explicit seed source files (`sources = [...]`); when non-empty, only these files and their imports are compiled. */
+	public final sources:Array<String>;
+
 	public final sourceRoots:Array<String>;
 
 	/** Source roots intentionally outside this package's namespace, even when scoped roots are enabled. */
@@ -895,7 +898,7 @@ class PackageManifest {
 	/** Build-graph source generators declared via `[[generate]]`. */
 	public final generators:Array<GenerateManifest>;
 
-	function new(version:Int, packageName:String, entry:Null<String>, legacySources:Array<String>,
+	function new(version:Int, packageName:String, entry:Null<String>, sources:Array<String>,
 			sourceRoots:Array<String>,
 			unscopedSourceRoots:Array<String>, scopeSourceRoots:Bool, rootPackage:Null<String>, workspace:Array<String>,
 			target:String,
@@ -918,7 +921,7 @@ class PackageManifest {
 		this.documentationRequired = documentationRequired;
 		this.packageId = new PackageId(packageName);
 		this.entry = entry;
-		this.legacySources = legacySources.copy();
+		this.sources = sources.copy();
 		this.sourceRoots = sourceRoots.copy();
 		this.unscopedSourceRoots = unscopedSourceRoots.copy();
 		this.scopeSourceRoots = scopeSourceRoots;
@@ -951,7 +954,7 @@ class PackageManifest {
 	 * holds any package: the tests project `haxeon test` runs with the entry it writes (`cli.TestEntry`).
 	 */
 	public function withGeneratedEntry(entry:String, root:String):PackageManifest
-		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots.concat([root]),
+		return new PackageManifest(version, packageName, entry, sources, sourceRoots.concat([root]),
 			unscopedSourceRoots.concat([root]), scopeSourceRoots, rootPackage, workspace, target, defines, outputDir,
 			dependencies,
 			native, ffi,
@@ -962,7 +965,7 @@ class PackageManifest {
 
 	/** This manifest with `native` as its native libraries: the variant of them the project is built with. */
 	public function withNative(native:NativeManifest):PackageManifest
-		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
+		return new PackageManifest(version, packageName, entry, sources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches, shaderVariants, friends, documentationRequired, warnings, closureParameters, lint,
@@ -970,7 +973,7 @@ class PackageManifest {
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
-		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
+		return new PackageManifest(version, packageName, entry, sources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
@@ -1106,7 +1109,7 @@ class PackageManifest {
 			packageName = packageTable == null
 				? Paths.withoutDirectory(Paths.directory(path)) : packageTable.requiredString("name"),
 			entry = raw.optionalNullableString("entry"),
-			legacySources = raw.stringArray("sources", []),
+			sources = raw.stringArray("sources", []),
 			sourceRoots = raw.stringArray("sourceRoots", ["src"]),
 			unscopedSourceRoots = raw.stringArray("unscopedSourceRoots", []),
 			defaultScopeSourceRoots = wsDefaults != null && wsDefaults.scopeSourceRoots != null
@@ -1218,7 +1221,7 @@ class PackageManifest {
 				? wsDefaults.warningsAsErrors : false,
 			warningsAsErrors = raw.has("warningsAsErrors") ? raw.optionalBool("warningsAsErrors", false)
 				: defaultWarningsAsErrors;
-		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
+		return new PackageManifest(version, packageName, entry, sources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, rootPackage, workspace, target, defines,
 			outputDir, dependencies, native, ffi, compatibility, inlineEnabled,
 			nullSafety, [], parseInstrument(raw, path), parseApp(raw, packageName, path),
@@ -1750,7 +1753,7 @@ class PackageManifest {
 	/** `findWorkspaceFileIn`'s answers, by directory, with the directory's times when it was listed. */
 	static final workspaceFileCache:Map<String, {signature:String, file:Null<String>}> = [];
 
-	/** Cached `[defaults]` and `[dependencies]` read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
+	/** Cached `[defaults]` and `[dependencies]` read from enclosing `*.workspace.toml` files, keyed by file path. */
 	static final workspaceContextCache:Map<String, {mtime:Float, size:Int, context:WorkspaceContext}> = [];
 
 	/** The libraries the `members` of a workspace file match, by name, from the last scan for its context (`memberSource`). */
@@ -2064,8 +2067,7 @@ class PackageManifest {
 		return Paths.directory(Paths.normalize(Paths.isAbsolute(manifestPath)
 			? manifestPath : Paths.join([Files.workingDirectory().toString(), manifestPath])));
 
-	/** Finds `[defaults]` and `[dependencies]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
-	/** The workspace file whose `[defaults]` the manifest at `manifestPath` inherits; null for a package in no workspace. */
+	/** The workspace file (`*.workspace.toml`) whose `[defaults]` the manifest at `manifestPath` inherits; null for a package in no workspace. */
 	public static function workspaceFileOf(manifestPath:String):Null<String>
 		return findWorkspaceContext(manifestPath)?.path;
 
@@ -2084,8 +2086,8 @@ class PackageManifest {
 	}
 
 	/**
-	 * `directory`'s workspace file: its `*.workspace.toml`, else its `*.workspace.json`, or null when it has none or several of the
-	 * kind. Every manifest asks this of each directory above it, some of them large, so the names are taken in any order.
+	 * `directory`'s workspace file (`*.workspace.toml`), or null when it has none or several. Every manifest asks this of each
+	 * directory above it, some of them large, so the names are taken in any order.
 	 */
 	static function findWorkspaceFileIn(directory:String):Null<String> {
 		// A build asks about the same ancestors once per manifest and more, so a listing is remembered while the directory's
@@ -2111,7 +2113,7 @@ class PackageManifest {
 	}
 
 	static function listWorkspaceFile(directory:String):Null<String> {
-		var toml:Null<String> = null, json:Null<String> = null;
+		var toml:Null<String> = null;
 		for (name in HostFiles.readDirectory(directory)) {
 			if (name.endsWith(".workspace.toml")) {
 				var full = Paths.join([directory, name]);
@@ -2120,19 +2122,9 @@ class PackageManifest {
 						return null;
 					toml = Paths.normalize(full);
 				}
-			} else if (toml == null && name.endsWith(".workspace.json")) {
-				var full = Paths.join([directory, name]);
-				if (!HostFiles.isDirectory(full)) {
-					if (json != null)
-						json = "";
-					else
-						json = Paths.normalize(full);
-				}
 			}
 		}
-		if (toml != null)
-			return toml;
-		return json != null && json != "" ? json : null;
+		return toml;
 	}
 
 	static function loadWorkspaceContext(wsFile:String):Null<WorkspaceContext> {
@@ -2149,7 +2141,7 @@ class PackageManifest {
 		var root = Paths.directory(wsFile);
 		var context:WorkspaceContext = try {
 			var content = HostFiles.readText(wsFile),
-				parsed = isToml(wsFile) ? TomlDocument.parse(content) : JsonValues.parse(content),
+				parsed = TomlDocument.parse(content),
 				document = ManifestObject.tryOf(parsed, wsFile);
 			if (document == null) {
 				({

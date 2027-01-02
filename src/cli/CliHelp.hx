@@ -273,7 +273,7 @@ class CliHelp {
 							"plan prints the merged build graph, build builds each project, test also runs its tests, and check only",
 							"type-checks it, as haxeon check does. test and check end with a line for each project, and fail when one fails.",
 							"",
-							"  --workspace PATH             The workspace file (default: the *.workspace.toml or *.workspace.json here)",
+							"  --workspace PATH             The workspace file (default: the *.workspace.toml here)",
 							"  --tag TAG                    Only projects with TAG; repeated or TAG,TAG, with any of them",
 							"  --exclude-tag TAG            No project with TAG; repeated or TAG,TAG, with any of them (also --skip-tag)",
 							"  --only NAME                  Only the project NAME; may repeat",
@@ -326,7 +326,7 @@ class CliHelp {
 							"A PATH that is a directory stands for the .hx and .hxon files under it. Exits with 0 when every file is",
 							"formatted, 1 when --check finds one that is not, and 2 when a file cannot be formatted.",
 							"HXON has one layout. For Haxeon the style comes from the nearest [format] section above a file, of haxeon.toml or",
-							"NAME.workspace.toml (or legacy NAME.workspace.json; default: tabs, 120 columns)."
+							"NAME.workspace.toml (default: tabs, 120 columns)."
 						]
 					},
 					{

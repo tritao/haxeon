@@ -9,7 +9,7 @@ import project.PackageManifest;
 import project.PathGlob;
 
 /**
- * The files a command given `--workspace FILE` works on: every `haxeon*.toml` and `haxeon*.json` manifest (`manifests`), every
+ * The files a command given `--workspace FILE` works on: every `haxeon*.toml` manifest (`manifests`), every
  * `.hx` file (`sources`) and every `.hxon` document (`documents`) below the workspace file's directory, but for what its `[lint]`
  * section leaves out:
  *
@@ -219,8 +219,7 @@ class WorkspaceFiles {
 	}
 
 	static function isManifestFileName(name:String):Bool
-		return name.startsWith("haxeon") && !WorkspaceManifest.isWorkspaceName(name)
-			&& (name.endsWith(".toml") || name.endsWith(".json"));
+		return name.startsWith("haxeon") && !WorkspaceManifest.isWorkspaceName(name) && name.endsWith(".toml");
 
 	function collectProjectManifests(manifest:String, visited:Map<String, Bool>, into:Map<String, Bool>):Void {
 		if (visited.exists(manifest) || !HostFiles.exists(manifest))

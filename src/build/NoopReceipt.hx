@@ -162,7 +162,6 @@ class NoopReceipt {
 				// Files that may appear beside the manifest and change the resolution. The directory itself is not tracked: a
 				// build writes below it, and so may the digest store.
 				projectPaths.allow(Paths.join([root, PackageManifest.TOML_NAME]));
-				projectPaths.allow(Paths.join([root, PackageManifest.JSON_NAME]));
 				projectPaths.allow(Paths.join([Paths.directory(manifest), "haxeon.lock"]));
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					for (path in AotCompiler.tree(sourceRoot))

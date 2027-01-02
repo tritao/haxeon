@@ -541,22 +541,6 @@ class LayeringMain {
 		if (headerFindings.length != 1 || !headerFindings[0].contains("package low is split across"))
 			throw 'split-packages header violation: unexpected findings: ${headerFindings.join("\n")}';
 
-		// Respects optional allowSplitPackages allowlist in [lint] and [layering].
-		write(cleanRoot, "allowed.workspace.toml",
-			'version = 1\n[lint]\nallowSplitPackages = ["low"]\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var foundAllowed =
-			LayeringLint.checkSplitPackagesOnly(Paths.join([cleanRoot, "allowed.workspace.toml"]));
-		if (foundAllowed.length != 0)
-			throw 'split-packages allowlist [lint]: expected none, got ${foundAllowed.join("\n")}';
-
-		write(cleanRoot, "allowed-layering.workspace.toml",
-			'version = 1\n$TOML_POLICY'
-			+ 'allowSplitPackages = ["low"]\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
-		var allowedLayeringWs = Paths.join([cleanRoot, "allowed-layering.workspace.toml"]);
-		var foundAllowedLayering = LayeringLint.check(allowedLayeringWs, allowedLayeringWs);
-		if (foundAllowedLayering.length != 0)
-			throw 'split-packages allowlist [layering]: expected none, got ${foundAllowedLayering.join("\n")}';
-
 		// `[lint.deny]` and `[lint.allow]`, for `split-packages` alone and within `layering`.
 		function policy(tables:String, splits:Int):Void {
 			write(cleanRoot, "tables.workspace.toml",
@@ -570,22 +554,12 @@ class LayeringMain {
 					throw 'split-packages with $tables: expected $splits findings, got ${found.join("\n")}';
 		}
 		policy("", 1);
-		policy("[lint]\nallowSplitPackages = []", 1);
 		policy("[lint.deny]\nsplit-packages = true", 1);
 		policy("[lint.deny]\nsplit-packages = false", 0);
 		// By Haxe package, by unit name, and by the unit's manifest; any other unit changes nothing.
 		for (entry in ["low", "high", "high/haxeon.toml", "high/"])
 			policy('[lint.deny]\nsplit-packages = true\n[lint.allow]\nsplit-packages = ["$entry"]', 0);
 		policy('[lint.allow]\nsplit-packages = ["mid"]', 1);
-		// The older key names Haxe packages only.
-		policy('[lint]\nallowSplitPackages = ["high"]', 1);
-		var conflict = "";
-		try
-			policy('allowSplitPackages = ["low"]\n[lint.deny]\nsplit-packages = true', 0)
-		catch (error:compiler.core.InternalError)
-			conflict = error.message;
-		if (!conflict.contains('by the older key "allowSplitPackages"'))
-			throw 'split-packages by [layering] allowSplitPackages and [lint.deny]: expected a conflict, got "$conflict"';
 
 		// Units inside [lint] exclude directories (`./sub`, `vendor`) are skipped by split-packages, while
 		// non-excluded units (including ones in a nested `sub/` dir) are still checked.

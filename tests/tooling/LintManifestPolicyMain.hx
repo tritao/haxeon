@@ -7,7 +7,7 @@ import runtime.SystemRandom;
 
 /**
  * `haxeon lint --only manifest-policy --workspace FILE` flags explicit manifest downgrades/opt-outs
- * (the policies of `[lint.deny]`, or their older camelCase keys) while leaving clean manifests that omit defaults untouched,
+ * (the policies of `[lint.deny]`) while leaving clean manifests that omit defaults untouched,
  * respecting `[lint].exclude` and package/path allowlists.
  */
 class LintManifestPolicyMain {
@@ -97,53 +97,40 @@ class LintManifestPolicyMain {
 		if (offFindings.length != 0)
 			throw 'Expected 0 findings when policies are unset, got:\n${offFindings.join("\n")}';
 
-		// All three downgrade/opt-out policies with allowlists and exclude, by the older keys and by the tables.
-		var legacy = [
-			'forbidNullSafetyDowngrade = true',
-			'allowNullSafetyDowngrade = ["app", "legacy"]',
-			'forbidWarningsAsErrorsOptOut = true',
-			'allowWarningsAsErrorsOptOut = ["app"]',
-			'forbidScopeSourceRootsFalse = true',
-			'allowScopeSourceRootsFalse = ["app"]'
-		],
-			tables = [
-				'[lint.deny]',
-				'null-safety-downgrade = true',
-				'warnings-as-errors-opt-out = true',
-				'unscoped-source-roots = true',
-				'[lint.allow]',
-				'null-safety-downgrade = ["app", "legacy"]',
-				'warnings-as-errors-opt-out = ["app/haxeon.toml"]',
-				'unscoped-source-roots = ["app"]'
-			];
-		for (policies in [legacy, tables]) {
-			write(base, "test.workspace.toml", [
-				'version = 1',
-				'',
-				'[defaults]',
-				'warningsAsErrors = true',
-				'',
-				'[lint]',
-				'exclude = ["ignored"]'
-			].concat(policies).concat([
-				'',
-				'[[projects]]',
-				'path = "clean/haxeon.toml"',
-				'name = "clean"',
-				''
-			]).join("\n"));
-			var findings = ManifestPolicyLint.check(wsPath), joined = findings.join("\n");
-			if (findings.length != 4)
-				throw 'Expected 4 manifest-policy findings, got ${findings.length}:\n$joined';
-			for (expected in [
-				"app_tools/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors",
-				"bad_ns/haxeon.toml:3: manifest explicitly downgrades nullSafety to \"off\"",
-				"bad_scope/haxeon.toml:3: manifest explicitly disables scopeSourceRoots",
-				"bad_werr/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors"
-			])
-				if (!joined.contains(expected))
-					throw 'Expected finding containing "$expected", got:\n$joined';
-		}
+		// All three downgrade/opt-out policies with allowlists and exclude.
+		write(base, "test.workspace.toml", [
+			'version = 1',
+			'',
+			'[defaults]',
+			'warningsAsErrors = true',
+			'',
+			'[lint]',
+			'exclude = ["ignored"]',
+			'[lint.deny]',
+			'null-safety-downgrade = true',
+			'warnings-as-errors-opt-out = true',
+			'unscoped-source-roots = true',
+			'[lint.allow]',
+			'null-safety-downgrade = ["app", "legacy"]',
+			'warnings-as-errors-opt-out = ["app/haxeon.toml"]',
+			'unscoped-source-roots = ["app"]',
+			'',
+			'[[projects]]',
+			'path = "clean/haxeon.toml"',
+			'name = "clean"',
+			''
+		].join("\n"));
+		var findings = ManifestPolicyLint.check(wsPath), joined = findings.join("\n");
+		if (findings.length != 4)
+			throw 'Expected 4 manifest-policy findings, got ${findings.length}:\n$joined';
+		for (expected in [
+			"app_tools/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors",
+			"bad_ns/haxeon.toml:3: manifest explicitly downgrades nullSafety to \"off\"",
+			"bad_scope/haxeon.toml:3: manifest explicitly disables scopeSourceRoots",
+			"bad_werr/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors"
+		])
+			if (!joined.contains(expected))
+				throw 'Expected finding containing "$expected", got:\n$joined';
 
 		// CLI invocation returns 1 on violations and accepts combined workspace rules.
 		var status = LintCommand.run(["--only", "manifest-policy,split-packages", "--workspace", wsPath]);
@@ -152,7 +139,7 @@ class LintManifestPolicyMain {
 
 		// Separate --layering policy file that disables all policies returns 0.
 		var permissive = Paths.join([base, "permissive.toml"]);
-		HostFiles.writeText(permissive, '[lint]\nforbidNullSafetyDowngrade = false\n');
+		HostFiles.writeText(permissive, '[lint.deny]\nnull-safety-downgrade = false\n');
 		var cleanStatus = LintCommand.run(["--only", "manifest-policy", "--workspace", wsPath, "--layering",
 			permissive]);
 		if (cleanStatus != 0)
@@ -162,7 +149,7 @@ class LintManifestPolicyMain {
 		checkOverlappingAndRedundantDirs(Paths.join([base, "roots-and-dirs"]));
 		checkKebabCasePackageNames(Paths.join([base, "kebab-names"]));
 		checkTables(Paths.join([base, "tables"]));
-		checkOlderKeys(Paths.join([base, "older"]));
+		checkSeparatePolicyFile(Paths.join([base, "policy-file"]));
 
 		removeTree(base);
 		println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
@@ -421,38 +408,26 @@ class LintManifestPolicyMain {
 			'\nrootPackage = "nested"\nwarningsAsErrors = true\n[package]\nname = "nested"\n');
 
 		expect("", []);
-		// By its table keys, and by its older ones.
-		function expectPolicy(policy:String, denied:String, allowed:String, exception:String,
-				findings:Array<String>):Void {
-			expect('$denied = true', findings);
-			expect('$denied = true\n$allowed = ["$exception"]', []);
+		function expectPolicy(policy:String, exception:String, findings:Array<String>):Void {
 			expect('[lint.deny]\n$policy = true', findings);
 			expect('[lint.deny]\n$policy = true\n[lint.allow]\n$policy = ["$exception"]', []);
 			expect('[lint.deny]\n$policy = false', []);
 		}
-		expectPolicy("missing-root-package", "requireRootPackage", "allowMissingRootPackage", "unrooted",
+		expectPolicy("missing-root-package", "unrooted",
 			["unrooted/haxeon.toml:3: library manifest declares no rootPackage"]);
 		function outside(line:Int, root:String):String
 			return 'reaching/haxeon.toml:$line: manifest takes sourceRoots entry "$root" from outside its own directory; depend on the package that owns it';
-		expectPolicy("cross-package-source-roots", "forbidCrossPackageSourceRoots", "allowCrossPackageSourceRoots",
-			"reaching/haxeon.toml",
+		expectPolicy("cross-package-source-roots", "reaching/haxeon.toml",
 			[outside(5, "../good/src"), outside(6, "${workspace}/shared"), outside(8, "../reaching-too")]);
 		function repeated(line:Int, setting:String, section:String):String
 			return 'repeating/haxeon.toml:$line: manifest repeats the workspace default $setting; omit it to inherit [$section]';
-		expectPolicy("redundant-defaults", "forbidRedundantDefaults", "allowRedundantDefaults", "repeating", [
+		expectPolicy("redundant-defaults", "repeating", [
 			"repeating/haxeon.toml:1: manifest repeats the default version = 1; omit it",
 			repeated(3, 'nullSafety = "strict"', "defaults"),
 			repeated(4, "warningsAsErrors = true", "defaults"),
 			repeated(5, 'target = "host"', "defaults"),
 			repeated(9, '[lint] enable = ["no-untyped", "no-dynamic"]', "defaults.lint")
 		]);
-		var error = "";
-		try
-			ManifestPolicyLint.check(workspace('requireRootPackage = "yes"'))
-		catch (caught:Exception)
-			error = caught.message;
-		if (!error.contains('"requireRootPackage" must be a boolean'))
-			throw 'Expected a flag that is no boolean to be refused, got "$error"';
 	}
 
 	/** `lint-disable`, a downgrade from `strict-threaded`, and what `[lint.deny]` and `[lint.allow]` refuse. */
@@ -497,8 +472,6 @@ class LintManifestPolicyMain {
 		var downgrade = 'group/haxeon.toml:2: manifest explicitly downgrades nullSafety to "strict"';
 		expect('[lint.deny]\nnull-safety-downgrade = true', [downgrade]);
 		expect('[lint.deny]\nnull-safety-downgrade = false', []);
-		// One policy by its older key and another by the tables is no conflict.
-		expect('[lint]\nforbidNullSafetyDowngrade = true\n$deny', [direct, downgrade, group]);
 
 		var known =
 			"(known: lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots, "
@@ -541,37 +514,14 @@ class LintManifestPolicyMain {
 			"redundant-defaults"
 		])
 			refuse('[lint.allow]\n$policy = true', ['[lint.allow] "$policy" must be an array of strings']);
-
-		// The older key and the table conflict whichever half of the policy each gives.
-		for (conflict in [
-			{key: "allowSplitPackages", value: "[]", policy: "split-packages", denied: "true"},
-			{key: "forbidNullSafetyDowngrade", value: "true", policy: "null-safety-downgrade", denied: "true"},
-			{key: "allowNullSafetyDowngrade", value: "[]", policy: "null-safety-downgrade", denied: "true"},
-			{key: "forbidWarningsAsErrorsOptOut", value: "true", policy: "warnings-as-errors-opt-out", denied: "true"},
-			{key: "allowWarningsAsErrorsOptOut", value: "[]", policy: "warnings-as-errors-opt-out", denied: "true"},
-			{key: "forbidScopeSourceRootsFalse", value: "true", policy: "unscoped-source-roots", denied: "true"},
-			{key: "allowScopeSourceRootsFalse", value: "[]", policy: "unscoped-source-roots", denied: "true"},
-			{key: "requireRootPackage", value: "true", policy: "missing-root-package", denied: "true"},
-			{key: "allowMissingRootPackage", value: "[]", policy: "missing-root-package", denied: "true"},
-			{key: "forbidCrossPackageSourceRoots", value: "true", policy: "cross-package-source-roots", denied: "true"},
-			{key: "allowCrossPackageSourceRoots", value: "[]", policy: "cross-package-source-roots", denied: "true"},
-			{key: "forbidRedundantDefaults", value: "true", policy: "redundant-defaults", denied: "true"},
-			{key: "allowRedundantDefaults", value: "[]", policy: "redundant-defaults", denied: "true"}
-		]) {
-			var older = '[lint]\n${conflict.key} = ${conflict.value}\n';
-			refuse('$older[lint.deny]\n${conflict.policy} = ${conflict.denied}',
-				['sets the policy "${conflict.policy}" both in [lint.deny] and by the older key "${conflict.key}"']);
-			refuse('$older[lint.allow]\n${conflict.policy} = ["clean"]',
-				['sets the policy "${conflict.policy}" both in [lint.allow] and by the older key "${conflict.key}"']);
-		}
 	}
 
 	/**
-	 * Each older camelCase key of `[lint]` alone, in a workspace that breaks every policy: a key that denies reports its own
-	 * policy's violation and no other, from the workspace file and from the one `--layering` names, and its allowlist takes
-	 * that violation out. A key that is parsed and then dropped fails here.
+	 * Each `[lint.deny]` / `[lint.allow]` policy alone, in a workspace that breaks every policy: a denied policy reports its own
+	 * violation and no other, from the workspace file and from the one `--layering` names, and its allowlist takes that violation
+	 * out.
 	 */
-	static function checkOlderKeys(base:String):Void {
+	static function checkSeparatePolicyFile(base:String):Void {
 		function manifest(name:String, setting:String, rooted:Bool = true):Void
 			write(base, '$name/haxeon.toml',
 				'\n$setting\n${rooted ? 'rootPackage = "$name"\n' : ""}[package]\nname = "$name"\n');
@@ -594,7 +544,7 @@ class LintManifestPolicyMain {
 		function expect(rule:String, check:(String, Null<String>) -> Array<String>, lint:String,
 				expected:Null<String>):Void {
 			for (separate in [false, true]) {
-				configure(separate ? "" : '[lint]\n$lint', separate ? '[lint]\n$lint' : "");
+				configure(separate ? "" : lint, separate ? lint : "");
 				var found = check(workspace, separate ? policy : null),
 					arguments = ["--only", rule, "--workspace",
 						workspace].concat(separate ? ["--layering", policy] : []),
@@ -604,57 +554,51 @@ class LintManifestPolicyMain {
 					throw '$rule with $lint (${separate ? "policy" : "workspace"} file): expected ${expected ?? "nothing"}, got status $status and\n${found.join("\n")}';
 			}
 		}
-		for (key in [
+		for (entry in [
 			{
-				deny: "forbidNullSafetyDowngrade",
-				allow: "allowNullSafetyDowngrade",
+				policy: "null-safety-downgrade",
 				name: "downgrade",
 				finding: 'downgrade/haxeon.toml:2: manifest explicitly downgrades nullSafety to "off"'
 			},
 			{
-				deny: "forbidWarningsAsErrorsOptOut",
-				allow: "allowWarningsAsErrorsOptOut",
+				policy: "warnings-as-errors-opt-out",
 				name: "optout",
 				finding: "optout/haxeon.toml:2: manifest explicitly opts out of warningsAsErrors"
 			},
 			{
-				deny: "forbidScopeSourceRootsFalse",
-				allow: "allowScopeSourceRootsFalse",
+				policy: "unscoped-source-roots",
 				name: "unscoped",
 				finding: "unscoped/haxeon.toml:2: manifest explicitly disables scopeSourceRoots"
 			},
 			{
-				deny: "requireRootPackage",
-				allow: "allowMissingRootPackage",
+				policy: "missing-root-package",
 				name: "unrooted",
 				finding: "unrooted/haxeon.toml:3: library manifest declares no rootPackage"
 			},
 			{
-				deny: "forbidCrossPackageSourceRoots",
-				allow: "allowCrossPackageSourceRoots",
+				policy: "cross-package-source-roots",
 				name: "outside",
 				finding: 'outside/haxeon.toml:2: manifest takes sourceRoots entry "../shared"'
 			},
 			{
-				deny: "forbidRedundantDefaults",
-				allow: "allowRedundantDefaults",
+				policy: "redundant-defaults",
 				name: "repeating",
 				finding: 'repeating/haxeon.toml:2: manifest repeats the workspace default target = "host"'
 			}
 		]) {
-			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true', key.finding);
-			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = false', null);
-			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true\n${key.allow} = ["first"]',
-				key.finding);
-			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true\n${key.allow} = ["${key.name}"]',
-				null);
+			expect("manifest-policy", ManifestPolicyLint.check, '[lint.deny]\n${entry.policy} = true', entry.finding);
+			expect("manifest-policy", ManifestPolicyLint.check, '[lint.deny]\n${entry.policy} = false', null);
+			expect("manifest-policy", ManifestPolicyLint.check,
+				'[lint.deny]\n${entry.policy} = true\n[lint.allow]\n${entry.policy} = ["first"]', entry.finding);
+			expect("manifest-policy", ManifestPolicyLint.check,
+				'[lint.deny]\n${entry.policy} = true\n[lint.allow]\n${entry.policy} = ["${entry.name}"]', null);
 		}
-		// A split package is reported without the key.
+		// A split package is reported without an allowlist entry.
 		var split = "package twice is split across first";
 		function checkSplit(workspacePath:String, policyPath:Null<String>):Array<String>
 			return LayeringLint.checkSplitPackagesOnly(workspacePath, policyPath);
-		expect("split-packages", checkSplit, 'allowSplitPackages = ["other"]', split);
-		expect("split-packages", checkSplit, 'allowSplitPackages = ["twice"]', null);
+		expect("split-packages", checkSplit, '[lint.allow]\nsplit-packages = ["other"]', split);
+		expect("split-packages", checkSplit, '[lint.allow]\nsplit-packages = ["twice"]', null);
 	}
 
 	static function write(base:String, path:String, content:String):Void {

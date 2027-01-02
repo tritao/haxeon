@@ -398,7 +398,7 @@ class CliProjectCommands {
 			path = options.path,
 			resolvedPath = path != null ? Cli.resolvePath(path, cwd) : WorkspaceManifest.find(cwd);
 		if (resolvedPath == null)
-			throw new UsageError('No *${WorkspaceManifest.TOML_SUFFIX} or *${WorkspaceManifest.JSON_SUFFIX} file found in $cwd; pass --workspace PATH');
+			throw new UsageError('No *${WorkspaceManifest.TOML_SUFFIX} file found in $cwd; pass --workspace PATH');
 		var workspace = WorkspaceManifest.load(resolvedPath),
 			selected = [for (member in workspace.projects) if (options.selects(member)) member];
 		if (selected.length == 0)

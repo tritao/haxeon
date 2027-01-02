@@ -53,11 +53,8 @@ class LiveHostBuild {
 			?style:ReportStyle):String {
 		var source = Sdk.requireSource(home, "Building the live development host"),
 			root = Paths.join([source, "out", "live-host"]),
-			manifestPath = Paths.join([root, PackageManifest.TOML_NAME]),
-			legacyManifestPath = Paths.join([root, PackageManifest.JSON_NAME]);
+			manifestPath = Paths.join([root, PackageManifest.TOML_NAME]);
 		HostFiles.createDirectory(root);
-		if (HostFiles.exists(legacyManifestPath))
-			HostFiles.deleteFile(legacyManifestPath);
 		var manifest = PackageManifest.toToml(JsonObject.of([
 			new JsonField("version", JsonValue.Integer(1)),
 			new JsonField("package",

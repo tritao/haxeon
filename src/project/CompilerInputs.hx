@@ -368,7 +368,7 @@ class CompilerInputs {
 		var entries:Array<String> = [],
 			packageGroups:Map<String, Array<Array<String>>> = [],
 			files = resolvedPackage.sources;
-		if (resolvedPackage.manifest.legacySources.length > 0 && resolvedPackage.sources.length > 0) {
+		if (resolvedPackage.manifest.sources.length > 0 && resolvedPackage.sources.length > 0) {
 			var listed:Map<String, Bool> = [for (source in resolvedPackage.sources) source => true];
 			files = resolvedPackage.sources.copy();
 			for (file in PackageResolver.collectSources(resolvedPackage.sourceRoots))

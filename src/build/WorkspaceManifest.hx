@@ -74,8 +74,6 @@ class WorkspaceProject {
  *
  *   [lint.allow]                      # optional: the manifests each policy leaves alone
  *   unscoped-source-roots = ["legacy-pkg"]
- *
- * A policy that neither table names is read from its older camelCase keys (`LEGACY_KEYS`); naming it both ways is an error.
  */
 class WorkspaceLintPolicy {
 	/** The policies whose `[lint.deny]` value is a list of what is denied. */
@@ -97,28 +95,9 @@ class WorkspaceLintPolicy {
 
 	static final POLICIES = LIST_POLICIES.concat(FLAG_POLICIES);
 
-	/** The older `[lint]` keys of each policy that has any. */
-	static final LEGACY_KEYS:Map<String, {deny:Null<String>, allow:Null<String>}> = [
-		// It lists Haxe packages, not manifests, so `legacySplitPackages` reads it, not `allowed`.
-		"split-packages" => {deny: null, allow: "allowSplitPackages"},
-		"null-safety-downgrade" => {deny: "forbidNullSafetyDowngrade", allow: "allowNullSafetyDowngrade"},
-		"warnings-as-errors-opt-out" => {
-			deny: "forbidWarningsAsErrorsOptOut",
-			allow: "allowWarningsAsErrorsOptOut"
-		},
-		"unscoped-source-roots" => {deny: "forbidScopeSourceRootsFalse", allow: "allowScopeSourceRootsFalse"},
-		"missing-root-package" => {deny: "requireRootPackage", allow: "allowMissingRootPackage"},
-		"cross-package-source-roots" => {
-			deny: "forbidCrossPackageSourceRoots",
-			allow: "allowCrossPackageSourceRoots"
-		},
-		"redundant-defaults" => {deny: "forbidRedundantDefaults", allow: "allowRedundantDefaults"}
-	];
-
 	/** The `[lint]` section, null when the file has none. */
 	final section:Null<ManifestObject>;
 
-	final layering:Null<ManifestObject>;
 	final deny:Null<ManifestObject>;
 	final allow:Null<ManifestObject>;
 
@@ -143,8 +122,6 @@ class WorkspaceLintPolicy {
 	/** Reads and checks both tables of `document`, the decoded workspace or policy file at `path`. */
 	public function new(document:ManifestObject, path:String) {
 		section = document.optionalObject("lint");
-		// Only `allowSplitPackages` is read from `[layering]`, whose shape the layering rule checks.
-		layering = ManifestObject.tryOf(document.get("layering"), path);
 		deny = policyTable("deny", path);
 		allow = policyTable("allow", path);
 		for (policy in POLICIES) {
@@ -155,14 +132,6 @@ class WorkspaceLintPolicy {
 					deny.optionalBool(policy, false);
 			if (allow != null)
 				allow.stringArray(policy, []);
-			var legacy = LEGACY_KEYS.get(policy);
-			if (legacy == null)
-				continue;
-			var table = names(deny, policy) ? "deny" : names(allow, policy) ? "allow" : null;
-			if (table != null)
-				for (key in [legacy.deny, legacy.allow])
-					if (key != null && (names(section, key) || (key == "allowSplitPackages" && names(layering, key))))
-						throw new InternalError('$path sets the policy "$policy" both in [lint.$table] and by the older key "$key"; remove "$key"');
 		}
 		var byRule = section == null ? null : section.optionalObject("excludeFilesByRule", "lint.excludeFilesByRule");
 		if (byRule != null) {
@@ -210,41 +179,20 @@ class WorkspaceLintPolicy {
 	}
 
 	/** Whether `policy`, a boolean one, is denied; null when the file does not say. */
-	public function denies(policy:String):Null<Bool> {
-		if (deny != null && names(deny, policy))
-			return deny.optionalBool(policy, false);
-		var key = LEGACY_KEYS.get(policy)?.deny;
-		return key != null && section != null && names(section, key) ? section.optionalBool(key, false) : null;
-	}
+	public function denies(policy:String):Null<Bool>
+		return deny != null && names(deny, policy) ? deny.optionalBool(policy, false) : null;
 
 	/** What `policy`, a list one, denies; null when the file does not say. */
-	public function denied(policy:String):Null<Array<String>> {
-		if (deny != null && names(deny, policy))
-			return deny.stringArray(policy, []);
-		var key = LEGACY_KEYS.get(policy)?.deny;
-		return key != null && section != null && names(section, key) ? section.stringArray(key, []) : null;
-	}
+	public function denied(policy:String):Null<Array<String>>
+		return deny != null && names(deny, policy) ? deny.stringArray(policy, []) : null;
 
 	/** The manifests `policy` leaves alone: package names, or manifests and directories relative to the workspace. */
-	public function allowed(policy:String):Array<String> {
-		if (allow != null && names(allow, policy))
-			return allow.stringArray(policy, []);
-		var key = LEGACY_KEYS.get(policy)?.allow;
-		return key == null || key == "allowSplitPackages" || section == null ? [] : section.stringArray(key, []);
-	}
+	public function allowed(policy:String):Array<String>
+		return allow != null && names(allow, policy) ? allow.stringArray(policy, []) : [];
 
 	/** `key` of `[lint]` itself, a list such as `exclude`; empty when it is left out. */
 	public function list(key:String):Array<String>
 		return section == null ? [] : section.stringArray(key, []);
-
-	/** The Haxe packages the older `allowSplitPackages` lists, in `[layering]` and `[lint]`. */
-	public function legacySplitPackages():Array<String> {
-		var found:Array<String> = [];
-		for (table in [layering, section])
-			if (table != null)
-				found = found.concat(table.stringArray("allowSplitPackages", []));
-		return found;
-	}
 
 	function policyTable(name:String, path:String):Null<ManifestObject> {
 		var table = section == null ? null : section.optionalObject(name, 'lint.$name');
@@ -269,8 +217,7 @@ class WorkspaceLintPolicy {
 }
 
 /**
- * The projects that build as one graph, and what the packages below the file share, in `NAME.workspace.toml` (or legacy
- * `NAME.workspace.json`):
+ * The projects that build as one graph, and what the packages below the file share, in `NAME.workspace.toml`:
  *
  *   buildDir = "build/workspace"
  *   members = ["core/**", "tools/*"]
@@ -290,14 +237,14 @@ class WorkspaceManifest {
 	/** The primary workspace manifest suffix: `materia.workspace.toml`. */
 	public static inline final TOML_SUFFIX = ".workspace.toml";
 
-	/** The legacy JSON workspace manifest suffix, still accepted for transition and `haxeon migrate --workspace`. */
+	/** The legacy JSON workspace manifest suffix, kept only for `haxeon migrate --workspace`. */
 	public static inline final JSON_SUFFIX = ".workspace.json";
 
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
 		"version", "buildDir", "members", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth",
 		"lint",
-		"exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages",
+		"exclude", "excludeFiles", "excludeFilesByRule",
 		"allowUnusedDependencies", "allowUndeclaredDependencies", "deny", "allow",
 		"split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
 		"lint-disable", "missing-root-package", "cross-package-source-roots", "overlapping-source-roots",
@@ -355,11 +302,8 @@ class WorkspaceManifest {
 	public static function isWorkspaceTomlName(name:String):Bool
 		return name.endsWith(TOML_SUFFIX);
 
-	public static function isWorkspaceJsonName(name:String):Bool
-		return name.endsWith(JSON_SUFFIX);
-
 	public static function isWorkspaceName(name:String):Bool
-		return isWorkspaceTomlName(name) || isWorkspaceJsonName(name);
+		return isWorkspaceTomlName(name);
 
 	/** Files (not directories) in `directory` ending with `suffix`, sorted by name. */
 	public static function filesWithSuffix(directory:String, suffix:String):Array<String> {
@@ -379,8 +323,8 @@ class WorkspaceManifest {
 	}
 
 	/**
-	 * The workspace file in `directory`, preferring `*.workspace.toml` over `*.workspace.json`, or null when there is none.
-	 * Multiple files of the preferred format in the same directory are a usage error.
+	 * The workspace file (`*.workspace.toml`) in `directory`, or null when there is none.
+	 * Multiple `*.workspace.toml` files in the same directory are a usage error.
 	 */
 	public static function find(directory:String):Null<String> {
 		var toml = filesWithSuffix(directory, TOML_SUFFIX);
@@ -389,12 +333,6 @@ class WorkspaceManifest {
 		if (toml.length > 1)
 			throw new UsageError('Multiple workspace files found in $directory ('
 				+ [for (file in toml) Paths.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
-		var json = filesWithSuffix(directory, JSON_SUFFIX);
-		if (json.length == 1)
-			return json[0];
-		if (json.length > 1)
-			throw new UsageError('Multiple workspace files found in $directory ('
-				+ [for (file in json) Paths.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
 		return null;
 	}
 

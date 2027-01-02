@@ -514,21 +514,21 @@ The opt-in rules `split-packages` (also part of `layering`) and `manifest-policy
 policies of its `[lint.deny]` table. Each policy has a list of exceptions under the same key in the optional `[lint.allow]`: package
 names, or manifests and directories relative to the workspace file.
 
-| `[lint.deny]` | Rule | Reports | Older keys in `[lint]` |
-|---|---|---|---|
-| `split-packages = true` | `split-packages`, `layering` | A Haxe package with sources in more than one library. `true` when left out. An exception is a library, or the Haxe package. | `allowSplitPackages` (Haxe packages only; also in `[layering]`) |
-| `null-safety-downgrade = true` | `manifest-policy` | `nullSafety` set to `"off"`, or to `"strict"` where the workspace's default is `"strict-threaded"`. | `forbidNullSafetyDowngrade`, `allowNullSafetyDowngrade` |
-| `warnings-as-errors-opt-out = true` | `manifest-policy` | `warningsAsErrors = false`. | `forbidWarningsAsErrorsOptOut`, `allowWarningsAsErrorsOptOut` |
-| `unscoped-source-roots = true` | `manifest-policy` | `scopeSourceRoots = false`. | `forbidScopeSourceRootsFalse`, `allowScopeSourceRootsFalse` |
-| `lint-disable = ["no-untyped"]` | `manifest-policy` | A manifest whose `[lint]` `disable` lists one of these rules, or a group that holds one. | |
-| `missing-root-package = true` | `manifest-policy` | A library (`[package]` and no `entry`) without a `rootPackage`. | `requireRootPackage`, `allowMissingRootPackage` |
-| `cross-package-source-roots = true` | `manifest-policy` | A `sourceRoots` entry outside the manifest's own directory. | `forbidCrossPackageSourceRoots`, `allowCrossPackageSourceRoots` |
-| `overlapping-source-roots = true` | `manifest-policy` | Two library manifests whose resolved `sourceRoots` are identical or nested (ancestor/descendant). | |
-| `redundant-package-dirs = true` | `manifest-policy` | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. | |
-| `kebab-case-package-names = true` | `manifest-policy` | A manifest whose `[package] name` is not kebab-case (`[a-z][a-z0-9-]*`, ending in `[a-z0-9]`, with no dots, underscores, or consecutive hyphens). | |
-| `redundant-defaults = true` | `manifest-policy` | `version = 1`, `sourceRoots = ["src"]` or the default `outputDir`; `nullSafety`, `warningsAsErrors`, `target`, `closureParameters` or `[lint]` `preset`, `enable` or `disable` set to the value inherited from `[defaults]` anyway; a `[format]` like the inherited one. | `forbidRedundantDefaults`, `allowRedundantDefaults` |
+| `[lint.deny]` | Rule | Reports |
+|---|---|---|
+| `split-packages = true` | `split-packages`, `layering` | A Haxe package with sources in more than one library. `true` when left out. An exception is a library, or the Haxe package. |
+| `null-safety-downgrade = true` | `manifest-policy` | `nullSafety` set to `"off"`, or to `"strict"` where the workspace's default is `"strict-threaded"`. |
+| `warnings-as-errors-opt-out = true` | `manifest-policy` | `warningsAsErrors = false`. |
+| `unscoped-source-roots = true` | `manifest-policy` | `scopeSourceRoots = false`. |
+| `lint-disable = ["no-untyped"]` | `manifest-policy` | A manifest whose `[lint]` `disable` lists one of these rules, or a group that holds one. |
+| `missing-root-package = true` | `manifest-policy` | A library (`[package]` and no `entry`) without a `rootPackage`. |
+| `cross-package-source-roots = true` | `manifest-policy` | A `sourceRoots` entry outside the manifest's own directory. |
+| `overlapping-source-roots = true` | `manifest-policy` | Two library manifests whose resolved `sourceRoots` are identical or nested (ancestor/descendant). |
+| `redundant-package-dirs = true` | `manifest-policy` | A scoped `sourceRoot` of a library with `rootPackage` containing a `<rootPackage>` directory of `.hx` files. |
+| `kebab-case-package-names = true` | `manifest-policy` | A manifest whose `[package] name` is not kebab-case (`[a-z][a-z0-9-]*`, ending in `[a-z0-9]`, with no dots, underscores, or consecutive hyphens). |
+| `redundant-defaults = true` | `manifest-policy` | `version = 1`, `sourceRoots = ["src"]` or the default `outputDir`; `nullSafety`, `warningsAsErrors`, `target`, `closureParameters` or `[lint]` `preset`, `enable` or `disable` set to the value inherited from `[defaults]` anyway; a `[format]` like the inherited one. |
 
-An older key is read when neither table names its policy; a policy set both ways is an error, as is an unknown key in either table.
+An unknown key in either table is an error.
 
 ```sh
 haxeon lint --only manifest-policy --workspace demo.workspace.toml

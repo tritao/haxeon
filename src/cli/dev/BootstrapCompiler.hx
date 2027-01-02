@@ -6,7 +6,6 @@ import compiler.core.Paths;
 import platform.HostFiles;
 import platform.ProcessRunner;
 import std.crypto.Sha256;
-import std.process.Command;
 import std.process.Environment;
 
 /**
@@ -127,37 +126,19 @@ class BootstrapCompiler {
 
 	static function compileWith(repo:String, hlExecutable:String, compilerPath:String, outputPath:String,
 			sourcesFile:String):Void {
-		var before = ["--build-mode=release", "--entry=compiler.driver.CompilerMain"],
-			hasCompatRoot = HostFiles.isDirectory(Paths.join([repo, "stdlib", "compat"])),
-			after = ["--root=src", "--root=stdlib"];
-		if (hasCompatRoot)
-			after.push("--root=stdlib/compat");
-		after.push('--sources-file=$sourcesFile');
-		var args = ["--gc-full-only", compilerPath, '--output=$outputPath']
-			.concat(before)
-			.concat(hasCompatRoot ? ["--compat=haxe"] : [])
-			.concat(after);
+		var args = [
+			"--gc-full-only",
+			compilerPath,
+			'--output=$outputPath',
+			"--build-mode=release",
+			"--entry=compiler.driver.CompilerMain",
+			"--root=src",
+			"--root=stdlib",
+			'--sources-file=$sourcesFile'
+		];
 		println('[bootstrap] $hlExecutable $compilerPath -> $outputPath');
-		var first = new Command(hlExecutable).args(args).directory(repo).output();
-		var ok = false, stderrText = "", code = 1;
-		switch first {
-			case Ok(out):
-				if (out.stdout.length > 0)
-					print(out.stdout.toString());
-				stderrText = out.stderr.toString();
-				if (!stderrText.isEmpty())
-					platform.Console.writeError(stderrText);
-				ok = out.status.succeeded();
-				code = out.status.exitCode();
-			case Err(error):
-				throw new InternalError('Failed to run $hlExecutable: $error');
-		}
-		if (!ok && hasCompatRoot && stderrText.contains('Unknown compiler option "--compat=haxe"')) {
-			var fallbackArgs = ["--gc-full-only", compilerPath, '--output=$outputPath'].concat(before).concat(after);
-			code = ProcessRunner.run(hlExecutable, fallbackArgs, repo, new Map(), true);
-			ok = code == 0;
-		}
-		if (!ok)
+		var code = ProcessRunner.run(hlExecutable, args, repo, new Map(), true);
+		if (code != 0)
 			throw new InternalError('HashLink compiler failed ($code): $compilerPath -> $outputPath');
 	}
 

@@ -154,7 +154,7 @@ class LibraryCheck {
 
 	/** Whether the package at `directory` has a module; a package that only names others for its users to depend on has none. */
 	static function hasSources(manifest:PackageManifest, directory:String):Bool {
-		if (manifest.legacySources.length > 0)
+		if (manifest.sources.length > 0)
 			return true;
 		for (sourceRoot in manifest.sourceRoots) {
 			var path = Cli.resolvePath(sourceRoot, directory);

@@ -1135,11 +1135,9 @@ class CompilerSession {
 				var path = DiskFiles.absolutePath(root);
 				while (path != "" && !parents.exists(path)) {
 					parents.set(path, true);
-					for (name in ["haxeon.toml", "haxeon.json"]) {
-						var file = Paths.join([path, name]);
-						if (DiskFiles.exists(file))
-							entries.push(file + "=" + digest(DiskFiles.readBytes(file)));
-					}
+					var file = Paths.join([path, "haxeon.toml"]);
+					if (DiskFiles.exists(file))
+						entries.push(file + "=" + digest(DiskFiles.readBytes(file)));
 					path = Paths.directory(path);
 				}
 			}

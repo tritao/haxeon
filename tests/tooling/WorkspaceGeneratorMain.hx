@@ -344,12 +344,12 @@ class WorkspaceGeneratorMain {
 			'version = 1\n[[projects]]\npath = "kit/tests/haxeon.toml"\nshards = 1.5\n',
 			'"shards" must be a whole number of at least 1');
 
-		// WorkspaceManifest.find prefers *.workspace.toml over *.workspace.json, falls back to JSON, and rejects duplicates.
+		// WorkspaceManifest.find discovers *.workspace.toml only (ignoring *.workspace.json) and rejects duplicates.
 		expect(build.WorkspaceManifest.find(root) == Paths.normalize(tomlPath),
-			"WorkspaceManifest.find must prefer *.workspace.toml over *.workspace.json");
+			"WorkspaceManifest.find must discover *.workspace.toml");
 		HostFiles.deleteFile(tomlPath);
-		expect(build.WorkspaceManifest.find(root) == Paths.normalize(jsonPath),
-			"WorkspaceManifest.find must fall back to *.workspace.json");
+		expect(build.WorkspaceManifest.find(root) == null,
+			"WorkspaceManifest.find must not fall back to *.workspace.json");
 		HostFiles.writeText(tomlPath, migratedToml);
 		var secondToml = Paths.join([root, "other.workspace.toml"]);
 		HostFiles.writeText(secondToml, migratedToml);
@@ -363,12 +363,12 @@ class WorkspaceGeneratorMain {
 			'multiple *.workspace.toml files must be a usage error, got $ambiguousError');
 		HostFiles.deleteFile(secondToml);
 
-		// ProjectFormat prefers *.workspace.toml over *.workspace.json in the same directory.
+		// ProjectFormat reads *.workspace.toml and ignores *.workspace.json in the same directory.
 		HostFiles.writeText(jsonPath,
 			'{"version":1,"projects":[{"path":"kit/tests/haxeon.toml"}],"format":{"indent":"tabs","indentWidth":4,"lineWidth":120}}\n');
 		var formatterConfig = new compiler.formatter.ProjectFormat().forFile(Paths.join([root, "Loose.hx"]));
 		expect(!formatterConfig.useTabs && formatterConfig.indentWidth == 2 && formatterConfig.lineWidth == 100,
-			"ProjectFormat must prefer *.workspace.toml over *.workspace.json in the same directory");
+			"ProjectFormat must read *.workspace.toml and ignore *.workspace.json in the same directory");
 
 		// ProjectFormat stops at a repository root (.git file or dir), so a git submodule does not inherit its parent's style.
 		var submoduleDir = Paths.join([root, "submodule", "src"]);

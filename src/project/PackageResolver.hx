@@ -183,8 +183,8 @@ class PackageResolver {
 					for (sourceRoot in manifest.unscopedSourceRoots)
 						resolveDirectory(resolvedRoot, sourceRoot, 'unscoped source root', manifest.packageName)
 				],
-				sources = manifest.legacySources.length == 0 ? collectSourcesCached(sourceRoots)
-					: resolveFiles(resolvedRoot, manifest.legacySources, manifest.packageName, "source"),
+				sources = manifest.sources.length == 0 ? collectSourcesCached(sourceRoots)
+					: resolveFiles(resolvedRoot, manifest.sources, manifest.packageName, "source"),
 				nativeSources:Array<String> = [],
 				includeDirs:Array<String> = [],
 				nativeCMakeInputs:Array<String> = [],

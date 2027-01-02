@@ -104,8 +104,8 @@ grep -q $'^\t\treturn 1;$' "$plain_dir/Plain.hx"
 workspace_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-formatter-workspace.XXXXXX")
 trap 'rm -rf -- "$project_dir" "$plain_dir" "$workspace_dir"' EXIT
 mkdir -p "$workspace_dir/tools/scripts" "$workspace_dir/kit/src" "$workspace_dir/styled/src"
-printf '{"version": 1, "projects": [{"path": "kit/haxeon.toml"}], "format": {"indent": "spaces", "indentWidth": 2}}\n' \
-	> "$workspace_dir/demo.workspace.json"
+printf 'version = 1\n\n[format]\nindent = "spaces"\nindentWidth = 2\n\n[[projects]]\npath = "kit/haxeon.toml"\n' \
+	> "$workspace_dir/demo.workspace.toml"
 printf 'version = 1\n' > "$workspace_dir/kit/haxeon.toml"
 printf 'version = 1\n\n[format]\nindent = "spaces"\nindentWidth = 3\n' > "$workspace_dir/styled/haxeon.toml"
 for file in tools/scripts/Loose.hx kit/src/Kit.hx styled/src/Styled.hx; do
@@ -117,25 +117,10 @@ grep -q '^    return 1;$' "$workspace_dir/kit/src/Kit.hx"
 grep -q '^      return 1;$' "$workspace_dir/styled/src/Styled.hx"
 (cd "$workspace_dir/tools" && printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' | "$cli" fmt --stdin) \
 	| grep -q '^    return 1;$'
-# Two workspace files of one directory that disagree are an error, not a choice by listing order.
-printf '{"version": 1, "projects": [{"path": "kit/haxeon.toml"}], "format": {"indent": "tabs"}}\n' \
-	> "$workspace_dir/other.workspace.json"
-if "$cli" fmt --check "$workspace_dir/tools/scripts/Loose.hx" >/dev/null 2>"$workspace_dir/error.txt" \
-	|| ! grep -q 'differs' "$workspace_dir/error.txt"; then
-	echo "expected two workspace files with different format settings to be an error" >&2
-	exit 1
-fi
-
-# A *.workspace.toml file is preferred over legacy *.workspace.json files in the same directory.
-printf 'version = 1\n\n[format]\nindent = "spaces"\nindentWidth = 4\n\n[[projects]]\npath = "kit/haxeon.toml"\n' \
-	> "$workspace_dir/demo.workspace.toml"
-printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' > "$workspace_dir/tools/scripts/TomlLoose.hx"
-"$cli" fmt "$workspace_dir/tools/scripts/TomlLoose.hx"
-grep -q '^        return 1;$' "$workspace_dir/tools/scripts/TomlLoose.hx"
-# Two *.workspace.toml files in the same directory that disagree are an error.
+# Two *.workspace.toml files in the same directory that disagree are an error, not a choice by listing order.
 printf 'version = 1\n\n[format]\nindent = "tabs"\n\n[[projects]]\npath = "kit/haxeon.toml"\n' \
 	> "$workspace_dir/other.workspace.toml"
-if "$cli" fmt --check "$workspace_dir/tools/scripts/TomlLoose.hx" >/dev/null 2>"$workspace_dir/error-toml.txt" \
+if "$cli" fmt --check "$workspace_dir/tools/scripts/Loose.hx" >/dev/null 2>"$workspace_dir/error-toml.txt" \
 	|| ! grep -q 'differs' "$workspace_dir/error-toml.txt"; then
 	echo "expected two *.workspace.toml files with different format settings to be an error" >&2
 	exit 1

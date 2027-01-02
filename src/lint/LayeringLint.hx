@@ -392,7 +392,7 @@ class LayeringLint {
 
 	/**
 	 * Loads the `split-packages` policy: whether it is denied from the first of `policyPath` and `workspacePath` that says, and
-	 * the allowlists of both. An entry of `[lint.allow]` is a Haxe package or a unit, one of `allowSplitPackages` a Haxe package.
+	 * the allowlists of both. Each entry of `[lint.allow]` is a Haxe package or a unit.
 	 */
 	function loadSplitPackagePolicy(workspacePath:String, policyPath:String):Void {
 		var denied:Null<Bool> = null,
@@ -407,8 +407,6 @@ class LayeringLint {
 				allowedSplitPackages.set(entry, true);
 				allowedSplitUnits.push(entry);
 			}
-			for (name in policy.legacySplitPackages())
-				allowedSplitPackages.set(name, true);
 		}
 		deniesSplitPackages = denied ?? true;
 		excludedFiles = new WorkspaceFiles(workspace, excludes);
