@@ -17,6 +17,7 @@
 | [`schema`](schema/README.md) (experimental, unpublished) | `haxeon-schema` | `std.schema.*` |
 | `ui` | `haxeon-ui` | `haxeon.ui.*` |
 | [`ui-hxon`](ui-hxon/README.md) (experimental, unpublished) | `haxeon-ui-hxon` | `haxeon.ui.hxon.*` |
+| `ui-recording` (unpublished) | `haxeon-ui-recording` | `haxeon.ui.recording.*` |
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
 | `agentkit-nativekit` | `haxeon-agentkit-nativekit` | `haxeon.agent.nativekit.*` |
 | `mcp` | `haxeon-mcp` | `haxeon.mcp.*` |

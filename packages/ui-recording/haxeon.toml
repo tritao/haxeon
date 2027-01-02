@@ -1,0 +1,15 @@
+rootPackage = "haxeon.ui.recording"
+publish = false
+
+[package]
+name = "haxeon-ui-recording"
+documentation = "required"
+friends = ["ui-recording-tests"]
+
+[dependencies]
+haxeon-image = { path = "../image" }
+haxeon-platform = { path = "../platform" }
+haxeon-ui = { path = "../ui" }
+
+[nativeFeatures]
+haxeon-nativekit = ["gpu", "ui"]

@@ -1,0 +1,11 @@
+name = "ui-recording-tests"
+scopeSourceRoots = false
+
+[dependencies]
+haxeon-image = { path = "../../image" }
+haxeon-platform = { path = "../../platform" }
+haxeon-ui = { path = "../../ui" }
+haxeon-ui-recording = { path = ".." }
+
+[lint]
+preset = "default"
