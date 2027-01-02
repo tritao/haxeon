@@ -200,6 +200,7 @@ class UiContext implements Disposable {
 	var decorationWindow:Null<WindowHandle>;
 
 	static final EmptyDecorationRegions = NativeWindowDecorationRegionBuffer(0);
+	static final EmptyHitPath:Array<RenderNode> = [];
 	static final treeOrderPathA:Array<RenderNode> = [];
 	static final treeOrderPathB:Array<RenderNode> = [];
 
@@ -311,12 +312,16 @@ class UiContext implements Disposable {
 				}
 				if (same) return cached;
 			}
+			if (hitTestIds.length == 0) {
+				tree.hitPath = EmptyHitPath;
+				return EmptyHitPath;
+			}
 			var path:Array<RenderNode> = [];
 			for (index in 0...hitTestIds.length) {
 				var node = tree.nodesById.get(hitTestIds[index]);
 				if (node == null) {
 					tree.hitPath = null;
-					return [];
+					return EmptyHitPath;
 				}
 				path.push(node);
 			}
@@ -764,6 +769,11 @@ class UiContext implements Disposable {
 		// Building reparents retained children out of the old tree. Preserve that frame's complete membership before it moves.
 		// The kept index still holds the submitted tree's nodes; the comparison updates it.
 		buildContext.beginLayoutSubmission(submitted.nodesById);
+		if (buildFeedbackPass == 0 && !verifying) {
+			var ax = submitted.accessibility;
+			buildContext.drainQuarantine(submitted.nodesById, submitted.root, submitted.keptRoot,
+				submitted.inspectionNode, ax?.currentRoot(), ax?.currentSemanticRoot());
+		}
 		// The frame runs the pending components, the root's among them when it must run (`rebuildRoot`); the tree is
 		// the root component's body.
 		buildContext.resetObserved();
@@ -897,14 +907,17 @@ class UiContext implements Disposable {
 					PlatformClock.now(),
 					nodeCount, frameLayoutSolves, buildFeedbackPass);
 			}
+			if (!verifying) buildContext.deferSuperseded(comparisonFrame.replaced, comparisonFrame.removedNodes);
 			return submitInternal(frame, rootUnchanged, reconcileNewFocus, buildFeedbackPass + 1);
 		}
+		var publishedThisFrame = false;
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
 			// Accessibility follows what the marks hold, which the publish clears.
 			projection?.noteMarks(next);
 			session.publish(next, frame, !verifying);
 			unpublished = false;
+			publishedThisFrame = true;
 		}
 		#if !wasm
 		syncWindowDecorations();
@@ -1029,10 +1042,23 @@ class UiContext implements Disposable {
 					PlatformClock.now(),
 					nodeCount, frameLayoutSolves, buildFeedbackPass);
 			}
+			if (!verifying) buildContext.deferSuperseded(comparisonFrame.replaced, comparisonFrame.removedNodes);
 			return submitInternal(frame, rootUnchanged, false, buildFeedbackPass + 1);
 		}
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
 		interactionStates.acknowledge();
+		if (!verifying) {
+			if (publishedThisFrame) {
+				var ax = submitted.accessibility;
+				buildContext.quarantineSuperseded(comparisonFrame.replaced, comparisonFrame.removedNodes,
+					submitted.nodesById, submitted.root, submitted.keptRoot, submitted.inspectionNode,
+					ax?.currentRoot(), ax?.currentSemanticRoot());
+			} else {
+				buildContext.deferSuperseded(comparisonFrame.replaced, comparisonFrame.removedNodes);
+			}
+			comparisonFrame.replaced.clear();
+			comparisonFrame.removedNodes.truncate(0);
+		}
 		frameNumber++;
 		var submitEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 		pendingReusedMetrics = false;

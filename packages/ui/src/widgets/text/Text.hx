@@ -185,11 +185,16 @@ struct Text implements View implements Equatable {
 	internal static function spanRuns(context:BuildContext, node:RenderNode, computed:ComputedStyle):TextSpanRuns
 		return TextSpanRuns(context, computed, node.textStyle, node.textColor);
 
+	static final DefaultStyle:LayoutStyle = LayoutStyle();
+
 	/** The text shown, with its spans. */
 	public final value:StyledText;
 
-	/** The text's box. */
-	public final style:LayoutStyle;
+	final styleBox:Null<TextLayoutBox>;
+
+	/** The text's box, or the default layout style when none was given. */
+	public function layoutStyle():LayoutStyle
+		return styleBox == null ? DefaultStyle : styleBox.value;
 
 	/** The text color; the inherited or the role's when null. */
 	public final color:Null<Color>;
@@ -221,12 +226,23 @@ struct Text implements View implements Equatable {
 	public function new(value:StyledText, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride,
 			?role:TextRole, ?onLink:(String) -> Void, selectable:Bool = false) {
 		this.value = value;
-		this.style = style ?? LayoutStyle();
+		this.styleBox = (style == null || style == DefaultStyle) ? null : TextLayoutBox(style);
 		this.color = color;
 		this.textStyle = textStyle;
 		this.role = role ?? TextRole.Body;
 		this.onLink = onLink == null ? null : Handler(onLink);
 		this.selectable = selectable;
+	}
+
+	/** Value equality across text, optional layout style, typography, role, link handler, and selectability. */
+	public function equals(other:Text):Bool {
+		if (selectable != other.selectable || role != other.role) return false;
+		if (!value.equals(other.value)) return false;
+		if (color != other.color) return false;
+		if (textStyle != other.textStyle) return false;
+		if (onLink != other.onLink) return false;
+		var left = styleBox, right = other.styleBox;
+		return left == right || (left != null && right != null && left.value == right.value);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -253,11 +269,19 @@ struct Text implements View implements Equatable {
 	internal function makeSelectableNode(context:BuildContext, activate:Null<(String) -> Void>):RenderNode
 		return makeNodeOf(context, false, activate);
 
-	function makeNodeOf(context:BuildContext, live:Bool, activate:Null<(String) -> Void>):RenderNode {
+	function makeNodeOf(context:BuildContext, live:Bool, activate:Null<(String) -> Void>):RenderNode
+		return makeNodeDirect(context, value, styleBox?.value, role, color, textStyle, live, activate);
+
+	/** Builds a text render node directly from field values without boxing a temporary `Text` view struct. */
+	internal static function makeNodeDirect(context:BuildContext, value:StyledText, style:Null<LayoutStyle>,
+			role:TextRole, color:Null<Color>, textStyle:Null<TextStyleOverride>, live:Bool,
+			activate:Null<(String) -> Void>):RenderNode {
 		var id = context.rootId("text");
 		var identity = roleIdentity(role);
 		var local = color ?? (textStyle != null ? textStyle.color : null);
-		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
+		var computed = style == null
+			? context.resolveStyledNoLocal(id, identity, local)
+			: context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
 		var styleBox = computed.toNodeStyleBox();
 		var node = live ? context.createLiveTextNodeFromBox(id, styleBox, value.text)
 			: context.createResolvedNodeFromBox(id, LayoutVisualKind.Text, styleBox);
@@ -269,8 +293,8 @@ struct Text implements View implements Equatable {
 			liveNode.styleSpans(spanRuns(context, node, computed), value);
 		} else if (!value.isPlain()) {
 			var runs = spanRuns(context, node, computed);
-			node.textRuns = runs.runs(value, linkNodes(context, node, activate));
-			if (value.hasIcons()) addIcons(context, node, runs.iconColors);
+			node.textRuns = runs.runs(value, linkNodesOf(context, node, value, activate));
+			if (value.hasIcons()) addIconsOf(context, node, value, runs.iconColors);
 		}
 		node.semantics = Semantics(AccessibilityRole.Text, live ? value.text : value.spokenText());
 		return node;
@@ -280,7 +304,7 @@ struct Text implements View implements Equatable {
 	 * A child of `node` for each inline icon of the text, in order, laid over its character's box and painting the icon
 	 * in `colors`' color for it. It takes no pointer, and assistive technology reads the icon's label in the paragraph.
 	 */
-	function addIcons(context:BuildContext, node:RenderNode, colors:Array<Color>):Void {
+	static function addIconsOf(context:BuildContext, node:RenderNode, value:StyledText, colors:Array<Color>):Void {
 		var spans = value.spans;
 		if (spans == null) return;
 		var index = 0;
@@ -309,7 +333,8 @@ struct Text implements View implements Equatable {
 	 * glyphs, focus in text order, and activation, which calls `activate` with its target; assistive technology reads it
 	 * as a link. Its states style its span. Null when the text has no links.
 	 */
-	function linkNodes(context:BuildContext, node:RenderNode, activate:Null<(String) -> Void>):Null<Array<RenderNode>> {
+	static function linkNodesOf(context:BuildContext, node:RenderNode, value:StyledText,
+			activate:Null<(String) -> Void>):Null<Array<RenderNode>> {
 		var spans = value.spans;
 		if (spans == null || !value.hasLinks()) return null;
 		var links:Array<RenderNode> = [];
@@ -333,4 +358,12 @@ struct Text implements View implements Equatable {
 		}
 		return links;
 	}
+}
+
+/** Heap holder for an optional local `LayoutStyle` on `Text`, keeping unstyled `Text` values compact. */
+private class TextLayoutBox {
+	public final value:LayoutStyle;
+
+	public function new(value:LayoutStyle)
+		this.value = value;
 }

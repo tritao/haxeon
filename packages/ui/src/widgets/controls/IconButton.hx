@@ -93,20 +93,20 @@ struct IconButton implements Component implements Equatable {
 		var _ = Rules;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Button.Kind, styleId, IconClasses);
-		var computed = context.resolveStyled(id, identity, style, authored, null);
+		var computed = context.resolveStyledLocal(id, identity, style, authored);
 		var node = context.createResolvedNodeFromBox(id, LayoutVisualKind.Box, computed.toNodeStyleBox());
-		context.applyStyled(node, identity, computed, authored);
+		context.applyStyledFlags(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
 		node.semantics = Semantics(AccessibilityRole.Button, label,
 			states: enabled ? AccessibilityState.empty() : AccessibilityState.Disabled,
 			actions: AccessibilityAction.Activate);
-		if (enabled && onClick != null) {
-			var activate = (_:UiEvent) -> {
-				var handler = onClick?.call;
-				if (handler != null) handler();
-			};
-			node.onActivate(activate);
+		if (enabled) {
+			var clickHandler = onClick;
+			if (clickHandler != null) {
+				final target:Handler<() -> Void> = clickHandler;
+				node.onActivate(_ -> target.call());
+			}
 		}
 		var preferred = node.states.contains(StyleState.Hovered) || node.states.contains(StyleState.Pressed)
 			? context.theme.tokens.textPrimary : context.theme.tokens.textSecondary;

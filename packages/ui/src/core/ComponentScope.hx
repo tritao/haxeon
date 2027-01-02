@@ -16,6 +16,8 @@ import haxeon.ui.core.NodeId;
 /** A structural computation whose identity is its actual body root. */
 internal class ComponentScope extends ReactiveDependencySet implements Disposable {
 	public private(set) var root:Null<RenderNode> = null;
+	/** One superseded body root of this exact `(owner, id)` wiped and kept for the next rerun/remount. */
+	@:allow(haxeon.ui.core.BuildContext) var spareRoot:Null<ScopeRootNode> = null;
 
 	// Lazily allocated when boundary checking is enabled or a caller modifier is applied.
 	var boundary:Null<ScopeRootBoundary> = null;
@@ -454,6 +456,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		if (disposed) return;
 		disposed = true;
 		pending = false;
+		spareRoot = null;
 		context.forgetScope(this);
 		context.stateStore.releaseScope(this);
 		clearDependencies();
@@ -481,15 +484,36 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 /** A component's actual body root carries its native owner; ordinary descendants carry no owner field. */
 internal class ScopeRootNode extends RenderNode {
-	public function new(id:NodeId, kind:LayoutVisualKind, style:Null<LayoutStyle>, var owner:ComponentScope,
+	var owner:Null<ComponentScope>;
+
+	public function new(id:NodeId, kind:LayoutVisualKind, style:Null<LayoutStyle>, owner:ComponentScope,
 			?resolved:haxeon.ui.NodeStyle) {
 		super(id, kind, style, resolved);
+		this.owner = owner;
 		mayContainScope = true;
 	}
 
 	override public function scopeOwner():Null<ComponentScope> return owner;
 	override public function setScopeOwner(owner:ComponentScope):Void this.owner = owner;
 	override function canOwnScope():Bool return true;
+	override function reuseKind():Int return 2;
+
+	@:allow(haxeon.ui.core)
+	override function resetForPool(context:BuildContext):Void {
+		// ScopeRootNode is pooled exclusively on its own ComponentScope (`spareRoot`), so `owner`, `id`, and
+		// `nodeId` stay intact for any `currentRoot(root)` or identity checks while all child/handler/style refs
+		// are wiped cleanly.
+		super.resetForPool(context);
+		mayContainScope = true;
+	}
+
+	@:allow(haxeon.ui.core)
+	function reuseAsScopeRoot(id:NodeId, kind:LayoutVisualKind, box:haxeon.ui.NodeStyle.NodeStyleBox,
+			owner:ComponentScope):Void {
+		reuse(id, kind, box);
+		this.owner = owner;
+		mayContainScope = true;
+	}
 }
 
 /** Live text keeps its submitted-value bookkeeping when it is also a component's body root. */

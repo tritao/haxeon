@@ -701,10 +701,12 @@ class UiExplorer implements Disposable {
 	 */
 	final inspectedNodes:Array<haxeon.ui.core.RenderNode> = [];
 
-	/** The chosen node, its ancestors and its first children: what the inspector's records hold, into `inspectedNodes`. */
-	function collectInspected(chosen:haxeon.ui.core.RenderNode):Void {
+	/** The chosen node, and when the Tree tab is active its ancestors and first children, into `inspectedNodes`. */
+	function collectInspected(chosen:haxeon.ui.core.RenderNode, includeTree:Bool):Void {
 		inspectedNodes.truncate(0);
 		inspectedNodes.push(chosen);
+		if (!includeTree)
+			return;
 		var parent = chosen.parent;
 		while (parent != null && inspectedNodes.length <= MAX_INSPECTED_ANCESTORS) {
 			inspectedNodes.push(parent);
@@ -796,11 +798,14 @@ class UiExplorer implements Disposable {
 		}
 		var inspection = state.inspector, target = context.keyboardFocusTarget();
 		var focusTarget = target == null ? 0 : target.value;
+		var activeTab = InspectorPanel.normalizeTab(inspection.tab);
+		var wantsStyleDetails = activeTab == "layout-style";
+		var wantsTree = activeTab == "tree";
 		var root = context.root, chosen = root == null ? null : chooseInspectedNode(root, focusTarget);
 		var hash = inspectedSignature.reset().addInt(inspection.hoveredNodeId).addInt(inspection.selectedNodeId)
-			.addInt(focusTarget);
+			.addInt(focusTarget).addBool(wantsStyleDetails).addBool(wantsTree);
 		if (chosen != null) {
-			collectInspected(chosen);
+			collectInspected(chosen, wantsTree);
 			for (node in inspectedNodes)
 				addInspectedNode(hash, node);
 		}
@@ -811,10 +816,10 @@ class UiExplorer implements Disposable {
 		inspectedSampled = true;
 		inspectedA = hash.a;
 		inspectedB = hash.b;
-		// Style details only for the chosen node, which the panel's style tab shows.
+		// Style details only for the chosen node when the layout-style tab shows them.
 		var records:Array<haxeon.ui.core.UiInspector.UiNodeSnapshot> = [];
 		for (node in inspectedNodes) {
-			var record = context.inspectNode(node.id, node == chosen);
+			var record = context.inspectNode(node.id, node == chosen && wantsStyleDetails);
 			if (record != null)
 				records.push(record);
 		}
@@ -846,10 +851,8 @@ class UiExplorer implements Disposable {
 		}
 		var found:Null<haxeon.ui.core.RenderNode> = null;
 		root.walk(node -> {
-			var placed = node.resolved;
 			if (found == null && node.focusable && node.semantics != null && node.semantics.role != null
-				&& placed != null
-				&& placed.visible && InspectionOverlay.isNodeInPreview(this, node)) {
+				&& node.isDrawn() && InspectionOverlay.isNodeInPreview(this, node)) {
 				found = node;
 			}
 		});

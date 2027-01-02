@@ -196,18 +196,6 @@ struct Button implements Component implements Equatable {
 	inline function hasActivation():Bool
 		return enabled && (onClickEvent != null || onClick != null);
 
-	function activate(event:UiEvent):Void {
-		if (!enabled) return;
-		var eventHandler = onClickEvent;
-		if (eventHandler != null) {
-			eventHandler.call(event);
-		}
-		else {
-			var clickHandler = onClick;
-			clickHandler?.call();
-		}
-	}
-
 	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var identity = styleIdentity();
 		var authored = StyleState.empty();
@@ -220,8 +208,19 @@ struct Button implements Component implements Equatable {
 		node.enabled = enabled;
 		node.semantics = semanticDescription;
 		if (hasActivation()) {
-			// An equal description from a later parent run keeps this body: call its callback, not the one built here.
-			node.onActivate((event:UiEvent) -> activate(event));
+			// An equal description from a later parent run keeps this body: capture only the handler cell,
+			// not the whole Button struct, so later descriptions update the callback without a 700-byte env.
+			var eventHandler = onClickEvent;
+			if (eventHandler != null) {
+				final target:Handler<(UiEvent) -> Void> = eventHandler;
+				node.onActivate((event:UiEvent) -> target.call(event));
+			} else {
+				var clickHandler = onClick;
+				if (clickHandler != null) {
+					final target:Handler<() -> Void> = clickHandler;
+					node.onActivate(_ -> target.call());
+				}
+			}
 		}
 		var customLabel = labelView?.view;
 		var leading = leadingView?.view;
@@ -259,8 +258,11 @@ struct Button implements Component implements Equatable {
 		context.slot = previousSlot.child(LabelKey);
 		defer context.slot = previousSlot;
 		if (ellipsizeLabel) {
-			return context.withStyleParent(computed, () -> MiddleEllipsisText(label, false,
-				TextStyleOverride.foreground(foreground)).build(context));
+			var previousParent = context.styleParent;
+			context.styleParent = computed;
+			defer context.styleParent = previousParent;
+			return MiddleEllipsisText.makeEllipsisNode(context, label, false,
+				TextStyleOverride.foreground(foreground));
 		}
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;

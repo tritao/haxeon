@@ -272,6 +272,8 @@ internal class TreeDiffFrame {
 	final visitedIds:IntIndex = IntIndex();
 	/** The ids the last comparison took out of the tree, subtrees included; a node moved elsewhere is not one. */
 	public final removed:Array<Int> = [];
+	/** The physical nodes removed from the tree during the last comparison, for post-commit reclamation. */
+	internal final removedNodes:Array<RenderNode> = [];
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
 	internal final replaced:IntNodeMap<RenderNode> = IntNodeMap(32);
 
@@ -281,6 +283,7 @@ internal class TreeDiffFrame {
 		visited.truncate(0);
 		visitedExisting.truncate(0);
 		removed.truncate(0);
+		removedNodes.truncate(0);
 		if (replaced.size() > 0) replaced.clear();
 		markStamp = ++markCounter;
 		visitedIds.clear();
@@ -295,6 +298,7 @@ internal class TreeDiffFrame {
 		visited.truncate(0);
 		visitedExisting.truncate(0);
 		removed.truncate(0);
+		removedNodes.truncate(0);
 		replaced.clear();
 		decorations.clear();
 		geometryNodes.clear();
@@ -332,6 +336,7 @@ internal class TreeDiffFrame {
 		currentIndex.forEach((id, node) -> if (!wasVisited(node)) {
 			node.topologyStamp = 0;
 			removed.push(id);
+			removedNodes.push(node);
 		});
 		for (id in removed) currentIndex.remove(id);
 		return removed.length > 0;
@@ -455,7 +460,10 @@ internal class TreeDiffFrame {
 		if (wasVisitedId(id)) return;
 		var submitted = submittedNode(id, currentIndex);
 		var children = submitted == null ? null : topologyChildrenOf(submitted);
-		if (submitted != null) submitted.topologyStamp = 0;
+		if (submitted != null) {
+			submitted.topologyStamp = 0;
+			removedNodes.push(submitted);
+		}
 		currentIndex.remove(id);
 		removed.push(id);
 		if (children != null) {

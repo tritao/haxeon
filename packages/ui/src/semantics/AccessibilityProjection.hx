@@ -174,6 +174,10 @@ internal class AccessibilityProjection {
 	// Ordering finishes before the next parent closes. Only the assigned keys escape.
 	final orderKeys:Array<Int> = [];
 
+	/** The root and semantic root currently referenced by this projection. */
+	internal inline function currentRoot():Null<RenderNode> return root;
+	internal inline function currentSemanticRoot():Null<RenderNode> return semanticRoot;
+
 	/** An empty projection; its first update projects everything. */
 	public function new() {
 		byDepth = (a, b) -> depthOf(a.id) - depthOf(b.id);

@@ -60,7 +60,8 @@ identities for every nominal type.
   cancellation at phase boundaries; shared snapshots and one-pass commit/rollback remain.
 - [~] The compiler can process batches of modules and type class bodies in parallel. Verify deterministic assembly
   across worker counts for the Pragtical workload.
-- [ ] Memory and latency budgets measured on a realistic Pragtical project.
+- [x] Memory and latency budgets measured on a realistic Pragtical project
+  ([2027-01-pragtical-budgets.md](docs/reports/2027-01-pragtical-budgets.md), `scripts/measure-pragtical-budgets.py`).
 
 ### C. Runtime and hot reload
 
@@ -112,11 +113,11 @@ repository. It is built and tested by the `nativekit-packages` workflow.
 
 - [x] One component model: library widgets use the scoped `Component` / `Stateful<S>` model (ADR 0044); the old
   self-updating, retained-edit, and `context.state` mechanisms are gone.
-- [~] One frame render path in the native renderer: `vendor/nativekit/modules/canvas/src/api.cpp` has been split into
+- [x] One frame render path in the native renderer: `vendor/nativekit/modules/canvas/src/api.cpp` has been split into
   `api.cpp`, `api_resources.cpp`, `api_text.cpp`, `api_frame_prepare.cpp`, `api_render.cpp`, and
-  `api_display_list_frame.cpp`, and the layout path in `packages/ui/native/src/api_layout_frame.cpp` shares
-  `prepare_plan_resources`, `finalize_frame_plan`, `acquire_render_surface`, and `execute_render_plan` with it;
-  `api_display_list_frame.cpp` still invokes locking and submission directly instead of going through `FrameScope`.
+  `api_display_list_frame.cpp`, and both `api_display_list_frame.cpp` and `packages/ui/native/src/api_layout_frame.cpp`
+  go through `FrameScope`, sharing `prepare_plan_resources`, `finalize_frame_plan`, `acquire_render_surface`, and
+  `execute_render_plan` (`f541e10f2`).
 - [~] `UiContext` and `BuildContext` split by responsibility, and `core` free of dependencies on `debug`, `widgets`,
   `component` and `editing`: `core` is now free of upward dependencies (enforced by `[[boundaries]]` `core-layering` in
   `packages/ui/haxeon.toml` and `CoreLayeringTests`), and `CustomPaintCache` and `TreeDiff` have been extracted;
@@ -126,10 +127,11 @@ repository. It is built and tested by the `nativekit-packages` workflow.
 - [~] Less garbage per frame. The showcase's 4,000-frame soak (`--ui-soak=4000`, seed 1, measured across frames
   1,600–3,999) originally allocated about 209 KB in 3,350 blocks a frame; it is a worst case, a random walk of one
   input action a frame, so nearly every frame rebuilds part of the tree. After the inspector close button, packed FFI
-  buffers, and the retained-node/core and style/accessibility/canvas allocation passes below, the 4,000-frame soak is
-  down to **55 KB in 629 blocks a frame** (down from 71 KB in 657–662 blocks at `de2e1a543`, 90 KB in 746 blocks at
-  `05b779044`, and 209 KB in 3,350 blocks originally; 1,000-frame soak down from 75 KB / 669–675 blocks to **58 KB /
-  636 blocks**), with zero leaked `RenderNode`/`LayoutBox` instances at release:
+  buffers, and the retained-node/core, style/accessibility/canvas, and Wave 3 render-node reuse passes below, the
+  4,000-frame soak is down to **36 KB in 500 blocks a frame** (down from 55 KB in 629 blocks at `08e0a4a83`, 71 KB in
+  657–662 blocks at `de2e1a543`, 90 KB in 746 blocks at `05b779044`, and 209 KB in 3,350 blocks originally; 1,000-frame
+  soak down from 56–58 KB / 610–636 blocks to **41 KB / 517 blocks**), with zero leaked `RenderNode`/`LayoutBox`
+  instances at release:
   - The showcase's inspector could not be closed: once the soak's walk clicked Inspect, `UiExplorer` rebuilt the
     inspector's records and re-ran `auditAccessibility()` over the whole tree on nearly every frame until the next
     checkpoint, about 17% of its bytes (`ComputedStyle.entries`, `AccessibilityAudit.inspectNode`, `UiInspector`). The
@@ -164,10 +166,28 @@ repository. It is built and tested by the `nativekit-packages` workflow.
     on uncommitted scratch records (cutting accessibility snapshots from 9.8 MiB to 2.7 MiB with 100% immutable
     committed snapshots); and `CustomPaintCache` shares one scratch canvas for non-retaining and composite painters
     while pooling retained `Canvas` instances via `Canvas.hasRetainedState()` (eliminating 5.5 MiB of
-    `CanvasCommandBuffer.new` and halving `Canvas.fillRect` hash-map allocations). Remaining top sites in the
-    4,000-frame census (129 MiB / 1.50M blocks): `BuildContext.createResolvedNodeFromBox` (10.6%), widget
-    value-interface boxes (`Text` 9.0%, `Button` 4.4%), `CatalogSidebar.appendNav` (3.0%), `LayoutSolver.itemAt`
-    (2.9%), `BuildContext.createNode` (2.7%), and `UiInspector.append` (2.3%).
+    `CanvasCommandBuffer.new` and halving `Canvas.fillRect` hash-map allocations).
+  - `RenderNode` lifecycle reuse and remaining top-allocator cuts (Wave 3, cutting the 4,000-frame window from
+    129 MiB / 1.50M blocks to **84 MiB / 1.19M blocks**, **36 KB / 500 blocks per frame**): `BuildContext` and
+    `UiContext` quarantine provably superseded `RenderNode`s for one frame after `session.publish` commits (excluding
+    all live tree nodes, hidden `keepAlive` `ComponentScope` subtrees, bound/forwarded/custom-paint/pinned nodes, and
+    `LiveTextNode`s), then wipe every field and recycle plain `RenderNode`s, `RenderNodeTextData`, `RenderNodeExtras`,
+    `children` arrays, `handlers` arrays, and `HandlerEntry` objects before the next frame builds, while each
+    `ComponentScope` keeps at most one wiped `spareRoot` `ScopeRootNode` for its own `(owner, id)` (preserving
+    `currentRoot` and identity contracts across frames) and `releaseRetained()`/`dispose()` drain every pool to zero
+    (`RenderNode` dropped from 13.5 MiB to 1.4 MiB, `ScopeRootNode` from 3.3 MiB to 1.5 MiB, `RenderNodeTextData` from
+    2.5 MiB to <0.1 MiB, `RenderNodeExtras` from 0.9 MiB to <0.1 MiB); `Text` boxes optional local `LayoutStyle` behind
+    a nullable `TextLayoutBox` holder (`$value-interface-box:Text` dropped from 11.6 MiB to 4.7 MiB); `Button`,
+    `IconButton`, `Icon`, and `MiddleEllipsisText` avoid capturing full widget structs in activation/slot/style-parent
+    closures and build truncated text directly via `Text.makeNodeDirect` (eliminating 2.6 MiB of `Button` lambda envs,
+    1.55 MiB of `Button.buildLabel`, and 1.34 MiB of `MiddleEllipsisText` temporary `Text` boxes); `AccessibilityAudit`
+    uses a reusable `IdSet` and gates `node.resolved` on `focusable && isDrawn()`, `CustomPaintCache` skips
+    `node.resolved` on hidden nodes, and `UiExplorer` gates `chooseInspectedNode` on `isDrawn()`, restricts inspector
+    style details to the Layout & Style tab and ancestry/child snapshots to the Tree tab, and wraps sidebar nav buttons
+    in a thin `CatalogNavItem` component. Remaining top sites in the 4,000-frame census (84 MiB / 1.19M blocks) are now
+    flat, each under 3.7%: `LayoutSolver.itemAt` (3.7%), `nkui_layout_session_measure_text_packed` (2.3%),
+    `AccessibilityProjection.recordAt` (2.3%), `BuildContext.buildComponentScope` (2.3%), and
+    `StyleResolver.internNodeBox` (2.2%).
 
   Each is measured with the soak's allocation census (`--ui-soak-alloc-census`, `haxeon heap allocations`), with the
   retention checks (`HAXEON_UI_VERIFY_RETENTION=1`) green and no rise in live data at the soak's checkpoints.

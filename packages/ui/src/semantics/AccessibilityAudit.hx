@@ -1,11 +1,15 @@
 package haxeon.ui.semantics;
 
+import haxeon.ui.core.NodeId.IdSet;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.LiveSemantics;
 
 /** Small deterministic audit for common accessibility mistakes in resolved trees. */
 class AccessibilityAudit {
+	static final sharedIds:IdSet = IdSet(256);
+	static var sharedIdsInUse:Bool = false;
+
 	/**
 	 * The problems found in the tree under `root`, such as duplicate ids, missing labels or out-of-range selections.
 	 */
@@ -13,7 +17,16 @@ class AccessibilityAudit {
 		var issues:Array<AccessibilityIssue> = [];
 		if (root == null)
 			return issues;
-		var ids:Map<Int, Bool> = Map();
+		var useShared = !sharedIdsInUse;
+		var ids = useShared ? sharedIds : IdSet(128);
+		if (useShared) {
+			sharedIdsInUse = true;
+			ids.clear();
+		}
+		defer if (useShared) {
+			ids.clear();
+			sharedIdsInUse = false;
+		}
 		inspectNode(root, true, ids, issues);
 		return issues;
 	}
@@ -23,12 +36,11 @@ class AccessibilityAudit {
 		return inspect(root).length == 0;
 
 	static function inspectNode(node:RenderNode, ancestorsEnabled:Bool,
-			ids:Map<Int, Bool>, issues:Array<AccessibilityIssue>):Void {
-		if (ids.exists(node.id.value)) {
+			ids:IdSet, issues:Array<AccessibilityIssue>):Void {
+		if (!ids.add(node.id.value)) {
 			issues.push(AccessibilityIssue(node.id.value, "duplicate-id",
 				"Render node IDs must be unique within a frame"));
 		}
-		ids.set(node.id.value, true);
 		var semantics = node.semantics;
 		if ((node.focusable || (semantics != null && !semantics.actions.isEmpty())) && semantics == null) {
 			issues.push(AccessibilityIssue(node.id.value, "missing-semantics",
@@ -114,11 +126,13 @@ class AccessibilityAudit {
 			issues.push(AccessibilityIssue(node.id.value, "focusable-disabled",
 				"Disabled nodes cannot remain focusable"));
 		}
-		var resolved = node.resolved;
-		if (node.focusable && resolved != null && resolved.visible
-			&& (resolved.width <= 0.0 || resolved.height <= 0.0)) {
-			issues.push(AccessibilityIssue(node.id.value, "empty-focus-bounds",
-				"Visible focusable nodes need positive resolved bounds"));
+		if (node.focusable && node.isDrawn()) {
+			var resolved = node.resolved;
+			if (resolved != null && resolved.visible
+				&& (resolved.width <= 0.0 || resolved.height <= 0.0)) {
+				issues.push(AccessibilityIssue(node.id.value, "empty-focus-bounds",
+					"Visible focusable nodes need positive resolved bounds"));
+			}
 		}
 		for (child in node.children)
 			inspectNode(child, effectiveEnabled, ids, issues);

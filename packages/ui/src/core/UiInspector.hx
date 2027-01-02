@@ -25,10 +25,8 @@ class UiInspector {
 	 */
 	public static function nodeSnapshot(root:RenderNode, node:RenderNode, focused:Null<NodeId>,
 			hovered:Null<NodeId> = null, pressed:Null<NodeId> = null, styleDetails:Bool = true):UiNodeSnapshot {
-		var result:Array<UiNodeSnapshot> = [];
-		append(node, node.parent == null ? 0 : node.parent.id.value, 0, focused, interactionOwner(root, hovered),
-			interactionOwner(root, pressed), result, false, styleDetails);
-		return result[0];
+		return buildSnapshot(node, node.parent == null ? 0 : node.parent.id.value, 0, focused,
+			interactionOwner(root, hovered), interactionOwner(root, pressed), styleDetails);
 	}
 
 	/**
@@ -118,6 +116,16 @@ class UiInspector {
 	static function append(node:RenderNode, parentId:Int, depth:Int,
 			focused:Null<NodeId>, hovered:Null<NodeId>, pressed:Null<NodeId>,
 			output:Array<UiNodeSnapshot>, recursive:Bool = true, includeStyleDetails:Bool = true):Void {
+		output.push(buildSnapshot(node, parentId, depth, focused, hovered, pressed, includeStyleDetails));
+		if (recursive) {
+			for (child in node.children)
+				append(child, node.id.value, depth + 1, focused, hovered, pressed, output, true, includeStyleDetails);
+		}
+	}
+
+	static function buildSnapshot(node:RenderNode, parentId:Int, depth:Int,
+			focused:Null<NodeId>, hovered:Null<NodeId>, pressed:Null<NodeId>,
+			includeStyleDetails:Bool):UiNodeSnapshot {
 		var semantics = node.semantics;
 		var geometry = node.resolved;
 		var bounds = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.bounds();
@@ -173,7 +181,7 @@ class UiInspector {
 			effectInfo = UiNodeEffectInfo(effectDescriptions, backdropEffectDescriptions,
 				backdropEffectPasses, maskPasses, isolationReasons, estimatedIntermediateTargets);
 		}
-		output.push(UiNodeSnapshot(node.id.value, parentId, depth,
+		return UiNodeSnapshot(node.id.value, parentId, depth,
 			node.visualKind, bounds, clip, content,
 			geometry != null && geometry.visible, node.enabled, node.focusable,
 			focused != null && focused.equals(node.id),
@@ -186,11 +194,7 @@ class UiInspector {
 			semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityAction.empty() : semantics.actions,
 			node.states, node.styleType, node.computedStyle,
 			styleEntries, matchingStyleRules, isolated, overflow, paintBounds,
-			effectPasses, estimatedBytes, effectInfo));
-		if (recursive) {
-			for (child in node.children)
-				append(child, node.id.value, depth + 1, focused, hovered, pressed, output, true, includeStyleDetails);
-		}
+			effectPasses, estimatedBytes, effectInfo);
 	}
 
 	static function effectPassCount(chain:Null<EffectChain>):Int {

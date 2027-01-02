@@ -76,7 +76,7 @@ internal class CustomPaintCache {
 				session.setCachePolicy(nodeId,
 					node.cachePolicy);
 			}
-			if (!node.hasPaintHandler() || !hasGeometry) {
+			if (!node.hasPaintHandler() || !hasGeometry || !node.isDrawn()) {
 				unbind(session, nodeId);
 				continue;
 			}

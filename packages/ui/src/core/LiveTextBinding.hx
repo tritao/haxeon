@@ -104,6 +104,8 @@ internal class LiveTextNode extends RenderNode {
 		setInitialStyleBox(style);
 	}
 
+	override function reuseKind():Int return 0;
+
 	/** Takes `value`, its runs derived by `runs`, which its build made, so later values style their spans alike. */
 	internal function styleSpans(runs:TextSpanResolver, value:StyledText):Void {
 		refuseNodes(value);

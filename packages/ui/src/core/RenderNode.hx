@@ -39,6 +39,7 @@ class RenderNode {
 	static inline final FLAG_FOCUSABLE:Int = 1 << 4;
 	static inline final FLAG_FOCUS_TRAP:Int = 1 << 5;
 	static inline final FLAG_ENABLED:Int = 1 << 6;
+	static inline final FLAG_POOLABLE:Int = 1 << 7;
 	static inline final SHIFT_VISUAL_KIND:Int = 8;
 	static inline final MASK_VISUAL_KIND:Int = 3 << SHIFT_VISUAL_KIND;
 	static inline final SHIFT_HIT_BEHAVIOR:Int = 10;
@@ -109,10 +110,10 @@ class RenderNode {
 	var nodeFlags:Int = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED;
 
 	/** The widget this node renders, which events and focus name it by. */
-	public final id:NodeId;
+	public private(set) var id:NodeId;
 
 	/** The node's numeric ID (`id.value`), unique within its tree: positive. */
-	public final nodeId:Int;
+	public private(set) var nodeId:Int;
 
 	/** Controls GPU raster reuse for this node's custom paint. */
 	public var cachePolicy:CachePolicy;
@@ -162,6 +163,7 @@ class RenderNode {
 	var topologyParentId:Int = 0;
 	@:allow(haxeon.ui.core.BuildContext) var touchedEpoch:Int = -1;
 	@:allow(haxeon.ui.core.BuildContext) var editRecordedEpoch:Int = -1;
+	@:allow(haxeon.ui.core) var reclaimStamp:Int = 0;
 	var findStamp:Int = 0;
 	var _contentRevision:Int = 1;
 	/** Display-list invalidation independent of native layout content. */
@@ -251,7 +253,8 @@ class RenderNode {
 	inline function ensureTextData():RenderNodeTextData {
 		var existing = textData;
 		if (existing != null) return existing;
-		var created = RenderNodeTextData();
+		var ctx = builtBy;
+		var created = ctx != null ? ctx.acquireTextData() : RenderNodeTextData();
 		textData = created;
 		return created;
 	}
@@ -259,7 +262,8 @@ class RenderNode {
 	inline function ensureExtras():RenderNodeExtras {
 		var existing = extras;
 		if (existing != null) return existing;
-		var created = RenderNodeExtras();
+		var ctx = builtBy;
+		var created = ctx != null ? ctx.acquireExtras() : RenderNodeExtras();
 		extras = created;
 		return created;
 	}
@@ -1078,6 +1082,109 @@ class RenderNode {
 	inline function setInitialStyleBox(value:NodeStyleBox):Void
 		styleBox = value;
 
+	/** Marks this node as created by `BuildContext` and eligible for post-commit pooling when superseded. */
+	@:allow(haxeon.ui.core)
+	inline function markPoolable():Void setFlag(FLAG_POOLABLE, true);
+
+	/** Permanently opts this node out of pooling (e.g. when referenced by a live binding or `replacedBy` chain). */
+	@:allow(haxeon.ui.core)
+	inline function clearPoolable():Void setFlag(FLAG_POOLABLE, false);
+
+	/** Pool classification: 1 for plain `RenderNode`, 2 for `ScopeRootNode`, 0 for non-poolable subclasses. */
+	@:allow(haxeon.ui.core)
+	function reuseKind():Int return 1;
+
+	/** Whether this detached node holds no active layout, transaction, paint, or forwarding-chain state. */
+	@:allow(haxeon.ui.core)
+	inline function canRecycle():Bool {
+		return flag(FLAG_POOLABLE) && submittedGeneration == 0 && layoutBox == null && replaced == null
+			&& !resolvedPinned && paintData == null
+			&& (extras == null || (extras.replacedBy == null && extras.intrinsicContent == null));
+	}
+
+	/**
+	 * Wipes every field and returns reusable internal bags to `context`'s pools before this node enters the spare
+	 * list, so zero stale state or GC roots survive across reuses.
+	 */
+	@:allow(haxeon.ui.core)
+	function resetForPool(context:BuildContext):Void {
+		var td = textData;
+		if (td != null) {
+			textData = null;
+			context.releaseTextData(td);
+		}
+		var ex = extras;
+		if (ex != null) {
+			extras = null;
+			context.releaseExtras(ex);
+		}
+		if (children != NoChildren) {
+			var oldChildren = children;
+			children = NoChildren;
+			context.releaseChildren(oldChildren);
+		}
+		var oldHandlers = handlers;
+		if (oldHandlers != null) {
+			handlers = null;
+			context.releaseHandlers(oldHandlers);
+		}
+		if (topologyChildren != NoChildIds) {
+			if (topologyChildren.length <= 64) topologyChildren.truncate(0);
+			else topologyChildren = NoChildIds;
+		}
+		styleBox = NodeStyleBox.Default;
+		parent = null;
+		removedChildren = null;
+		replaced = null;
+		layoutBox = null;
+		replacedGeometry = null;
+		styleType = null;
+		styleClasses = NoStrings;
+		computedStyle = null;
+		cursor = null;
+		semantics = null;
+		resolvedHandlers = null;
+		paintData = null;
+		builtBy = null;
+		nodeFlags = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED | FLAG_POOLABLE;
+		cachePolicy = CachePolicy.None;
+		marks = InputsChanged;
+		states = StyleState.empty();
+		invalidationFlags = InitialInvalidationFlags;
+		encodeStamp = 0;
+		recordedStamp = 0;
+		parentStamp = 0;
+		submittedGeneration = 0;
+		diffMarkedStamp = 0;
+		topologyStamp = 0;
+		topologyParentId = 0;
+		touchedEpoch = -1;
+		editRecordedEpoch = -1;
+		reclaimStamp = 0;
+		findStamp = 0;
+		_contentRevision = 1;
+		paintRevision = 1;
+		_geometryRevision = 1;
+		_compositeRevision = 1;
+	}
+
+	/** Reinitializes a wiped pooled node with a new identity, visual kind, and resolved style box. */
+	@:allow(haxeon.ui.core)
+	function reuse(id:NodeId, kind:LayoutVisualKind, box:NodeStyleBox):Void {
+		this.id = id;
+		this.nodeId = id.value;
+		styleBox = box;
+		var encoded = switch kind {
+			case LayoutVisualKind.Text: 1;
+			case LayoutVisualKind.Image: 2;
+			case LayoutVisualKind.Custom: 3;
+			default: 0;
+		};
+		nodeFlags = FLAG_HIT_SELF | FLAG_HIT_CHILDREN | FLAG_ENABLED | FLAG_POOLABLE
+			| (encoded << SHIFT_VISUAL_KIND);
+		marks = InputsChanged;
+	}
+
 	/** Text style value: the node's own, or the shared immutable default. Allocates nothing. */
 	public function peekTextStyle():TextStyle {
 		var td = textData;
@@ -1157,8 +1264,11 @@ class RenderNode {
 		}
 		includeScopesOf(child);
 		child.parent = this;
-		if (children == NoChildren) children = [child];
-		else children.push(child);
+		if (children == NoChildren) {
+			var ctx = builtBy;
+			children = ctx != null ? ctx.acquireChildren() : [];
+		}
+		children.push(child);
 		markChildren();
 		attached(child);
 		childrenChanged();
@@ -1178,7 +1288,10 @@ class RenderNode {
 			if (ancestor == child) throw Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
-		if (children == NoChildren) children = [];
+		if (children == NoChildren) {
+			var ctx = builtBy;
+			children = ctx != null ? ctx.acquireChildren() : [];
+		}
 		children.insert(index, child);
 		includeScopesOf(child);
 		child.parent = this;
@@ -1252,6 +1365,7 @@ class RenderNode {
 			if (value == null) {
 				if (extras != null) extras.replacedBy = null;
 			} else {
+				clearPoolable();
 				ensureExtras().replacedBy = value;
 			}
 			return value;
@@ -1472,9 +1586,17 @@ class RenderNode {
 	function addHandler(kind:UiEventKind, escaping handler:(UiEvent) -> Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
 		if (kind == null || handler == null) throw Exception("Event handlers require a kind and callback");
-		var entry = HandlerEntry(kind, phase, handler, primaryClickAlso);
-		if (handlers == null) handlers = [entry];
-		else handlers.push(entry);
+		var ctx = builtBy;
+		var entry = ctx != null ? ctx.acquireHandlerEntry(kind, phase, handler, primaryClickAlso)
+			: HandlerEntry(kind, phase, handler, primaryClickAlso);
+		var list = handlers;
+		if (list == null) {
+			var created = ctx != null ? ctx.acquireHandlers() : [];
+			handlers = created;
+			created.push(entry);
+		} else {
+			list.push(entry);
+		}
 		return this;
 	}
 
@@ -2061,7 +2183,8 @@ class RenderNode {
 				&& !(entry.phase == TargetBubbleHandler && phase == UiEventPhase.Bubble && event.target.equals(id)))) {
 				continue;
 			}
-			entry.handler(event);
+			var callback = entry.handler;
+			if (callback != null) callback(event);
 			if (event.immediatePropagationStopped) return;
 		}
 	}
@@ -2117,7 +2240,7 @@ class RenderNode {
 internal typedef NodeStyleBox = haxeon.ui.NodeStyle.NodeStyleBox;
 
 /** Lazily allocated text fields kept off non-text box nodes. */
-private class RenderNodeTextData {
+internal class RenderNodeTextData {
 	public var text:String = "";
 	public var truncation:TextTruncation = TextTruncation.None;
 	public var textColor:Color = RenderNode.DefaultTextColor;
@@ -2126,10 +2249,19 @@ private class RenderNodeTextData {
 	public var paragraphStyle:ParagraphStyle = RenderNode.DefaultParagraphStyle;
 
 	public function new() {}
+
+	public function reset():Void {
+		text = "";
+		truncation = TextTruncation.None;
+		textColor = RenderNode.DefaultTextColor;
+		textRuns = null;
+		textStyle = RenderNode.DefaultTextStyle;
+		paragraphStyle = RenderNode.DefaultParagraphStyle;
+	}
 }
 
 /** Lazily allocated cold fields kept off ordinary box and text nodes. */
-private class RenderNodeExtras {
+internal class RenderNodeExtras {
 	public var intrinsicContent:Null<LayoutContent> = null;
 	public var anchor:Null<LayoutAnchor> = null;
 	public var scroll:Null<LayoutScroll> = null;
@@ -2149,22 +2281,55 @@ private class RenderNodeExtras {
 	public var replacedBy:Null<RenderNode> = null;
 
 	public function new() {}
+
+	public function reset():Void {
+		intrinsicContent = null;
+		anchor = null;
+		scroll = null;
+		placer = null;
+		textRangeStart = -1;
+		textRangeEnd = -1;
+		measureVersion = 0;
+		pinnedResolved = null;
+		styleId = null;
+		commandScope = null;
+		commandShortcutFilter = null;
+		tabIndex = 0;
+		windowDecoration = null;
+		windowDecorationCursor = null;
+		liveSemantics = null;
+		outsidePointerDownHandlers = null;
+		replacedBy = null;
+	}
 }
 
 /** One event handler and the kind and phase it listens to; a node has few, so a flat list beats a map per node. */
-private class HandlerEntry {
-	public final handler:(UiEvent) -> Void;
+internal class HandlerEntry {
+	public var handler:Null<(UiEvent) -> Void>;
 
-	public function new(public final kind:UiEventKind, public final phase:HandlerPhase,
+	public function new(public var kind:UiEventKind, public var phase:HandlerPhase,
 			escaping handler:(UiEvent) -> Void,
-			public final primaryClickAlso:Bool = false) {
+			public var primaryClickAlso:Bool = false) {
 		this.handler = handler;
+	}
+
+	public function rebind(kind:UiEventKind, phase:HandlerPhase,
+			escaping handler:(UiEvent) -> Void, primaryClickAlso:Bool):Void {
+		this.kind = kind;
+		this.phase = phase;
+		this.handler = handler;
+		this.primaryClickAlso = primaryClickAlso;
+	}
+
+	public function clear():Void {
+		handler = null;
+		primaryClickAlso = false;
 	}
 
 }
 
 /** Listener selection is distinct from the phase observed by an event handler. */
-private enum HandlerPhase {
+internal enum HandlerPhase {
 	CaptureHandler;
 	TargetHandler;
 	BubbleHandler;

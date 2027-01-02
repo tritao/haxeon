@@ -43,21 +43,23 @@ struct Icon implements View implements Equatable {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withSlot(SlotKey, () -> {
-			var side = context.pixels(size);
-			var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom,
-				LayoutStyle {width = LayoutAxis.fixed(side), height = LayoutAxis.fixed(side)});
-			node.hitTestSelf = false;
-			var paintColor = color ?? context.theme.tokens.textPrimary;
-			node.onPaint((canvas, geometry:ResolvedLayoutItem) -> {
-				if (geometry.width <= 0.0 || geometry.height <= 0.0) return;
-				canvas.save();
-				defer canvas.restore();
-				canvas.scale(geometry.width / 24.0, geometry.height / 24.0);
-				canvas.strokeTransient(IconData.build(name), paintColor, 2.0, LineCap.Round, LineJoin.Round);
-			});
-			if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
-			return node;
+		var previousSlot = context.slot;
+		context.slot = previousSlot.child(SlotKey);
+		defer context.slot = previousSlot;
+		var side = context.pixels(size);
+		var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom,
+			LayoutStyle {width = LayoutAxis.fixed(side), height = LayoutAxis.fixed(side)});
+		node.hitTestSelf = false;
+		final iconName = name;
+		final paintColor = color ?? context.theme.tokens.textPrimary;
+		node.onPaint((canvas, geometry:ResolvedLayoutItem) -> {
+			if (geometry.width <= 0.0 || geometry.height <= 0.0) return;
+			canvas.save();
+			defer canvas.restore();
+			canvas.scale(geometry.width / 24.0, geometry.height / 24.0);
+			canvas.strokeTransient(IconData.build(iconName), paintColor, 2.0, LineCap.Round, LineJoin.Round);
 		});
+		if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
+		return node;
 	}
 }

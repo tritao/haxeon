@@ -478,6 +478,14 @@ class BuildContext {
 			scopedSheets);
 	}
 
+	/** Non-boxing internal equivalent of `resolveStyled` when there is no local `LayoutStyle` or authored state. */
+	internal function resolveStyledNoLocal(id:NodeId, identity:StyleIdentity,
+			?localTextColor:haxeon.ui.Color):ComputedStyle {
+		tokensRevision();
+		return styleResolver.resolveIdentity(identity, selectedStates(id, identity, false),
+			inheritedOrRoot(), theme.styles, styleSheet, null, environment, localTextColor, scopedSheets);
+	}
+
 	/** The states rules select on for the widget `id` as `identity`, plus its `authored` states. */
 	function styleStates(id:NodeId, identity:StyleIdentity, ?authored:StyleState, ?local:LayoutStyle):StyleState {
 		var states = selectedStates(id, identity, StyleRule.assignsBackground(local));
@@ -795,13 +803,273 @@ class BuildContext {
 
 	inline function clearNodeStyleCache():Void {}
 
+	static inline final MAX_SPARE_NODES = 1024;
+	static inline final MAX_SPARE_SCOPE_ROOTS = 512;
+	static inline final MAX_QUARANTINE_NODES = MAX_SPARE_NODES + MAX_SPARE_SCOPE_ROOTS;
+	static inline final MAX_SPARE_TEXT_DATA = 512;
+	static inline final MAX_SPARE_EXTRAS = 256;
+	static inline final MAX_SPARE_CHILDREN = 512;
+	static inline final MAX_SPARE_HANDLERS = 256;
+	static inline final MAX_SPARE_HANDLER_ENTRIES = 512;
+
+	final pendingSuperseded:Array<RenderNode> = [];
+	final quarantineNodes:Array<RenderNode> = [];
+	final spareNodes:Array<RenderNode> = [];
+	final spareTextData:Array<haxeon.ui.core.RenderNode.RenderNodeTextData> = [];
+	final spareExtras:Array<haxeon.ui.core.RenderNode.RenderNodeExtras> = [];
+	final spareChildren:Array<Array<RenderNode>> = [];
+	final spareHandlers:Array<Array<haxeon.ui.core.RenderNode.HandlerEntry>> = [];
+	final spareHandlerEntries:Array<haxeon.ui.core.RenderNode.HandlerEntry> = [];
+	var reclaimStamp:Int = 0;
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function acquireTextData():haxeon.ui.core.RenderNode.RenderNodeTextData {
+		if (!bypassRetention) {
+			var reused = spareTextData.pop();
+			if (reused != null) return reused;
+		}
+		return haxeon.ui.core.RenderNode.RenderNodeTextData();
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function releaseTextData(td:haxeon.ui.core.RenderNode.RenderNodeTextData):Void {
+		td.reset();
+		if (spareTextData.length < MAX_SPARE_TEXT_DATA) spareTextData.push(td);
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function acquireExtras():haxeon.ui.core.RenderNode.RenderNodeExtras {
+		if (!bypassRetention) {
+			var reused = spareExtras.pop();
+			if (reused != null) return reused;
+		}
+		return haxeon.ui.core.RenderNode.RenderNodeExtras();
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function releaseExtras(ex:haxeon.ui.core.RenderNode.RenderNodeExtras):Void {
+		ex.reset();
+		if (spareExtras.length < MAX_SPARE_EXTRAS) spareExtras.push(ex);
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function acquireChildren():Array<RenderNode> {
+		if (!bypassRetention) {
+			var reused = spareChildren.pop();
+			if (reused != null) return reused;
+		}
+		return [];
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function releaseChildren(list:Array<RenderNode>):Void {
+		var len = list.length;
+		list.truncate(0);
+		if (len <= 64 && spareChildren.length < MAX_SPARE_CHILDREN) spareChildren.push(list);
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function acquireHandlers():Array<haxeon.ui.core.RenderNode.HandlerEntry> {
+		if (!bypassRetention) {
+			var reused = spareHandlers.pop();
+			if (reused != null) return reused;
+		}
+		return [];
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function releaseHandlers(list:Array<haxeon.ui.core.RenderNode.HandlerEntry>):Void {
+		var len = list.length;
+		for (index in 0...len) {
+			var entry = list[index];
+			entry.clear();
+			if (spareHandlerEntries.length < MAX_SPARE_HANDLER_ENTRIES) spareHandlerEntries.push(entry);
+		}
+		list.truncate(0);
+		if (len <= 16 && spareHandlers.length < MAX_SPARE_HANDLERS) spareHandlers.push(list);
+	}
+
+	@:allow(haxeon.ui.core.RenderNode)
+	function acquireHandlerEntry(kind:haxeon.ui.core.UiEvent.UiEventKind, phase:haxeon.ui.core.RenderNode.HandlerPhase,
+			escaping handler:(haxeon.ui.core.UiEvent) -> Void,
+			primaryClickAlso:Bool):haxeon.ui.core.RenderNode.HandlerEntry {
+		if (!bypassRetention) {
+			var reused = spareHandlerEntries.pop();
+			if (reused != null) {
+				reused.rebind(kind, phase, handler, primaryClickAlso);
+				return reused;
+			}
+		}
+		return haxeon.ui.core.RenderNode.HandlerEntry(kind, phase, handler, primaryClickAlso);
+	}
+
+	function clearNodePools():Void {
+		pendingSuperseded.truncate(0);
+		quarantineNodes.truncate(0);
+		spareNodes.truncate(0);
+		spareTextData.truncate(0);
+		spareExtras.truncate(0);
+		spareChildren.truncate(0);
+		spareHandlers.truncate(0);
+		spareHandlerEntries.truncate(0);
+	}
+
+	/** Stashes superseded nodes from an intermediate feedback or unpublished pass until the next commit. */
+	@:allow(haxeon.ui.core.UiContext)
+	function deferSuperseded(replaced:IntNodeMap<RenderNode>, removedNodes:Array<RenderNode>):Void {
+		if (replaced.size() > 0) {
+			replaced.forEach((_, node) -> {
+				if (pendingSuperseded.length < MAX_QUARANTINE_NODES) pendingSuperseded.push(node);
+			});
+		}
+		for (node in removedNodes) {
+			if (pendingSuperseded.length >= MAX_QUARANTINE_NODES) break;
+			pendingSuperseded.push(node);
+		}
+	}
+
+	function stampProtectedSubtree(node:RenderNode, stamp:Int):Void {
+		if (node.reclaimStamp == stamp) return;
+		node.reclaimStamp = stamp;
+		for (child in node.children) stampProtectedSubtree(child, stamp);
+	}
+
+	function stampLiveReferences(mounted:IntNodeMap<RenderNode>, root:Null<RenderNode>, keptRoot:Null<RenderNode>,
+			inspectionNode:Null<RenderNode>, projectionRoot:Null<RenderNode>,
+			projectionSemanticRoot:Null<RenderNode>):Int {
+		var stamp = ++reclaimStamp;
+		if (root != null) root.reclaimStamp = stamp;
+		if (keptRoot != null) keptRoot.reclaimStamp = stamp;
+		if (inspectionNode != null) inspectionNode.reclaimStamp = stamp;
+		if (projectionRoot != null) projectionRoot.reclaimStamp = stamp;
+		if (projectionSemanticRoot != null) projectionSemanticRoot.reclaimStamp = stamp;
+		for (owner in componentScopes) {
+			var ownerRoot = owner.root;
+			if (!owner.disposed && ownerRoot != null
+				&& (!owner.mounted || mounted.get(ownerRoot.nodeId) != ownerRoot)) {
+				stampProtectedSubtree(ownerRoot, stamp);
+			}
+		}
+		return stamp;
+	}
+
+	/**
+	 * Records provably superseded nodes from a committed frame into a 1-frame quarantine without mutating them yet,
+	 * so callers inspecting the prior frame's returned nodes immediately after `submit` still see them intact.
+	 */
+	@:allow(haxeon.ui.core.UiContext)
+	function quarantineSuperseded(replaced:IntNodeMap<RenderNode>, removedNodes:Array<RenderNode>,
+			mounted:IntNodeMap<RenderNode>, root:Null<RenderNode>, keptRoot:Null<RenderNode>,
+			inspectionNode:Null<RenderNode>, projectionRoot:Null<RenderNode>,
+			projectionSemanticRoot:Null<RenderNode>):Void {
+		if (replaced.size() == 0 && removedNodes.length == 0 && pendingSuperseded.length == 0) return;
+		var stamp = stampLiveReferences(mounted, root, keptRoot, inspectionNode, projectionRoot,
+			projectionSemanticRoot);
+		if (pendingSuperseded.length > 0) {
+			for (node in pendingSuperseded) {
+				if (quarantineNodes.length >= MAX_QUARANTINE_NODES) break;
+				if (node.reclaimStamp != stamp && mounted.get(node.nodeId) != node && node.canRecycle()) {
+					var kind = node.reuseKind();
+					if (kind == 1 || kind == 2) {
+						node.reclaimStamp = stamp;
+						quarantineNodes.push(node);
+					}
+				}
+			}
+			pendingSuperseded.truncate(0);
+		}
+		if (replaced.size() > 0) {
+			replaced.forEach((_, node) -> {
+				if (quarantineNodes.length >= MAX_QUARANTINE_NODES) return;
+				if (node.reclaimStamp != stamp && mounted.get(node.nodeId) != node && node.canRecycle()) {
+					var kind = node.reuseKind();
+					if (kind == 1 || kind == 2) {
+						node.reclaimStamp = stamp;
+						quarantineNodes.push(node);
+					}
+				}
+			});
+		}
+		for (node in removedNodes) {
+			if (quarantineNodes.length >= MAX_QUARANTINE_NODES) break;
+			if (node.reclaimStamp != stamp && mounted.get(node.nodeId) != node && node.canRecycle()) {
+				var kind = node.reuseKind();
+				if (kind == 1 || kind == 2) {
+					node.reclaimStamp = stamp;
+					quarantineNodes.push(node);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Wipes quarantined nodes from the preceding committed frame and moves them into the spare node pools before the
+	 * next frame builds, dropping every child/handler/style reference cleanly.
+	 */
+	@:allow(haxeon.ui.core.UiContext)
+	function drainQuarantine(mounted:IntNodeMap<RenderNode>, root:Null<RenderNode>, keptRoot:Null<RenderNode>,
+			inspectionNode:Null<RenderNode>, projectionRoot:Null<RenderNode>,
+			projectionSemanticRoot:Null<RenderNode>):Void {
+		if (quarantineNodes.length == 0) return;
+		var stamp = stampLiveReferences(mounted, root, keptRoot, inspectionNode, projectionRoot,
+			projectionSemanticRoot);
+		for (node in quarantineNodes) {
+			if (node.reclaimStamp == stamp || mounted.get(node.nodeId) == node || !node.canRecycle()) continue;
+			var kind = node.reuseKind();
+			if (kind == 1) {
+				if (spareNodes.length < MAX_SPARE_NODES) {
+					node.resetForPool(this);
+					spareNodes.push(node);
+				}
+			} else if (kind == 2) {
+				var scopeRoot:ScopeRootNode = cast node;
+				var owner = scopeRoot.scopeOwner();
+				if (owner != null && !owner.disposed && owner.root != scopeRoot && owner.spareRoot == null) {
+					scopeRoot.resetForPool(this);
+					owner.spareRoot = scopeRoot;
+				}
+			}
+		}
+		quarantineNodes.truncate(0);
+	}
+
+	function acquireNode(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
+			box:haxeon.ui.NodeStyle.NodeStyleBox, owner:Null<ComponentScope>):RenderNode {
+		if (owner != null) {
+			if (!bypassRetention) {
+				var reused = owner.spareRoot;
+				if (reused != null && reused.nodeId == id.value) {
+					owner.spareRoot = null;
+					reused.reuseAsScopeRoot(id, kind, box, owner);
+					return reused;
+				}
+			}
+			var made = ScopeRootNode(id, kind, null, owner);
+			made.setInitialStyleBox(box);
+			made.markPoolable();
+			return made;
+		}
+		if (!bypassRetention) {
+			var reused = spareNodes.pop();
+			if (reused != null) {
+				reused.reuse(id, kind, box);
+				return reused;
+			}
+		}
+		var made = RenderNode(id, kind);
+		made.setInitialStyleBox(box);
+		made.markPoolable();
+		return made;
+	}
+
 	/** Scope ownership is stored only on actual body roots, without an additional render/layout node. */
 	public function createNode(id:NodeId,
 			kind:haxeon.ui.core.RenderNode.LayoutVisualKind = haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 			?style:LayoutStyle):RenderNode {
 		var owner = rootOwner(id);
-		var node = owner != null ? ScopeRootNode(id, kind, null, owner) : RenderNode(id, kind);
-		if (style != null) node.setInitialStyleBox(internNodeStyle(haxeon.ui.NodeStyle.of(style)));
+		var box = style != null ? internNodeStyle(haxeon.ui.NodeStyle.of(style))
+			: haxeon.ui.NodeStyle.NodeStyleBox.Default;
+		var node = acquireNode(id, kind, box, owner);
 		created(node, owner);
 		return node;
 	}
@@ -810,8 +1078,7 @@ class BuildContext {
 	public function createResolvedNode(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
 			style:NodeStyle):RenderNode {
 		var owner = rootOwner(id);
-		var node = owner != null ? ScopeRootNode(id, kind, null, owner) : RenderNode(id, kind);
-		node.setInitialStyleBox(internNodeStyle(style));
+		var node = acquireNode(id, kind, internNodeStyle(style), owner);
 		created(node, owner);
 		return node;
 	}
@@ -820,8 +1087,7 @@ class BuildContext {
 	internal function createResolvedNodeFromBox(id:NodeId, kind:haxeon.ui.core.RenderNode.LayoutVisualKind,
 			box:haxeon.ui.NodeStyle.NodeStyleBox):RenderNode {
 		var owner = rootOwner(id);
-		var node = owner != null ? ScopeRootNode(id, kind, null, owner) : RenderNode(id, kind);
-		node.setInitialStyleBox(box);
+		var node = acquireNode(id, kind, box, owner);
 		created(node, owner);
 		return node;
 	}
@@ -1173,7 +1439,9 @@ class BuildContext {
 		var cacheIndex = 0;
 		while (cacheIndex < retainedEditCacheIds.length) {
 			var id = retainedEditCacheIds[cacheIndex];
-			if (mounted.exists(id)) {
+			var live = mounted.get(id);
+			if (live != null) {
+				retainedEditCaches.get(id)?.clearStaleOwner(live);
 				cacheIndex++;
 				continue;
 			}
@@ -1236,6 +1504,7 @@ class BuildContext {
 		editAnnounceEpoch++;
 		patchPriors.clear();
 		clearNodeStyleCache();
+		clearNodePools();
 	}
 
 	/** Releases the component bodies and edit priors when the owning UI context is disposed. */
@@ -1249,6 +1518,7 @@ class BuildContext {
 		retainedEditCacheIds.truncate(0);
 		patchPriors.clear();
 		clearNodeStyleCache();
+		clearNodePools();
 	}
 
 	/** A retained subtree whose root was rebuilt in place since the cache saw it must return the replacement, not the old node. */
@@ -2231,6 +2501,7 @@ class BuildContext {
 	 */
 	public function bindStyle(node:RenderNode, escaping write:(BoundStyle) -> Void):Void {
 		if (node == null || write == null) throw Exception("A style binding needs a node and a function");
+		node.clearPoolable();
 		var binding:StyleBinding = cast nodeBinding(id("style-binding:" + node.id.value),
 			() -> StyleBinding(this));
 		binding.bind(node, write);
@@ -2239,6 +2510,7 @@ class BuildContext {
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
 	public function bindSemanticsLabel(node:RenderNode, escaping read:() -> String):Void {
 		if (node == null || read == null) throw Exception("A semantics label binding needs a node and a getter");
+		node.clearPoolable();
 		var binding:SemanticsLabelBinding = cast nodeBinding(id("label-binding:" + node.id.value),
 			() -> SemanticsLabelBinding(this));
 		binding.bind(node, read);
@@ -2280,6 +2552,10 @@ private class RetainedEditCache {
 	var epoch:Int = -1;
 
 	public function new() {}
+
+	public function clearStaleOwner(live:RenderNode):Void {
+		if (owner != null && owner != live) owner = null;
+	}
 
 	public function capture(node:RenderNode, epoch:Int):RenderNode {
 		if (this.epoch != epoch) {

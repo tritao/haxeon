@@ -108,22 +108,26 @@ struct CatalogSidebar implements Component implements Equatable {
 	}
 
 	static function appendNav(explorer:UiExplorer, children:Array<Keyed>, page:ExplorerPage):Void {
+		children.push(explorer.keyed("nav-" + page.id,
+			CatalogNavItem(explorer, page, explorer.state.selectedPage == page.id, explorer.width < 760.0)));
+	}
+
+	internal static function buildNavButton(explorer:UiExplorer, page:ExplorerPage, selected:Bool,
+			compact:Bool):Button {
 		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36.0),
 			padding = Insets(10.0, 8.0, 10.0, 8.0)
 		};
-		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
+		var navigationTitle = compact ? page.compactTitle : page.title;
 		var badge:Null<View> = isDesktopOnlyOnWeb(explorer, page.id) ? desktopBadge(explorer) : null;
 		if (badge != null) {
 			style.childGap = 6.0;
 			style.childDistribution = LayoutDistribution.SpaceBetween;
 		}
-		var item = Button(navigationTitle, style, () -> {
+		return Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
-		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id,
-			trailingView: badge, ellipsizeLabel: true);
-		children.push(explorer.keyed("nav-" + page.id, item));
+		}, variant: ButtonVariant.Navigation, selected:, trailingView: badge, ellipsizeLabel: true);
 	}
 
 	static function isDesktopOnlyOnWeb(explorer:UiExplorer, pageId:String):Bool {
@@ -147,4 +151,27 @@ struct CatalogSidebar implements Component implements Equatable {
 		return Padding(Text("Desktop", null, tokens.textSecondary, null, TextRole.Caption),
 			Insets(6.0, 2.0, 6.0, 2.0), badgeStyle);
 	}
+}
+
+/** Thin equatable wrapper so unchanged sidebar entries skip constructing a full `Button` description on page switches. */
+private struct CatalogNavItem implements Component implements Equatable {
+	public static final Kind = StyleType("catalog-nav-item");
+
+	final explorer:Shared<UiExplorer>;
+	final page:Shared<ExplorerPage>;
+	final selected:Bool;
+	final compact:Bool;
+
+	public function new(explorer:UiExplorer, page:ExplorerPage, selected:Bool, compact:Bool) {
+		this.explorer = Shared(explorer);
+		this.page = Shared(page);
+		this.selected = selected;
+		this.compact = compact;
+	}
+
+	public function kind():StyleType
+		return Kind;
+
+	public function body(context:BuildContext):ViewRoot
+		return context.build(CatalogSidebar.buildNavButton(explorer.value, page.value, selected, compact));
 }
