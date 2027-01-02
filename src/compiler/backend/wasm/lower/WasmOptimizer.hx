@@ -64,7 +64,7 @@ class WasmOptimizer {
 	/** `compactLocals` of the body in `scratch`, where it leaves the result; returns the locals. */
 	static function compactScratch(locals:Array<WasmLocal>, parameters:Int, scratch:WasmBodyScratch,
 			functionType:(Int) -> WasmFunctionType, structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
-			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Array<WasmLocal> {
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>, checkNullableFunc:Int = -1):Array<WasmLocal> {
 		var arena = scratch.arena, start = arena.save();
 		do {
 			while (forward(scratch, parameters + locals.length, functionType, structFields, callIndirectType)) {
@@ -76,6 +76,11 @@ class WasmOptimizer {
 			&& WasmStructInitialization.fold(scratch, functionType, structFields, callIndirectType));
 		var retained = dropUnusedLocals(scratch, locals, parameters);
 		arena.restore(start);
+		// Before coalescing, so reusing a local slot in a sibling loop cannot hide a dominating non-null or cast fact.
+		if (dropRedundantChecks(scratch, checkNullableFunc)) {
+			optimizeScratch(scratch);
+			arena.restore(start);
+		}
 		retained = WasmLocalCoalescing.run(scratch, retained, parameters);
 		arena.restore(start);
 		// After slots are shared, so a slot written again soon is not also cleared before that.
@@ -170,9 +175,7 @@ class WasmOptimizer {
 			dropKnownCasts(module, fn, scratch, functionTypes, globalTypes, structFields);
 			optimizeScratch(scratch);
 			var locals = compactScratch(fn.locals, fn.type.parameters.length, scratch, functionTypeOf, structFieldsOf,
-				callIndirectTypeOf);
-			if (dropRedundantChecks(scratch, checkNullableFunc))
-				optimizeScratch(scratch);
+				callIndirectTypeOf, checkNullableFunc);
 			return new WasmFunction(fn.name, fn.type, locals, scratch.result());
 		}
 		if (threads <= 1) {

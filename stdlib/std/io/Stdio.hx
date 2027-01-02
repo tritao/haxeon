@@ -1,7 +1,9 @@
 package std.io;
 
 import std.bytes.Bytes;
+#if !wasm
 import std.fs.FileNatives;
+#end
 
 #if !wasm
 @:hlNative("haxeon_runtime", "__fs_standard_read")

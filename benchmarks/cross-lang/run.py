@@ -331,7 +331,9 @@ def build_haxeon_wasm(lang, src, work, root):
     module = work / "build" / target / "main.wasm"
     if not module.is_file():
         raise RuntimeError(f"{target} build did not produce {module}")
-    host = root / "stdlib/runtime/wasm/haxeon-host.js"
+    host = module.parent / "haxeon-host.js"
+    if not host.is_file():
+        host = root / "stdlib/runtime/wasm/haxeon-host.js"
     return [node, str(HERE / "wasm-host.js"), str(host), str(module)], None
 
 

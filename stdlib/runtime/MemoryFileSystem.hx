@@ -18,7 +18,17 @@ import std.fs.MemoryFileSystem.MemoryFileSystemObserver;
 @:noWarning("throw-non-exception")
 internal class MemoryFileSystem {
 	/** Every file and directory by normalized path; the root always exists. */
-	static final entries:Map<String, MemoryEntry> = ["/" => new MemoryEntry(null, 0)];
+	static var entriesStorage:Null<Map<String, MemoryEntry>> = null;
+	static var entries(get, never):Map<String, MemoryEntry>;
+
+	static function get_entries():Map<String, MemoryEntry> {
+		var map = entriesStorage;
+		if (map == null) {
+			map = ["/" => new MemoryEntry(null, 0)];
+			entriesStorage = map;
+		}
+		return map;
+	}
 	static var clock = 0;
 	static var workingDirectory = "/";
 
