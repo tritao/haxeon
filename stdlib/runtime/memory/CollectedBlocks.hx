@@ -12,16 +12,16 @@ class CollectedBlocks {
 		return CollectedBlockNatives.alloc_bytes(size);
 
 	/** Copies `size` bytes from `source` at `sourceAt` to `destination` at `destinationAt`; the ranges may overlap. */
-	@:unsafe public static inline function copy<T>(destination:RawPtr<T>, destinationAt:Int, source:RawPtr<T>,
+	public static inline unsafe function copy<T>(destination:RawPtr<T>, destinationAt:Int, source:RawPtr<T>,
 			sourceAt:Int, size:Int):Void
 		CollectedBlockNatives.bytes_blit(destination.castTo(), destinationAt, source.castTo(), sourceAt, size);
 
 	/** Sets `size` bytes of `destination` from `at` to `value`. */
-	@:unsafe public static inline function fill<T>(destination:RawPtr<T>, at:Int, size:Int, value:Int):Void
+	public static inline unsafe function fill<T>(destination:RawPtr<T>, at:Int, size:Int, value:Int):Void
 		CollectedBlockNatives.bytes_fill(destination.castTo(), at, size, value);
 
 	/** Frees `block` now, before the collector would: nothing may read it afterwards. */
-	@:unsafe public static inline function free<T>(block:RawPtr<T>):Void
+	public static inline unsafe function free<T>(block:RawPtr<T>):Void
 		CollectedBlockNatives.gc_free_block(block.castTo());
 }
 

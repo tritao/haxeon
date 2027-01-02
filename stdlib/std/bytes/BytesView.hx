@@ -67,7 +67,9 @@ struct BytesView {
 	#if wasm
 		return bytes.get(at(position, 1));
 	#else
-	return @:unsafe place<UInt8>(position, 1).load();
+	return unsafe {
+		place<UInt8>(position, 1).load()
+	};
 	#end
 
 	/** The signed 16-bit integer at `position`. */
@@ -79,7 +81,9 @@ struct BytesView {
 	#if wasm
 		return bytes.getUInt16(at(position, 2));
 	#else
-	return @:unsafe place<UInt16>(position, 2).load();
+	return unsafe {
+		place<UInt16>(position, 2).load()
+	};
 	#end
 
 	/** The 32-bit integer at `position`. */
@@ -87,7 +91,9 @@ struct BytesView {
 	#if wasm
 		return bytes.getInt32(at(position, 4));
 	#else
-	return @:unsafe place<Int>(position, 4).load();
+	return unsafe {
+		place<Int>(position, 4).load()
+	};
 	#end
 
 	/** The 64-bit integer at `position`. */
@@ -95,7 +101,9 @@ struct BytesView {
 	#if wasm
 		return bytes.getInt64(at(position, 8));
 	#else
-	return @:unsafe place<Int64>(position, 8).load();
+	return unsafe {
+		place<Int64>(position, 8).load()
+	};
 	#end
 
 	/** The 32-bit float at `position`. */
@@ -103,7 +111,9 @@ struct BytesView {
 	#if wasm
 		return bytes.getFloat(at(position, 4));
 	#else
-	return @:unsafe place<Float32>(position, 4).load();
+	return unsafe {
+		place<Float32>(position, 4).load()
+	};
 	#end
 
 	/** The 64-bit float at `position`. */
@@ -111,7 +121,9 @@ struct BytesView {
 	#if wasm
 		return bytes.getDouble(at(position, 8));
 	#else
-	return @:unsafe place<Float>(position, 8).load();
+	return unsafe {
+		place<Float>(position, 8).load()
+	};
 	#end
 
 	/** The flat value whose layout starts at `position`, as `Bytes.getStruct` reads one. */
@@ -158,7 +170,9 @@ struct BytesView {
 		var held = nativeHeld(bytes, offset + length);
 		if (held.isNull())
 			outsideBounds();
-		return @:unsafe held.byteOffset(offset).byteOffset(position).castTo();
+		return unsafe {
+			held.byteOffset(offset).byteOffset(position).castTo()
+		};
 	}
 	#end
 

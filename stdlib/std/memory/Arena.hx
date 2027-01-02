@@ -457,7 +457,9 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 		#if wasm
 		return this.chunk.getStruct<T>(this.offset + index * Bytes.sizeOf<T>());
 		#else
-		return @:unsafe held().byteOffset(this.offset).offset(index).load();
+		return unsafe {
+			held().byteOffset(this.offset).offset(index).load()
+		};
 		#end
 	}
 
@@ -468,7 +470,9 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 		#if wasm
 		this.chunk.setStruct<T>(this.offset + index * Bytes.sizeOf<T>(), value);
 		#else
-		@:unsafe held().byteOffset(this.offset).offset(index).store(value);
+		unsafe {
+			held().byteOffset(this.offset).offset(index).store(value);
+		}
 		#end
 	}
 
@@ -487,7 +491,9 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 		var held = nativeHeld(this.chunk, this.offset + this.length * Bytes.sizeOf<T>());
 		if (held.isNull())
 			outsideView();
-		return @:unsafe held.castTo();
+		return unsafe {
+			held.castTo()
+		};
 	}
 	#end
 

@@ -1905,8 +1905,7 @@ class Parser {
 			isExtern: isExtern || hasMetadataNamed(metadata, "hlNative"),
 			isInline: isInline,
 			isAsync: isAsync ? true : null,
-			// `@:unsafe` is the stage0 bootstrap bridge for self-hosted `src/` and `stdlib/` files.
-			isUnsafe: (isUnsafe || hasMetadataNamed(metadata, "unsafe")) ? true : null,
+			isUnsafe: isUnsafe ? true : null,
 			metadata: metadata == null ? NO_METADATA : metadata,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
@@ -2911,7 +2910,7 @@ class Parser {
 				isExtern: false,
 				isInline: false,
 				isAsync: isAsync ? true : null,
-				isUnsafe: (isUnsafe || hasMetadataNamed(methodMetadata, "unsafe")) ? true : null,
+				isUnsafe: isUnsafe ? true : null,
 				metadata: methodMetadata,
 				typeParameters: typeParameters,
 				typeConstraints: typeConstraints.length == 0 ? NO_CONSTRAINTS : typeConstraints,
@@ -2943,8 +2942,6 @@ class Parser {
 			case "privateAccess": PrivateAccess;
 			case "nullSafety" if (entry.arguments.length == 1
 				&& entry.arguments[0].match(Variable("Off", _))): NullSafetyOff;
-			// Stage0 bootstrap bridge for self-hosted `src/` and `stdlib/` files.
-			case "unsafe": Unsafe;
 			default: null;
 		};
 

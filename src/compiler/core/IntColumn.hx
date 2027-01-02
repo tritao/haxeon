@@ -519,19 +519,25 @@ private class IntColumnStorage extends Span<Int> {
 	static inline final MAX_ENTRIES = 0x1FFFFFFF;
 
 	public function new()
-		@:unsafe super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		unsafe {
+			super(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		}
 
 	public inline function set(index:Int, value:Int):Int {
 		if ((cast index:UInt32) >= (cast length:UInt32))
 			lengthen(index);
-		@:unsafe base.offset(index).store(value);
+		unsafe {
+			base.offset(index).store(value);
+		}
 		return value;
 	}
 
 	public inline function push(value:Int):Int {
 		if (length >= capacity)
 			grow(length + 1);
-		@:unsafe base.offset(length).store(value);
+		unsafe {
+			base.offset(length).store(value);
+		}
 		return ++length;
 	}
 
@@ -539,7 +545,7 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + 2;
 		if (end > capacity)
 			grow(end);
-		@:unsafe {
+		unsafe {
 			var p = base.offset(length);
 			p.store(a);
 			p.offset(1).store(b);
@@ -551,7 +557,7 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + 3;
 		if (end > capacity)
 			grow(end);
-		@:unsafe {
+		unsafe {
 			var p = base.offset(length);
 			p.store(a);
 			p.offset(1).store(b);
@@ -564,7 +570,7 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + 4;
 		if (end > capacity)
 			grow(end);
-		@:unsafe {
+		unsafe {
 			var p = base.offset(length);
 			p.store(a);
 			p.offset(1).store(b);
@@ -578,7 +584,7 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + 5;
 		if (end > capacity)
 			grow(end);
-		@:unsafe {
+		unsafe {
 			var p = base.offset(length);
 			p.store(a);
 			p.offset(1).store(b);
@@ -593,7 +599,7 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + 6;
 		if (end > capacity)
 			grow(end);
-		@:unsafe {
+		unsafe {
 			var p = base.offset(length);
 			p.store(a);
 			p.offset(1).store(b);
@@ -612,7 +618,9 @@ private class IntColumnStorage extends Span<Int> {
 		var end = length + count;
 		if (end > capacity)
 			grow(end);
-		@:unsafe CollectedBlocks.copy(base, length * 4, from.base, 0, count * 4);
+		unsafe {
+			CollectedBlocks.copy(base, length * 4, from.base, 0, count * 4);
+		}
 		length = end;
 	}
 
@@ -635,7 +643,7 @@ private class IntColumnStorage extends Span<Int> {
 			return;
 		if (required > MAX_ENTRIES)
 			throw new InternalError('An integer column cannot hold $required entries');
-		@:unsafe {
+		unsafe {
 			var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo(), old = base;
 			// A column over another's block has no room of its own, whatever its length.
 			var kept = length < required ? length : required;
@@ -662,7 +670,9 @@ private class IntColumnStorage extends Span<Int> {
 			throw new InternalError('An integer column cannot be $required long');
 		if (required > length) {
 			grow(required);
-			@:unsafe CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
+			unsafe {
+				CollectedBlocks.fill(base, length * 4, (required - length) * 4, 0);
+			}
 		}
 		length = required;
 	}
@@ -670,7 +680,9 @@ private class IntColumnStorage extends Span<Int> {
 	public function assign(from:IntColumnStorage):Void {
 		grow(from.length);
 		if (from.length > 0)
-			@:unsafe CollectedBlocks.copy(base, 0, from.base, 0, from.length * 4);
+			unsafe {
+				CollectedBlocks.copy(base, 0, from.base, 0, from.length * 4);
+			}
 		length = from.length;
 	}
 
@@ -680,7 +692,9 @@ private class IntColumnStorage extends Span<Int> {
 			return;
 		}
 		reserve(count);
-		@:unsafe CollectedBlocks.copy(base, 0, from.base, start * 4, count * 4);
+		unsafe {
+			CollectedBlocks.copy(base, 0, from.base, start * 4, count * 4);
+		}
 		length = count;
 	}
 
@@ -688,37 +702,49 @@ private class IntColumnStorage extends Span<Int> {
 	public function take(bytes:std.bytes.Bytes, at:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
-			@:unsafe CollectedBlocks.copy(base, 0, (cast bytes.getData():RawPtr<Int>), at, count * 4);
+			unsafe {
+				CollectedBlocks.copy(base, 0, (cast bytes.getData():RawPtr<Int>), at, count * 4);
+			}
 		length = count;
 	}
 
 	/** Copies the column's entries into `target` from byte `at`. */
 	public function writeTo(target:std.bytes.Bytes, at:Int):Void
 		if (length > 0)
-			@:unsafe CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, 0, length * 4);
+			unsafe {
+				CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, 0, length * 4);
+			}
 
 	public function writeToRaw(target:RawPtr<Int>, at:Int):Void
 		if (length > 0)
-			@:unsafe CollectedBlocks.copy(target, at * 4, base, 0, length * 4);
+			unsafe {
+				CollectedBlocks.copy(target, at * 4, base, 0, length * 4);
+			}
 
 	public function assignRaw(source:RawPtr<Int>, at:Int, count:Int):Void {
 		if (count > capacity)
 			reserve(count);
 		if (count > 0)
-			@:unsafe CollectedBlocks.copy(base, 0, source, at * 4, count * 4);
+			unsafe {
+				CollectedBlocks.copy(base, 0, source, at * 4, count * 4);
+			}
 		length = count;
 	}
 
 	/** Copies `count` entries starting at `start` into `target` from byte `at`. */
 	public function writeSliceTo(start:Int, count:Int, target:std.bytes.Bytes, at:Int):Void
 		if (count > 0)
-			@:unsafe CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, start * 4, count * 4);
+			unsafe {
+				CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, start * 4, count * 4);
+			}
 
 	public function copy():IntColumnStorage {
 		var result = new IntColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
-			@:unsafe CollectedBlocks.copy(result.base, 0, base, 0, length * 4);
+			unsafe {
+				CollectedBlocks.copy(result.base, 0, base, 0, length * 4);
+			}
 			result.length = length;
 		}
 		return result;
@@ -726,7 +752,9 @@ private class IntColumnStorage extends Span<Int> {
 
 	public function release():Void {
 		if (capacity > 0)
-			@:unsafe CollectedBlocks.free(base);
+			unsafe {
+				CollectedBlocks.free(base);
+			}
 		base = RawPtr.nullPtr();
 		owner = RawPtr.nullPtr();
 		length = 0;
@@ -741,7 +769,7 @@ private class IntColumnStorage extends Span<Int> {
 		var at = arena.place(length * 4), chunk = arena.chunk;
 		if (at < 0 || chunk == null)
 			return;
-		@:unsafe {
+		unsafe {
 			var to:RawPtr<Int> = AtomicSlab.ofBytes(chunk).asBytes().offset(at).castTo(), old = base;
 			CollectedBlocks.copy(to, 0, old, 0, length * 4);
 			base = to;
@@ -757,7 +785,9 @@ private class IntColumnStorage extends Span<Int> {
 	public function splice(start:Int, count:Int):Void {
 		if (start < 0 || count < 0 || start + count > length)
 			throw new InternalError('An integer column of $length entries has no entries $start...${start + count}');
-		@:unsafe CollectedBlocks.copy(base, start * 4, base, (start + count) * 4, (length - start - count) * 4);
+		unsafe {
+			CollectedBlocks.copy(base, start * 4, base, (start + count) * 4, (length - start - count) * 4);
+		}
 		length -= count;
 	}
 
@@ -765,7 +795,7 @@ private class IntColumnStorage extends Span<Int> {
 		if (at < 0 || at > length)
 			throw new InternalError('An integer column of $length entries cannot take an entry at $at');
 		grow(length + 1);
-		@:unsafe {
+		unsafe {
 			CollectedBlocks.copy(base, (at + 1) * 4, base, at * 4, (length - at) * 4);
 			base.offset(at).store(value);
 		}
@@ -776,7 +806,7 @@ private class IntColumnStorage extends Span<Int> {
 		if (at < 0 || at > length)
 			throw new InternalError('An integer column of $length entries cannot take 3 entries at $at');
 		grow(length + 3);
-		@:unsafe {
+		unsafe {
 			if (at < length)
 				CollectedBlocks.copy(base, (at + 3) * 4, base, at * 4, (length - at) * 4);
 			var p = base.offset(at);
@@ -791,7 +821,7 @@ private class IntColumnStorage extends Span<Int> {
 	public static function sliceFrom(slab:RawPtr<Int>, offset:Int, source:IntColumnStorage):IntColumnStorage {
 		var result = new IntColumnStorage();
 		var count = source.length;
-		@:unsafe {
+		unsafe {
 			result.owner = slab.castTo();
 			result.base = slab.offset(offset);
 			result.length = count;
@@ -813,7 +843,9 @@ class IntColumnPacker {
 	public function new(totalEntries:Int) {
 		if (totalEntries > 0x1FFFFFFF)
 			throw new InternalError('Packed integer columns cannot hold $totalEntries entries');
-		slab = totalEntries > 0 ? @ : unsafe CollectedBlocks.allocate(totalEntries * 4).castTo():RawPtr.nullPtr();
+		slab = totalEntries > 0 ? unsafe {
+			CollectedBlocks.allocate(totalEntries * 4).castTo()
+		} : RawPtr.nullPtr();
 	}
 
 	public function pack(source:IntColumn):IntColumn {

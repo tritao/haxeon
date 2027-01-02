@@ -14,7 +14,7 @@ class NativeSpanView<T> extends Span<T> {
 	 * A view of `length` elements at `base`, owned by `lifetimeOwner`. Throws for a negative length, or elements without
 	 * an address.
 	 */
-	@:unsafe public function new(base:RawPtr<T>, length:Int, lifetimeOwner:Null<NativeSpanOwner>) {
+	public unsafe function new(base:RawPtr<T>, length:Int, lifetimeOwner:Null<NativeSpanOwner>) {
 		if (length < 0)
 			throw new Exception("Native span length must not be negative");
 		if (length > 0 && base.isNull())
@@ -67,7 +67,7 @@ class NativeSpanView<T> extends Span<T> {
 @:using(runtime.memory.NativeSpan.NativeSpanMethods)
 abstract NativeSpan<T>(NativeSpanView<T>) {
 	/** Borrows `length` values at `data`, readable while `owner` (when given) is open. */
-	@:unsafe public inline function new(data:RawPtr<T>, length:Int, ?owner:NativeSpanOwner)
+	public inline unsafe function new(data:RawPtr<T>, length:Int, ?owner:NativeSpanOwner)
 		this = new NativeSpanView<T>(data, length, owner);
 
 	/** The number of elements. */
@@ -80,35 +80,45 @@ abstract NativeSpan<T>(NativeSpanView<T>) {
 
 	/** The element at `index`. */
 	public inline function get(index:Int):T
-		return @:unsafe at(index).load();
+		return unsafe {
+			at(index).load()
+		};
 
 	/** The address of the element at `index`; valid while the span is open. */
 	public inline function at(index:Int):RawPtr<T> {
 		this.checkOpen();
-		return @:unsafe asSpan().at(index);
+		return unsafe {
+			asSpan().at(index)
+		};
 	}
 
 	/** The address of the first element, unchecked; valid while the span is open. */
-	@:unsafe public inline function data():RawPtr<T>
+	public inline unsafe function data():RawPtr<T>
 		return this.base;
 
 	/** The `count` elements from `start`, borrowing from the same owner. */
 	public inline function slice(start:Int, count:Int):NativeSpan<T> {
 		this.checkOpen();
-		return @:unsafe new NativeSpan<T>(asSpan().slice(start, count).base, count, this.lifetimeOwner);
+		return unsafe {
+			new NativeSpan<T>(asSpan().slice(start, count).base, count, this.lifetimeOwner)
+		};
 	}
 
 	/** The span, readable only while `owner` is open. A span that already has another owner keeps it and throws. */
 	public inline function ownedBy(owner:NativeSpanOwner):NativeSpan<T> {
 		this.checkOwner(owner);
-		return @:unsafe new NativeSpan<T>(this.base, this.length, owner);
+		return unsafe {
+			new NativeSpan<T>(this.base, this.length, owner)
+		};
 	}
 
 	/** Copies the elements into a new array. */
 	public inline function toArray():Array<T> {
 		this.checkOpen();
 		var base = this.base;
-		return @:unsafe[for (index in 0...this.length) base.offset(index).load()];
+		return unsafe {
+			[for (index in 0...this.length) base.offset(index).load()]
+		};
 	}
 
 	/** The owner whose closing ends the memory, for `borrow` to hold open. */
@@ -120,7 +130,7 @@ abstract NativeSpan<T>(NativeSpanView<T>) {
 		The elements as a plain `Span`, without a copy. Its reads check their bounds but not the owner, so, as `data()`,
 		it is valid only while this span is open.
 	 **/
-	@:unsafe public inline function asSpan():Span<T>
+	public inline unsafe function asSpan():Span<T>
 		return this;
 }
 
@@ -139,9 +149,13 @@ class NativeSpanMethods {
 	public static inline function borrow<T, R>(span:NativeSpan<T>, body:(@:scoped span:Span<T>) -> R):R {
 		var owner = span.lifetimeOwner();
 		if (owner == null)
-			return body(@:unsafe span.asSpan());
+			return body(unsafe {
+				span.asSpan()
+			});
 		owner.enterBorrow();
 		defer owner.leaveBorrow();
-		return body(@:unsafe span.asSpan());
+		return body(unsafe {
+			span.asSpan()
+		});
 	}
 }
