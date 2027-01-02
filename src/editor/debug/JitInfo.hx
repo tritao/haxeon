@@ -4,24 +4,13 @@ import editor.debug.bytecode.Data;
 import platform.HostSystem;
 import std.bytes.BytesReader;
 
-private typedef FunctionSourceSpan = {
-	var file:String;
-	var line:Int;
-	var column:Int;
-	var endLine:Int;
-	var endColumn:Int;
-	var sourceHash:Int;
-	var start:Int;
-	var end:Int;
-	var flags:Int;
-}
 private typedef JitFunctionMapping = {
 	var stableId:Int;
 	var start:Pointer;
 	var large:Bool;
 	var offsets:std.bytes.Bytes;
 	var vars:Null<std.bytes.Bytes>;
-	var ?sourceSpans:Array<FunctionSourceSpan>;
+	var ?sourceSpans:Array<Null<Module.OpcodeSourceSpan>>;
 }
 
 private enum abstract DebugFlag(Int) to Int {
@@ -44,6 +33,8 @@ class JitInfo {
 	public var moduleRevision(default, null):Int = 0;
 	public var moduleIdentity(default, null):Null<Pointer>;
 	public var debugModules(default, null):Array<JitInfo> = [];
+
+	static final EMPTY_READER = new BytesReader(std.bytes.Bytes.alloc(0));
 
 	var flags:Int = 0;
 	var input:BytesReader;
@@ -154,14 +145,31 @@ class JitInfo {
 				return false;
 		}
 
+		this.input = EMPTY_READER;
 		return true;
+	}
+
+	function skipBytes(count:Int):Void {
+		var left = count;
+		while (left > 0) {
+			var avail = input.remaining;
+			if (avail > 0) {
+				var take = left < avail ? left : avail;
+				input.position += take;
+				left -= take;
+			} else {
+				var chunk = left > 65536 ? 65536 : left;
+				input.readBytes(chunk);
+				left -= chunk;
+			}
+		}
 	}
 
 	function readPatchMappings() {
 		moduleIdentity = readPointer();
 		var bytecodeSize = input.readInt32();
 		if (bytecodeSize < 0) return false;
-		input.readBytes(bytecodeSize); // launch module is already loaded by the adapter
+		skipBytes(bytecodeSize); // launch module is already loaded by the adapter
 		moduleRevision = input.readInt32();
 		globals = readPointer();
 		allTypes = readPointer();
@@ -352,15 +360,19 @@ class JitInfo {
 			var identity = readPointer();
 			var bytecodeSize = input.readInt32();
 			if (bytecodeSize < 0) return false;
-			var bytecode = input.readBytes(bytecodeSize);
+			var target = findModule(identity);
+			var targetModule = target == null ? null : target.module;
+			var bytecode:Null<std.bytes.Bytes> = null;
+			if (targetModule == null)
+				bytecode = input.readBytes(bytecodeSize);
+			else
+				skipBytes(bytecodeSize);
 			var revision = input.readInt32();
 			var moduleGlobals = readPointer();
 			var moduleTypes = readPointer();
 			if (revision < 1) return false;
-			var target = findModule(identity);
-			var targetModule = target == null ? null : target.module;
 			if (targetModule == null) {
-				if (bytecodeSize == 0) return false;
+				if (bytecodeSize == 0 || bytecode == null) return false;
 				targetModule = new Module(bytecode);
 				targetModule.init(align);
 			}
@@ -372,6 +384,7 @@ class JitInfo {
 			parsed.push(next);
 		}
 		for (next in parsed) replaceModule(next);
+		this.input = EMPTY_READER;
 		return true;
 	}
 
@@ -380,7 +393,9 @@ class JitInfo {
 		var size = input.readInt32();
 		var count = input.readInt32();
 		if (size <= 0 || count != targetModule.loadedFunctionCount()) return false;
-		var parsed:Array<Null<JitFunctionMapping>> = [];
+		var reuseBase = target != null && target.baseFunctions.length == count && target.codeStart == start
+			&& target.codeSize == size;
+		var parsed:Null<Array<Null<JitFunctionMapping>>> = target == null || reuseBase ? null : [];
 		for (index in 0...count) {
 			var fn = targetModule.loadedFunction(index) ?? throw new Exception("assert");
 			var stableId = input.readInt32();
@@ -390,20 +405,44 @@ class JitInfo {
 			var varsSize = input.readInt32();
 			var large = input.readUInt8() != 0;
 			if (nops != fn.debug.length >> 1 || varsSize < 0) return false;
-			var offsets = input.readBytes((nops + 1) * (large ? 4 : 2)),
+			var offsetsSize = (nops + 1) * (large ? 4 : 2);
+			if (target == null) {
+				skipBytes(offsetsSize + varsSize);
+				if (!skipSourceSpans(targetModule, nops)) return false;
+				continue;
+			}
+			var existing = reuseBase ? target.baseFunctions[index] : null;
+			if (reuseBase && existing != null && existing.stableId == stableId && existing.start == fnStart
+				&& existing.large == large) {
+				skipBytes(offsetsSize + varsSize);
+				if (targetModule.hasOpcodeSourceSpans(index)) {
+					if (!skipSourceSpans(targetModule, nops)) return false;
+				} else {
+					var sourceSpans = readSourceSpans(targetModule, nops);
+					if (sourceSpans == null) return false;
+					if (sourceSpans.length > 0) existing.sourceSpans = sourceSpans;
+				}
+				continue;
+			}
+			if (reuseBase && parsed == null) {
+				parsed = [for (i in 0...index) target.baseFunctions[i]];
+				reuseBase = false;
+			}
+			var offsets = input.readBytes(offsetsSize),
 				vars = input.readBytes(varsSize),
 				sourceSpans = readSourceSpans(targetModule, nops);
 			if (sourceSpans == null) return false;
-			parsed.push({
-				stableId: stableId,
-				start: fnStart,
-				large: large,
-				offsets: offsets,
-				vars: vars,
-				sourceSpans: sourceSpans
-			});
+			if (parsed != null)
+				parsed.push({
+					stableId: stableId,
+					start: fnStart,
+					large: large,
+					offsets: offsets,
+					vars: vars,
+					sourceSpans: sourceSpans.length == 0 ? null : sourceSpans
+				});
 		}
-		if (target != null) {
+		if (target != null && parsed != null) {
 			target.codeStart = start;
 			target.codeEnd = start.offset(size);
 			target.codeSize = size;
@@ -415,10 +454,33 @@ class JitInfo {
 		return true;
 	}
 
-	function readSourceSpans(targetModule:Module, nops:Int):Null<Array<FunctionSourceSpan>> {
+	function skipSourceSpans(targetModule:Module, nops:Int):Bool {
+		var count = input.readInt32();
+		if (count != 0 && count != nops) return false;
+		var debugFileCount = targetModule.code.debugFiles.length;
+		for (_ in 0...count) {
+			var file = input.readInt32(),
+				line = input.readInt32(),
+				column = input.readInt32(),
+				endLine = input.readInt32(),
+				endColumn = input.readInt32(),
+				_ = input.readInt32(),
+				start = input.readInt32(),
+				end = input.readInt32(),
+				flags = input.readInt32();
+			if (file < 0 || file >= debugFileCount || line < 1 || column < 1 || endLine < line
+				|| endColumn < 1
+				|| endLine == line && endColumn < column || flags < 0
+				|| !((start == -1 && end == -1) || (start >= 0 && end >= start))) return false;
+		}
+		return true;
+	}
+
+	function readSourceSpans(targetModule:Module, nops:Int):Null<Array<Null<Module.OpcodeSourceSpan>>> {
 		var count = input.readInt32();
 		if (count != 0 && count != nops) return null;
-		var spans = [];
+		var spans:Array<Null<Module.OpcodeSourceSpan>> = [];
+		var debugFiles = targetModule.code.debugFiles;
 		for (_ in 0...count) {
 			var file = input.readInt32(),
 				line = input.readInt32(),
@@ -429,27 +491,18 @@ class JitInfo {
 				start = input.readInt32(),
 				end = input.readInt32(),
 				flags = input.readInt32();
-			if (file < 0 || file >= targetModule.code.debugFiles.length || line < 1 || column < 1 || endLine < line
+			if (file < 0 || file >= debugFiles.length || line < 1 || column < 1 || endLine < line
 				|| endColumn < 1
 				|| endLine == line && endColumn < column || flags < 0
 				|| !((start == -1 && end == -1) || (start >= 0 && end >= start))) return null;
-			spans.push({
-				file: targetModule.code.debugFiles[file],
-				line: line,
-				column: column,
-				endLine: endLine,
-				endColumn: endColumn,
-				sourceHash: sourceHash,
-				start: start,
-				end: end,
-				flags: flags
-			});
+			spans.push(new Module.OpcodeSourceSpan(debugFiles[file], start, end, line, column, endLine, endColumn,
+				sourceHash, flags));
 		}
 		return spans;
 	}
 
 	function cloneForModule(module:Module, identity:Pointer, revision:Int):JitInfo {
-		var out = new JitInfo(module, input, arch);
+		var out = new JitInfo(module, EMPTY_READER, arch);
 		out.flags = flags;
 		out.is64 = is64;
 		out.isWinCall = isWinCall;
@@ -463,7 +516,12 @@ class JitInfo {
 		out.moduleRevision = revision;
 		out.patchRegions = [];
 		var previous = findModule(identity);
-		if (previous != null) out.baseFunctions = previous.baseFunctions;
+		if (previous != null) {
+			out.codeStart = previous.codeStart;
+			out.codeEnd = previous.codeEnd;
+			out.codeSize = previous.codeSize;
+			out.baseFunctions = previous.baseFunctions;
+		}
 		out.functions = out.baseFunctions.copy();
 		out.functionByCodePos = new Map();
 		for (index in 0...out.functions.length) {
@@ -509,8 +567,12 @@ class JitInfo {
 	function applySourceSpans(owner:JitInfo) {
 		for (index in 0...owner.functions.length) {
 			var fn = owner.functions[index];
-			if (fn != null && fn.sourceSpans != null && fn.sourceSpans.length > 0)
-				owner.module.replaceOpcodeSourceSpans(index, fn.sourceSpans);
+			if (fn != null && fn.sourceSpans != null) {
+				if (fn.sourceSpans.length > 0)
+					owner.module.replaceOpcodeSourceSpans(index, fn.sourceSpans);
+				// Handed off to the module; do not retain a duplicate copy on the JIT mapping.
+				fn.sourceSpans = null;
+			}
 		}
 	}
 

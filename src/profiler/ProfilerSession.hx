@@ -282,6 +282,7 @@ class ProfilerSession {
 	public static inline final EVENT_GC_STATS = 0x484C0003;
 	public static inline final EVENT_NATIVE_SYMBOL = 0x484C0004;
 	public static inline final EVENT_ALLOCATION_SAMPLE = 0x484C0005;
+	public static inline final EVENT_MODULE_LOADED = 0x484C0007;
 
 	public var state(default, null):ProfilerSessionState = Connected;
 	public var samples(default, null) = 0;
@@ -316,6 +317,9 @@ class ProfilerSession {
 
 	/** The most records held for a patch's metadata; past it they are resolved with the metadata there is. */
 	static inline final HELD_RECORD_LIMIT = 100000;
+	/** How long a sample with an unknown frame waits for in-flight metadata or native symbols from another thread. */
+	static inline final UNRESOLVED_HOLD_SECONDS = 2.0;
+	static inline final UNRESOLVED_HOLD_LIMIT = 4096;
 	static inline final UNKNOWN_NATIVE = "[native/unknown]";
 
 	final nativeSymbols = new Map<String, NativeSymbol>();
@@ -347,6 +351,11 @@ class ProfilerSession {
 	// the new code first. From the patch's revision event to that metadata, records wait here.
 	var awaitingMetadata = false;
 	final heldRecords:Array<DiagnosticsRecord> = [];
+	// Samples whose frames are not yet in `metadata` or `nativeSymbols` wait briefly here: `hl.sampler` writes to its own
+	// per-thread buffer, which `hl_prof_drain` may push ahead of the main thread's EVENT_MODULE_REVISION / EVENT_MODULE_LOADED
+	// and PUSH_METADATA after a live reload.
+	final unresolvedPending:Array<{record:DiagnosticsRecord, queuedAt:Float}> = [];
+	var flushingPending = false;
 	// The frames that describe a session, kept so a capture begun mid-session can start with them.
 	var sessionFrame:Null<DiagnosticsFrame>;
 	var clockFrame:Null<DiagnosticsFrame>;
@@ -408,6 +417,8 @@ class ProfilerSession {
 		endSeen = false;
 		awaitingMetadata = false;
 		heldRecords.truncate(0);
+		unresolvedPending.truncate(0);
+		flushingPending = false;
 		var started = false;
 		try {
 			if (capturePath != null && capture == null)
@@ -477,6 +488,8 @@ class ProfilerSession {
 			}
 			if (endSeen)
 				throw new InternalError("The runtime ended the profiling session");
+			if (unresolvedPending.length > 0)
+				retryUnresolvedPending(false);
 			lastError = null;
 			return records;
 		} catch (error:Exception) {
@@ -510,6 +523,8 @@ class ProfilerSession {
 		gcSamples = 0;
 		awaitingMetadata = false;
 		heldRecords.truncate(0);
+		unresolvedPending.truncate(0);
+		flushingPending = false;
 	}
 
 	public function close():Void {
@@ -577,6 +592,7 @@ class ProfilerSession {
 		}
 		// A paused session shows everything it was sent.
 		consumeHeldRecords();
+		retryUnresolvedPending(true);
 	}
 
 	function updateStatus(status:profiler.DiagnosticsTypes.DiagnosticsStatus):Void
@@ -620,6 +636,7 @@ class ProfilerSession {
 				sentBytes = stats.sentBytes;
 			case DiagnosticsFrames.PUSH_END:
 				consumeHeldRecords();
+				retryUnresolvedPending(true);
 				endSeen = true;
 			case DiagnosticsFrames.PUSH_DATA:
 				return handleData(frame);
@@ -677,8 +694,40 @@ class ProfilerSession {
 		functionsBySymbol.clear();
 		linesBySource.clear();
 		metadataReceived = true;
+		// Re-resolve any samples that arrived ahead of this metadata (e.g. sampler thread drained before the reload event).
+		retryUnresolvedPending(false);
 		// Metadata is built when it is sent, so any that follows a revision event describes that patch.
 		consumeHeldRecords();
+	}
+
+	function hasUnresolvedFrame(frames:Array<Int64>):Bool {
+		for (address in frames)
+			if (resolve(address) == null && !nativeSymbols.exists(Int64.toStr(address)))
+				return true;
+		return false;
+	}
+
+	function retryUnresolvedPending(forceAll:Bool):Void {
+		if (unresolvedPending.length == 0 || flushingPending)
+			return;
+		var now = forceAll ? 0.0 : Clock.unixTime(),
+			pending = unresolvedPending.copy();
+		unresolvedPending.truncate(0);
+		var previous = flushingPending;
+		flushingPending = true;
+		try {
+			for (entry in pending) {
+				if (forceAll || !hasUnresolvedFrame(entry.record.frames)
+					|| now - entry.queuedAt >= UNRESOLVED_HOLD_SECONDS)
+					consume(entry.record);
+				else
+					unresolvedPending.push(entry);
+			}
+		} catch (error:Exception) {
+			flushingPending = previous;
+			throw error;
+		}
+		flushingPending = previous;
 	}
 
 	public function functionAggregates():Array<ProfileAggregate>
@@ -714,13 +763,30 @@ class ProfilerSession {
 			consumeEvent(record);
 			return;
 		}
+		var frames = record.frames;
+		if (!flushingPending && frames.length > 0 && hasUnresolvedFrame(frames)) {
+			unresolvedPending.push({record: record, queuedAt: Clock.unixTime()});
+			if (unresolvedPending.length > UNRESOLVED_HOLD_LIMIT) {
+				var oldest = unresolvedPending.shift();
+				if (oldest != null) {
+					flushingPending = true;
+					try
+						consume(oldest.record)
+					catch (error:Exception) {
+						flushingPending = false;
+						throw error;
+					}
+					flushingPending = false;
+				}
+			}
+			return;
+		}
 		samples++;
 		sampleRecords = Int64.add(sampleRecords, Int64.ofInt(1));
 		if (record.flags & 1 != 0)
 			gcSamples++;
 		if (!threads.exists(record.threadId))
 			threads.set(record.threadId, 'Thread ${record.threadId}');
-		var frames = record.frames;
 		if (frames.length == 0)
 			return;
 		// Each frame is resolved once; the leaf, the aggregates and the stack all read these.
@@ -795,6 +861,12 @@ class ProfilerSession {
 			if (known == null || known < revision)
 				awaitingMetadata = true;
 		}
+		if (record.value == EVENT_MODULE_LOADED && record.payload.length == 8) {
+			var input = new DiagnosticsReader(record.payload),
+				moduleId = Int64.toStr(input.u64());
+			if (metadata == null || !metadata.revisions.exists(moduleId))
+				awaitingMetadata = true;
+		}
 		if (record.value == EVENT_THREAD_NAME)
 			threads.set(record.threadId, record.payload.toString());
 		if (record.value == EVENT_GC_STATS && record.payload.length == 40) {
@@ -815,6 +887,8 @@ class ProfilerSession {
 				var module = input.take(moduleLength).toString(),
 					name = input.take(symbolLength).toString();
 				nativeSymbols.set(pc, new NativeSymbol(name, module, base));
+				if (unresolvedPending.length > 0)
+					retryUnresolvedPending(false);
 			}
 		}
 		if (record.value == EVENT_ALLOCATION_SAMPLE && record.payload.length >= 32

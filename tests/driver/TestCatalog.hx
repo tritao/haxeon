@@ -718,6 +718,8 @@ class TestCatalog {
 				["{root}/out/plugin-runtime.hl"]),
 			testMainCase("tooling", "profiler-view-model", "ProfilerViewModelMain", 0,
 				"profiler view model incrementally merges revisions"),
+			testMainCase("tooling", "profiler-session-reload", "ProfilerSessionReloadMain", 0,
+				"profiler session resolves out-of-order live-reload samples without hiding unknown frames"),
 			testMainCase("runtime", "nullable-enum-pattern", "NullableEnumPatternMain", 0,
 				"nullable enum tuple and payload patterns fall through without dereferencing null"),
 			testMainCase("runtime", "static-init-order", "StaticInitOrderMain", 0,

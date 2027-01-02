@@ -10,6 +10,14 @@ import std.net.TcpStream;
 import std.thread.AtomicInt;
 import std.thread.Thread;
 
+/** A view over `bytes[offset ... offset + length]` with no copy. */
+private class SliceReader extends BytesReader {
+	public function new(bytes:Bytes, offset:Int, length:Int) {
+		super(bytes, offset);
+		end = offset + length;
+	}
+}
+
 /** A stream's bytes as a buffered `BytesReader`, whose end or failure is an `EndOfBytes`. */
 private class StreamInput extends BytesReader {
 	static inline final CHUNK = 65536;
@@ -57,8 +65,11 @@ class SocketConnection {
 
 	final loop:AdapterLoop;
 	final stream:TcpStream;
-	final input:StreamInput;
+	var input:Null<StreamInput>;
 	var received = Bytes.alloc(0);
+	var receivedLength = 0;
+	final pendingChunks:Array<Bytes> = [];
+	var pendingLength = 0;
 	/** The chunks received that the loop has not appended yet: a large frame is read once, not again for each of its chunks. */
 	final waiting = new AtomicInt(0);
 	var closed = false;
@@ -78,8 +89,11 @@ class SocketConnection {
 
 	/** Whether `read` accepts what the peer sends first; not when it sends too little of it in time. */
 	public function handshake(read:BytesReader->Bool):Bool {
+		var handshakeInput = input;
+		if (handshakeInput == null)
+			return false;
 		_ = stream.setReadTimeout(READ_SECONDS);
-		var accepted = try read(input) catch (_:EndOfBytes) false;
+		var accepted = try read(handshakeInput) catch (_:EndOfBytes) false;
 		_ = stream.setReadTimeout(0);
 		return accepted;
 	}
@@ -89,8 +103,10 @@ class SocketConnection {
 	 * changes anything, and is called again with more of it.
 	 */
 	public function receive(@:escaping consume:BytesReader->Void):Void {
+		var leftover = input == null ? Bytes.alloc(0) : input.rest();
+		input = null;
 		waiting.increment();
-		append(input.rest(), consume);
+		append(leftover, consume);
 		Thread.spawn("adapter.debug", () -> {
 			var chunk = Bytes.alloc(65536);
 			while (true) {
@@ -127,19 +143,46 @@ class SocketConnection {
 		var last = waiting.decrement() == 0;
 		if (closed)
 			return;
-		var merged = Bytes.alloc(received.length + bytes.length);
-		merged.blit(0, received, 0, received.length);
-		merged.blit(received.length, bytes, 0, bytes.length);
-		received = merged;
+		if (bytes.length > 0) {
+			pendingChunks.push(bytes);
+			pendingLength += bytes.length;
+		}
 		if (!last)
 			return;
-		while (received.length > 0 && !closed) {
-			var frame = new BytesReader(received);
+		if (pendingLength > 0) {
+			var needed = receivedLength + pendingLength;
+			if (needed > received.length) {
+				var capacity = received.length == 0 ? 65536 : received.length;
+				while (capacity < needed)
+					capacity = capacity < (1 << 29) ? capacity << 1 : needed;
+				var grown = Bytes.alloc(capacity);
+				if (receivedLength > 0)
+					grown.blit(0, received, 0, receivedLength);
+				received = grown;
+			}
+			for (chunk in pendingChunks) {
+				received.blit(receivedLength, chunk, 0, chunk.length);
+				receivedLength += chunk.length;
+			}
+			pendingChunks.truncate(0);
+			pendingLength = 0;
+		}
+		var offset = 0;
+		while (offset < receivedLength && !closed) {
+			var frame = new SliceReader(received, offset, receivedLength - offset);
 			try
 				consume(frame)
 			catch (_:EndOfBytes)
-				return;
-			received = received.sub(frame.position, received.length - frame.position);
+				break;
+			offset = frame.position;
+		}
+		if (offset == receivedLength) {
+			received = Bytes.alloc(0);
+			receivedLength = 0;
+		} else if (offset > 0) {
+			var remaining = receivedLength - offset;
+			received.blit(0, received, offset, remaining);
+			receivedLength = remaining;
 		}
 	}
 }

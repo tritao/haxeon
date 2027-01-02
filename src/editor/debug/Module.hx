@@ -20,16 +20,29 @@ private typedef FunctionIdentity = {
 	var flags:Int;
 }
 
-private typedef OpcodeSourceSpan = {
-	var sourcePath:String;
-	var start:Int;
-	var end:Int;
-	var line:Int;
-	var column:Int;
-	var endLine:Int;
-	var endColumn:Int;
-	var sourceHash:Int;
-	var flags:Int;
+class OpcodeSourceSpan {
+	public final sourcePath:String;
+	public final start:Int;
+	public final end:Int;
+	public final line:Int;
+	public final column:Int;
+	public final endLine:Int;
+	public final endColumn:Int;
+	public final sourceHash:Int;
+	public final flags:Int;
+
+	public function new(sourcePath:String, start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int,
+			sourceHash:Int, flags:Int) {
+		this.sourcePath = sourcePath;
+		this.start = start;
+		this.end = end;
+		this.line = line;
+		this.column = column;
+		this.endLine = endLine;
+		this.endColumn = endColumn;
+		this.sourceHash = sourceHash;
+		this.flags = flags;
+	}
 }
 
 /** A function's code of other functions the compiler copied into it. **/
@@ -120,7 +133,12 @@ class Module {
 	final identityOfFunction:Map<Int, FunctionIdentity> = [];
 	final functionOfStableId:Map<Int, Int> = [];
 	/** By function, as its code was compiled: `spanAt` gives where hot reloads have put them since. **/
-	final opcodeSourceSpans:Map<Int, Map<Int, OpcodeSourceSpan>> = [];
+	final opcodeSourceSpans:Map<Int, Array<Null<OpcodeSourceSpan>>> = [];
+	/** Unparsed HLB section-2 span payload and per-function byte offsets, decoded lazily on demand. **/
+	var rawSpanBytes:Null<std.bytes.Bytes>;
+	var rawSpanFiles:Array<String> = [];
+	final rawSpanOffsets:Map<Int, Int> = [];
+	final spanSourcePairs:Map<String, {path:String, sourceHash:Int}> = [];
 	/** By function, the code inlined into it. **/
 	final inlined:Map<Int, InlinedCode> = [];
 	/** The lines, as its `debug`, the code of a function a hot reload moved was compiled at. **/
@@ -246,37 +264,54 @@ class Module {
 		return "function " + code.functions[ifun].findex;
 	}
 
-	public function replaceOpcodeSourceSpans(ifun:Int, spans:Array<{
-		file:String,
-		line:Int,
-		column:Int,
-		endLine:Int,
-		endColumn:Int,
-		sourceHash:Int,
-		start:Int,
-		end:Int,
-		flags:Int
-	}>):Void {
-		var mappings:Map<Int, OpcodeSourceSpan> = [];
-		for (opcode in 0...spans.length) {
-			var span = spans[opcode];
+	public function hasOpcodeSourceSpans(ifun:Int):Bool
+		return opcodeSourceSpans.exists(ifun) || rawSpanOffsets.exists(ifun);
+
+	function ensureOpcodeSourceSpans(ifun:Int):Null<Array<Null<OpcodeSourceSpan>>> {
+		var mappings = opcodeSourceSpans.get(ifun);
+		if (mappings != null) return mappings;
+		var offset = rawSpanOffsets.get(ifun), bytes = rawSpanBytes;
+		if (offset == null || bytes == null) return null;
+		var input = new BytesReader(bytes, offset);
+		var nops = code.functions[ifun].ops.length;
+		mappings = [for (_ in 0...nops) null];
+		for (_ in 0...readUnsignedIndex(input)) {
+			var opcode = readUnsignedIndex(input),
+				file = readUnsignedIndex(input),
+				start = readIndex(input) - 1,
+				end = readIndex(input) - 1,
+				line = readUnsignedIndex(input),
+				column = readUnsignedIndex(input),
+				endLine = readUnsignedIndex(input),
+				endColumn = readUnsignedIndex(input),
+				sourceHash = input.readInt32(),
+				flags = readUnsignedIndex(input);
+			mappings[opcode] = new OpcodeSourceSpan(rawSpanFiles[file], start, end, line, column, endLine, endColumn,
+				sourceHash, flags);
+		}
+		rawSpanOffsets.remove(ifun);
+		opcodeSourceSpans.set(ifun, mappings);
+		return mappings;
+	}
+
+	public function replaceOpcodeSourceSpans(ifun:Int, spans:Array<Null<OpcodeSourceSpan>>):Void {
+		for (span in spans) {
+			if (span == null) continue;
 			if (span.sourceHash != 0 && !knownHashes.exists(span.sourceHash)) {
 				knownHashes.set(span.sourceHash, true);
-				publishedHashes.set(span.file, span.sourceHash);
+				publishedHashes.set(span.sourcePath, span.sourceHash);
 			}
-			mappings.set(opcode, {
-				sourcePath: span.file,
-				line: span.line,
-				column: span.column,
-				endLine: span.endLine,
-				endColumn: span.endColumn,
-				sourceHash: span.sourceHash,
-				start: span.start,
-				end: span.end,
-				flags: span.flags
-			});
+			recordSpanSource(span.sourcePath, span.sourceHash);
 		}
-		opcodeSourceSpans.set(ifun, mappings);
+		rawSpanOffsets.remove(ifun);
+		opcodeSourceSpans.set(ifun, spans);
+	}
+
+	function recordSpanSource(path:String, sourceHash:Int):Void {
+		if (sourceHash == 0) return;
+		var key = path + ":" + sourceHash;
+		if (!spanSourcePairs.exists(key))
+			spanSourcePairs.set(key, {path: path, sourceHash: sourceHash});
 	}
 
 	/**
@@ -284,24 +319,16 @@ class Module {
 		file it brought says, at the lines it moved to.
 	 **/
 	function spanAt(ifun:Int, opcode:Int):Null<OpcodeSourceSpan> {
-		var mappings = opcodeSourceSpans.get(ifun), span = mappings == null ? null : mappings.get(opcode);
+		var mappings = ensureOpcodeSourceSpans(ifun),
+			span = mappings == null || opcode < 0 || opcode >= mappings.length ? null : mappings[opcode];
 		if (span == null) return null;
 		var compiled = compiledLines.get(ifun), line = (opcode << 1) + 1;
 		var moved = compiled == null ? 0 : code.functions[ifun].debug[line] - compiled[line];
 		// With no new source of a moved function's file, there is none to compare the file with.
 		var hash = publishedHashes.get(span.sourcePath) ?? (moved == 0 ? span.sourceHash : 0);
 		if (moved == 0 && hash == span.sourceHash) return span;
-		return {
-			sourcePath: span.sourcePath,
-			start: span.start,
-			end: span.end,
-			line: span.line + moved,
-			column: span.column,
-			endLine: span.endLine + moved,
-			endColumn: span.endColumn,
-			sourceHash: hash,
-			flags: span.flags
-		};
+		return new OpcodeSourceSpan(span.sourcePath, span.start, span.end, span.line + moved, span.column,
+			span.endLine + moved, span.endColumn, hash, span.flags);
 	}
 
 	public function addSourceSnapshot(sourceHash:Int, content:std.bytes.Bytes):Bool {
@@ -316,14 +343,12 @@ class Module {
 		return sourceSnapshots.get(sourceHash);
 
 	public function getLoadedSourceSnapshots() {
-		var result = [], seen = new Map<String, Bool>();
-		for (mappings in opcodeSourceSpans)
-			for (span in mappings) {
-				var content = sourceSnapshots.get(span.sourceHash), key = span.sourcePath + ":" + span.sourceHash;
-				if (content == null || seen.exists(key)) continue;
-				seen.set(key, true);
-				result.push({path: span.sourcePath, sourceHash: span.sourceHash, content: content});
-			}
+		var result = [];
+		for (pair in spanSourcePairs) {
+			var content = sourceSnapshots.get(pair.sourceHash);
+			if (content == null) continue;
+			result.push({path: pair.path, sourceHash: pair.sourceHash, content: content});
+		}
 		return result;
 	}
 
@@ -531,6 +556,7 @@ class Module {
 		graphCache.remove(ifun);
 		functionRegsCache.remove(ifun);
 		opcodeSourceSpans.remove(ifun);
+		rawSpanOffsets.remove(ifun);
 		inlined.remove(ifun);
 		if (added) {
 			code.functions.push(fn);
@@ -710,12 +736,17 @@ class Module {
 		var input = new BytesReader(bytes), files = [];
 		for (_ in 0...readUnsignedIndex(input)) files.push(readSizedString(input));
 		var seenFunctions = new Map<Int, Bool>();
+		var seenOpcodes:Array<Int> = [];
+		var stamp = 0;
 		for (_ in 0...readUnsignedIndex(input)) {
 			var stableId = readUnsignedIndex(input), ifun = functionOfStableId.get(stableId);
 			if (ifun == null || seenFunctions.exists(stableId))
 				throw new Exception("Invalid HLB opcode source-span function");
 			seenFunctions.set(stableId, true);
-			var mappings:Map<Int, OpcodeSourceSpan> = [];
+			var entryOffset = input.position;
+			var nops = code.functions[ifun].ops.length;
+			stamp++;
+			while (seenOpcodes.length < nops) seenOpcodes.push(0);
 			for (_ in 0...readUnsignedIndex(input)) {
 				var opcode = readUnsignedIndex(input),
 					file = readUnsignedIndex(input),
@@ -729,25 +760,18 @@ class Module {
 					flags = readUnsignedIndex(input);
 				knownHashes.set(sourceHash, true);
 				var validRange = start == -1 && end == -1 || start >= 0 && end >= start;
-				if (opcode >= code.functions[ifun].ops.length || file >= files.length || mappings.exists(opcode)
+				if (opcode >= nops || file >= files.length || seenOpcodes[opcode] == stamp
 					|| line < 1 || column < 1 || endLine < line || endColumn < 1
-					|| endLine == line && endColumn < column
+					|| endLine == line && endColumn < column || flags < 0
 					|| !validRange) throw new Exception("Invalid HLB opcode source span");
-				mappings.set(opcode, {
-					sourcePath: files[file],
-					start: start,
-					end: end,
-					line: line,
-					column: column,
-					endLine: endLine,
-					endColumn: endColumn,
-					sourceHash: sourceHash,
-					flags: flags
-				});
+				seenOpcodes[opcode] = stamp;
+				recordSpanSource(files[file], sourceHash);
 			}
-			opcodeSourceSpans.set(ifun, mappings);
+			rawSpanOffsets.set(ifun, entryOffset);
 		}
 		if (input.position != input.length) throw new Exception("Trailing data in HLB opcode source spans");
+		rawSpanBytes = bytes;
+		rawSpanFiles = files;
 	}
 
 	function readInlineFrames(bytes:std.bytes.Bytes) {
@@ -774,17 +798,8 @@ class Module {
 				frames.push({
 					parent: frame.parent,
 					name: text(section.names, frame.name),
-					call: call == null ? null : {
-						sourcePath: text(section.files, call.file),
-						start: call.start,
-						end: call.end,
-						line: call.line,
-						column: call.column,
-						endLine: call.endLine,
-						endColumn: call.endColumn,
-						sourceHash: call.sourceHash,
-						flags: 0
-					}
+					call: call == null ? null : new OpcodeSourceSpan(text(section.files, call.file), call.start,
+						call.end, call.line, call.column, call.endLine, call.endColumn, call.sourceHash, 0)
 				});
 				if (call != null) knownHashes.set(call.sourceHash, true);
 			}
@@ -1256,7 +1271,7 @@ class Module {
 	}
 
 	function sameBreakpointSpan(ifun:Int, first:Int, other:Int):Bool {
-		if (!opcodeSourceSpans.exists(ifun)) return true;
+		if (!hasOpcodeSourceSpans(ifun)) return true;
 		var a = spanAt(ifun, first), b = spanAt(ifun, other);
 		if (a == null) return b == null;
 		return b != null && a.sourcePath == b.sourcePath && a.start == b.start && a.end == b.end
@@ -1312,7 +1327,7 @@ class Module {
 	}
 
 	function sourceSpanRank(ifun:Int, opcode:Int, frame:Int, line:Int, column:Int):Int {
-		if (!opcodeSourceSpans.exists(ifun)) return 0x70000000;
+		if (!hasOpcodeSourceSpans(ifun)) return 0x70000000;
 		var span = resolveFrame(ifun, opcode, frame);
 		var generated = (span.flags & 1) == 0 ? 0 : 0x10000000;
 		if (line < span.line || line > span.endLine) return generated + 0x08000000;

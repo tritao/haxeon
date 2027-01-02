@@ -3,6 +3,7 @@ package editor.debug;
 import compiler.core.Paths;
 import editor.debug.bytecode.Data;
 import std.bytes.BytesReader;
+import std.memory.Collector;
 import std.time.Clock;
 using editor.debug.bytecode.Tools;
 import std.text.Format;
@@ -303,6 +304,8 @@ class Debugger {
 					reader.forgetMappings();
 				if (revisionNotificationPending) applyRevisionMappings() else rebindBreakpoints();
 				if (onDebugMappingsChanged != null) onDebugMappingsChanged();
+				// Run after SocketConnection.append releases the multi-MB MAP3 receive buffer.
+				loop.post(reclaimLargeHeap);
 			case "ACK3":
 				// confirms the A of the first run, which released the target
 				DebugTrace.write("debugger", "ack3_received");
@@ -334,7 +337,24 @@ class Debugger {
 		if (!api.start())
 			return false;
 		wait(); // wait first break
+		reclaimLargeHeap();
 		return true;
+	}
+
+	static inline final RECLAIM_MIN_HEAP_BYTES = 128 * 1024 * 1024;
+	static inline final RECLAIM_COPY_LIMIT_BYTES = 64 * 1024 * 1024;
+	static inline final RECLAIM_LEAST_FREED_BYTES = 32 * 1024 * 1024;
+
+	/**
+	 * Reclaims temporary bytecode-loading and MAP3-refresh pages back to the OS when debugging a large module
+	 * (such as the compiler itself during hot reload); small sessions stay untouched.
+	 */
+	static function reclaimLargeHeap():Void {
+		if (Collector.heapBytes() < RECLAIM_MIN_HEAP_BYTES)
+			return;
+		if (!Collector.compactFreeing(RECLAIM_COPY_LIMIT_BYTES, RECLAIM_LEAST_FREED_BYTES, 0.125))
+			Collector.collect();
+		Collector.trim();
 	}
 
 	function makeEval(ownerModule:Module, ownerJit:JitInfo):Eval {
@@ -574,20 +594,28 @@ class Debugger {
 		prepareStack();
 	}
 
+	function fallbackThread():Int {
+		if (threads.exists(mainThread))
+			return mainThread;
+		for (t in getThreads())
+			return t;
+		return 0;
+	}
+
 	public function pause():Api.WaitResult {
 		if (!api.breakpoint())
 			throw new Exception("Failed to break process");
 		var r = wait(false, false, true);
-		// if we have stopped on a not HL thread, let's switch on main thread
-		var found = false;
-		for (t in threads)
-			if (t.id == stoppedThread) {
-				found = true;
-				break;
+		// On Windows, DebugBreakProcess breaks on a transient OS thread that is not an HL VM thread;
+		// switch the inspection thread to the main (or first live) VM thread while keeping stoppedThread
+		// for ContinueDebugEvent.
+		var stopped = stoppedThread;
+		if (stopped == null || !threads.exists(stopped)) {
+			var target = fallbackThread();
+			if (target != 0) {
+				currentThread = target;
+				prepareStack();
 			}
-		if (!found) {
-			currentThread = mainThread;
-			prepareStack();
 		}
 		return r;
 	}
@@ -1002,7 +1030,9 @@ class Debugger {
 			};
 			threads.set(tid, t);
 		}
-		if (!threads.exists(currentThread))
+		// Keep non-VM stopping OS threads (such as Windows DebugBreakProcess / attach break threads) out of the
+		// VM thread table whenever real HL threads exist; fall back to currentThread only if no VM thread is listed.
+		if (!threads.keys().hasNext() && currentThread != 0)
 			threads.set(currentThread, {id: currentThread, stackTop: null, exception: null, name: null});
 	}
 

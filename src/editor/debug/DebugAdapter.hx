@@ -785,9 +785,18 @@ class DebugAdapter {
 				var tid = dbg.currentThread;
 				syncThreads();
 				beforeStop();
-				if (tid != dbg.mainThread && !dbg.hasStack()) {
-					tid = dbg.mainThread;
-					dbg.setCurrentThread(tid);
+				if (!threads.exists(tid) || (tid != dbg.mainThread && !dbg.hasStack())) {
+					var fallback = threads.exists(dbg.mainThread) ? dbg.mainThread : {var first = tid;
+					for (known in threads.keys()) {
+						first = known;
+						break;
+					}
+					first;
+					};
+					if (fallback != tid) {
+						tid = fallback;
+						dbg.setCurrentThread(tid);
+					}
 				}
 				if (hasException && exc == null)
 					str = "Exception value unavailable";
