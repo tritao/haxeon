@@ -40,7 +40,7 @@
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
 		"aot_check_instructions": {
-			"value": 973523752,
+			"value": 770748795,
 			"tolerance": 0.03,
 			"why": "As aot_build_instructions, for a check, which types the project without writing a module."
 		},
@@ -50,10 +50,9 @@
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project."
 		},
 		"aot_build_empty_store_instructions": {
-			"value": 2418166088,
+			"value": 2178082712,
 			"tolerance": 0.03,
-			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard.",
-			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
+			"why": "As build_instructions, with the digest store emptied first: the build that reads and hashes every input, the pinned Haxe and the compiler's sources among them. A regression guard."
 		}
 	}
 }

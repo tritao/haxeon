@@ -134,16 +134,14 @@
 			"why": "The server's resident set (VmRSS) after that pause, the heap compacted and the mapped files' pages given back. What left the heap must leave memory too; runs differ by about 2%."
 		},
 		"noop_instructions": {
-			"value": 12745614,
+			"value": 9094753,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module.",
-			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
+			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 881891404,
+			"value": 737214577,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
-			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
+			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed."
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -179,22 +177,22 @@
 			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 89498867,
+			"value": 64739712,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 220183602,
+			"value": 135924324,
 			"tolerance": 0.03,
 			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 145205,
+			"value": 79094,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
 		},
 		"generated_1200_cold_allocated_bytes": {
-			"value": 1408195808,
+			"value": 1372796360,
 			"tolerance": 0.02,
 			"why": "Bytes the cold build of the edit-scaling session allocates on the generated program at 1,200 units, in development mode. What a first build peaks at and leaves resident follows what it allocates. Runs repeat it within 0.1%."
 		},
