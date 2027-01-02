@@ -1221,32 +1221,41 @@ class CModule {
 	}
 
 	/** Interns again the staged operations collected on a worker thread, in exact order. */
-	function replayStaged(staged:Array<CFunctionLower.CStagedCollectOp>, ops:Null<Array<CCollectOp>>):Void {
+	function replayStaged(buffer:CFunctionLower.CCollectStageBuffer, start:Int, end:Int,
+			ops:Null<Array<CCollectOp>>):Void {
 		if (ops != null) {
 			recordedTypes.clear();
 			recorded = ops;
 		} else {
 			recorded = null;
 		}
-		for (op in staged)
-			switch op {
-				case StageType(id):
-					collectTypeById(id);
-				case StageHeader(kind):
-					collectRuntimeHeader(kind);
-				case StageText(value):
-					collectStringConstant(value);
-				case StageEnumConstant(name, constructor):
-					collectEnumConstant(name, constructor);
-				case StageAllocation(id):
-					var type = collectTypeById(id);
+		var kinds = buffer.kinds;
+		var payloads = buffer.payloads;
+		var strings = buffer.strings;
+		var enumNames = buffer.enumNames;
+		var enumCtors = buffer.enumCtors;
+		for (i in start...end) {
+			var payload = payloads[i];
+			switch kinds[i] {
+				case CFunctionLower.CCollectStageBuffer.OP_TYPE:
+					collectTypeById(payload);
+				case CFunctionLower.CCollectStageBuffer.OP_HEADER:
+					collectRuntimeHeader(CFunctionLower.CCollectStageBuffer.headerFromInt(payload));
+				case CFunctionLower.CCollectStageBuffer.OP_TEXT:
+					collectStringConstant(strings[payload]);
+				case CFunctionLower.CCollectStageBuffer.OP_ENUM_CONST:
+					collectEnumConstant(enumNames[payload], enumCtors[payload]);
+				case CFunctionLower.CCollectStageBuffer.OP_ALLOC:
+					var type = collectTypeById(payload);
 					if (types.kind(type) == HlType.Obj)
-						collectAllocation(type, id);
-				case StageCallErrorIfDyn(id):
-					var type = collectTypeById(id);
+						collectAllocation(type, payload);
+				case CFunctionLower.CCollectStageBuffer.OP_CALL_ERROR_IF_DYN:
+					var type = collectTypeById(payload);
 					if (types.kind(type) == HlType.Dyn)
 						collectStringConstant(compiler.backend.hl.lower.HlLoweringDecisions.CALL_ERROR);
+				default:
 			}
+		}
 		recorded = null;
 	}
 
@@ -1295,8 +1304,12 @@ class CModule {
 				threads = dirtyIndices.length;
 			// Ensure `pureCalls` is initialized before worker threads construct `CFunctionLower`.
 			var _ = pureCalls;
-			var stagedOps:Array<Null<Array<CFunctionLower.CStagedCollectOp>>> = [];
-			stagedOps.resize(dirtyIndices.length);
+			var stagedBuffers:Array<Null<CFunctionLower.CCollectStageBuffer>> = [];
+			stagedBuffers.resize(dirtyIndices.length);
+			var stagedStarts:Array<Int> = [];
+			stagedStarts.resize(dirtyIndices.length);
+			var stagedEnds:Array<Int> = [];
+			stagedEnds.resize(dirtyIndices.length);
 			var stagedSources:Array<Null<CFunctionSource>> = [];
 			stagedSources.resize(dirtyIndices.length);
 			var module = this;
@@ -1308,20 +1321,24 @@ class CModule {
 				dirtyPosOf[dirtyIndices[pos]] = pos;
 			compiler.core.Parallel.forEachWith(dirtyIndices.length, threads, () -> ({
 				lower: new CFunctionLower(module),
-				seenTypes: new Map<Int, Bool>()
+				seenTypes: new Map<Int, Bool>(),
+				stage: new CFunctionLower.CCollectStageBuffer()
 			}), (dirtyPos, worker) -> {
 				var index = dirtyIndices[dirtyPos];
 				var fn = functions[index];
 				var last = prevRecords[index];
-				var ops:Array<CFunctionLower.CStagedCollectOp> = [];
+				var stage = worker.stage;
+				var start = stage.opCount();
 				var decodedBody = fn.encodedBody();
 				try
-					worker.lower.collectStaged(decodedBody, ops, worker.seenTypes)
+					worker.lower.collectStaged(decodedBody, stage, worker.seenTypes)
 				catch (error:CFunctionLower.HlcUnsupported)
 					throw error
 				catch (error:InternalError)
 					throw new InternalError('C backend, collecting ${decodedBody.name}: ${error.message}');
-				stagedOps[dirtyPos] = ops;
+				stagedBuffers[dirtyPos] = stage;
+				stagedStarts[dirtyPos] = start;
+				stagedEnds[dirtyPos] = stage.opCount();
 				stagedSources[dirtyPos] = module.functionSource(fn, decodedBody, last, warm);
 			}, 1);
 			var records:Array<CFunctionRecord> = [], paths:Array<String> = [];
@@ -1338,13 +1355,13 @@ class CModule {
 					ops = before;
 					source = functionSource(fn, null, last, warm);
 				} else {
-					var staged = stagedOps[dirtyPos];
+					var stagedBuffer = stagedBuffers[dirtyPos];
 					var stagedSource = stagedSources[dirtyPos];
-					if (staged == null || stagedSource == null)
+					if (stagedBuffer == null || stagedSource == null)
 						throw new InternalError('C backend: missing staged collection for ${fn.name}');
 					if (warm)
 						ops = [];
-					replayStaged(staged, ops);
+					replayStaged(stagedBuffer, stagedStarts[dirtyPos], stagedEnds[dirtyPos], ops);
 					if (before != null && ops != null && !CModuleReuse.sameOps(before, ops))
 						throw new InternalError('--check-reuse: kept HLC collection of ${fn.name} differs from a fresh one');
 					source = stagedSource;

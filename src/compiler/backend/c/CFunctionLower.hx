@@ -27,16 +27,73 @@ import std.text.Format;
 class HlcUnsupported extends InternalError {}
 
 /**
- * One deferred collection operation recorded by a worker thread during parallel `CModule.collectFunctions` so the main
- * thread can replay interning and recording in exact slot order with zero table contention.
+ * Flat primitive staging buffer used by a worker thread during parallel `CModule.collectFunctions` so the main thread can
+ * replay interning and recording in exact slot order without per-function arrays or boxed enum ops.
  */
-enum CStagedCollectOp {
-	StageType(id:Int);
-	StageHeader(kind:compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader);
-	StageText(value:String);
-	StageEnumConstant(name:String, constructor:Int);
-	StageAllocation(id:Int);
-	StageCallErrorIfDyn(id:Int);
+class CCollectStageBuffer {
+	public static inline final OP_TYPE = 0;
+	public static inline final OP_HEADER = 1;
+	public static inline final OP_TEXT = 2;
+	public static inline final OP_ENUM_CONST = 3;
+	public static inline final OP_ALLOC = 4;
+	public static inline final OP_CALL_ERROR_IF_DYN = 5;
+
+	public final kinds:Array<Int> = [];
+	public final payloads:Array<Int> = [];
+	public final strings:Array<String> = [];
+	public final enumNames:Array<String> = [];
+	public final enumCtors:Array<Int> = [];
+
+	public function new() {}
+
+	public inline function opCount():Int
+		return kinds.length;
+
+	public inline function pushType(id:Int):Void {
+		kinds.push(OP_TYPE);
+		payloads.push(id);
+	}
+
+	public inline function pushHeader(kind:HlRuntimeHeader):Void {
+		kinds.push(OP_HEADER);
+		payloads.push(switch kind {
+			case BytesHeader: 0;
+			case ArrayHeader: 1;
+			case StringHeader: 2;
+		});
+	}
+
+	public inline function pushText(value:String):Void {
+		var index = strings.length;
+		strings.push(value);
+		kinds.push(OP_TEXT);
+		payloads.push(index);
+	}
+
+	public inline function pushEnumConstant(name:String, constructor:Int):Void {
+		var index = enumNames.length;
+		enumNames.push(name);
+		enumCtors.push(constructor);
+		kinds.push(OP_ENUM_CONST);
+		payloads.push(index);
+	}
+
+	public inline function pushAllocation(id:Int):Void {
+		kinds.push(OP_ALLOC);
+		payloads.push(id);
+	}
+
+	public inline function pushCallErrorIfDyn(id:Int):Void {
+		kinds.push(OP_CALL_ERROR_IF_DYN);
+		payloads.push(id);
+	}
+
+	public static inline function headerFromInt(code:Int):HlRuntimeHeader
+		return switch code {
+			case 1: ArrayHeader;
+			case 2: StringHeader;
+			default: BytesHeader;
+		};
 }
 
 /**
@@ -146,7 +203,7 @@ class CFunctionLower {
 	final valueArrayAccesses = new ValueArrayAccessSymbols();
 
 	/** Active staged collection sink while running `collectStaged` on a worker thread; null on the main thread. */
-	var stagedOps:Null<Array<CStagedCollectOp>> = null;
+	var stagedBuffer:Null<CCollectStageBuffer> = null;
 
 	var stagedSeenTypes:Null<Map<Int, Bool>> = null;
 
@@ -170,28 +227,28 @@ class CFunctionLower {
 	 * Records what `collect` would intern for `source` into `ops` without touching `module.symbols` or `module.code.types`,
 	 * so collection can run on several threads and be replayed on the main thread in exact slot order.
 	 */
-	public function collectStaged(source:IrBody, ops:Array<CStagedCollectOp>, seenTypes:Map<Int, Bool>):Void {
+	public function collectStaged(source:IrBody, buffer:CCollectStageBuffer, seenTypes:Map<Int, Bool>):Void {
 		seenTypes.clear();
-		stagedOps = ops;
+		stagedBuffer = buffer;
 		stagedSeenTypes = seenTypes;
 		try {
 			collect(source, 0);
-			stagedOps = null;
+			stagedBuffer = null;
 			stagedSeenTypes = null;
 		} catch (error:Exception) {
-			stagedOps = null;
+			stagedBuffer = null;
 			stagedSeenTypes = null;
 			throw error;
 		}
 	}
 
 	inline function emitCollectTypeId(id:Int):Int {
-		var ops = stagedOps;
-		if (ops != null) {
+		var buffer = stagedBuffer;
+		if (buffer != null) {
 			var seen = stagedSeenTypes;
 			if (seen != null && !seen.exists(id)) {
 				seen.set(id, true);
-				ops.push(StageType(id));
+				buffer.pushType(id);
 			}
 			return 0;
 		}
@@ -202,25 +259,25 @@ class CFunctionLower {
 		return emitCollectTypeId(compiler.ir.IrTypeIds.id(type));
 
 	inline function emitCollectString(value:String):Void {
-		var ops = stagedOps;
-		if (ops != null)
-			ops.push(StageText(value));
+		var buffer = stagedBuffer;
+		if (buffer != null)
+			buffer.pushText(value);
 		else
 			module.collectStringConstant(value);
 	}
 
 	inline function emitCollectEnumConstant(name:String, constructor:Int):Void {
-		var ops = stagedOps;
-		if (ops != null)
-			ops.push(StageEnumConstant(name, constructor));
+		var buffer = stagedBuffer;
+		if (buffer != null)
+			buffer.pushEnumConstant(name, constructor);
 		else
 			module.collectEnumConstant(name, constructor);
 	}
 
 	inline function emitCollectHeader(kind:compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader):Void {
-		var ops = stagedOps;
-		if (ops != null)
-			ops.push(StageHeader(kind));
+		var buffer = stagedBuffer;
+		if (buffer != null)
+			buffer.pushHeader(kind);
 		else
 			module.collectRuntimeHeader(kind);
 	}
@@ -297,19 +354,19 @@ class CFunctionLower {
 				collectTypeValue(body.typeOperand(row));
 			case IrOpcode.CallClosure:
 				var callee = body.operand(row, 0);
-				var ops = stagedOps;
-				if (ops != null) {
+				var buffer = stagedBuffer;
+				if (buffer != null) {
 					collectValue(callee);
-					ops.push(StageCallErrorIfDyn(body.valueTypeId(callee)));
+					buffer.pushCallErrorIfDyn(body.valueTypeId(callee));
 				} else if (types.kind(collectValue(callee)) == HlType.Dyn)
 					module.collectStringConstant(HlLoweringDecisions.CALL_ERROR);
 			case IrOpcode.NewObject, IrOpcode.ValueInit:
 				var output = body.output(row);
 				if (module.inlineAllocation && scalarLocals.get(output) == null) {
-					var ops = stagedOps;
-					if (ops != null) {
+					var buffer = stagedBuffer;
+					if (buffer != null) {
 						collectValue(output);
-						ops.push(StageAllocation(body.valueTypeId(output)));
+						buffer.pushAllocation(body.valueTypeId(output));
 					} else {
 						var type = collectValue(output);
 						if (types.kind(type) == HlType.Obj)
