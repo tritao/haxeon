@@ -227,7 +227,7 @@ class DocumentationTools {
 		return switch value {
 			// `?` marks an optional field: `final ?limit:Int`.
 			case "?" | "public" | "private" | "internal" | "static" | "final" | "extern" | "override" | "inline"
-				| "dynamic" | "abstract" | "async"
+				| "dynamic" | "abstract" | "async" | "unsafe"
 				| "function" | "var": true;
 			case _: false;
 		};

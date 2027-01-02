@@ -235,8 +235,8 @@ class StyleIdiomsLint {
 				return true;
 			if (k == TokenKind.Public || k == TokenKind.Private || k == TokenKind.Static || k == TokenKind.Inline
 				|| (k == TokenKind.Identifier && (code[j].text == "internal" || code[j].text == "abstract"
-				|| code[j].text == "async" || code[j].text == "override" || code[j].text == "dynamic"
-				|| code[j].text == "extern"))) {
+				|| code[j].text == "async" || code[j].text == "unsafe" || code[j].text == "override"
+				|| code[j].text == "dynamic" || code[j].text == "extern"))) {
 				j--;
 				continue;
 			}
