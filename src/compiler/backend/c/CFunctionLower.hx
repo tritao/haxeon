@@ -147,6 +147,16 @@ class CFunctionLower {
 	 * names by itself: String literals, enum constants, structure records and field names, type values, the call error of a
 	 * dynamic closure call, inline allocations and the Bytes header.
 	 */
+	function collectScalarLocalType(type:IrType):Int {
+		scalarLocalTypes.push(module.collectType(type));
+		return scalarLocalTypes.length - 1;
+	}
+
+	function lowerScalarLocalType(type:IrType):Int {
+		scalarLocalTypes.push(module.typeIndex(type));
+		return scalarLocalTypes.length - 1;
+	}
+
 	public function collect(source:IrBody, slot:Int):Void {
 		body = source;
 		markReachable();
@@ -154,10 +164,7 @@ class CFunctionLower {
 		for (_ in 0...body.valueLimit())
 			valueTypes.push(-1);
 		scalarLocalTypes.truncate(0);
-		scalarLocals.reset(body, module.view, type -> {
-			scalarLocalTypes.push(module.collectType(type));
-			return scalarLocalTypes.length - 1;
-		});
+		scalarLocals.reset(body, module.view, collectScalarLocalType);
 		for (index in 0...body.argumentCount())
 			collectValue(body.argument(index));
 		for (block in 0...body.blockCount()) {
@@ -351,10 +358,7 @@ class CFunctionLower {
 		frames.start(inlined, module.code.sources);
 		CFunctionAnalysis.countUses(body, uses);
 		scalarLocalTypes.truncate(0);
-		scalarLocals.reset(body, module.view, type -> {
-			scalarLocalTypes.push(module.typeIndex(type));
-			return scalarLocalTypes.length - 1;
-		});
+		scalarLocals.reset(body, module.view, lowerScalarLocalType);
 		hasTry = CFunctionAnalysis.scanBodyFacts(body, reachable, valueArrayAccesses, viewedArrays, nullValues, phis);
 		arrayBounds.startFunction(body, graph);
 		var signature = types.signature(module.slotType(slot));
@@ -644,7 +648,13 @@ class CFunctionLower {
 	/** Resolves the value array view of `array` where it is defined, when it is read inline (`HlArrayLower.defineValueArrayView`). */
 	function defineView(array:IrValueId):Void
 		if (viewedArrays.exists(array))
-			line('{ int vs = 0; va$array = hlc_value_array_view(${v(array)},&vs); vs$array = vs; }');
+			open().add("{ int vs = 0; va")
+				.int(array)
+				.add(" = hlc_value_array_view(")
+				.add(v(array))
+				.add(",&vs); vs")
+				.int(array)
+				.add(" = vs; }\n");
 
 	/** Populates the hoisted `data` pointer and `size` locals of a layout-immutable `varray`. */
 	function defineCachedArray(array:IrValueId):Void {
@@ -652,9 +662,18 @@ class CFunctionLower {
 		if (info == null)
 			return;
 		var ref = v(array);
-		var assign = (info.needData ? 'ad$array = hl_aptr($ref,${info.elemType}); ' : "")
-			+ (info.needSize ? 'as$array = $ref->size; ' : "");
-		line('if( HLC_LIKELY($ref) ) { $assign}');
+		open().add("if( HLC_LIKELY(").add(ref).add(") ) { ");
+		if (info.needData)
+			out.add("ad")
+				.int(array)
+				.add(" = hl_aptr(")
+				.add(ref)
+				.add(",")
+				.add(info.elemType)
+				.add("); ");
+		if (info.needSize)
+			out.add("as").int(array).add(" = ").add(ref).add("->size; ");
+		out.add("}\n");
 	}
 
 	/**
@@ -1012,7 +1031,13 @@ class CFunctionLower {
 				assign(row, floatLiteral(body.float(row)), module.f64);
 			case IrOpcode.PointerOffset:
 				// What `HlLower` folds into the access when it can, and makes with an `ORefOffset` when it cannot.
-				line('${v(output)} = (${cTypeOf(typeOf(output))})((char*)${v(body.operand(row, 0))} + ${byteOffset(row)});');
+				set(output).add("(")
+					.add(cTypeOf(typeOf(output)))
+					.add(")((char*)")
+					.add(v(body.operand(row, 0)))
+					.add(" + ")
+					.add(byteOffset(row))
+					.add(");\n");
 			case IrOpcode.MemoryLoad:
 				loadMemory(output, '(char*)${v(body.operand(row, 0))}', body.aux(row));
 			case IrOpcode.SpanGet:
@@ -1055,7 +1080,7 @@ class CFunctionLower {
 				assign(row, body.aux(row) == 1 ? "true" : "false", module.bool);
 			case IrOpcode.ConstNull:
 				if (isEnumTag(output))
-					assign(row, '${HlLoweringDecisions.NULL_ENUM_TAG}', module.i32);
+					assignInt(row, module.i32, HlLoweringDecisions.NULL_ENUM_TAG);
 				else
 					set(output).add("NULL;\n");
 			case IrOpcode.ConstString:
@@ -1069,13 +1094,21 @@ class CFunctionLower {
 				if (isDynamic(from))
 					set(output).add("(vdynamic*)").add(v(value)).add(";\n");
 				else
-					line('{ ${cTypeOf(from)} t = ${v(value)}; ${v(output)} = hl_make_dyn(&t,${typeAddress(from)}); }');
+					open().add("{ ")
+						.add(cTypeOf(from))
+						.add(" t = ")
+						.add(v(value))
+						.add("; ")
+						.add(v(output))
+						.add(" = hl_make_dyn(&t,")
+						.add(typeAddress(from))
+						.add("); }\n");
 			case IrOpcode.IntToFloat, IrOpcode.FloatToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
 				IrOpcode.Int64ToFloat, IrOpcode.Upcast, IrOpcode.ExactCast:
 				set(output).add("(").add(cTypeOf(typeOf(output))).add(")").add(v(body.operand(row, 0))).add(";\n");
 			// C leaves a float out of an Int's range undefined; `float_to_int` gives what the JIT's conversion gives.
 			case IrOpcode.FloatToInt:
-				line('${v(output)} = float_to_int(${v(body.operand(row, 0))});');
+				set(output).add("float_to_int(").add(v(body.operand(row, 0))).add(");\n");
 			case IrOpcode.SafeCast:
 				lowerCast(row);
 			case IrOpcode.GlobalGet:
@@ -1090,7 +1123,11 @@ class CFunctionLower {
 			case IrOpcode.GlobalSet:
 				var global = module.symbols.requireGlobalIndex(body.symbol(row).name),
 					globalType = module.code.globals[global];
-				store('*${globalAddress(global)}', operandAs(row, 0, globalType), globalType);
+				beginStore(globalType);
+				out.add("*").add(globalAddress(global));
+				storedValue(globalType);
+				writeOperandAs(row, 0, globalType);
+				endStore(globalType);
 			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight:
 				lowerArithmetic(row, opcode);
@@ -1102,7 +1139,7 @@ class CFunctionLower {
 				lowerUnsigned(row, opcode);
 			case IrOpcode.UnsignedToFloat:
 				var value = body.operand(row, 0);
-				line('${v(output)} = (double)(${unsignedCType(typeOf(value))})${v(value)};');
+				set(output).add("(double)(").add(unsignedCType(typeOf(value))).add(")").add(v(value)).add(";\n");
 			case IrOpcode.Call:
 				lowerCall(row);
 			case IrOpcode.StaticClosure:
@@ -1110,9 +1147,21 @@ class CFunctionLower {
 				if (native != null && !HlLoweringDecisions.cNativeValue(native))
 					throw unsupported('a C function whose values need a conversion as a function value');
 				var slot = module.requireSlot(body.symbol(row).name), id = temporaries++;
-				line('static vclosure cl$id;');
-				line('if( !hlc_atomic_load(&cl$id.t) ) { cl$id.fun = ${functionPointerOf(slot)}; hlc_atomic_store(&cl$id.t, ${typeAddress(module.slotType(slot))}); }');
-				assign(row, '&cl$id', module.dyn);
+				open().add("static vclosure cl").int(id).add(";\n");
+				open().add("if( !hlc_atomic_load(&cl")
+					.int(id)
+					.add(".t) ) { cl")
+					.int(id)
+					.add(".fun = ")
+					.add(functionPointerOf(slot))
+					.add("; hlc_atomic_store(&cl")
+					.int(id)
+					.add(".t, ")
+					.add(typeAddress(module.slotType(slot)))
+					.add("); }\n");
+				var converted = beginAssign(row, module.dyn);
+				out.add("&cl").int(id);
+				endAssign(converted);
 			case IrOpcode.InstanceClosure:
 				var slot = module.requireSlot(body.symbol(row).name), receiver = body.operand(row, 0);
 				assign(row,
@@ -1122,16 +1171,27 @@ class CFunctionLower {
 				lowerClosureCall(row);
 			// An interface value is its object (docs/design/INTERFACE_VALUES.md).
 			case IrOpcode.ToVirtual:
-				line('${v(output)} = (vdynamic*)${v(body.operand(row, 0))};');
+				set(output).add("(vdynamic*)").add(v(body.operand(row, 0))).add(";\n");
 			case IrOpcode.ClassId:
-				line('${v(output)} = ((vdynamic*)${v(body.operand(row, 0))})->t->class_id;');
+				set(output).add("((vdynamic*)").add(v(body.operand(row, 0))).add(")->t->class_id;\n");
 			case IrOpcode.ExactTypeTest:
 				var object = v(body.operand(row, 0));
-				line('${v(output)} = ($object ? ((vdynamic*)$object)->t : &hlt_void) == ${v(body.operand(row, 1))};');
+				set(output).add("(")
+					.add(object)
+					.add(" ? ((vdynamic*)")
+					.add(object)
+					.add(")->t : &hlt_void) == ")
+					.add(v(body.operand(row, 1)))
+					.add(";\n");
 			case IrOpcode.NullCheck:
 				nullCheck(row, body.operand(row, 0));
 			case IrOpcode.Select:
-				line('${v(output)} = ${v(body.operand(row, 0))} ? ${v(body.operand(row, 1))} : ${v(body.operand(row, 2))};');
+				set(output).add(v(body.operand(row, 0)))
+					.add(" ? ")
+					.add(v(body.operand(row, 1)))
+					.add(" : ")
+					.add(v(body.operand(row, 2)))
+					.add(";\n");
 			case IrOpcode.FloatUnary:
 				var op:IrOpcode.IrFloatUnaryOp = body.aux(row);
 				var isF32 = body.valueType(output).match(F32);
@@ -1144,16 +1204,28 @@ class CFunctionLower {
 					case Nearest: isF32 ? "nearbyintf" : "nearbyint";
 					default: throw new InternalError('Unsupported FloatUnary op ${body.aux(row)}');
 				};
-				line('${v(output)} = $fnName(${v(body.operand(row, 0))});');
+				set(output).add(fnName).add("(").add(v(body.operand(row, 0))).add(");\n");
 			case IrOpcode.RefEqual:
-				line('${v(output)} = (void*)${v(body.operand(row, 0))} == (void*)${v(body.operand(row, 1))};');
+				set(output).add("(void*)")
+					.add(v(body.operand(row, 0)))
+					.add(" == (void*)")
+					.add(v(body.operand(row, 1)))
+					.add(";\n");
 			case IrOpcode.StringLength:
-				line('${v(output)} = hlc_string_utf8_length(${valueOrNull(body.operand(row, 0))});');
+				set(output).add("hlc_string_utf8_length(").add(valueOrNull(body.operand(row, 0))).add(");\n");
 			case IrOpcode.StringByteAt:
 				if (compiler.ir.passes.arrays.IrBoundsCheckElimination.unchecked(body.aux(row)))
-					line('${v(output)} = (int)((const vbyte *)((vstring *)${v(body.operand(row, 0))})->bytes)[${v(body.operand(row, 1))}];');
+					set(output).add("(int)((const vbyte *)((vstring *)")
+						.add(v(body.operand(row, 0)))
+						.add(")->bytes)[")
+						.add(v(body.operand(row, 1)))
+						.add("];\n");
 				else
-					line('${v(output)} = hlc_string_byte_at(${valueOrNull(body.operand(row, 0))}, ${v(body.operand(row, 1))});');
+					set(output).add("hlc_string_byte_at(")
+						.add(valueOrNull(body.operand(row, 0)))
+						.add(", ")
+						.add(v(body.operand(row, 1)))
+						.add(");\n");
 			case IrOpcode.BitCast:
 				var src = body.operand(row, 0),
 					inType = typeOf(src),
@@ -1162,9 +1234,17 @@ class CFunctionLower {
 					case [F64, I64] | [I64, F64] | [F32, I32] | [I32, F32]: true;
 					default: false;
 				})
-					line('{ ${cTypeOf(inType)} _bc_in = ${v(src)}; ${cTypeOf(outType)} _bc_out; memcpy(&_bc_out, &_bc_in, sizeof(_bc_out)); ${v(output)} = _bc_out; }');
+					open().add("{ ")
+					.add(cTypeOf(inType))
+					.add(" _bc_in = ")
+					.add(v(src))
+					.add("; ")
+					.add(cTypeOf(outType))
+					.add(" _bc_out; memcpy(&_bc_out, &_bc_in, sizeof(_bc_out)); ")
+					.add(v(output))
+					.add(" = _bc_out; }\n");
 				else
-					line('${v(output)} = (${cTypeOf(outType)})${v(src)};');
+					set(output).add("(").add(cTypeOf(outType)).add(")").add(v(src)).add(";\n");
 			case IrOpcode.MethodCall:
 				lowerMethodCall(row);
 			case IrOpcode.CNativeCall:
@@ -1175,7 +1255,9 @@ class CFunctionLower {
 					for (field in local.declarations) {
 						var slot:Int = cast local.fields.get(field.name);
 						if (!types.isVoid(scalarLocalTypes[slot]))
-							line('s$slot = ${types.isPointer(scalarLocalTypes[slot]) ? "NULL" : "0"};');
+							open().add("s")
+								.int(slot)
+								.add(types.isPointer(scalarLocalTypes[slot]) ? " = NULL;\n" : " = 0;\n");
 					}
 			case IrOpcode.NewObject, IrOpcode.ValueInit:
 				var type = typeOf(output);
@@ -1290,9 +1372,18 @@ class CFunctionLower {
 					endStore(typeOf(value));
 				} else {
 					var info = cachedArrays.get(array);
-					var base = info != null && info.needData && info.elemType == storage
-						? 'ad$array' : 'hl_aptr(${v(array)},$storage)';
-					line('$base[${v(index)}] = ($storage)${v(value)};');
+					open();
+					if (info != null && info.needData && info.elemType == storage)
+						out.add("ad").int(array);
+					else
+						out.add("hl_aptr(").add(v(array)).add(",").add(storage).add(")");
+					out.add("[")
+						.add(v(index))
+						.add("] = (")
+						.add(storage)
+						.add(")")
+						.add(v(value))
+						.add(";\n");
 				}
 			case IrOpcode.ArraySize:
 				var array = body.operand(row, 0);
@@ -1339,17 +1430,29 @@ class CFunctionLower {
 			case IrOpcode.BeginTry:
 				var catchBlock = body.auxInt(row, 0), handler = catchValue(catchBlock);
 				if (body.auxInt(row, 2) == 1) {
-					line('hl_trap(trap$catchBlock.trap,${v(handler)},b$catchBlock);');
-					line('hl_cleanup_trap_enter(&trap$catchBlock);');
+					open().add("hl_trap(trap")
+						.int(catchBlock)
+						.add(".trap,")
+						.add(v(handler))
+						.add(",b")
+						.int(catchBlock)
+						.add(");\n");
+					open().add("hl_cleanup_trap_enter(&trap").int(catchBlock).add(");\n");
 				} else
-					line('hl_trap(trap$catchBlock,${v(handler)},b$catchBlock);');
+					open().add("hl_trap(trap")
+						.int(catchBlock)
+						.add(",")
+						.add(v(handler))
+						.add(",b")
+						.int(catchBlock)
+						.add(");\n");
 			case IrOpcode.EndTry:
 				var catchBlock = body.auxInt(row, 0);
 				if (body.auxInt(row, 1) == 1) {
-					line('hl_cleanup_trap_leave(&trap$catchBlock);');
-					line('hl_endtrap(trap$catchBlock.trap);');
+					open().add("hl_cleanup_trap_leave(&trap").int(catchBlock).add(");\n");
+					open().add("hl_endtrap(trap").int(catchBlock).add(".trap);\n");
 				} else
-					line('hl_endtrap(trap$catchBlock);');
+					open().add("hl_endtrap(trap").int(catchBlock).add(");\n");
 			default:
 				throw unsupported('IR opcode ${(opcode : Int)}');
 		}
@@ -1630,10 +1733,32 @@ class CFunctionLower {
 			case IrOpcode.Div if (float): out.add(left).add(" / ").add(right);
 			// HashLink's integer division by 0 or -1 never traps (`hl2c`, the JIT's OSDiv).
 			case IrOpcode.Div:
-				out.add('($right == 0) ? 0 : ($right == -1 ? ($signed)(0u - ($unsigned)$left) : $left / $right)');
-			case IrOpcode.Mod if (kind == HlType.F32): out.add('fmodf($left,$right)');
-			case IrOpcode.Mod if (float): out.add('fmod($left,$right)');
-			case IrOpcode.Mod: out.add('($right == 0 || $right == -1) ? 0 : $left % $right');
+				out.add("(")
+					.add(right)
+					.add(" == 0) ? 0 : (")
+					.add(right)
+					.add(" == -1 ? (")
+					.add(signed)
+					.add(")(0u - (")
+					.add(unsigned)
+					.add(")")
+					.add(left)
+					.add(") : ")
+					.add(left)
+					.add(" / ")
+					.add(right)
+					.add(")");
+			case IrOpcode.Mod if (kind == HlType.F32): out.add("fmodf(").add(left).add(",").add(right).add(")");
+			case IrOpcode.Mod if (float): out.add("fmod(").add(left).add(",").add(right).add(")");
+			case IrOpcode.Mod:
+				out.add("(")
+					.add(right)
+					.add(" == 0 || ")
+					.add(right)
+					.add(" == -1) ? 0 : ")
+					.add(left)
+					.add(" % ")
+					.add(right);
 			case IrOpcode.BitAnd: out.add(left).add(" & ").add(right);
 			case IrOpcode.BitXor: out.add(left).add(" ^ ").add(right);
 			case IrOpcode.BitOr: out.add(left).add(" | ").add(right);
@@ -1650,7 +1775,18 @@ class CFunctionLower {
 					.int(bits)
 					.add("))");
 			case IrOpcode.ShiftRight: out.add(left).add(" >> (").add(right).add(" & ").int(bits).add(")");
-			default: out.add('($signed)(($unsigned)$left >> ($right & $bits))');
+			default:
+				out.add("(")
+					.add(signed)
+					.add(")((")
+					.add(unsigned)
+					.add(")")
+					.add(left)
+					.add(" >> (")
+					.add(right)
+					.add(" & ")
+					.int(bits)
+					.add("))");
 		}
 		out.add(";\n");
 	}
@@ -1683,16 +1819,49 @@ class CFunctionLower {
 	function lowerUnsigned(row:Int, opcode:IrOpcode):Void {
 		var output = body.output(row),
 			operand = body.operand(row, 0),
-			reading = '(${unsignedCType(typeOf(operand))})',
-			left = '$reading${v(operand)}',
-			right = '$reading${v(body.operand(row, 1))}';
-		var expression = switch opcode {
-			case IrOpcode.UnsignedLess: '$left < $right';
-			case IrOpcode.UnsignedLessEqual: '$left <= $right';
-			case IrOpcode.UnsignedDiv: '($right == 0) ? 0 : (${cTypeOf(typeOf(output))})($left / $right)';
-			default: '($right == 0) ? 0 : (${cTypeOf(typeOf(output))})($left % $right)';
-		};
-		line('${v(output)} = $expression;');
+			reading = unsignedCType(typeOf(operand)),
+			left = v(operand),
+			right = v(body.operand(row, 1));
+		set(output);
+		switch opcode {
+			case IrOpcode.UnsignedLess:
+				out.add("(").add(reading).add(")").add(left).add(" < (").add(reading).add(")").add(right);
+			case IrOpcode.UnsignedLessEqual:
+				out.add("(").add(reading).add(")").add(left).add(" <= (").add(reading).add(")").add(right);
+			case IrOpcode.UnsignedDiv:
+				out.add("((")
+					.add(reading)
+					.add(")")
+					.add(right)
+					.add(" == 0) ? 0 : (")
+					.add(cTypeOf(typeOf(output)))
+					.add(")((")
+					.add(reading)
+					.add(")")
+					.add(left)
+					.add(" / (")
+					.add(reading)
+					.add(")")
+					.add(right)
+					.add(")");
+			default:
+				out.add("((")
+					.add(reading)
+					.add(")")
+					.add(right)
+					.add(" == 0) ? 0 : (")
+					.add(cTypeOf(typeOf(output)))
+					.add(")((")
+					.add(reading)
+					.add(")")
+					.add(left)
+					.add(" % (")
+					.add(reading)
+					.add(")")
+					.add(right)
+					.add(")");
+		}
+		out.add(";\n");
 	}
 
 	/** Writes a comparison as a C condition; those of numbers and references, most of them, in parts. */
@@ -2460,18 +2629,30 @@ class CFunctionLower {
 			set(output).int(constructor + HlLoweringDecisions.ENUM_TAG_BIAS).add(";\n");
 			return;
 		}
-		var arguments = operandsFrom(row, 0);
 		if (HlLoweringDecisions.isEnumConstant(body, row)) {
 			var global = module.enumConstant(body.symbol(row).name, constructor);
 			set(output).add("(venum*)");
 			writeGlobal(global);
 			out.add(";\n");
-			line('if( !${v(output)} ) { ${v(output)} = hl_alloc_enum(${typeAddress(type)},$constructor); hl_gc_store_ref(${globalAddress(global)},(void*)${v(output)},NULL); }');
+			open().add("if( !")
+				.add(v(output))
+				.add(" ) { ")
+				.add(v(output))
+				.add(" = hl_alloc_enum(")
+				.add(typeAddress(type))
+				.add(",")
+				.int(constructor)
+				.add("); hl_gc_store_ref(")
+				.add(globalAddress(global))
+				.add(",(void*)")
+				.add(v(output))
+				.add(",NULL); }\n");
 			return;
 		}
 		set(output).add("hl_alloc_enum(").add(typeAddress(type)).add(",").int(constructor).add(");\n");
-		for (index in 0...arguments.length) {
-			var value = arguments[index];
+		var count = body.operandCount(row);
+		for (index in 0...count) {
+			var value = body.operand(row, index);
 			open();
 			writeEnumField(cTypeOf(typeOf(value)), output, type, constructor, index);
 			out.add(" = ").add(valueOrNull(value)).add(";\n");
@@ -2482,7 +2663,7 @@ class CFunctionLower {
 		var id = body.blockId(block);
 		switch body.opcode(row) {
 			case IrOpcode.Unreachable:
-				line('${functionPointerOf(module.requireSlot("__unreachable"))}();');
+				open().add(functionPointerOf(module.requireSlot("__unreachable"))).add("();\n");
 				line("HL_UNREACHABLE;");
 			case IrOpcode.Return:
 				var value = body.operand(row, 0);
@@ -2494,9 +2675,9 @@ class CFunctionLower {
 					out.add(";\n");
 				}
 			case IrOpcode.Throw:
-				line('hl_throw((vdynamic*)${v(body.operand(row, 0))});');
+				open().add("hl_throw((vdynamic*)").add(v(body.operand(row, 0))).add(");\n");
 			case IrOpcode.Rethrow:
-				line('hl_rethrow((vdynamic*)${v(body.operand(row, 0))});');
+				open().add("hl_rethrow((vdynamic*)").add(v(body.operand(row, 0))).add(");\n");
 			case IrOpcode.Jump:
 				open();
 				writeEdge(id, body.aux(row), "\n");
@@ -2507,7 +2688,7 @@ class CFunctionLower {
 				writeEdge(id, no, " }\n");
 			case IrOpcode.Switch:
 				var count = body.successorCount(row);
-				line('switch( ${v(body.operand(row, 0))} ) {');
+				open().add("switch( ").add(v(body.operand(row, 0))).add(" ) {\n");
 				for (index in 0...count - 1) {
 					var target = body.successor(row, index);
 					open().add("case ").int(index).add(": ");
