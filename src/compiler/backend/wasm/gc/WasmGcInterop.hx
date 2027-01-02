@@ -1013,7 +1013,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			rootsStorageType = plan.arrayStorageType(ManagedBytes),
 			rootsLocal = allocateLocal(plan.valueType(Array(ManagedBytes))),
 			rootIndexLocal = allocateLocal(I32),
-			rootValueLocal = allocateLocal(plan.valueType(ManagedBytes)),
+			rootValueLocal = allocateLocal(Ref({nullable: true, heap: Any})),
 			sourceLocal = allocateLocal(Ref({
 				nullable: false,
 				heap: Type(plan.managedBytesTypeIndex)

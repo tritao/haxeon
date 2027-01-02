@@ -696,6 +696,13 @@ class IrSccp {
 			case IrOpcode.NewObject, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
 				IrOpcode.InstanceClosure, IrOpcode.TypeValue, IrOpcode.TypeDescriptor:
 				setLattice(outId, NON_NULL, 0, 0.0);
+			case IrOpcode.EnumIndex:
+				var src = body.resolve(body.operand(row, 0));
+				var def = body.definingRow(src);
+				if (def >= 0 && body.opcode(def) == IrOpcode.MakeEnum)
+					setLattice(outId, CONST_I32, body.auxInt(def, 1), 0.0);
+				else
+					setLattice(outId, BOTTOM, 0, 0.0);
 			case IrOpcode.Upcast, IrOpcode.ToVirtual, IrOpcode.ExactCast:
 				var a:Int = body.operand(row, 0);
 				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;

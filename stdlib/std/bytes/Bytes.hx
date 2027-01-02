@@ -6,9 +6,16 @@ import std.bytes.Encoding;
 internal extern function utf8Bytes(value:String):Bytes;
 
 /** The bytes of `text` in `encoding`: UTF-8 by default, or UTF-16 code units, little-endian. */
-function ofString(text:String, encoding:Encoding = Utf8):Bytes {
-	if (encoding == Utf8)
-		return utf8Bytes(text);
+inline function ofString(text:String, encoding:Encoding = Utf8):Bytes
+	return switch encoding {
+		case Utf8: ofUtf8String(text);
+		case Utf16: ofStringUtf16(text);
+	};
+
+function ofUtf8String(text:String):Bytes
+	return utf8Bytes(text);
+
+function ofStringUtf16(text:String):Bytes {
 	var count = 0;
 	for (_ in text.utf16Units())
 		count++;

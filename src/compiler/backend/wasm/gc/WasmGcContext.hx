@@ -17,6 +17,7 @@ import compiler.core.StdlibNames;
 class WasmGcContext {
 	public final module:WasmModule;
 	public final plan:WasmGcTypePlan;
+	public final release:Bool;
 
 	public final functions:Map<String, Int>;
 	public final globals:Map<String, Int>;
@@ -89,9 +90,10 @@ class WasmGcContext {
 	var enumTagAdapters:Null<Map<String, {box:Null<String>, unbox:Null<String>}>>;
 
 	public function new(module:WasmModule, plan:WasmGcTypePlan, functions:Map<String, Int>, globals:Map<String, Int>,
-			methods:Map<String, String>) {
+			methods:Map<String, String>, release = false) {
 		this.module = module;
 		this.plan = plan;
+		this.release = release;
 		this.functions = functions;
 		this.globals = globals;
 		this.methods = methods;

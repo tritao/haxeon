@@ -27,6 +27,22 @@ function ofUnsigned(value:Int64):String {
 function ofNullableUnsigned(value:Null<Int64>):String
 	return value == null ? "null" : ofUnsigned(value);
 
+/** A Null<Int> in decimal, or `"null"`. */
+function ofNullableInt(value:Null<Int>):String
+	return value == null ? "null" : '$value';
+
+/** A Null<Int64> in decimal, or `"null"`. */
+function ofNullableInt64(value:Null<Int64>):String
+	return value == null ? "null" : '$value';
+
+/** A Null<Float> as text, or `"null"`. */
+function ofNullableFloat(value:Null<Float>):String
+	return value == null ? "null" : '$value';
+
+/** A Null<Bool> as `"true"`, `"false"`, or `"null"`. */
+function ofNullableBool(value:Null<Bool>):String
+	return value == null ? "null" : (value ? "true" : "false");
+
 /**
  * Entries as a map prints them, `[key => value, ...]`, from its keys and its values in the same order. Both are read before
  * any is converted, since an entry's `toString` can change the map.

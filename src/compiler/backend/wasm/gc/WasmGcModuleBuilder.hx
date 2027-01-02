@@ -110,7 +110,8 @@ class WasmGcModuleBuilder {
 			globals:Map<String, Int> = [],
 			functions:Map<String, Int> = [],
 			methods:Map<String, String> = [],
-			gcContext = new WasmGcContext(module, plan, functions, globals, methods),
+			gcContext = new WasmGcContext(module, plan, functions, globals, methods,
+				options.developmentMetadata == false),
 			gcRepresentation = new WasmGcRepresentation(gcContext);
 		var filteredStringifiableEnums:Map<String, Bool> = [
 			for (name => value in stringifiableEnums)

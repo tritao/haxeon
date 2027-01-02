@@ -312,6 +312,7 @@ class WasmGcArrayStorageHoisting {
 			structFields:Null<(Int) -> Null<Array<WasmFieldType>>>,
 			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Null<WasmFunction> {
 		var body = fn.body, ends = blockEnds(body), parameters = fn.type.parameters.length;
+		var nonNullAtLoop = provenNonNullAtLoops(body);
 		var locals = fn.locals.copy(),
 			preheaders:Map<Int, Array<WasmInstruction>> = [],
 			reads:Map<Int, {local:Int, length:Int}> = [];
@@ -451,8 +452,14 @@ class WasmGcArrayStorageHoisting {
 						if (local == null) {
 							local = allocStorageLocal(storage);
 							loopLocals.set(key, local);
+							var loopNonNull = nonNullAtLoop.get(start);
+							var nonNull = localIsNonNullable(array)
+								|| (loopNonNull != null && loopNonNull.exists(array));
 							preheader.push(LocalGet(array));
-							preheader.push(Call(loader(paramType, wrapType, storage)));
+							if (nonNull && paramType == wrapType)
+								preheader.push(StructGet(wrapType, dataField));
+							else
+								preheader.push(Call(loader(paramType, wrapType, storage)));
 							preheader.push(LocalSet(local));
 						}
 						reads.set(position, {local: local, length: span});
@@ -676,6 +683,222 @@ class WasmGcArrayStorageHoisting {
 			results: [Ref({nullable: true, heap: Type(storage)})]
 		};
 		return new WasmFunction('$$wasm-gc:array-storage:$paramType:$wrapType:$storage', type, [], body);
+	}
+
+	/**
+	 * For each `Loop` position in `body`, the locals proven non-null on entry to that loop. Used to emit an inline
+	 * `struct.get` in the preheader instead of calling the guarded loader helper.
+	 */
+	static function provenNonNullAtLoops(body:Array<WasmInstruction>):Map<Int, Map<Int, Bool>> {
+		var result:Map<Int, Map<Int, Bool>> = [],
+			nonNull:Map<Int, Bool> = [],
+			reachable = true,
+			len = body.length,
+			scopes:Array<{
+				kind:Int,
+				entryReachable:Bool,
+				entryNonNull:Map<Int, Bool>,
+				elseNonNullLocal:Int,
+				hasExit:Bool,
+				exitNonNull:Null<Map<Int, Bool>>
+			}> = [];
+		function copy(src:Map<Int, Bool>):Map<Int, Bool> {
+			var dst:Map<Int, Bool> = [];
+			for (k => _ in src)
+				dst.set(k, true);
+			return dst;
+		}
+		function intersect(a:Map<Int, Bool>, b:Map<Int, Bool>):Map<Int, Bool> {
+			var out:Map<Int, Bool> = [];
+			for (k => _ in a)
+				if (b.exists(k))
+					out.set(k, true);
+			return out;
+		}
+		function mergeInto(target:{hasExit:Bool, exitNonNull:Null<Map<Int, Bool>>}, flags:Map<Int, Bool>):Void {
+			if (!target.hasExit) {
+				target.hasExit = true;
+				target.exitNonNull = copy(flags);
+			} else if (target.exitNonNull != null) {
+				target.exitNonNull = intersect(target.exitNonNull, flags);
+			}
+		}
+		function mergeBranch(depth:Int):Void {
+			if (!reachable || depth < 0 || depth >= scopes.length)
+				return;
+			var target = scopes[scopes.length - 1 - depth];
+			if (target.kind != 1)
+				mergeInto(target, nonNull);
+		}
+		function killWrittenInBody(start:Int, flags:Map<Int, Bool>):Void {
+			var depth = 1, i = start + 1;
+			while (i < len && depth > 0) {
+				switch body[i] {
+					case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _): depth++;
+					case End: depth--;
+					case LocalSet(local) | LocalTee(local): flags.remove(local);
+					default:
+				}
+				i++;
+			}
+		}
+		var index = 0;
+		while (index < len) {
+			var ins = body[index];
+			if (reachable && index + 1 < len) {
+				switch [ins, body[index + 1]] {
+					case [LocalGet(local), RefIsNull] if (index + 2 < len):
+						switch body[index + 2] {
+							case BrIf(depth):
+								mergeBranch(depth);
+								nonNull.set(local, true);
+								index += 3;
+								continue;
+							default:
+						}
+					case [LocalGet(local),
+						StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayLen]:
+						nonNull.set(local, true);
+					case [LocalGet(local), RefCast(target)] if (!target.nullable):
+						nonNull.set(local, true);
+					default:
+				}
+			}
+			switch ins {
+				case Block(_):
+					scopes.push({
+						kind: 0,
+						entryReachable: reachable,
+						entryNonNull: copy(nonNull),
+						elseNonNullLocal: -1,
+						hasExit: false,
+						exitNonNull: null
+					});
+				case Loop(_):
+					if (reachable) {
+						result.set(index, copy(nonNull));
+						killWrittenInBody(index, nonNull);
+					}
+					scopes.push({
+						kind: 1,
+						entryReachable: reachable,
+						entryNonNull: copy(nonNull),
+						elseNonNullLocal: -1,
+						hasExit: false,
+						exitNonNull: null
+					});
+				case If(_):
+					var elseLocal = -1;
+					if (reachable && index >= 2 && body[index - 1] == RefIsNull)
+						switch body[index - 2] {
+							case LocalGet(local) | LocalTee(local): elseLocal = local;
+							default:
+						}
+					scopes.push({
+						kind: 2,
+						entryReachable: reachable,
+						entryNonNull: copy(nonNull),
+						elseNonNullLocal: elseLocal,
+						hasExit: false,
+						exitNonNull: null
+					});
+				case Else:
+					if (scopes.length > 0) {
+						var top = scopes[scopes.length - 1];
+						if (reachable)
+							mergeInto(top, nonNull);
+						top.kind = 3;
+						reachable = top.entryReachable;
+						nonNull = copy(top.entryNonNull);
+						if (reachable && top.elseNonNullLocal >= 0)
+							nonNull.set(top.elseNonNullLocal, true);
+					}
+				case Try(_) | TryTable(_, _):
+					scopes.push({
+						kind: 4,
+						entryReachable: reachable,
+						entryNonNull: [],
+						elseNonNullLocal: -1,
+						hasExit: false,
+						exitNonNull: null
+					});
+				case Catch(_):
+					if (scopes.length > 0) {
+						var top = scopes[scopes.length - 1];
+						if (reachable)
+							mergeInto(top, nonNull);
+						top.kind = 5;
+						reachable = top.entryReachable;
+						nonNull = [];
+					}
+				case End:
+					if (scopes.length > 0) {
+						var top = scopes.pop();
+						if (top != null && top.kind != 1) {
+							if (reachable)
+								mergeInto(top, nonNull);
+							if (top.kind == 2 && top.entryReachable) {
+								var fallthrough = copy(top.entryNonNull);
+								if (top.elseNonNullLocal >= 0)
+									fallthrough.set(top.elseNonNullLocal, true);
+								mergeInto(top, fallthrough);
+							}
+							if (top.hasExit && top.exitNonNull != null) {
+								reachable = true;
+								nonNull = top.exitNonNull;
+							} else {
+								reachable = false;
+								nonNull = [];
+							}
+						}
+					}
+				case Br(depth):
+					mergeBranch(depth);
+					reachable = false;
+					nonNull = [];
+				case BrIf(depth):
+					mergeBranch(depth);
+				case BrTable(targets, defaultDepth):
+					for (depth in targets)
+						mergeBranch(depth);
+					mergeBranch(defaultDepth);
+					reachable = false;
+					nonNull = [];
+				case Unreachable | Return | Throw(_):
+					reachable = false;
+					nonNull = [];
+				case LocalSet(local) | LocalTee(local) if (reachable):
+					var fresh = index > 0 && switch body[index - 1] {
+						case StructNew(_) | StructNewDefault(_) | ArrayNew(_) | ArrayNewDefault(_)
+							| ArrayNewData(_, _): true;
+						default: false;
+					};
+					if (fresh)
+						nonNull.set(local, true);
+					else
+						nonNull.remove(local);
+					if (ins.match(LocalTee(_)) && index + 1 < len)
+						switch body[index + 1] {
+							case StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayLen:
+								nonNull.set(local, true);
+							case RefCast(target) if (!target.nullable):
+								nonNull.set(local, true);
+							case RefIsNull if (index + 2 < len):
+								switch body[index + 2] {
+									case BrIf(depth):
+										mergeBranch(depth);
+										nonNull.set(local, true);
+										index += 3;
+										continue;
+									default:
+								}
+							default:
+						}
+				default:
+			}
+			index++;
+		}
+		return result;
 	}
 
 	/** For each block, loop, `if` or `try` in `body`, the position of its `end`. */

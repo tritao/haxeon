@@ -80,23 +80,24 @@ class Main {
 
 	/**
 	 * The shared map's value array is an array of shared references (`IrType.SharedRef`), never an `Array<Dynamic>`: on
-	 * HashLink, whose reference storage is uniform (`TargetProfile.uniformReferenceStorage`), every access and change of it is a
-	 * reference array's (`ArrayGet`, `ArraySet`, `__array_push_ref`, `__array_resize_ref`), even though the program has value
-	 * arrays (`Array<Point>`), whose rewrite sends every `Array<Dynamic>` access through the storage dispatch of the natives of
-	 * any storage (`__array_<operation>_any`). On Wasm, whose storage is typed by its element, they dispatch on the storage.
+	 * HashLink and Wasm, whose reference storage is uniform (`TargetProfile.uniformReferenceStorage`), every access and change
+	 * of it is a reference array's (`ArrayGet`, `ArraySet`, `__array_push_ref`, `__array_resize_ref`), even though the program
+	 * has value arrays (`Array<Point>`), whose rewrite sends every `Array<Dynamic>` access through the storage dispatch of the
+	 * natives of any storage (`__array_<operation>_any`).
 	 */
 	static function readsSharedReferencesInPlace():Void {
-		var hashLink = sharedMapAccesses(compiler.ir.pipeline.TargetProfile.hashLink);
-		if (hashLink.any.length > 0)
-			throw 'the shared HashMap calls ${hashLink.any.join(", ")} on HashLink';
-		for (expected in ["ArrayGet", "ArraySet", "__array_push_ref", "__array_resize_ref"])
-			if (hashLink.direct.indexOf(expected) < 0)
-				throw 'the shared HashMap has no $expected of its shared references on HashLink: ${hashLink.direct.join(", ")}';
-		var wasm = sharedMapAccesses(compiler.ir.pipeline.TargetProfile.wasm);
-		for (expected in ["__array_get_any", "__array_set_any", "__array_push_any"])
-			if (wasm.any.indexOf(expected) < 0)
-				throw 'the shared HashMap does not dispatch through $expected on Wasm: ${wasm.any.join(", ")}';
-		println('PASS: a shared HashMap accesses its values in place beside value arrays (${hashLink.direct.join(", ")})');
+		for (entry in [
+			{label: "HashLink", profile: compiler.ir.pipeline.TargetProfile.hashLink},
+			{label: "Wasm", profile: compiler.ir.pipeline.TargetProfile.wasm}
+		]) {
+			var result = sharedMapAccesses(entry.profile);
+			if (result.any.length > 0)
+				throw 'the shared HashMap calls ${result.any.join(", ")} on ${entry.label}';
+			for (expected in ["ArrayGet", "ArraySet", "__array_push_ref", "__array_resize_ref"])
+				if (result.direct.indexOf(expected) < 0)
+					throw 'the shared HashMap has no $expected of its shared references on ${entry.label}: ${result.direct.join(", ")}';
+		}
+		println('PASS: a shared HashMap accesses its values in place beside value arrays on HashLink and Wasm');
 	}
 
 	/**

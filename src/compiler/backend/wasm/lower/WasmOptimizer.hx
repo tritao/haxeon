@@ -76,6 +76,8 @@ class WasmOptimizer {
 			&& WasmStructInitialization.fold(scratch, functionType, structFields, callIndirectType));
 		var retained = dropUnusedLocals(scratch, locals, parameters);
 		arena.restore(start);
+		// Simplify stackified `i32.eqz; i32.eqz` and `ref.null; ref.eq` before must-fact analysis.
+		optimizeScratch(scratch);
 		// Before coalescing, so reusing a local slot in a sibling loop cannot hide a dominating non-null or cast fact.
 		if (dropRedundantChecks(scratch, checkNullableFunc)) {
 			optimizeScratch(scratch);
@@ -346,17 +348,23 @@ class WasmOptimizer {
 			return false;
 		var checkedCasts = new Map<Int, Int>(),
 			nonNull = new Map<Int, Bool>(),
+			nonNullFields = new Map<String, Bool>(),
+			fieldLocals = new Map<String, Int>(),
 			reachable = true,
 			scopes:Array<{
 				kind:Int, // 0 = block, 1 = loop, 2 = if-then, 3 = if-else, 4 = try-body, 5 = try-catch, 6 = try-table
 				entryReachable:Bool,
 				entryChecks:Map<Int, Int>,
 				entryNonNull:Map<Int, Bool>,
+				entryNonNullFields:Map<String, Bool>,
+				entryFieldLocals:Map<String, Int>,
 				catchChecks:Null<Map<Int, Int>>,
 				catchNonNull:Null<Map<Int, Bool>>,
 				hasExit:Bool,
 				exitChecks:Null<Map<Int, Int>>,
-				exitNonNull:Null<Map<Int, Bool>>
+				exitNonNull:Null<Map<Int, Bool>>,
+				exitNonNullFields:Null<Map<String, Bool>>,
+				exitFieldLocals:Null<Map<String, Int>>
 			}> = [];
 		function copyChecks(src:Map<Int, Int>):Map<Int, Int> {
 			var dst = new Map<Int, Int>();
@@ -369,6 +377,52 @@ class WasmOptimizer {
 			for (k => v in src)
 				dst.set(k, v);
 			return dst;
+		}
+		function copyStrFlags(src:Map<String, Bool>):Map<String, Bool> {
+			var dst = new Map<String, Bool>();
+			for (k => v in src)
+				dst.set(k, v);
+			return dst;
+		}
+		function copyStrInts(src:Map<String, Int>):Map<String, Int> {
+			var dst = new Map<String, Int>();
+			for (k => v in src)
+				dst.set(k, v);
+			return dst;
+		}
+		function clearFields():Void {
+			nonNullFields = new Map<String, Bool>();
+			fieldLocals = new Map<String, Int>();
+		}
+		function killLocalFields(local:Int):Void {
+			var prefix = '$local:';
+			var dropFlags:Array<String> = [];
+			for (k => _ in nonNullFields)
+				if (k.startsWith(prefix))
+					dropFlags.push(k);
+			for (k in dropFlags)
+				nonNullFields.remove(k);
+			var dropLocals:Array<String> = [];
+			for (k => v in fieldLocals)
+				if (v == local || k.startsWith(prefix))
+					dropLocals.push(k);
+			for (k in dropLocals)
+				fieldLocals.remove(k);
+		}
+		function killStructField(field:Int):Void {
+			var suffix = ':$field';
+			var dropFlags:Array<String> = [];
+			for (k => _ in nonNullFields)
+				if (k.endsWith(suffix))
+					dropFlags.push(k);
+			for (k in dropFlags)
+				nonNullFields.remove(k);
+			var dropLocals:Array<String> = [];
+			for (k => _ in fieldLocals)
+				if (k.endsWith(suffix))
+					dropLocals.push(k);
+			for (k in dropLocals)
+				fieldLocals.remove(k);
 		}
 		function killWrittenInBody(start:Int, stopAtCatch:Bool, checks:Map<Int, Int>, flags:Map<Int, Bool>):Void {
 			var depth = 1, i = start + 1;
@@ -402,21 +456,45 @@ class WasmOptimizer {
 					out.set(k, true);
 			return out;
 		}
+		function intersectStrFlags(a:Map<String, Bool>, b:Map<String, Bool>):Map<String, Bool> {
+			var out = new Map<String, Bool>();
+			for (k => _ in a)
+				if (b.exists(k))
+					out.set(k, true);
+			return out;
+		}
+		function intersectStrInts(a:Map<String, Int>, b:Map<String, Int>):Map<String, Int> {
+			var out = new Map<String, Int>();
+			for (k => v in a)
+				if (b.get(k) == v)
+					out.set(k, v);
+			return out;
+		}
 		function mergeIntoExit(target:{
 			hasExit:Bool,
 			exitChecks:Null<Map<Int, Int>>,
-			exitNonNull:Null<Map<Int, Bool>>
-		}, checks:Map<Int, Int>, flags:Map<Int, Bool>):Void {
+			exitNonNull:Null<Map<Int, Bool>>,
+			exitNonNullFields:Null<Map<String, Bool>>,
+			exitFieldLocals:Null<Map<String, Int>>
+		}, checks:Map<Int, Int>, flags:Map<Int, Bool>, fFlags:Map<String, Bool>,
+				fLocals:Map<String, Int>):Void {
 			if (!target.hasExit) {
 				target.hasExit = true;
 				target.exitChecks = copyChecks(checks);
 				target.exitNonNull = copyFlags(flags);
+				target.exitNonNullFields = copyStrFlags(fFlags);
+				target.exitFieldLocals = copyStrInts(fLocals);
 			} else {
 				var existingChecks = target.exitChecks, existingFlags = target.exitNonNull;
 				if (existingChecks != null)
 					target.exitChecks = intersectChecks(existingChecks, checks);
 				if (existingFlags != null)
 					target.exitNonNull = intersectFlags(existingFlags, flags);
+				var existingFFlags = target.exitNonNullFields, existingFLocals = target.exitFieldLocals;
+				if (existingFFlags != null)
+					target.exitNonNullFields = intersectStrFlags(existingFFlags, fFlags);
+				if (existingFLocals != null)
+					target.exitFieldLocals = intersectStrInts(existingFLocals, fLocals);
 			}
 		}
 		function mergeBranch(depth:Int):Void {
@@ -424,12 +502,13 @@ class WasmOptimizer {
 				return;
 			var target = scopes[scopes.length - 1 - depth];
 			if (target.kind != 1)
-				mergeIntoExit(target, checkedCasts, nonNull);
+				mergeIntoExit(target, checkedCasts, nonNull, nonNullFields, fieldLocals);
 		}
 		function makeUnreachable():Void {
 			reachable = false;
 			checkedCasts = new Map<Int, Int>();
 			nonNull = new Map<Int, Bool>();
+			clearFields();
 		}
 		function isAlwaysNonNull(ins:WasmInstruction):Bool
 			return switch ins {
@@ -462,7 +541,7 @@ class WasmOptimizer {
 					switch [ins, body[index + 1], body[index + 2]] {
 						case [LocalGet(local), RefIsNull, If(null)]:
 							var end = index + 3, valid = true;
-							while (end < len && end - index <= 8) {
+							while (end < len && end - index <= 32) {
 								switch body[end] {
 									case End: break;
 									case Else | Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _) | Catch(_)
@@ -520,6 +599,102 @@ class WasmOptimizer {
 						default:
 					}
 				}
+				// Pattern 2c: [LocalGet(l), StructGet(t, f), RefIsNull, BrIf(depth)] proves field non-null on fallthrough.
+				if (index + 3 < len) {
+					switch [ins, body[index + 1], body[index + 2], body[index + 3]] {
+						case [LocalGet(l), StructGet(t, f), RefIsNull, BrIf(depth)]:
+							nonNull.set(l, true);
+							mergeBranch(depth);
+							nonNullFields.set('$l:$t:$f', true);
+							index += 4;
+							continue;
+						default:
+					}
+				}
+				// Pattern 2d: [LocalGet(l), StructGet(t, f), LocalTee(dst), RefIsNull, BrIf(depth)] proves dst & field non-null and caches field in dst.
+				if (index + 4 < len) {
+					switch [ins, body[index + 1], body[index + 2], body[index + 3], body[index + 4]] {
+						case [LocalGet(l), StructGet(t, f), LocalTee(dst), RefIsNull, BrIf(depth)]:
+							nonNull.set(l, true);
+							checkedCasts.remove(dst);
+							nonNull.remove(dst);
+							killLocalFields(dst);
+							mergeBranch(depth);
+							nonNull.set(dst, true);
+							var key = '$l:$t:$f';
+							nonNullFields.set(key, true);
+							if (l != dst)
+								fieldLocals.set(key, dst);
+							index += 5;
+							continue;
+						default:
+					}
+				}
+				// Pattern 2e: [LocalGet(l), StructGet(t, f), LocalSet(dst) | LocalTee(dst)] reuses cached local and propagates non-null fact.
+				if (index + 2 < len) {
+					switch [ins, body[index + 1], body[index + 2]] {
+						case [LocalGet(l), StructGet(t, f), LocalSet(dst) | LocalTee(dst)]:
+							var isTee = body[index + 2].match(LocalTee(_));
+							var key = '$l:$t:$f';
+							var cached = fieldLocals.get(key);
+							var wasNonNull = nonNullFields.exists(key) || (cached != null && nonNull.exists(cached));
+							nonNull.set(l, true);
+							if (cached != null) {
+								if (cached == dst) {
+									body[index] = Nop;
+									body[index + 1] = Nop;
+									body[index + 2] = isTee ? LocalGet(dst) : Nop;
+									changed = true;
+								} else {
+									body[index] = Nop;
+									body[index + 1] = LocalGet(cached);
+									changed = true;
+								}
+							}
+							if (cached != dst) {
+								checkedCasts.remove(dst);
+								killLocalFields(dst);
+								if (wasNonNull)
+									nonNull.set(dst, true);
+								else
+									nonNull.remove(dst);
+							} else if (wasNonNull) {
+								nonNull.set(dst, true);
+							}
+							if (l != dst)
+								fieldLocals.set(key, dst);
+							// If `LocalTee(dst)` feeds a redundant `RefIsNull; If(null) { ...; Unreachable } End` trap,
+							// drop the trap and downgrade `LocalTee` to `LocalSet` (or drop it if `cached == dst`).
+							if (isTee && wasNonNull && index + 5 < len && body[index + 3] == RefIsNull
+								&& body[index + 4].match(If(null))) {
+								var end = index + 5, valid = true;
+								while (end < len && end - (index + 2) <= 32) {
+									switch body[end] {
+										case End: break;
+										case Else | Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _) | Catch(_)
+											| Br(_) | BrIf(_) | BrTable(_, _):
+											valid = false;
+											break;
+										default:
+									}
+									end++;
+								}
+								if (valid && end < len && end > index + 5 && body[end] == End
+									&& body[end - 1] == Unreachable) {
+									body[index + 2] = cached == dst ? Nop : LocalSet(dst);
+									for (k in (index + 3)...(end + 1))
+										body[k] = Nop;
+									changed = true;
+									index = end + 1;
+									continue;
+								}
+							}
+							// If we rewrote `LocalTee(dst)` into `LocalGet(dst)`, let the next iteration inspect it for Pattern 2 / 2b.
+							index += (isTee && cached == dst) ? 2 : 3;
+							continue;
+						default:
+					}
+				}
 				// Pattern 3 & 4: RefCast(!nullable) / StructGet / ArrayLen on a local traps on null, proving it non-null afterwards.
 				if (index + 1 < len) {
 					switch [ins, body[index + 1]] {
@@ -541,25 +716,35 @@ class WasmOptimizer {
 						entryReachable: reachable,
 						entryChecks: copyChecks(checkedCasts),
 						entryNonNull: copyFlags(nonNull),
+						entryNonNullFields: copyStrFlags(nonNullFields),
+						entryFieldLocals: copyStrInts(fieldLocals),
 						catchChecks: null,
 						catchNonNull: null,
 						hasExit: false,
 						exitChecks: null,
-						exitNonNull: null
+						exitNonNull: null,
+						exitNonNullFields: null,
+						exitFieldLocals: null
 					});
 				case Loop(_):
-					if (reachable)
+					if (reachable) {
 						killWrittenInBody(index, false, checkedCasts, nonNull);
+						clearFields();
+					}
 					scopes.push({
 						kind: 1,
 						entryReachable: reachable,
 						entryChecks: copyChecks(checkedCasts),
 						entryNonNull: copyFlags(nonNull),
+						entryNonNullFields: copyStrFlags(nonNullFields),
+						entryFieldLocals: copyStrInts(fieldLocals),
 						catchChecks: null,
 						catchNonNull: null,
 						hasExit: false,
 						exitChecks: null,
-						exitNonNull: null
+						exitNonNull: null,
+						exitNonNullFields: null,
+						exitFieldLocals: null
 					});
 				case If(_):
 					scopes.push({
@@ -567,21 +752,27 @@ class WasmOptimizer {
 						entryReachable: reachable,
 						entryChecks: copyChecks(checkedCasts),
 						entryNonNull: copyFlags(nonNull),
+						entryNonNullFields: copyStrFlags(nonNullFields),
+						entryFieldLocals: copyStrInts(fieldLocals),
 						catchChecks: null,
 						catchNonNull: null,
 						hasExit: false,
 						exitChecks: null,
-						exitNonNull: null
+						exitNonNull: null,
+						exitNonNullFields: null,
+						exitFieldLocals: null
 					});
 				case Else:
 					if (scopes.length > 0) {
 						var top = scopes[scopes.length - 1];
 						if (reachable)
-							mergeIntoExit(top, checkedCasts, nonNull);
+							mergeIntoExit(top, checkedCasts, nonNull, nonNullFields, fieldLocals);
 						top.kind = 3;
 						reachable = top.entryReachable;
 						checkedCasts = copyChecks(top.entryChecks);
 						nonNull = copyFlags(top.entryNonNull);
+						nonNullFields = copyStrFlags(top.entryNonNullFields);
+						fieldLocals = copyStrInts(top.entryFieldLocals);
 					}
 				case Try(_):
 					var catchChecks = copyChecks(checkedCasts),
@@ -593,21 +784,26 @@ class WasmOptimizer {
 						entryReachable: reachable,
 						entryChecks: copyChecks(checkedCasts),
 						entryNonNull: copyFlags(nonNull),
+						entryNonNullFields: new Map<String, Bool>(),
+						entryFieldLocals: new Map<String, Int>(),
 						catchChecks: catchChecks,
 						catchNonNull: catchNonNull,
 						hasExit: false,
 						exitChecks: null,
-						exitNonNull: null
+						exitNonNull: null,
+						exitNonNullFields: null,
+						exitFieldLocals: null
 					});
 				case Catch(_):
 					if (scopes.length > 0) {
 						var top = scopes[scopes.length - 1];
 						if (reachable)
-							mergeIntoExit(top, checkedCasts, nonNull);
+							mergeIntoExit(top, checkedCasts, nonNull, nonNullFields, fieldLocals);
 						top.kind = 5;
 						reachable = top.entryReachable;
 						checkedCasts = top.catchChecks != null ? copyChecks(top.catchChecks) : new Map<Int, Int>();
 						nonNull = top.catchNonNull != null ? copyFlags(top.catchNonNull) : new Map<Int, Bool>();
+						clearFields();
 					}
 				case TryTable(_, catches):
 					if (reachable) {
@@ -621,7 +817,8 @@ class WasmOptimizer {
 							if (label >= 0 && label < scopes.length) {
 								var target = scopes[scopes.length - 1 - label];
 								if (target.kind != 1)
-									mergeIntoExit(target, safeChecks, safeNonNull);
+									mergeIntoExit(target, safeChecks, safeNonNull, new Map<String, Bool>(),
+										new Map<String, Int>());
 							}
 						}
 					}
@@ -630,24 +827,33 @@ class WasmOptimizer {
 						entryReachable: reachable,
 						entryChecks: copyChecks(checkedCasts),
 						entryNonNull: copyFlags(nonNull),
+						entryNonNullFields: new Map<String, Bool>(),
+						entryFieldLocals: new Map<String, Int>(),
 						catchChecks: null,
 						catchNonNull: null,
 						hasExit: false,
 						exitChecks: null,
-						exitNonNull: null
+						exitNonNull: null,
+						exitNonNullFields: null,
+						exitFieldLocals: null
 					});
 				case End:
 					if (scopes.length > 0) {
 						var top = scopes.pop();
 						if (top != null && top.kind != 1) {
 							if (reachable)
-								mergeIntoExit(top, checkedCasts, nonNull);
+								mergeIntoExit(top, checkedCasts, nonNull, nonNullFields, fieldLocals);
 							if (top.kind == 2 && top.entryReachable)
-								mergeIntoExit(top, top.entryChecks, top.entryNonNull);
+								mergeIntoExit(top, top.entryChecks, top.entryNonNull, top.entryNonNullFields,
+									top.entryFieldLocals);
 							if (top.hasExit) {
 								reachable = true;
 								checkedCasts = top.exitChecks != null ? top.exitChecks : new Map<Int, Int>();
 								nonNull = top.exitNonNull != null ? top.exitNonNull : new Map<Int, Bool>();
+								nonNullFields = top.exitNonNullFields != null ? top.exitNonNullFields
+									: new Map<String, Bool>();
+								fieldLocals = top.exitFieldLocals != null ? top.exitFieldLocals
+									: new Map<String, Int>();
 							} else {
 								makeUnreachable();
 							}
@@ -665,8 +871,13 @@ class WasmOptimizer {
 					makeUnreachable();
 				case Unreachable | Return | Throw(_):
 					makeUnreachable();
+				case StructSet(_, field) if (reachable):
+					killStructField(field);
+				case Call(_) | CallIndirect(_) if (reachable):
+					clearFields();
 				case LocalSet(local) | LocalTee(local) if (reachable):
 					checkedCasts.remove(local);
+					killLocalFields(local);
 					if (index > 0 && isAlwaysNonNull(body[index - 1]))
 						nonNull.set(local, true);
 					else

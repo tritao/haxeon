@@ -458,6 +458,40 @@ class WasmGcTypePlan {
 	public function arrayElementTypes():Array<IrType>
 		return arrayElements.copy();
 
+	/**
+	 * Runtime type IDs of non-class, non-enum types that reachable code or dynamic array checks can pass to
+	 * `__std_is_of_type` / `__std_is_exact_type` in a release build.
+	 */
+	public function queriedDynamicTypeIds():Map<Int, Bool> {
+		var ids:Map<Int, Bool> = [];
+		function addType(type:IrType):Void {
+			ids.set(runtimeTypeIds.id(type), true);
+			if (type.match(Array(_)))
+				ids.set(runtimeTypeIds.id(Array(Dyn)), true);
+		}
+		for (fn in program.functions) {
+			if (reachableFunctions != null && !reachableFunctions.exists(fn.symbol.symbolId()))
+				continue;
+			var ir = fn.encodedBody();
+			for (row in ir.rows())
+				if (ir.opcode(row) == IrOpcode.TypeValue)
+					addType(ir.typeOperand(row));
+		}
+		var checksDynamicArrays = usedNatives == null
+			|| usedNatives.exists("__array_check_cast")
+			|| usedNatives.exists("__array_set_any")
+			|| usedNatives.exists("__array_push_any")
+			|| usedNatives.exists("__array_unshift_any")
+			|| usedNatives.exists("__array_insert_any");
+		if (checksDynamicArrays) {
+			for (element in arrayElements)
+				addType(element);
+			for (nested in WasmArraySemantics.nestedArrayTypes(arrayElements, true))
+				addType(nested.element);
+		}
+		return ids;
+	}
+
 	/** Reference to element-typed storage; each concrete wrapper's data field holds it directly. */
 	public function arrayStorageReference(element:IrType):WasmRefType
 		return {nullable: false, heap: Type(arrayStorageType(element))};
@@ -581,12 +615,11 @@ class WasmGcTypePlan {
 
 	/**
 	 * Whether `element` shares the universal `(array (mut anyref))` backing storage. Primitives keep packed/unboxed
-	 * arrays, and `ManagedBytes` keeps a typed backing array for FFI root relocation; all other reference elements share
-	 * `anyref` storage while keeping their exact runtime element type id on the wrapper struct.
+	 * arrays; all reference elements (including `ManagedBytes`) share `anyref` storage while keeping their exact
+	 * runtime element type id on the wrapper struct.
 	 */
 	public function usesSharedAnyStorage(element:IrType):Bool {
 		return switch element {
-			case ManagedBytes: false;
 			case Array(_): true;
 			default:
 				switch valueType(compiler.ir.IrTypeTools.valueType(element)) {

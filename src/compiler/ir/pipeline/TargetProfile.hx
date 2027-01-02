@@ -51,9 +51,9 @@ class TargetProfile {
 
 	/**
 	 * Every array of references keeps them as one kind of reference whatever element type its storage records (HashLink's
-	 * pointers), so an array of a `@:generic` class's shared references (`IrType.SharedRef`) is read, written and changed in
-	 * place, by the natives of reference arrays. Off (Wasm GC, whose storage is typed by its element, and wasm32, which shares
-	 * Wasm's profile), such an array dispatches on its storage, as an array of Dynamic elements does.
+	 * pointers, Wasm GC's shared `(array (mut anyref))` storage, and wasm32's 4-byte reference slots), so an array of a
+	 * `@:generic` class's shared references (`IrType.SharedRef`) is read, written and changed in place, by the natives of
+	 * reference arrays.
 	 */
 	public final uniformReferenceStorage:Bool;
 
@@ -109,7 +109,7 @@ class TargetProfile {
 	/** HashLink's layout and runtime, as C (`--target=hlc`). */
 	public static final c:TargetProfile = hashLink.withCInlinedCalls(true).withInlineRecords(Frames);
 
-	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, false, false,
+	public static final wasm:TargetProfile = new TargetProfile(TargetKind.Wasm, false, false, false, true, true, false,
 		true, StdlibNames.WASM_STRINGS_INT_TO_STRING, StdlibNames.WASM_STRINGS_INT64_TO_STRING,
 		StdlibNames.FLOAT_TEXT_FORMAT, Unrecorded);
 

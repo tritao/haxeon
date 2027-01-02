@@ -189,6 +189,20 @@ class StringConversion {
 			var argStart = b.commitExprs(mark);
 			return b.emitCallIds(unsignedText.name, argStart, 1, TString, span);
 		}
+		var nullableScalarText = switch vt {
+			case TNullable(TInt): StdlibNames.VALUE_TEXT_OF_NULLABLE_INT;
+			case TNullable(TInt64): StdlibNames.VALUE_TEXT_OF_NULLABLE_INT64;
+			case TNullable(TFloat): StdlibNames.VALUE_TEXT_OF_NULLABLE_FLOAT;
+			case TNullable(TBool): StdlibNames.VALUE_TEXT_OF_NULLABLE_BOOL;
+			default: null;
+		};
+		if (nullableScalarText != null) {
+			session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.VALUE_TEXT);
+			var mark = b.markExprs();
+			b.pushExpr(valueId);
+			var argStart = b.commitExprs(mark);
+			return b.emitCallIds(nullableScalarText, argStart, 1, TString, span);
+		}
 		var dynamicValueId = bodyTyper.coerceId(valueId, TDynamic, "string conversion",
 			DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		var mark = b.markExprs();

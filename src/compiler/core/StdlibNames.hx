@@ -228,6 +228,10 @@ class StdlibNames {
 	public static inline final VALUE_TEXT_OF = "runtime.ValueText.of";
 	public static inline final VALUE_TEXT_OF_UNSIGNED = "runtime.ValueText.ofUnsigned";
 	public static inline final VALUE_TEXT_OF_NULLABLE_UNSIGNED = "runtime.ValueText.ofNullableUnsigned";
+	public static inline final VALUE_TEXT_OF_NULLABLE_INT = "runtime.ValueText.ofNullableInt";
+	public static inline final VALUE_TEXT_OF_NULLABLE_INT64 = "runtime.ValueText.ofNullableInt64";
+	public static inline final VALUE_TEXT_OF_NULLABLE_FLOAT = "runtime.ValueText.ofNullableFloat";
+	public static inline final VALUE_TEXT_OF_NULLABLE_BOOL = "runtime.ValueText.ofNullableBool";
 
 	/** An array as text on Wasm, which the runtime's conversion of a Dynamic value calls. */
 	public static inline final VALUE_TEXT_OF_ARRAY = "runtime.ValueText.ofArray";
@@ -555,6 +559,10 @@ class StdlibNames {
 		VALUE_TEXT_OF,
 		VALUE_TEXT_OF_UNSIGNED,
 		VALUE_TEXT_OF_NULLABLE_UNSIGNED,
+		VALUE_TEXT_OF_NULLABLE_INT,
+		VALUE_TEXT_OF_NULLABLE_INT64,
+		VALUE_TEXT_OF_NULLABLE_FLOAT,
+		VALUE_TEXT_OF_NULLABLE_BOOL,
 		VALUE_TEXT_OF_ARRAY,
 		RUNTIME_DATA_ADDRESS,
 		RUNTIME_DATA_LOAD_I32,

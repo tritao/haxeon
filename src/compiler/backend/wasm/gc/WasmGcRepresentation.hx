@@ -905,22 +905,35 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function dynamicTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			exact:Bool = false):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)];
+		var queried:Null<Map<Int, Bool>> = gc.release ? plan.queriedDynamicTypeIds() : null;
+		function needsTest(type:IrType):Bool {
+			var q = queried;
+			return q == null || q.exists(plan.runtimeTypeIds.id(type));
+		}
 		var hasObjectRoot = plan.objectRootTypeIndex >= 0;
 		var byClassId = gc.module.classSubtreeEnds >= 0 && hasObjectRoot;
 		if (hasObjectRoot)
 			body = body.concat(objectRootTypeTest(valueLocal, typeLocal, byClassId, exact));
 		if (plan.enumRootTypeIndex >= 0)
 			body = body.concat(gc.emitEnumTypeTest(valueLocal, typeLocal));
-		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK),
-			plan.boxedPrimitiveType(Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK)));
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, TypeRef, plan.boxedPrimitiveType(TypeRef));
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bytes, plan.bytesTypeIndex);
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, ManagedBytes, plan.managedBytesTypeIndex);
-		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER),
-			plan.nativePointerTypeIndex);
+		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact, queried);
+		if (needsTest(Bool))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
+		if (needsTest(RawPtr))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
+		var nativeCallback = Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK);
+		if (needsTest(nativeCallback))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, nativeCallback,
+				plan.boxedPrimitiveType(nativeCallback));
+		if (needsTest(TypeRef))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, TypeRef, plan.boxedPrimitiveType(TypeRef));
+		if (needsTest(Bytes))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bytes, plan.bytesTypeIndex);
+		if (needsTest(ManagedBytes))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, ManagedBytes, plan.managedBytesTypeIndex);
+		var nativePointer = Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER);
+		if (needsTest(nativePointer))
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, nativePointer, plan.nativePointerTypeIndex);
 		var iteratorTypes:Map<String, Bool> = [];
 		for (fn in plan.program.functions) {
 			var ir = fn.encodedBody();
@@ -958,7 +971,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					plan.objectType(object.name));
 			}
 		}
-		appendArrayTypeTest(body, valueLocal, typeLocal, outputLocal);
+		if (needsTest(Array(Dyn)))
+			appendArrayTypeTest(body, valueLocal, typeLocal, outputLocal);
 		// Exact tests on objects already returned inside `objectRootTypeTest`, and no exact type is an interface;
 		// when `byClassId` holds, class-id implementors were already answered by `classIdTests` inside `objectRootTypeTest`.
 		if (!(exact && hasObjectRoot))
@@ -1074,8 +1088,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	 * exact test, a box of `T` itself. A width's box is a subtype of its family's, so a family's box is told from its widths'.
 	 */
 	function appendNumberTypeTests(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int,
-			exact:Bool):Void
+			exact:Bool, ?queried:Map<Int, Bool>):Void
 		for (target in WasmNumberBoxes.TYPES) {
+			if (queried != null && !queried.exists(plan.runtimeTypeIds.id(target)))
+				continue;
 			var sources = [
 				for (source in WasmNumberBoxes.TYPES)
 					if (IrTypeIdentity.same(source, target)

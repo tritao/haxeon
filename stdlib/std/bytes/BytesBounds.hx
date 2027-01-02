@@ -166,15 +166,23 @@ function sub(bytes:Bytes, pos:Int, len:Int):Bytes {
  * The string `len` bytes at `pos` encode in `encoding`: UTF-8 by default, or UTF-16 code units, little-endian, up to the
  * first zero unit (an odd last byte is a unit's low byte).
  */
-function getString(bytes:Bytes, pos:Int, len:Int, encoding:Encoding = Utf8):String {
+#if wasm
+inline #end function getString(bytes:Bytes, pos:Int, len:Int, encoding:Encoding = Utf8):String {
 	if (pos < 0 || len < 0 || len > bytes.length - pos)
 		outsideBounds();
-	if (encoding == Utf8)
-	#if wasm
-	return Bytes.view(bytes, pos, len).toString();
-	#else
-	return decodeRange(bytes, pos, len);
-	#end
+	return switch encoding {
+		case Utf8:
+			#if wasm
+			Bytes.view(bytes, pos, len).toString();
+			#else
+			decodeRange(bytes, pos, len);
+			#end
+		case Utf16:
+			getStringUtf16(bytes, pos, len);
+	};
+}
+
+function getStringUtf16(bytes:Bytes, pos:Int, len:Int):String {
 	// Transcoded to UTF-8, which every target decodes the same way; a unit takes at most three bytes, a pair four.
 	var utf8 = Bytes.alloc(((len + 1) >> 1) * 3), size = 0, index = 0;
 	while (index < len) {
