@@ -198,8 +198,8 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 		fail("the app's manifest does not use the UI package from the haxeon registry");
 	for (target in ["wasm32", "wasm-gc"]) {
 		must('web bundle for $target', haxeon, ["build", "--target", target], app);
-		if (!Script.sameContent(join([app, "build", "web", target, "haxeon-host.js"]),
-			join([root, "platforms", "web", "haxeon-host.js"])))
+		var stagedHost = join([app, "build", "web", target, "haxeon-host.js"]);
+		if (!exists(stagedHost) || !Files.readText(stagedHost).unwrap().contains("var HaxeonWasmHost"))
 			fail("staged web loader");
 	}
 	if (exists(join([root, "platforms", "android", "haxeon-host.aar"]))) {

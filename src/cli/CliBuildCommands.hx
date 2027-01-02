@@ -667,9 +667,16 @@ class CliBuildCommands {
 				throw error;
 			}
 			releaseQuietOutput(options, buildStatus != 0);
-			if (buildStatus == 0 && app != null && !options.plan && !options.compilerOnly)
-				output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost, options.quiet,
-					options.buildMode == "release");
+			if (buildStatus == 0 && !options.plan) {
+				if (app != null && !options.compilerOnly)
+					output = AppRunner.bundleWeb(project, app, home, targetInfo, output, webHost, options.quiet,
+						options.buildMode == "release");
+				else {
+					var hostPath = Paths.join([Paths.directory(output), "haxeon-host.js"]);
+					HostFiles.writeText(hostPath,
+						compiler.backend.wasm.WasmHostEmitter.emitFromBytes(HostFiles.readBytes(output), false));
+				}
+			}
 			reportBuilt(options, output, buildStatus, started);
 			if (buildStatus != 0 || command != Test)
 				return buildStatus;

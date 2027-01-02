@@ -334,13 +334,13 @@ class AppRunner {
 			// The host's CMake project and runner metadata are not part of the page.
 			if (entry != "CMakeLists.txt" && !entry.startsWith(".haxeon-runner-"))
 				copy(Paths.join([runner, entry]), Paths.join([bundle, entry]), project);
-		HostFiles.copy(Paths.join([home, "platforms", "web", "haxeon-host.js"]),
-			Paths.join([bundle, "haxeon-host.js"]));
 		var bundledModule = Paths.join([bundle, "main.wasm"]);
 		if (module != bundledModule)
 			HostFiles.copy(module, bundledModule);
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
+		writeIfChanged(Paths.join([bundle, "haxeon-host.js"]),
+			compiler.backend.wasm.WasmHostEmitter.emitFromBytes(HostFiles.readBytes(bundledModule), true));
 		if (host != null && builtByRunner(project, target, host)) {
 			writeIfChanged(webExports(project), JsonText.strings(hostExports(project, bundledModule)) + "\n");
 			var invocation = CMakeInvocation.forEmscripten(home, sourceDirectories(project));
