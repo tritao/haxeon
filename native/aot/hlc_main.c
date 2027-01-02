@@ -118,18 +118,39 @@ static const hlc_signature *hlc_find_signature( hl_type *t ) {
 
 /* The trampolines found last for each function type, by type: every dynamic call and closure wrapper asks for them, and the
  * search builds the shape and compares strings. Per thread, so it needs no lock; a type is never freed while the program runs,
- * and a slot another type took is found again by the search. */
+ * and a slot another type took is found again by the search. `hlc_fill_signatures` runs lazily on the first miss so programs
+ * that make no dynamic calls or closure wrappers skip filling the signature table at startup. */
 #define HLC_SIGNATURE_CACHE 256
 typedef struct {
 	hl_type *type;
 	const hlc_signature *signature;
 } hlc_signature_slot;
 HL_THREAD_STATIC_VAR hlc_signature_slot hlc_signature_cache[HLC_SIGNATURE_CACHE];
+static int hlc_signatures_ready = 0;
+
+static void hlc_ensure_signatures( void ) {
+#if defined(__GNUC__)
+	if( __atomic_load_n(&hlc_signatures_ready, __ATOMIC_ACQUIRE) ) return;
+#else
+	if( hlc_signatures_ready ) return;
+#endif
+	hl_global_lock(true);
+	if( !hlc_signatures_ready ) {
+		hlc_fill_signatures();
+#if defined(__GNUC__)
+		__atomic_store_n(&hlc_signatures_ready, 1, __ATOMIC_RELEASE);
+#else
+		hlc_signatures_ready = 1;
+#endif
+	}
+	hl_global_lock(false);
+}
 
 static const hlc_signature *hlc_signature_of( hl_type *t ) {
 	uintptr_t bits = (uintptr_t)t;
 	hlc_signature_slot *slot = hlc_signature_cache + (((bits >> 4) ^ (bits >> 12)) & (HLC_SIGNATURE_CACHE - 1));
 	if( slot->type != t ) {
+		hlc_ensure_signatures();
 		slot->signature = hlc_find_signature(t);
 		slot->type = t;
 	}
@@ -210,6 +231,7 @@ static bool hlc_layouts_checked( void ) {
 
 /* Makes the runtime know the member names, which field reflection and error messages ask for by hash. */
 static void hlc_register_names( void ) {
+	if( hlc_member_count <= 0 ) return;
 	const uchar *names = (const uchar*)hlc_names;
 	// The runtime takes each hash as given, which for names that collide is the one the second was moved to.
 	int conflict = hl_hash_register_lasting(names, hlc_member_names, hlc_member_hashes, hlc_member_count);
@@ -354,6 +376,134 @@ static void hlc_assign_lifetimes( void ) {
 	hlc_code.type_lifetimes = owners;
 }
 
+static void hlc_null_function( void ) {
+	hl_error_kind(HL_ERROR_NULL_ACCESS, "Null function ptr");
+}
+
+/*
+ * `hl_module_init_aot` registers the module in HashLink's dynamic module registry (`hl_module_add`), which allocates its mutex
+ * on the GC heap and forces first-page GC heap initialization even for programs that never allocate a managed object. When a
+ * closed-world AOT program has no dynamically loaded `.hdll` libraries and neither memory dumps, profiling, nor layout checks
+ * are requested, initialize the module directly and set `hl_string_type` without touching the GC heap.
+ */
+static bool hlc_needs_full_module_init( hl_code *code ) {
+	if( hlc_layouts_checked() || hl_setup.profile_event != NULL || getenv("HL_DUMP_MEMORY") != NULL )
+		return true;
+	for(int i=0;i<code->nnatives;i++)
+		if( hlc_native_registrations[i] == NULL && *code->natives[i].lib != HL_PLAIN_C_LIBRARY )
+			return true;
+	return false;
+}
+
+static bool hlc_module_init_fast( hl_module *m ) {
+	hl_code *code = m->code;
+	int i;
+	hl_gc_young_compiled_code();
+	void **lifetimes = code->type_lifetimes;
+	if( lifetimes )
+		for(i=0;i<code->ntypes;i++) code->types[i].gc_owner = lifetimes[i];
+	for(i=0;i<code->nnatives;i++) {
+		hl_native *n = code->natives + i;
+		if( hlc_native_registrations[i] != NULL ) {
+			const char *sign = NULL;
+			m->functions_ptrs[n->findex] = hlc_native_registrations[i](&sign);
+		}
+		m->functions_indexes[n->findex] = i + code->nfunctions;
+		m->ctx.functions_types[n->findex] = n->t;
+	}
+	for(i=0;i<code->nfunctions;i++) {
+		hl_function *f = code->functions + i;
+		if( hlc_functions[f->findex] == NULL ) return false;
+		m->functions_ptrs[f->findex] = hlc_functions[f->findex];
+		m->functions_indexes[f->findex] = i;
+		m->ctx.functions_types[f->findex] = f->type;
+	}
+	for(i=0;i<code->ntypes;i++) {
+		hl_type *t = code->types + i;
+		switch( t->kind ) {
+		case HOBJ:
+		case HSTRUCT:
+			t->obj->m = &m->ctx;
+			t->obj->global_value = ((int)(int_val)t->obj->global_value)
+				? (void**)(int_val)(m->globals_data + m->globals_indexes[(int)(int_val)t->obj->global_value - 1])
+				: NULL;
+			for(int j=0;j<t->obj->nproto;j++) {
+				hl_obj_proto *p = t->obj->proto + j;
+				hl_function *f = code->functions + m->functions_indexes[p->findex];
+				f->obj = t->obj;
+				f->field.name = p->name;
+			}
+			for(int j=0;j<t->obj->nbindings;j++) {
+				int fid = t->obj->bindings[j<<1];
+				int mid = t->obj->bindings[(j<<1)|1];
+				hl_obj_field *of = hl_obj_field_fetch(t, fid);
+				if( of->t->kind == HFUN || of->t->kind == HDYN ) {
+					hl_function *f = code->functions + m->functions_indexes[mid];
+					f->obj = t->obj;
+					f->field.name = of->name;
+				}
+			}
+			if( hl_string_type == NULL && hl_is_string_type(t) )
+				hl_string_type = t;
+			break;
+		case HENUMTAG: {
+			hl_type_enum_tag *et = t->tenumtag;
+			if( et->boxed_type->kind != HENUM || et->boxed_type->tenum->nconstructs != et->ncases )
+				hl_fatal("Invalid scalar enum descriptor");
+			et->cache_slots = hl_malloc(&code->alloc, sizeof(void**) * et->ncases);
+			for(int k=0;k<et->ncases;k++) {
+				int g = et->cache_globals[k];
+				if( et->boxed_type->tenum->constructs[k].nparams != 0 || g < 0 || g >= code->nglobals
+					|| !hl_same_type(code->globals[g], et->boxed_type) )
+					hl_fatal("Invalid scalar enum case global");
+				et->cache_slots[k] = (void**)(m->globals_data + m->globals_indexes[g]);
+			}
+			break;
+		}
+		case HENUM:
+			hl_init_enum(t, &m->ctx);
+			t->tenum->global_value = ((int)(int_val)t->tenum->global_value)
+				? (void**)(int_val)(m->globals_data + m->globals_indexes[(int)(int_val)t->tenum->global_value - 1])
+				: NULL;
+			break;
+		case HVIRTUAL:
+			hl_init_virtual(t, &m->ctx);
+			break;
+		default:
+			break;
+		}
+	}
+	static hl_type_obj obj_entry = {0};
+	hl_function *fent = code->functions + m->functions_indexes[code->entrypoint];
+	obj_entry.name = USTR("");
+	fent->obj = &obj_entry;
+	fent->field.name = USTR("init");
+	int nroots = 0;
+	for(i=0;i<code->nglobals;i++) {
+		hl_type *t = code->globals[i];
+		void **global = (void**)(m->globals_data + m->globals_indexes[i]);
+		if( !hl_is_ptr(t) || *global != NULL ) continue;
+		if( t->kind == HFUN ) *global = hlc_null_function;
+		nroots++;
+	}
+	if( nroots > 0 ) {
+		void ***roots = (void***)malloc(sizeof(void**) * (size_t)nroots);
+		if( roots == NULL ) hl_fatal("Out of memory");
+		int r = 0;
+		for(i=0;i<code->nglobals;i++) {
+			hl_type *t = code->globals[i];
+			void **global = (void**)(m->globals_data + m->globals_indexes[i]);
+			if( !hl_is_ptr(t) || *global != NULL ) continue;
+			roots[r++] = global;
+		}
+		hl_add_roots_owner(roots, nroots, m);
+		free(roots);
+	}
+	m->debug = false;
+	m->patchable = false;
+	return true;
+}
+
 // The program, run by the SDK's entry points (haxeon_app.c), as an app's development build runs its module. Its arguments are
 // the runtime's characters: UTF-16 on Windows, where the entry points are wide (-municode).
 #ifdef HL_WIN
@@ -369,7 +519,9 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_global_init();
 	hl_setup.sys_args = (pchar**)(argv + 1);
 	hl_setup.sys_nargs = argc - 1;
+#ifdef HL_WIN
 	hl_sys_init();
+#endif
 	hl_register_thread(&ret);
 	// `hl_setup.file_path` stays NULL in AOT builds; `hx___sys_program_path` (native/runtime/files.c) resolves `hl_sys_exe_path()`
 	// lazily on demand so startup skips `readlink` / `GetModuleFileNameW` and string duplication when `programPath()` is unused.
@@ -378,7 +530,6 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hlc_fill_code();
 	hlc_fill_tables();
 	hlc_fill_functions();
-	hlc_fill_signatures();
 	hlc_fill_types();
 	hlc_register_names();
 	hlc_assign_lifetimes();
@@ -387,7 +538,10 @@ int haxeon_app_run( int argc, char *argv[] ) {
 	hl_module *m = hl_module_alloc(code);
 	// The constants are in their globals before initialization, which then leaves them alone and roots the others.
 	if( m != NULL ) hlc_fill_constants(m->globals_data, m->globals_indexes);
-	if( m == NULL || !hl_module_init_aot(m, hlc_functions, hlc_native_registrations) ) {
+	bool initialized = m != NULL && (hlc_needs_full_module_init(code)
+		? hl_module_init_aot(m, hlc_functions, hlc_native_registrations) != 0
+		: hlc_module_init_fast(m));
+	if( !initialized ) {
 		fprintf(stderr, "hlc: module initialization failed\n");
 		return 70;
 	}
@@ -402,10 +556,23 @@ int haxeon_app_run( int argc, char *argv[] ) {
 		if( !hl_c_alloc_supported() || !hl_c_alloc_prepare(code->types + hlc_alloc_types[i], hlc_alloc_refs[i])
 			|| !hl_inline_alloc_layout(hlc_alloc_refs[i]) )
 			memset(hlc_alloc_refs[i], 0, sizeof(hl_jit_alloc_data));
+#if defined(HL_WIN_DESKTOP) || defined(HL_XBS)
 	vclosure cl = { 0 };
 	cl.t = code->functions[m->functions_indexes[hlc_entry]].type;
 	cl.fun = hlc_functions[hlc_entry];
 	ret = hl_dyn_call_safe(&cl, NULL, 0, &isExc);
+#else
+	hl_trap_ctx trap;
+	ret = NULL;
+	hl_trap(trap, ret, on_exception);
+	((void (*)(void))hlc_functions[hlc_entry])();
+	hl_endtrap(trap);
+	goto after_entry;
+on_exception:
+	hl_endtrap(trap);
+	isExc = true;
+after_entry:;
+#endif
 	fflush(stdout);
 	if( isExc ) {
 		hlc_expand_exception_stack();

@@ -517,14 +517,20 @@ DEFINE_PRIM(_I32,__sys_command,_STRING);
 
 #if !defined(_WIN32) && !defined(__ANDROID__)
 /* Whether a print flushes the standard output at once, as hl_sys_print decides: on a terminal, or when HL_STDOUT_FLUSH=1
-   asks for it. Redirected output otherwise keeps stdio's buffering, which the VM flushes at exit and before it blocks. */
-static bool print_flushes( void ) {
-	static int flushes = -1;
-	if( flushes < 0 ) {
+   asks for it. Redirected output otherwise keeps stdio's buffering, which the VM flushes at exit and before it blocks.
+   When the write ends with a newline and HL_STDOUT_FLUSH is not set, terminal stdout is already line-buffered by stdio so
+   skip the eager isatty() ioctl syscall. */
+static bool print_flushes( bool ends_with_newline ) {
+	static int override_flag = -1;
+	if( override_flag < 0 ) {
 		const char *override = getenv("HL_STDOUT_FLUSH");
-		flushes = isatty(fileno(stdout)) || (override != NULL && strcmp(override, "1") == 0);
+		override_flag = (override != NULL && strcmp(override, "1") == 0) ? 1 : 0;
 	}
-	return flushes != 0;
+	if( override_flag ) return true;
+	if( ends_with_newline ) return false;
+	static int is_tty = -1;
+	if( is_tty < 0 ) is_tty = isatty(fileno(stdout)) ? 1 : 0;
+	return is_tty != 0;
 }
 #endif
 
@@ -554,8 +560,8 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	}
 	hl_sys_print((vbyte *)ustr);
 #else
-	bool flushes = print_flushes();
 	if( value == NULL ) {
+		bool flushes = print_flushes(false);
 		hl_blocking(true);
 		fputs("null", stdout);
 		if( flushes ) fflush(stdout);
@@ -566,6 +572,7 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	vbyte *pinned = (vbyte *)value->bytes;
 	const vbyte *src = pinned;
 	int len = value->length;
+	bool flushes = print_flushes(len > 0 && src[len - 1] == '\n');
 	int run_start = 0;
 	hl_gc_pin(pinned);
 	hl_blocking(true);

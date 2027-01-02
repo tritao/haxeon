@@ -134,9 +134,15 @@ class CStaticCode {
 		writeRows(buffer, "natives", natives);
 		writeZeroed(buffer);
 
-		writeCount(buffer, "hlc_member_count", memberNames.count);
-		memberNames.write(buffer, "const int hlc_member_names", "0");
-		memberHashes.write(buffer, "const int hlc_member_hashes", "0");
+		if (needsMemberNames()) {
+			writeCount(buffer, "hlc_member_count", memberNames.count);
+			memberNames.write(buffer, "const int hlc_member_names", "0");
+			memberHashes.write(buffer, "const int hlc_member_hashes", "0");
+		} else {
+			writeCount(buffer, "hlc_member_count", 0);
+			buffer.add("const int hlc_member_names[] = {0};\n");
+			buffer.add("const int hlc_member_hashes[] = {0};\n\n");
+		}
 
 		buffer.addText(constantsText);
 		writeLifetimes(buffer);
@@ -149,6 +155,27 @@ class CStaticCode {
 		buffer.add('\t.nfunctions = ${code.functions.length},\n\t.functions_capacity = ${code.functions.length},\n');
 		buffer.add("\t.types = hlc_type_table,\n\t.globals = hlc_global_types,\n");
 		buffer.add("\t.natives = hlc_native_table,\n\t.functions = hlc_function_table\n};\n\n");
+	}
+
+	/**
+	 * Whether the program can query HashLink's runtime field-name cache (`hl_field_name` / `hl_hash_gen`). When false,
+	 * `hl_obj_field.hashed_name` and `hl_obj_proto.hashed_name` still carry their precomputed hashes in `hlc_type_table`, but
+	 * startup skips allocating and populating the 24 KiB `hl_cache` hash table.
+	 */
+	function needsMemberNames():Bool {
+		if (module.used.memberNames)
+			return true;
+		for (native in code.natives) {
+			var lib = code.strings[native.library];
+			if (lib != "haxeon_runtime")
+				return true;
+			var name = code.strings[native.name];
+			if (name.contains("reflect") || name.contains("to_string") || name.contains("field")
+				|| name.contains("module") || name.contains("json") || name.contains("wire")
+				|| name.contains("type"))
+				return true;
+		}
+		return false;
 	}
 
 	/** The zeroed memory of `count` elements the entry point fills; one more keeps an empty array valid C. */

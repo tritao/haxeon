@@ -194,7 +194,7 @@ class CModule {
 	var nativePointers:Array<Null<String>> = [];
 
 	/** What every file names, which `image.c` defines and the entry point fills. */
-	final used = new HlcUsage();
+	public final used = new HlcUsage();
 
 	/** The source paths the `#line` directives of every file name, as written. */
 	final sourcePaths:SymbolMap<Bool> = new SymbolMap();
@@ -1638,6 +1638,8 @@ class CModule {
 			used.globals.set(index, true);
 		for (index in names.natives.keys())
 			used.natives.set(index, true);
+		if (names.memberNames)
+			used.memberNames = true;
 	}
 
 	static final INCLUDE = '#include "hlc.h"\n\n';

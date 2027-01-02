@@ -31,6 +31,7 @@ typedef HlcCachedUnit = {
 	final textStart:Int;
 	final textLength:Int;
 	final readsValueArrays:Bool;
+	final memberNames:Bool;
 	final structs:Array<String>;
 	final types:Array<String>;
 	final globals:Array<String>;
@@ -47,7 +48,7 @@ typedef HlcCachedUnit = {
  * cached functions replay cleanly across compiler restarts regardless of table numbering.
  */
 class CUnitCache {
-	public static inline final FORMAT = "hlc-unit-v10";
+	public static inline final FORMAT = "hlc-unit-v11";
 
 	final module:CModule;
 	var envFirst = 0;
@@ -587,7 +588,7 @@ class CUnitCache {
 		var out = new BytesWriter();
 		out.writeInt32(cText.length);
 		out.writeBytes(cText.storage(), 0, cText.length);
-		out.writeUInt8(readsValueArrays ? 1 : 0);
+		out.writeUInt8((readsValueArrays ? 1 : 0) | (usage.memberNames ? 2 : 0));
 		var structNames = module.types.structNames;
 		writeNames(out, usage.structs, index -> structNames == null ? "" : structNames[index]);
 		writeNames(out, usage.types, index -> module.typeNames[index]);
@@ -669,7 +670,9 @@ class CUnitCache {
 		var input = new BytesReader(bytes);
 		var textLength = input.readInt32(), textStart = input.position;
 		input.position = textStart + textLength;
-		var readsValueArrays = input.readUInt8() != 0;
+		var flags = input.readUInt8();
+		var readsValueArrays = (flags & 1) != 0;
+		var memberNames = (flags & 2) != 0;
 		var structs = readNames(input);
 		var types = readNames(input);
 		var globals = readNames(input);
@@ -683,6 +686,7 @@ class CUnitCache {
 			textStart: textStart,
 			textLength: textLength,
 			readsValueArrays: readsValueArrays,
+			memberNames: memberNames,
 			structs: structs,
 			types: types,
 			globals: globals,
@@ -756,6 +760,8 @@ class CUnitCache {
 			target.allocations.set(idx, true);
 		for (slot in functions)
 			target.functions.set(slot, true);
+		if (unit.memberNames)
+			target.memberNames = true;
 		return true;
 	}
 
@@ -773,6 +779,8 @@ class CUnitCache {
 			target.allocations.set(idx, true);
 		for (slot in source.functions.keys())
 			target.functions.set(slot, true);
+		if (source.memberNames)
+			target.memberNames = true;
 	}
 
 	/** Whether a stored unit's fingerprint is `fingerprint`. */
@@ -783,7 +791,8 @@ class CUnitCache {
 
 	/** Checks whether two `HlcUsage` sets contain the exact same indices. */
 	public static function sameUsage(left:HlcUsage, right:HlcUsage):Bool
-		return sameIntSet(left.structs, right.structs)
+		return left.memberNames == right.memberNames
+			&& sameIntSet(left.structs, right.structs)
 			&& sameIntSet(left.types, right.types)
 			&& sameIntSet(left.globals, right.globals)
 			&& sameIntSet(left.natives, right.natives)

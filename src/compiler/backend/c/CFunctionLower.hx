@@ -1069,13 +1069,14 @@ class CFunctionLower {
 		if (nonNull.has(row) || scalarLocals.get(receiver) != null)
 			return;
 		// The JIT names the field a failed check was for; a check before anything else reads "Null access".
-		if (field != null)
+		if (field != null) {
+			usage.memberNames = true;
 			open().add("if( !")
 				.add(v(receiver))
 				.add(" ) hl_jit_null_field_access(hl_hash_utf8(")
 				.add(CModule.quote(field))
 				.add("));\n");
-		else
+		} else
 			open().add("if( !").add(v(receiver)).add(" ) hl_null_access();\n");
 	}
 
@@ -1438,7 +1439,9 @@ class CFunctionLower {
 				switch types.kind(type) {
 					case Obj if (module.inlineAllocation): assign(row, inlineNew(row, type), module.dyn);
 					case Obj | Struct: assign(row, 'hl_alloc_obj(${typeAddress(type)})', module.dyn);
-					case DynObj: assign(row, 'hl_alloc_dynobj()', module.dyn);
+					case DynObj:
+						usage.memberNames = true;
+						assign(row, 'hl_alloc_dynobj()', module.dyn);
 					default: throw unsupported('allocation of ${types.typeName(type)}');
 				}
 			case IrOpcode.NewArray:
@@ -1466,6 +1469,7 @@ class CFunctionLower {
 				writeOperandAs(row, 1, scalarLocalTypes[slot]);
 				out.add(";\n");
 			case IrOpcode.StructureGet, IrOpcode.StructureSet:
+				usage.memberNames = true;
 				lowerStructureAccess(row);
 			case IrOpcode.FieldGet:
 				var object = body.operand(row, 0), name = body.symbol(row).name;

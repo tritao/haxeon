@@ -27,6 +27,7 @@ class HlcUsage {
 	public final natives:Map<Int, Bool> = [];
 	public final allocations:Map<Int, Bool> = [];
 	public final functions:Map<Int, Bool> = [];
+	public var memberNames:Bool = false;
 
 	public function new() {}
 }
