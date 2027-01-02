@@ -88,6 +88,7 @@ class HlStaticLink {
 	static inline final ODYNSET = 43;
 	static inline final OSWITCH = 70;
 	static inline final OTYPE = 84;
+	static inline final OALLOCARRAY = 113;
 	static inline final OMAKEENUM = 90;
 	static inline final OCATCH = 101;
 	static inline final OSTRUCTGET = 105;
@@ -1011,7 +1012,7 @@ class HlStaticLink {
 			case OFLOAT: p[1] = mapLocal(s.flmap, p[1], "invalid float index");
 			case OBYTES: p[1] = mapLocal(s.bmap, p[1], "invalid bytes index");
 			case OSTRING: p[1] = mapLocal(s.smap, p[1], "invalid string index");
-			case OTYPE:
+			case OTYPE | OALLOCARRAY:
 				if (p[1] < 0 || p[1] >= s.ntimports + s.ntypes)
 					malformed("invalid type index");
 				p[1] = s.tmap[p[1]];

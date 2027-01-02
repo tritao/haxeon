@@ -30,8 +30,10 @@ internal interface EditableTextTarget {
 	/** Applies a NativeKit IME/platform text-edit transaction, returning true when text, selection or composition changed. */
 	function applyPlatformTextEdit(edit:TextEdit):Bool;
 
+	#if wasm
 	/** Publishes the current text, selection, composition and caret geometry to the platform text-input bridge. */
 	function syncPlatformInput():Void;
+	#end
 }
 
 /**
@@ -74,8 +76,8 @@ internal class PlatformTextInput {
 			target:EditableTextTarget,
 			enabled:Bool,
 			readOnly:Bool,
-			escaping onTextChanged:Void->Void,
-			escaping onStateChanged:Void->Void):Void {
+			escaping onTextChanged:() -> Void,
+			escaping onStateChanged:() -> Void):Void {
 		node.on(UiEventKind.TextInput, event -> {
 			var text = event.text;
 			if (!enabled || readOnly || text == null || text.isEmpty()) return;

@@ -34,16 +34,26 @@ class WasmBodyDecoder {
 				locals.push({type: local});
 		}
 		var body:Array<WasmInstruction> = [], converts = false, last = bytes.length - 1;
+		var conversionLocal = type.parameters.length + locals.length - 1;
 		while (position < last) {
 			var opcode = byte();
 			if (opcode == 0x1b) {
-				// The encoder writes a signed truncation as five instructions, this `select` and a saturating truncation, over a
-				// local of its own after the function's.
-				if (byte() != 0xfc || body.length < 5)
-					throw new InternalError('Wasm unit $name holds a select the encoder does not write');
-				body.splice(body.length - 5, 5);
-				body.push(u32() == 6 ? I64FromF64 : I32FromF64);
-				converts = true;
+				// The encoder writes a signed truncation as five instructions, this `select` and a saturating truncation
+				// (`0xfc 0x02` for i32, `0xfc 0x06` for i64), over a scratch f64 local appended after the function's;
+				// any other `0x1b` is a plain `Select`.
+				if (position < last && bytes.get(position) == 0xfc) {
+					var saved = position;
+					position++;
+					var sub = u32();
+					if ((sub == 2 || sub == 6) && isSignedTruncationPrefix(body, conversionLocal, sub == 6)) {
+						body.splice(body.length - 5, 5);
+						body.push(sub == 6 ? I64FromF64 : I32FromF64);
+						converts = true;
+						continue;
+					}
+					position = saved;
+				}
+				body.push(Select);
 			} else {
 				var negated = negatedComparison(opcode);
 				if (negated == null)
@@ -59,6 +69,17 @@ class WasmBodyDecoder {
 		if (converts)
 			locals.pop();
 		return new WasmFunction(name, type, locals, body);
+	}
+
+	static function isSignedTruncationPrefix(body:Array<WasmInstruction>, conversionLocal:Int, wide:Bool):Bool {
+		if (body.length < 5 || conversionLocal < 0)
+			return false;
+		var limit = wide ? 9223372036854775808.0 : 2147483648.0, base = body.length - 5;
+		return switch [body[base], body[base + 1], body[base + 2], body[base + 3], body[base + 4]] {
+			case [LocalTee(a), F64Const(low), LocalGet(b), F64Const(high), F64Lt]:
+				a == conversionLocal && b == conversionLocal && low == -limit && high == limit;
+			default: false;
+		};
 	}
 
 	/** The comparison whose result `opcode` negates, which the encoder wrote with the `i32.eqz` after it as one, or null. */

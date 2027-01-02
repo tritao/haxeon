@@ -1,7 +1,6 @@
 package compiler.backend.wasm;
 
 import compiler.backend.MemoryContract.MemoryContractCodec;
-import compiler.backend.wasm.WasmModule.WasmModule;
 import std.bytes.Bytes;
 import std.text.StringBuilder;
 
@@ -47,56 +46,6 @@ class WasmHostEmitter {
 		"__math_min",
 		"__math_max"
 	];
-
-	/** Derives host requirements directly from an in-memory `WasmModule`. */
-	public static function analyzeModule(module:WasmModule):WasmHostRequirements {
-		var haxeonHost = new Map<String, Bool>(),
-			stdImports = new Map<String, Bool>(),
-			runtimeImports = new Map<String, Bool>(),
-			importsEnvMemory = module.importMemory,
-			hasExternalImports = false,
-			hasMemoryContract = false,
-			hasExceptionTag = false,
-			hasUncaughtText = false,
-			hasUncaughtStack = false,
-			hasHostErrorText = false,
-			hasHostErrorFromLinear = false,
-			hasBrowserApp = false;
-		for (imp in module.imports)
-			recordImport(imp.module, imp.name, haxeonHost, stdImports, runtimeImports,
-				() -> hasExternalImports = true);
-		for (exp in module.exports) {
-			if (exp.name == "__haxeon_exception")
-				hasExceptionTag = true;
-			else if (exp.name == "runtime.wasm.Uncaught.text")
-				hasUncaughtText = true;
-			else if (exp.name == "runtime.wasm.UncaughtStack.text")
-				hasUncaughtStack = true;
-			else if (exp.name == "runtime.wasm.HostError.text")
-				hasHostErrorText = true;
-			else if (exp.name == "runtime.wasm.HostError.fromLinear")
-				hasHostErrorFromLinear = true;
-			else if (exp.name == "haxeon.platform.app.BrowserHost.tick")
-				hasBrowserApp = true;
-		}
-		for (section in module.customSections)
-			if (section.name == MemoryContractCodec.SECTION_NAME)
-				hasMemoryContract = true;
-		return {
-			importsEnvMemory: importsEnvMemory,
-			haxeonHost: haxeonHost,
-			stdImports: stdImports,
-			runtimeImports: runtimeImports,
-			hasExternalImports: hasExternalImports,
-			hasMemoryContract: hasMemoryContract,
-			hasExceptionTag: hasExceptionTag,
-			hasUncaughtText: hasUncaughtText,
-			hasUncaughtStack: hasUncaughtStack,
-			hasHostErrorText: hasHostErrorText,
-			hasHostErrorFromLinear: hasHostErrorFromLinear,
-			hasBrowserApp: hasBrowserApp
-		};
-	}
 
 	/** Derives host requirements by scanning the binary sections (custom, import, export) of an encoded Wasm module. */
 	public static function analyzeBytes(bytes:Bytes):WasmHostRequirements {
@@ -220,10 +169,6 @@ class WasmHostEmitter {
 		else
 			onExternal();
 	}
-
-	/** Emits a minimal, standalone `haxeon-host.js` tailored to `module`. */
-	public static function emit(module:WasmModule, includeBrowserApp:Bool = false):String
-		return emitForRequirements(analyzeModule(module), includeBrowserApp);
 
 	/** Emits a minimal, standalone `haxeon-host.js` tailored to the encoded Wasm binary `bytes`. */
 	public static function emitFromBytes(bytes:Bytes, includeBrowserApp:Bool = false):String

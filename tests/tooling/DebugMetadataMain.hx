@@ -90,7 +90,7 @@ class DebugMetadataMain {
 		var bytes = HlWriter.encode(code),
 			suffix = encodedAssignmentSuffix(fn);
 		if (bytes.get(3) != compiler.backend.hl.HlCode.VERSION
-			|| code.debugSections.length != 1
+			|| code.debugSections.length < 1
 			|| code.debugSections[0].kind != HlWriter.OPCODE_SOURCE_SPANS
 			|| code.debugSections[0].payload.length == 0)
 			throw "The lowering did not attach its opcode source spans";

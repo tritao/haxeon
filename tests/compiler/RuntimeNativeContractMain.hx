@@ -11,6 +11,7 @@ import std.process.Environment;
 
 private typedef Declaration = {
 	final symbol:String;
+	final argCount:Int;
 	final types:String;
 	final pure:Bool;
 	final where:String;
@@ -66,6 +67,8 @@ class RuntimeNativeContractMain {
 			replaced.set(symbol, true);
 		for (declaration in wasm)
 			if (!replaced.exists(declaration.symbol)
+				&& compiler.ir.pipeline.ProgramFacts.IrNativeLowering.bySymbol(declaration.symbol,
+				declaration.argCount) == None
 				&& !compiler.backend.wasm.gc.WasmGcModuleBuilder.isSupportedGcRuntimeNative(declaration.symbol))
 				fail('${declaration.where} declares ${declaration.symbol}, which Wasm GC does not lower');
 
@@ -120,6 +123,7 @@ class RuntimeNativeContractMain {
 				if (symbol != null)
 					result.push({
 						symbol: symbol,
+						argCount: fn.arguments.length,
 						types: [for (argument in fn.arguments) ValueText.of(argument.type)].join(", "),
 						pure: hasMetadata(fn, "pure"),
 						where: '$path ${fn.name}'

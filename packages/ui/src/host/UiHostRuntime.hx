@@ -66,9 +66,6 @@ internal class UiHostRuntime implements Disposable {
 		get return frameState.surfaceAvailable;
 	}
 
-	final window:WindowHandle;
-	final surface:SurfaceHandle;
-	final context:UiHostContext;
 	var application:Null<UiApplication> = null;
 	var binding:Null<UiSurfaceBinding> = null;
 	var nativeSurface:Null<Surface> = null;
@@ -82,11 +79,8 @@ internal class UiHostRuntime implements Disposable {
 	var disposeRequested:Bool = false;
 	internal var onDisposed:Null<() -> Void> = null;
 
-	public function new(context:UiHostContext, window:WindowHandle, surface:SurfaceHandle, width:Int, height:Int,
-			?zoomChanged:(Float) -> Void) {
-		this.context = context;
-		this.window = window;
-		this.surface = surface;
+	public function new(final context:UiHostContext, final window:WindowHandle, final surface:SurfaceHandle, width:Int,
+			height:Int, ?zoomChanged:(Float) -> Void) {
 		this.zoomChanged = zoomChanged;
 		frameState = UiHostFrameState(width, height);
 		context.onZoomChanged = applyZoom;

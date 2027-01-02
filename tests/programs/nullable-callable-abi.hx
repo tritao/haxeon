@@ -96,6 +96,7 @@ class NullableCallableCensus {
 	static var boolFns:Array<Null<Bool>->Null<Bool>> = [];
 	static var int64Fns:Array<Null<Int64>->Null<Int64>> = [];
 	static var mixedFns:Array<(Vec2, Null<Int>, Null<Vec2>) -> Null<Vec2>> = [];
+	static var extractFns:Array<Null<Vec2>->Null<Int>> = [];
 	static var capturedGetter:Void->Null<Int> = () -> null;
 	static var capturedVecGetter:Void->Null<Vec2> = () -> null;
 	static var shifter:Shifter = new Shifter(1);
@@ -109,6 +110,7 @@ class NullableCallableCensus {
 		boolFns = [stepBool];
 		int64Fns = [stepInt64];
 		mixedFns = [mixedCall];
+		extractFns = [extractX];
 		var lastInt:Null<Int> = 5;
 		capturedGetter = () -> lastInt;
 		var lastVec:Null<Vec2> = new Vec2(3, 4);
@@ -162,7 +164,7 @@ class NullableCallableCensus {
 	public static function performMixed(n:Int):Int {
 		var total = 0;
 		var mfn = mixedFns[0];
-		var xfn:Null<Vec2>->Null<Int> = extractX;
+		var xfn = extractFns[0];
 		for (i in 0...n) {
 			var res = mfn(new Vec2(1, 0), (i & 1) == 0 ? 2 : null, (i & 1) == 0 ? new Vec2(3, 4) : null);
 			var mapped = mapGeneric(xfn, res);

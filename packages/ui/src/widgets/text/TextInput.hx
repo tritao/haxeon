@@ -157,8 +157,9 @@ class TextInputState implements Disposable {
 			return insertText(edit.text ?? "");
 		if (edit.action == TextEditAction.Commit
 			&& (historyKind == TextEditHistoryKind.Typing || historyKind == TextEditHistoryKind.Generic)
-			&& compositionStart < 0)
+			&& compositionStart < 0) {
 			return insertText(edit.text ?? "");
+		}
 		if (edit.action == TextEditAction.Compose
 			|| (edit.action == TextEditAction.Commit
 			&& (historyKind == TextEditHistoryKind.Composition || compositionStart >= 0))) {
@@ -763,15 +764,7 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 }
 
 private class TextInputTarget implements EditableTextTarget {
-	final state:TextInputState;
-	final context:BuildContext;
-	final id:NodeId;
-
-	public function new(state:TextInputState, context:BuildContext, id:NodeId) {
-		this.state = state;
-		this.context = context;
-		this.id = id;
-	}
+	public function new(final state:TextInputState, final context:BuildContext, final id:NodeId) {}
 
 	public function textLength():Int
 		return state.textLength();
@@ -788,6 +781,8 @@ private class TextInputTarget implements EditableTextTarget {
 	public function applyPlatformTextEdit(edit:TextEdit):Bool
 		return state.applyPlatformTextEdit(edit);
 
+	#if wasm
 	public function syncPlatformInput():Void
 		state.syncPlatformInput(context, id);
+	#end
 }

@@ -65,9 +65,6 @@ class IrStageMemos {
 	 */
 	public var rewrites(default, null) = 0;
 
-	/** The function indices rewritten by `post-inline-int-ranges` on the previous build, for warm change propagation. */
-	public var intRangesRewritten:Array<Int> = [];
-
 	/** What each stage of the build looked at (`IrStageVisits`), a new one each build. */
 	public var visits(default, null) = new IrStageVisits();
 
@@ -451,6 +448,9 @@ class IrStageMemos {
 		valueDynamicDispatchCache = new IrWarmCache<IrValueDynamicDispatchCache>(warmCaches,
 			"ir-warm value-dynamic-dispatch");
 		nullFoldCache = new IrWarmCache<IrNullFoldBuild>(warmCaches, "ir-warm post-inline null fold");
+		intFieldRangesCache =
+			new IrWarmCache<compiler.ir.passes.cleanup.IrIntFieldRanges.IrIntFieldRangesCache>(warmCaches,
+			"ir-warm post-inline int ranges");
 		overrideBridgesCache = new IrWarmCache<IrOverrideBridgesCache>(warmCaches, "ir-warm override-bridges");
 		createdTypes = new IrWarmCache<IrCreatedTypes>(warmCaches, "ir-warm created-types");
 		staticNullChecksCache = new IrWarmCache<IrStaticNullChecksCache>(warmCaches, "ir-warm static-null-checks");
@@ -683,6 +683,9 @@ class IrStageMemos {
 
 	/** The last build's post-inline null folds: what they read of each function, and each round's answers and folds. */
 	public final nullFoldCache:IrWarmCache<IrNullFoldBuild>;
+
+	/** The last build's post-inline int field ranges: schema, solved ranges, per-function flags, and sparse rewritten outputs. */
+	public final intFieldRangesCache:IrWarmCache<compiler.ir.passes.cleanup.IrIntFieldRanges.IrIntFieldRangesCache>;
 
 	/** Cached prepared state of `IrOverrideBridges`. */
 	public final overrideBridgesCache:IrWarmCache<IrOverrideBridgesCache>;

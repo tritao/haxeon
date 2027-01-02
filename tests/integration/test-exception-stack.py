@@ -109,7 +109,7 @@ class Main {
     var floats = [1.5, 2.5];
     var strs = ["a", "b"];
     var block = Blocks.alloc_bytes(16);
-    var span = new Span(block, 2, block.castTo());
+    var span = unsafe { new Span(block, 2, block.castTo()); };
     var cases:Array<{name:String, fn:() -> Void}> = [
       {name: "INT_READ_1", fn: () -> { readIntTwoLines(ints, 0, 5); }},
       {name: "INT_READ_2", fn: () -> { readIntTwoLines(ints, 1, 5); }},

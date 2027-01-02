@@ -28,6 +28,8 @@ class IdleServerMemoryMain {
 		var sum = work();
 		if (sum != BLOCKS)
 			throw new Exception('the pool ran $sum of $BLOCKS pieces');
+		if (scrubStack(16) != 16)
+			throw new Exception("stack scrub did not complete");
 		var during = (Collector.heapBytes() - before).toFloat();
 		if (during < BLOCKS * BLOCK_BYTES / 2)
 			throw new Exception('the job held only $during bytes, too few to tell');
@@ -52,6 +54,8 @@ class IdleServerMemoryMain {
 		var lspSum = work();
 		if (lspSum != BLOCKS)
 			throw new Exception('the LSP pool ran $lspSum of $BLOCKS pieces');
+		if (scrubStack(16) != 16)
+			throw new Exception("stack scrub did not complete");
 		if (!ProcessMemory.editorHasGarbage())
 			throw new Exception("language server did not record garbage before idle compaction");
 		ProcessMemory.whileEditorIdle();
@@ -61,6 +65,13 @@ class IdleServerMemoryMain {
 		if (lspKept > BLOCKS * BLOCK_BYTES / 4)
 			throw new Exception('an idle language server keeps ${Math.round(lspKept / BLOCK_BYTES)} MB of a finished ${BLOCKS} MB job');
 		println("idle server memory: OK");
+	}
+
+	/** Overwrites dead slots left on the main thread's stack by `work()` without touching worker threads. */
+	@:noInline static function scrubStack(depth:Int):Int {
+		var a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0;
+		var keep = a + b + c + d + e + f + g + h;
+		return depth <= 0 ? keep : 1 + scrubStack(depth - 1);
 	}
 
 	/** A job of the pool over blocks only it holds, as the store's writer runs one over the bodies it decoded. */

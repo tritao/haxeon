@@ -16,6 +16,7 @@ class WasmGcKnownTypeTestMain {
 	static function main():Void {
 		knownTests();
 		negatedComparisons();
+		selectAndSignedTruncation();
 		println("PASS: proven type tests are dropped and negated comparisons survive a stored body");
 	}
 
@@ -85,5 +86,35 @@ class WasmGcKnownTypeTestMain {
 			if (again.compare(written) != 0)
 				throw 'A negated $comparison is not read back as written';
 		}
+	}
+
+	static function selectAndSignedTruncation():Void {
+		var selectType:WasmFunctionType = {parameters: [I32, I32, I32], results: [I32]};
+		var plainSelect = new WasmFunction("plain_select", selectType, [],
+			[LocalGet(0), LocalGet(1), LocalGet(2), Select, Return]);
+		var writtenSelect = WasmEncoder.encodeFunctionBody(plainSelect),
+			decodedSelect = WasmBodyDecoder.decode("plain_select", selectType, writtenSelect),
+			againSelect = WasmEncoder.encodeFunctionBody(decodedSelect);
+		if (againSelect.compare(writtenSelect) != 0)
+			throw 'Plain Select did not survive WasmBodyDecoder round-trip';
+
+		var mixedType:WasmFunctionType = {parameters: [F64, F64, I32], results: [I32]};
+		var mixed = new WasmFunction("select_and_trunc", mixedType, [], [
+			LocalGet(0),
+			LocalGet(1),
+			LocalGet(2),
+			Select,
+			I32FromF64,
+			LocalGet(0),
+			I64FromF64,
+			I32WrapI64,
+			I32Add,
+			Return
+		]);
+		var writtenMixed = WasmEncoder.encodeFunctionBody(mixed),
+			decodedMixed = WasmBodyDecoder.decode("select_and_trunc", mixedType, writtenMixed),
+			againMixed = WasmEncoder.encodeFunctionBody(decodedMixed);
+		if (againMixed.compare(writtenMixed) != 0)
+			throw 'Combined Select + signed truncation did not survive WasmBodyDecoder round-trip';
 	}
 }

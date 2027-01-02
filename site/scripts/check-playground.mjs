@@ -10,6 +10,8 @@ import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { gunzipSync } from 'node:zlib';
 import { launchChrome, origin, screenshot, serveDirectory } from './browser.mjs';
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -61,6 +63,55 @@ assert.ok(
   stdlibPackGzBytes <= maxStdlibPackGzBytes,
   `playground/app/stdlib.hxpack.gz is ${stdlibPackGzKiB.toFixed(1)} KiB (must be <= 1024.0 KiB)`,
 );
+
+// Verify playground/app/haxeon-host.js is the full universal host (not tree-shaken to main.wasm alone):
+// it must satisfy every import of haxeon-lsp.wasm and expose the std/haxeon_host/scalarRuntime services
+// needed by arbitrary user-compiled console and UI programs.
+{
+  const hostJsPath = join(appDir, 'haxeon-host.js');
+  assert.ok(existsSync(hostJsPath), 'playground/app/haxeon-host.js is missing');
+  const hostSource = readFileSync(hostJsPath, 'utf8');
+  const sandbox = {
+    WebAssembly,
+    TextEncoder,
+    TextDecoder,
+    console,
+    performance,
+    URL,
+    Uint8Array,
+    Int32Array,
+    DataView,
+    ArrayBuffer,
+    Math,
+    Date,
+    Map,
+    Set,
+    Promise,
+    Error,
+    RangeError,
+    TypeError,
+    setTimeout,
+    clearTimeout,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(hostSource, sandbox, { filename: hostJsPath });
+  const Host = sandbox.HaxeonWasmHost;
+  assert.ok(Host && typeof Host.instantiate === 'function', 'playground/app/haxeon-host.js did not define HaxeonWasmHost');
+  assert.equal(typeof Host.scalarRuntime?.().__math_sqrt, 'function', 'playground haxeon-host.js is missing full scalarRuntime');
+  for (const requiredSymbol of ['write_bytes:', 'sys_time:', 'sys_exit:', 'haxeon_host_random_bytes:', 'haxeon_host_set_timeout:', 'native_alloc:']) {
+    assert.ok(
+      hostSource.includes(requiredSymbol),
+      `playground/app/haxeon-host.js is missing universal host service ${requiredSymbol} (must not be tree-shaken to main.wasm alone)`,
+    );
+  }
+  const lspModule = await WebAssembly.compile(gunzipSync(readFileSync(lspWasmGzPath)));
+  const lspInstance = await Host.instantiate(lspModule, { print: () => {}, printError: () => {} });
+  assert.deepEqual(
+    Array.from(lspInstance.unavailable),
+    [],
+    `playground/app/haxeon-host.js has unavailable imports for haxeon-lsp.wasm: ${JSON.stringify(lspInstance.unavailable)}`,
+  );
+}
 
 function encodeCodeHash(files, sampleId = 'e2e-features') {
   const payload = JSON.stringify({

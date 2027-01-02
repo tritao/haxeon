@@ -226,7 +226,16 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
       deliver(sizes.wasmBytes > 0 ? { ...rest, ...sizes } : rest);
       return;
     }
+    if (data.type === "workerError") {
+      reportWorkerError("compiler", data.message || "Compiler worker failed");
+      return;
+    }
     deliver(data);
+  }
+
+  function reportWorkerError(source, message) {
+    console.error(`[playground ${source}]`, message);
+    deliver({ type: "workerError", message });
   }
 
   function spawnCompiler() {
@@ -241,8 +250,14 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
   }
 
   spawnCompiler();
-  lspWorker.onmessage = (event) => deliver(event.data);
-  lspWorker.onerror = (event) => deliver({ type: "workerError", message: event.message || "LSP worker failed" });
+  lspWorker.onmessage = (event) => {
+    if (event.data && event.data.type === "workerError") {
+      reportWorkerError("lsp", event.data.message || "LSP worker failed");
+      return;
+    }
+    deliver(event.data);
+  };
+  lspWorker.onerror = (event) => reportWorkerError("lsp", event.message || "LSP worker failed");
 
   (async () => {
     try {
@@ -256,7 +271,7 @@ export function startWorkers({ deliver, onUiProgram, onRunSucceeded }) {
       compilerBoot = boot;
       compilerWorker.postMessage(boot);
     } catch (error) {
-      deliver({ type: "workerError", message: String(error && error.message || error) });
+      reportWorkerError("boot", String(error && error.message || error));
     }
   })();
 

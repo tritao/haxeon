@@ -345,6 +345,8 @@ class LspRecoveryNavigationMain {
 			HostFiles.writeText(pathB, sourceB);
 			var service = new LanguageService("stdlib", null, true),
 				protocol = LspProtocol.over(service);
+			// In a shared worker that ran other mains, the heap may already be past the default budget.
+			service.configurationHeapBudget = Int64.MAX;
 			if (service.configurationCompilerLimit != 3)
 				throw 'expected configurationCompilerLimit == 3, got ${service.configurationCompilerLimit}';
 			request(protocol, DynamicJson.stringify({
@@ -405,6 +407,8 @@ class LspRecoveryNavigationMain {
 			HostFiles.writeText(loosePath, looseSource);
 			var service = new LanguageService("stdlib", null, true),
 				protocol = LspProtocol.over(service);
+			// In a shared worker that ran other mains, the heap may already be past the default budget.
+			service.configurationHeapBudget = Int64.MAX;
 			protocol.project.bundledPackages = base + "/sdk/packages";
 			request(protocol, DynamicJson.stringify({
 				jsonrpc: "2.0",

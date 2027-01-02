@@ -131,6 +131,7 @@ class WarmRebuildReuseMain {
 		var failures:Array<String> = [];
 		bodyEditVisits(failures);
 		retiredFunctionMemoEviction(failures);
+		intFieldRangesWarmEdits(failures);
 		releaseCallAndMethodEdit(failures);
 		twoSizeScaling(failures);
 		privateMemberEditReuseAndRollback(failures);
@@ -2019,6 +2020,102 @@ class WarmRebuildReuseMain {
 				throw "post-retraction revision did not advance";
 		} catch (error:Dynamic) {
 			failures.push("retired function memo eviction: " + ValueText.of(error));
+		}
+	}
+
+	/**
+	 * Release warm edits with `IrIntFieldRanges` (`post-inline-int-ranges`): verifies byte-identical output vs fresh builds
+	 * across (1) unrelated body edits hitting the O(dirty) fast path with zero `ProgramChange` losses, (2) editing a tracked
+	 * `I32` field writer from non-negative to negative and back (reverting/restoring `UnsignedMod`), (3) adding/removing a
+	 * dynamic `Reflect.setField` write, and (4) removing and re-adding the sole `Mod` function (`modCount` 1 -> 0 -> 1).
+	 */
+	static function intFieldRangesWarmEdits(failures:Array<String>):Void {
+		try {
+			var rngSource = "class Rng {\n"
+				+ "\tpublic var rnd:Int;\n"
+				+ "\tpublic function new() { rnd = 42; }\n"
+				+ "\tpublic function gen():Int {\n"
+				+ "\t\trnd = (rnd * 3877 + 29573) % 139968;\n"
+				+ "\t\treturn rnd;\n"
+				+ "\t}\n"
+				+ "}\n";
+			var auxSource = "class Aux {\n"
+				+ "\tpublic static function bump(x:Int):Int return x + 1;\n"
+				+ "}\n";
+			var entrySource = "class Main {\n"
+				+ "\tstatic function main():Int {\n"
+				+ "\t\tvar r = new Rng();\n"
+				+ "\t\treturn Aux.bump(r.gen());\n"
+				+ "\t}\n"
+				+ "}\n";
+			var files:Map<String, String> = [
+				"Rng.hx" => rngSource,
+				"Aux.hx" => auxSource,
+				"Main.hx" => entrySource
+			];
+			var compiler = newCompiler(files);
+			compiler.developmentMetadata = false;
+			compiler.compile("Main");
+
+			function checkMatchesFresh(label:String, warm:CompileResult, checkLosses:Bool = true):Void {
+				if (checkLosses) {
+					var visits = warm.metrics.stageVisits;
+					if (visits == null)
+						throw '$label: missing stageVisits';
+					if (visits.losses.length > 0)
+						throw '$label: lost changes after ${visits.losses.join(", ")}';
+				}
+				var fresh = newCompiler(files).withClassIdsOf(compiler);
+				fresh.developmentMetadata = false;
+				var expected = fresh.compile("Main");
+				if (warm.artifact.hashLink().hashLinkBytes().toBytes()
+					.compare(expected.artifact.hashLink().hashLinkBytes().toBytes()) != 0)
+					throw '$label: warm module bytes differ from fresh build';
+			}
+
+			// 1. Unrelated body edit (hits O(dirty) fast path, keeps UnsignedMod).
+			var bodyEdit = rebuild(compiler, files,
+				f -> f.set("Aux.hx", auxSource.replace("x + 1", "x + 2")));
+			checkMatchesFresh("unrelated body edit", bodyEdit);
+
+			// 2. Edit field writer to negative initializer (must re-solve and revert UnsignedMod -> Mod).
+			var negEdit = rebuild(compiler, files,
+				f -> f.set("Rng.hx", rngSource.replace("rnd = 42;", "rnd = -10;")));
+			checkMatchesFresh("negative field write edit", negEdit);
+
+			// 3. Restore non-negative initializer (must re-solve and re-enable UnsignedMod).
+			var posEdit = rebuild(compiler, files, f -> f.set("Rng.hx", rngSource));
+			checkMatchesFresh("restored positive field write edit", posEdit);
+
+			// 4. Add dynamic reflective write (must invalidate all instance fields and revert UnsignedMod -> Mod).
+			var reflEdit = rebuild(compiler, files,
+				f -> f.set("Aux.hx",
+				"class Aux {\n"
+				+ "\tpublic static function bump(x:Int):Int {\n"
+				+ "\t\tvar o:Dynamic = {};\n"
+				+ "\t\tvar k = x > 0 ? \"rnd\" : \"other\";\n"
+				+ "\t\truntime.DynamicAccess.setField(o, k, -5);\n"
+				+ "\t\treturn x + 2;\n"
+				+ "\t}\n"
+				+ "}\n"));
+			checkMatchesFresh("dynamic Reflect.setField edit", reflEdit, false);
+
+			// 5. Remove dynamic reflective write (must re-solve with object schema and re-enable UnsignedMod).
+			var unreflEdit = rebuild(compiler, files,
+				f -> f.set("Aux.hx", auxSource.replace("x + 1", "x + 3")));
+			checkMatchesFresh("removed Reflect.setField edit", unreflEdit, false);
+
+			// 6. Remove Mod completely (modCount -> 0), then unrelated edit, then restore Mod (modCount 0 -> 1).
+			var noModEdit = rebuild(compiler, files,
+				f -> f.set("Rng.hx", rngSource.replace("(rnd * 3877 + 29573) % 139968", "rnd + 1")));
+			checkMatchesFresh("removed Mod edit", noModEdit);
+			var noModBodyEdit = rebuild(compiler, files,
+				f -> f.set("Aux.hx", auxSource.replace("x + 1", "x + 4")));
+			checkMatchesFresh("body edit with zero Mods", noModBodyEdit);
+			var restoreModEdit = rebuild(compiler, files, f -> f.set("Rng.hx", rngSource));
+			checkMatchesFresh("restored Mod edit", restoreModEdit);
+		} catch (error:Dynamic) {
+			failures.push("int field ranges warm edits: " + ValueText.of(error));
 		}
 	}
 

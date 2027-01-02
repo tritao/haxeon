@@ -2348,7 +2348,8 @@ class Eval {
 	}
 
 	inline function typeStructSize() {
-		return align.ptr * 4;
+		// struct hl_type: kind, class_id, union, vobj_proto, mark_bits, gc_owner (40 bytes on 64-bit, 24 on 32-bit).
+		return align.ptr == 8 ? align.ptr * 5 : 24;
 	}
 
 	function typeFromAddr(p:Pointer):Null<HLType> {

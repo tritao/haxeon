@@ -47,6 +47,10 @@ node "$root/site/scripts/pack-ui-sdk.mjs" "$root" "$app/build/web/wasm32/host/ha
 rm -rf "$destination"
 mkdir -p "$destination/host/fonts"
 cp -R "$app/build/web/wasm32/." "$destination/"
+# `haxeon build` emits a tree-shaken `haxeon-host.js` tailored only to the editor shell's `main.wasm`.
+# The playground also instantiates `haxeon-lsp.wasm` and arbitrary user-compiled console/UI modules
+# against the same `haxeon-host.js`, so stage the full universal host runtime instead.
+cp "$root/stdlib/runtime/wasm/haxeon-host.js" "$destination/haxeon-host.js"
 rm -f "$destination/exports.txt"
 font_src="$nativekit/modules/canvas/vendor/skribidi/example/data"
 for font in IBMPlexSans-Regular.ttf IBMPlexSans-Bold.ttf IBMPlexMono-Regular.ttf IBMPlexMono-Bold.ttf; do

@@ -791,8 +791,9 @@ internal class LayoutTransaction {
 		into.reserve(nodeCount, 0, textUsed + length, runsUsed + runWords);
 		if (length > 0 && value.writeUtf8(unsafe {
 			into.text.asSpan()
-		}, textUsed) != length)
+		}, textUsed) != length) {
 			throw Exception("Layout text does not match its UTF-8 length");
+		}
 		var record = into.nodes.at(index);
 		unsafe {
 			writeRecord(record, node, parent, textUsed, length, layout);
