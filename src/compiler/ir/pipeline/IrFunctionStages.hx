@@ -1037,7 +1037,12 @@ class IrFunctionStages {
 						prevSummaries.insert(insertAt, 0);
 					if (prevBaseline != null)
 						prevBaseline.insert(insertAt, fn);
-					runState.borrowedArray = null;
+					if (runState.borrowedArray != null) {
+						if (runState.borrowedArray != functions)
+							runState.borrowedArray.insert(insertAt, fn);
+						else
+							runState.borrowedArray = null;
+					}
 					if (prevReqIndices != null)
 						for (k in 0...prevReqIndices.length)
 							if (prevReqIndices[k] >= insertAt)
@@ -1057,7 +1062,12 @@ class IrFunctionStages {
 						prevSummaries.splice(removeAt, 1);
 					if (prevBaseline != null)
 						prevBaseline.removeAt(removeAt);
-					runState.borrowedArray = null;
+					if (runState.borrowedArray != null) {
+						if (runState.borrowedArray != functions)
+							runState.borrowedArray.splice(removeAt, 1);
+						else
+							runState.borrowedArray = null;
+					}
 					if (prevReqIndices != null) {
 						var keptReq = 0;
 						for (k in 0...prevReqIndices.length) {
