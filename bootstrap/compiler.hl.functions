@@ -6244,7 +6244,7 @@
 2783	$lambda:compiler.backend.wasm.gc.WasmGcModuleBuilder.defineGcStdString:defineGcStdString#allocateConcat=@601DC440#0
 2784	$lambda:compiler.backend.wasm.gc.WasmGcModuleBuilder.defineGcStdString:defineGcStdString#allocateLocal=@57D1C52D#0
 2785	$lambda:compiler.backend.wasm.gc.WasmGcModuleBuilder.defineGcStdString:defineGcStdString#allocateName=@63A4530E#0
-2837	$lambda:compiler.backend.wasm.gc.WasmGcRepresentation.objectRootTypeTest:objectRootTypeTest#body=/concat(0)/emitClassSubtreeTests(6)@035C9A75#0
+2837	$lambda:compiler.backend.wasm.gc.WasmGcRepresentation.objectRootTypeTest:objectRootTypeTest#body=/concat(0)/emitClassSubtreeTests(6)@1BB9DB5E#0
 2838	$lambda:compiler.backend.wasm.gc.WasmGcRepresentation.readNumberBox:readNumberBox#payload@3384E8F4#0
 2839	$lambda:compiler.backend.wasm.gc.WasmGcRepresentation.readNumberBox:readNumberBox#test@3384E8F4#0
 2840	$lambda:compiler.backend.wasm.gc.WasmGcRepresentation.scalarExceptionWrapper:scalarExceptionWrapper#exceptionResult=/emitScalarExceptionResult(5)@3EB04DBC#0
@@ -6339,7 +6339,7 @@
 3555	$lambda:compiler.backend.wasm.linear.WasmLinearModuleBuilder.linkRuntime:linkRuntime#exports=/link(2)@2629105C#0
 3556	$lambda:compiler.backend.wasm.linear.WasmLinearModuleBuilder.linkRuntime:linkRuntime#required@0F46D736#0
 3557	$lambda:compiler.backend.wasm.linear.WasmLinearModuleBuilder.lowerFunctions:lowerFunctions#metadata=/encodeAndVisit(1)@6658EC2A#0
-3586	$lambda:compiler.backend.wasm.linear.WasmLinearRepresentation.scalarExceptionResult:scalarExceptionResult#return/emitScalarExceptionResult(5)@6E881BC8#0
+3586	$lambda:compiler.backend.wasm.linear.WasmLinearRepresentation.scalarExceptionResult:scalarExceptionResult#return/emitScalarExceptionResult(5)@5A23AD10#0
 3587	$lambda:compiler.backend.wasm.linear.WasmLinearRepresentation.scalarLocal:scalarLocal#return/lowerScalarLocal(5)#0
 3671	$lambda:compiler.backend.wasm.linear.WasmLinearRuntime.addDynamicEqual:addDynamicEqual#if_(0)@60160C0E#0
 3672	$lambda:compiler.backend.wasm.linear.WasmLinearRuntime.addTypeTest:addTypeTest#ifElse(1)@616BD8E7#0

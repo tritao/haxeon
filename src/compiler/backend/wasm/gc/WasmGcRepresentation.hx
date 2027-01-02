@@ -992,6 +992,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			var staticData = gc.globals.get(STATIC_DATA_GLOBAL);
 			if (staticData == null)
 				throw new InternalError("Wasm GC class subtree ends need the static data global");
+			final staticDataIndex:Int = staticData;
 			var count = plan.runtimeTypeIds.classHashes.length,
 				base = compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE,
 				classId = allocateLocal(I32),
@@ -1006,7 +1007,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				If(null)
 			]).concat(WasmScalarLoweringSupport.emitClassSubtreeTests(plan.program, gc.module, classId, typeLocal,
 				tested, count, t -> [
-					GlobalGet(staticData),
+					GlobalGet(staticDataIndex),
 					LocalGet(t),
 					I32Const(gc.module.classSubtreeEnds >> 2),
 					I32Add,

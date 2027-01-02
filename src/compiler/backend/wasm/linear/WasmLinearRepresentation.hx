@@ -433,6 +433,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			throw new InternalError("Missing scalar ABI");
 		if (signature == null || !signature.throwsReceiver || alloc == null)
 			throw new InternalError('Invalid scalar exception return "${ir.name}"');
+		final allocLocal:(WasmValueType) -> Int = alloc;
 		var receiver = WasmScalarLoweringSupport.scalarReceiver(ir, signature.receiverId);
 		if (receiver == null)
 			throw new InternalError('Scalar method "${ir.name}" has no receiver state');
@@ -447,7 +448,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 					zeroResult.push(instruction);
 		return WasmScalarLoweringSupport.emitScalarExceptionResult(ir, signature, scalarLocals, physicalFields(name),
 			exception, (recv, field) -> {
-				var local = alloc(valueType(field.type));
+				var local = allocLocal(valueType(field.type));
 				fieldGet(recv, field.name, local, WasmScalarLoweringSupport.requiredValueLocal(locals, recv.id))
 					.concat([LocalGet(local)]);
 			}, zeroResult);
