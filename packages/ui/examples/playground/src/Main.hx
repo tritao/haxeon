@@ -4,6 +4,7 @@ import Samples;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderNode.UiDirtyFlag;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHost;
@@ -24,12 +25,17 @@ class PlaygroundApp implements UiApplication implements std.Disposable {
 	final ui:UiContext;
 	public final state:PlaygroundState;
 	var appliedLight:Bool;
+	public var presentedFrame:Int = 0;
+	var frameRequested:Bool = true;
 
 	public function new(host:UiHostContext, light:Bool, sample:Samples.PlaygroundSample,
 			embedMode:Bool, autoRun:Bool, embedTitle:String = "", autoRunEnabled:Bool = true) {
 		appliedLight = light;
 		state = PlaygroundState(light, sample, embedMode, autoRun, embedTitle, autoRunEnabled);
-		state.requestFrame = () -> host.requestFrame();
+		state.requestFrame = () -> {
+			frameRequested = true;
+			host.requestFrame();
+		};
 		state.watchRun = watching -> {
 			host.onPoll = watching ? () -> state.pollTimers() : null;
 			host.pollIntervalSeconds = watching ? 0.02 : 0.0;
@@ -40,12 +46,26 @@ class PlaygroundApp implements UiApplication implements std.Disposable {
 	public function context():UiContext
 		return ui;
 
+	#if wasm
+	public function hasPendingFrame():Bool {
+		if (frameRequested)
+			return true;
+		final flags = ui.dirtyFlags;
+		return flags.contains(UiDirtyFlag.NeedsBuild)
+			|| flags.contains(UiDirtyFlag.NeedsLayout)
+			|| flags.contains(UiDirtyFlag.NeedsHitGeometry);
+	}
+	#end
+
 	public function submit(frame:LayoutFrame):RenderNode {
+		frameRequested = false;
 		if (appliedLight != state.lightTheme) {
 			appliedLight = state.lightTheme;
 			ui.setTheme(appliedLight ? Theme.light() : Theme.dark());
 		}
-		return ui.submit(PlaygroundView(state), frame);
+		final node = ui.submit(PlaygroundView(state), frame);
+		presentedFrame++;
+		return node;
 	}
 
 	public function dispose():Void {}
@@ -142,6 +162,8 @@ class Main {
 		final active = s.workspace.activeFile();
 		final lc = s.workspace.cursorLineColumn();
 		final snap = Object(JsonObject.of([
+			JsonField("presentedFrame", Integer(app.presentedFrame)),
+			JsonField("framePending", Bool(app.hasPendingFrame())),
 			JsonField("lspReady", Bool(s.lspReady)),
 			JsonField("lspStatus", Text(s.lspStatus)),
 			JsonField("sampleId", Text(s.workspace.sampleId)),
@@ -187,6 +209,34 @@ class Main {
 			JsonField("toast", Text(s.popups.toastText ?? ""))
 		]));
 		PlaygroundHost.playground_snapshot(Bytes.ofString(Json.print(snap)));
+		return 0;
+	}
+
+	/** Sends a JSON map of resolved viewport bounds for `styleId`-tagged controls. */
+	@:keep @:expose public static function controlBounds():Int {
+		final app = activeApp;
+		if (app == null)
+			return 1;
+		final fields:Array<JsonField> = [];
+		final seen:Map<String, Bool> = [];
+		final root = app.context().root;
+		if (root != null) {
+			root.walk(node -> {
+				final sid = node.styleId;
+				if (sid != null && !sid.isEmpty() && !seen.exists(sid) && node.hasResolvedGeometry()) {
+					seen.set(sid, true);
+					final rect = node.viewportBounds();
+					fields.push(JsonField(sid, Object(JsonObject.of([
+						JsonField("x", Number(rect.x)),
+						JsonField("y", Number(rect.y)),
+						JsonField("width", Number(rect.width)),
+						JsonField("height", Number(rect.height)),
+						JsonField("enabled", Bool(node.enabled))
+					]))));
+				}
+			});
+		}
+		PlaygroundHost.playground_snapshot(Bytes.ofString(Json.print(Object(JsonObject.of(fields)))));
 		return 0;
 	}
 	#end

@@ -64,34 +64,39 @@ class PlaygroundSidePanel {
 				app.activeTab = Output;
 			},
 				variant: ButtonVariant.Secondary,
-				selected: app.activeTab == Output)),
+				selected: app.activeTab == Output,
+				styleId: "tab-output")),
 				Keyed("tab-docs", Button("Docs",
 				onClick: () -> {
 			app.activeTab = Docs;
 			app.requestCursorDocs();
 		},
 			variant: ButtonVariant.Secondary,
-			selected: app.activeTab == Docs)),
+			selected: app.activeTab == Docs,
+			styleId: "tab-docs")),
 			Keyed("tab-refs", Button(refsLabel,
 			onClick: () -> {
 			app.activeTab = Refs;
 		},
 			variant: ButtonVariant.Secondary,
-			selected: app.activeTab == Refs)),
+			selected: app.activeTab == Refs,
+			styleId: "tab-refs")),
 			Keyed("tab-ir", Button("IR",
 			onClick: () -> {
 			app.activeTab = Ir;
 			app.requestIrIfNeeded();
 		},
 			variant: ButtonVariant.Secondary,
-			selected: app.activeTab == Ir))];
+			selected: app.activeTab == Ir,
+			styleId: "tab-ir"))];
 		if (app.preview.active) {
 			tabItems.push(Keyed("tab-preview", Button("Preview",
 				onClick: () -> {
 					app.activeTab = Preview;
 				},
 					variant: ButtonVariant.Secondary,
-					selected: app.activeTab == Preview)));
+					selected: app.activeTab == Preview,
+					styleId: "tab-preview")));
 		}
 
 		final tabBar = Row(tabItems, tabBarStyle);
@@ -136,10 +141,12 @@ class PlaygroundSidePanel {
 				TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))),
 			Keyed("pv-restart", Button("Restart",
 				onClick: () -> app.preview.restart(),
-				variant: ButtonVariant.Secondary)),
+				variant: ButtonVariant.Secondary,
+				styleId: "pv-restart")),
 			Keyed("pv-close", Button("Close",
 				onClick: () -> app.closePreview(),
-				variant: ButtonVariant.Secondary))
+				variant: ButtonVariant.Secondary,
+				styleId: "pv-close"))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -291,7 +298,8 @@ class PlaygroundSidePanel {
 			Keyed('$prefix-wasm-dl', Button("Download .wasm",
 				onClick: () -> app.downloadWasm(),
 				enabled: hasWasm,
-				variant: ButtonVariant.Secondary))
+				variant: ButtonVariant.Secondary,
+				styleId: '$prefix-wasm-dl'))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -312,10 +320,12 @@ class PlaygroundSidePanel {
 			Keyed("out-copy", Button("Copy",
 				onClick: () -> app.copyOutput(),
 				enabled: app.hasCopyableOutput(),
-				variant: ButtonVariant.Secondary)),
+				variant: ButtonVariant.Secondary,
+				styleId: "out-copy")),
 			Keyed("out-clear", Button("Clear",
 				onClick: () -> app.clearOutput(),
-				variant: ButtonVariant.Secondary))
+				variant: ButtonVariant.Secondary,
+				styleId: "out-clear"))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -361,14 +371,17 @@ class PlaygroundSidePanel {
 		actions.push(Keyed("em-out-copy", Button("Copy",
 			onClick: () -> app.copyOutput(),
 			enabled: app.hasCopyableOutput(),
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "em-out-copy")));
 		actions.push(Keyed("em-out-clear", Button("Clear",
 			onClick: () -> app.clearOutput(),
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "em-out-clear")));
 		if (hasWasm) {
 			actions.push(Keyed("em-wasm-dl", Button("Download .wasm",
 				onClick: () -> app.downloadWasm(),
-				variant: ButtonVariant.Secondary)));
+				variant: ButtonVariant.Secondary,
+				styleId: "em-wasm-dl")));
 		}
 		final header = Row(actions, LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -552,7 +565,8 @@ class PlaygroundSidePanel {
 			Keyed("ir-copy", Button("Copy",
 				onClick: () -> app.copyIr(),
 				enabled: !app.irText.isEmpty(),
-				variant: ButtonVariant.Secondary))
+				variant: ButtonVariant.Secondary,
+				styleId: "ir-copy"))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),

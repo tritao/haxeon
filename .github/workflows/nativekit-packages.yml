@@ -204,11 +204,13 @@ jobs:
           cd out/skribidi-tests/bin && ./skribidi_test
 
   # Windows and macOS render on a thread of their own, which the Linux backend does not have.
+  # macOS runs the same renderer smoke test inside `ui-programs (macos-15)` so NativeKit packages
+  # uses one macOS runner per run instead of three (avoiding macOS runner contention and redundant checkouts).
   ui-native:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2022, macos-15]
+        runner: [windows-2022]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -218,9 +220,6 @@ jobs:
       - name: Set up Windows toolchain
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
-      - name: Install Ninja
-        if: runner.os == 'macOS'
-        run: brew install ninja
       - name: Build the UI native renderer test
         run: >-
           cmake -S packages/ui/native -B out/packages/ui/native-tests -GNinja
@@ -265,7 +264,7 @@ jobs:
       matrix:
         runner: [ubuntu-latest, windows-2022, macos-15]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
@@ -355,12 +354,28 @@ jobs:
           HAXEON_UI_VERIFY_RETENTION=7 HAXEON_UI_CHECK_COMPONENT_ROOTS=1 showcase --ui-soak=1000
       - name: Run the virtual-list bench
         run: ctest --test-dir out/packages/ui/native-showcase -R '^nativekit_ui_virtual_list_bench$' --output-on-failure
+      # Consolidated onto the single macOS runner for this workflow (see `ui-native` and `gpu-examples`)
+      # to cut peak macOS runner demand from 3 to 1 while preserving full coverage.
+      - name: Build the UI native renderer test (macOS)
+        if: runner.os == 'macOS'
+        run: >-
+          cmake -S packages/ui/native -B out/packages/ui/native-tests -GNinja
+          -DCMAKE_BUILD_TYPE=Debug -DNK_BUILD_SHARED=OFF -DNK_BUILD_TESTS=ON -DNK_BUILD_EXAMPLES=OFF &&
+          cmake --build out/packages/ui/native-tests --target nativekit_ui_backend_smoke_test
+      - name: Run the UI native renderer test (macOS)
+        if: runner.os == 'macOS'
+        run: ctest --test-dir out/packages/ui/native-tests -R nativekit_ui_backend_smoke --output-on-failure --timeout 600
+      - name: Run the GPU examples on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: ./packages/gpu/tools/test-examples.sh
 
+  # Linux runs the GPU examples inside `ui`; macOS runs them inside `ui-programs (macos-15)`.
   gpu-examples:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2022, macos-15]
+        runner: [windows-2022]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
@@ -391,10 +406,6 @@ jobs:
           # MSVC's linker must precede Git Bash's link.exe.
           export PATH="$(dirname "$(command -v cl)"):$PATH"
           ./packages/gpu/tools/test-examples.sh
-      - name: Run the GPU examples on macOS
-        if: runner.os == 'macOS'
-        shell: bash
-        run: ./packages/gpu/tools/test-examples.sh
 
   audio:
     runs-on: ubuntu-latest

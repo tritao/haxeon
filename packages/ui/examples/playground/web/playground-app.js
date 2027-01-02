@@ -194,6 +194,17 @@ window.haxeonPlayground = {
     guestExports["Main.snapshot"]();
     return lastSnapshot;
   },
+  controlBounds() {
+    if (!guestExports || typeof guestExports["Main.controlBounds"] !== "function") return null;
+    lastSnapshot = null;
+    guestExports["Main.controlBounds"]();
+    return lastSnapshot;
+  },
+  bounds(styleId) {
+    if (typeof styleId !== "string" || styleId.length === 0) return null;
+    const all = this.controlBounds();
+    return all && Object.prototype.hasOwnProperty.call(all, styleId) ? all[styleId] : null;
+  },
   sendWorkerMessage(msg) {
     handleOutboundBridge(msg);
   },

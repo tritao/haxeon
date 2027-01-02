@@ -136,19 +136,56 @@ async function waitForSnapshot(frame, predicate, label, timeoutMs = 90_000) {
       throw new Error(`Runtime error while waiting for ${label}: ${runtimeErrors.join('; ')}`);
     }
     last = await readSnapshot(frame);
-    if (last && predicate(last)) {
-      // `deliverToGuest` mutates guest state synchronously and schedules the UI
-      // rebuild on the next animation frame (`haxeonWake` -> `requestAnimationFrame`).
-      // Wait for two frames so subsequent clicks hit the painted scene graph
-      // (for example, `Copy` transitioning from disabled to enabled after auto-run).
-      await frame
-        .evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-        .catch(() => {});
+    // Require a submitted frame (`presentedFrame > 0`) with no pending build/layout
+    // (`framePending === false`) so subsequent clicks and bounds queries observe the
+    // rendered scene graph for this exact state snapshot rather than guessing with RAFs.
+    if (last && predicate(last) && last.presentedFrame > 0 && last.framePending === false) {
       return last;
     }
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(`Timed out waiting for ${label}; last snapshot: ${JSON.stringify(last)}`);
+}
+
+async function waitForControlBounds(frame, id, { requireEnabled = true, timeoutMs = 10_000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let last = null;
+  while (Date.now() < deadline) {
+    if (runtimeErrors.length > 0) {
+      throw new Error(`Runtime error while locating control "${id}": ${runtimeErrors.join('; ')}`);
+    }
+    last = await frame
+      .evaluate((controlId) => {
+        const pg = window.haxeonPlayground;
+        const snap = pg?.snapshot?.();
+        if (!snap || snap.presentedFrame <= 0 || snap.framePending) {
+          return { pending: true, rect: null };
+        }
+        return { pending: false, rect: pg?.bounds?.(controlId) ?? null };
+      }, id)
+      .catch(() => null);
+    const rect = last?.rect;
+    if (
+      last &&
+      !last.pending &&
+      rect &&
+      rect.width > 0 &&
+      rect.height > 0 &&
+      (!requireEnabled || rect.enabled !== false)
+    ) {
+      return rect;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Timed out waiting for control "${id}" bounds; last: ${JSON.stringify(last)}`);
+}
+
+async function clickControl(page, frame, box, id, options) {
+  const rect = await waitForControlBounds(frame, id, options);
+  const x = box.x + rect.x + rect.width / 2;
+  const y = box.y + rect.y + rect.height / 2;
+  await page.mouse.click(x, y);
+  return rect;
 }
 
 async function waitForFold(page, frame, timeoutMs = 30_000) {
@@ -287,14 +324,17 @@ async function checkCounter(page) {
   await page.keyboard.press('Escape');
   await waitForSnapshot(page, (s) => !s.outlineOpen, 'dismiss Ctrl+Shift+O Outline', 10_000);
 
-  await page.mouse.click(418, 27); // Symbols
+  const canvasBox = await page.locator('#canvas').boundingBox();
+  assert.ok(canvasBox && canvasBox.width > 400 && canvasBox.height > 400, 'Counter canvas has desktop dimensions');
+
+  await clickControl(page, page, canvasBox, 'outline-btn');
   await waitForSnapshot(page, (s) => s.outlineOpen, 'Symbols over preview', 10_000);
   await assertLive();
   await page.keyboard.press('Escape');
   await waitForSnapshot(page, (s) => !s.outlineOpen, 'dismiss Symbols', 10_000);
 
   const before = await stats();
-  await page.mouse.click(1320, 127); // Restart
+  await clickControl(page, page, canvasBox, 'pv-restart');
   await waitForSnapshot(page, (s) => s.previewFrames > before.delivered, 'restarted preview', 30_000);
   await counterPixels(page, same, 'after Restart');
   await assertLive();
@@ -303,7 +343,7 @@ async function checkCounter(page) {
   await page.mouse.click(1147, 279);
   await waitForSnapshot(page, (s) => s.previewFrames > before.delivered + 1, 'refocus before close', 15_000);
   assert.equal((await stats()).imeActive, true, 'IME input re-focused after Restart');
-  await page.mouse.click(1396, 127); // Close
+  await clickControl(page, page, canvasBox, 'pv-close');
   await waitForSnapshot(page, (s) => s.activeTab === 'output', 'close preview', 10_000);
   const closedStats = await stats();
   assert.equal(closedStats.running, false);
@@ -736,8 +776,8 @@ try {
     `Expected multi-line mouse drag-select + Ctrl+C in Console Output to capture lines 1..2+, got: ${JSON.stringify(dragSelectedText)}`,
   );
 
-  // Verify 1-click Output Copy, Download .wasm, IR Copy, and Output Clear buttons.
-  await page.mouse.click(box.x + box.width - 107, box.y + 125); // Output Copy
+  // Verify 1-click Output Copy, Download .wasm, IR Copy, and Output Clear buttons via semantic bounds.
+  await clickControl(page, frame, box, 'out-copy');
   const copyOutSnap = await waitForSnapshot(
     frame,
     (s) => s.toast === 'Copied output to clipboard',
@@ -751,7 +791,7 @@ try {
     `Expected copied output to include program stdout, got: ${JSON.stringify(copiedOutput)}`,
   );
 
-  await page.mouse.click(box.x + box.width - 90, box.y + 173); // Output Download .wasm
+  await clickControl(page, frame, box, 'out-wasm-dl');
   const dlSnap = await waitForSnapshot(
     frame,
     (s) => s.toast === 'Downloaded structs.wasm',
@@ -763,28 +803,28 @@ try {
   assert.equal(lastDl?.bytes, runSnap.wasmBytes);
   assert.equal(lastDl?.gzipBytes, runSnap.wasmGzipBytes);
 
-  await page.mouse.click(box.x + box.width - 97, box.y + 76); // IR tab
+  await clickControl(page, frame, box, 'tab-ir');
   await waitForSnapshot(frame, (s) => s.activeTab === 'ir', 'switch to IR tab', 10_000);
-  await page.mouse.click(box.x + box.width - 40, box.y + 125); // IR Copy
+  await clickControl(page, frame, box, 'ir-copy');
   await waitForSnapshot(frame, (s) => s.toast === 'Copied IR to clipboard', 'IR Copy button toast', 10_000);
   const copiedIr = await frame.evaluate(() => window.haxeonPlayground.lastCopied());
   assert.equal(copiedIr?.label, 'IR');
   assert.ok((copiedIr?.text?.length ?? 0) > 50, 'Copied IR text is non-empty');
 
-  await page.mouse.click(box.x + box.width - 314, box.y + 76); // Output tab
+  await clickControl(page, frame, box, 'tab-output');
   await waitForSnapshot(frame, (s) => s.activeTab === 'output', 'switch back to Output tab', 10_000);
-  await page.mouse.click(box.x + box.width - 40, box.y + 125); // Output Clear
+  await clickControl(page, frame, box, 'out-clear');
   await waitForSnapshot(frame, (s) => s.outputCount === 1, 'Output Clear resets log', 10_000);
 
   // Verify Auto-run toggle button (ON -> OFF -> ON).
-  await page.mouse.click(box.x + box.width - 119, box.y + 25); // Auto toggle -> OFF
+  await clickControl(page, frame, box, 'auto-run-toggle');
   await waitForSnapshot(
     frame,
     (s) => s.autoRunEnabled === false && s.toast === 'Auto-run: OFF',
     'Auto-run toggle OFF',
     10_000,
   );
-  await page.mouse.click(box.x + box.width - 119, box.y + 25); // Auto toggle -> ON
+  await clickControl(page, frame, box, 'auto-run-toggle');
   await waitForSnapshot(
     frame,
     (s) => s.autoRunEnabled === true && s.toast === 'Auto-run: ON',
@@ -801,8 +841,19 @@ try {
   }
   await waitForSnapshot(frame, (s) => s.cursorLine === 15, 'caret on last println line inside main()', 10_000);
   await page.keyboard.press('End');
+  await waitForSnapshot(
+    frame,
+    (s) => s.cursorLine === 15 && s.cursorCol > 10,
+    'caret at end of last println line inside main()',
+    10_000,
+  );
   await page.keyboard.press('Enter');
-  await waitForSnapshot(frame, (s) => s.cursorLine === 16, 'new line inside main()', 10_000);
+  await waitForSnapshot(
+    frame,
+    (s) => s.cursorLine === 16 && s.cursorCol === 2,
+    'new indented line inside main()',
+    10_000,
+  );
   const brokenStmt = 'unknownIdent;';
   await page.keyboard.type(brokenStmt);
   await waitForSnapshot(frame, (s) => s.diagnostics > 0, 'broken edit triggers diagnostics', 15_000);
@@ -814,6 +865,12 @@ try {
   for (let i = 0; i < brokenStmt.length; i++) {
     await page.keyboard.press('Backspace');
   }
+  await waitForSnapshot(
+    frame,
+    (s) => s.cursorLine === 16 && s.cursorCol === 2,
+    'cleared broken statement on line 16',
+    10_000,
+  );
   await page.keyboard.type('println("autorun-ok");');
   const autoRunSnap = await waitForSnapshot(
     frame,
@@ -821,7 +878,7 @@ try {
     'debounced Auto-run after errors clear',
     30_000,
   );
-  await page.mouse.click(box.x + box.width - 107, box.y + 125); // Output Copy after auto-run
+  await clickControl(page, frame, box, 'out-copy');
   await waitForSnapshot(frame, (s) => s.toast === 'Copied output to clipboard', 'Output Copy after auto-run', 10_000);
   const autoCopiedOutput = await frame.evaluate(() => window.haxeonPlayground.lastCopied());
   assert.ok(

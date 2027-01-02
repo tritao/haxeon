@@ -238,14 +238,17 @@ struct PlaygroundView implements Component implements Equatable {
 				Keyed("spacer", Spacer()),
 				Keyed("reset-btn", Button("Reset",
 					onClick: () -> app.resetSample(),
-					variant: ButtonVariant.Secondary)),
+					variant: ButtonVariant.Secondary,
+					styleId: "reset-btn")),
 				Keyed("open-full-btn", Button("Open in Playground ↗",
 					onClick: () -> app.openInFullPlayground(),
-					variant: ButtonVariant.Secondary)),
+					variant: ButtonVariant.Secondary,
+					styleId: "open-full-btn")),
 				Keyed("run-btn", Button(app.runPending ? "Compiling…" : "▶ Run",
 					onClick: () -> app.triggerRun(),
 					enabled: !app.runPending,
-					variant: ButtonVariant.Primary))
+					variant: ButtonVariant.Primary,
+					styleId: "run-btn"))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
@@ -287,24 +290,29 @@ struct PlaygroundView implements Component implements Equatable {
 		items.push(Keyed("format-btn", Button("Format",
 			onClick: () -> app.requestFormatting(),
 			enabled: app.lspReady && !app.workspace.activeFile().readOnly,
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "format-btn")));
 
 		items.push(Keyed("outline-btn", Button("Symbols",
 			onClick: () -> app.requestDocumentSymbols(),
 			enabled: app.lspReady,
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "outline-btn")));
 
 		items.push(Keyed("reset-btn", Button("Reset",
 			onClick: () -> app.resetSample(),
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "reset-btn")));
 
 		items.push(Keyed("copy-btn", Button("Copy",
 			onClick: () -> app.copyActiveCode(),
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "copy-btn")));
 
 		items.push(Keyed("share-btn", Button("Share",
 			onClick: () -> app.shareCode(),
-			variant: ButtonVariant.Secondary)));
+			variant: ButtonVariant.Secondary,
+			styleId: "share-btn")));
 
 		items.push(Keyed("spacer", Spacer()));
 
@@ -319,7 +327,8 @@ struct PlaygroundView implements Component implements Equatable {
 				app.popups.optionsOpen = !app.popups.optionsOpen;
 			},
 				variant: ButtonVariant.Secondary,
-				selected: app.popups.optionsOpen),
+				selected: app.popups.optionsOpen,
+				styleId: "options-btn"),
 				rect -> {
 			app.popups.optionsAnchor = rect;
 		})));
@@ -328,12 +337,14 @@ struct PlaygroundView implements Component implements Equatable {
 			onClick: () -> app.toggleAutoRun(),
 			variant: ButtonVariant.Secondary,
 			selected: app.autoRunEnabled,
-			accessibilityLabel: app.autoRunEnabled ? "Auto-run enabled" : "Auto-run disabled")));
+			accessibilityLabel: app.autoRunEnabled ? "Auto-run enabled" : "Auto-run disabled",
+			styleId: "auto-run-toggle")));
 
 		items.push(Keyed("run-btn", Button(app.runPending ? "Compiling…" : "▶ Run",
 			onClick: () -> app.triggerRun(),
 			enabled: !app.runPending,
-			variant: ButtonVariant.Primary)));
+			variant: ButtonVariant.Primary,
+			styleId: "run-btn")));
 
 		return Row(items, barStyle);
 	}
@@ -354,7 +365,8 @@ struct PlaygroundView implements Component implements Equatable {
 					TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0), wrap: TextWrap.None))),
 				Keyed("ro-close", Button("Close",
 					onClick: () -> app.closeFile(closeIdx),
-					variant: ButtonVariant.Secondary))
+					variant: ButtonVariant.Secondary,
+					styleId: "ro-close"))
 			], LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
@@ -445,7 +457,8 @@ struct PlaygroundView implements Component implements Equatable {
 		if (!app.embedMode && editableCount < 6) {
 			tabs.push(Keyed("add-file", Button("+ File",
 				onClick: () -> app.addNewFile(),
-				variant: ButtonVariant.Secondary)));
+				variant: ButtonVariant.Secondary,
+				styleId: "add-file")));
 		}
 		return Row(tabs, stripStyle);
 	}
