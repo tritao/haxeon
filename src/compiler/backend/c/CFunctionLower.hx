@@ -124,6 +124,11 @@ class CFunctionLower {
 	 */
 	final cachedArrays:Map<Int, {elemType:String, needData:Bool, needSize:Bool}> = [];
 
+	/** Reusable per-function scratch arrays and maps to avoid per-function allocations in `lowerBody`. */
+	final scratchArguments:Array<IrValueId> = [];
+
+	final scratchTraps:Map<Int, Bool> = [];
+
 	final valueArrayAccesses = new ValueArrayAccessSymbols();
 
 	public function new(module:CModule) {
@@ -155,15 +160,29 @@ class CFunctionLower {
 		});
 		for (index in 0...body.argumentCount())
 			collectValue(body.argument(index));
-		eachRow((_, row) -> {
-			var output = body.output(row);
-			if (output.exists())
-				collectValue(output);
-		});
+		for (block in 0...body.blockCount()) {
+			if (!reachable[block])
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					collectValue(output);
+				row = body.nextRow(row);
+			}
+		}
 		var key = module.view.typedInterfaceKey(body.name);
 		if (key != null)
 			module.collectType(IrType.Abstract(compiler.core.Symbol.SymbolTable.intern(key)));
-		eachRow((_, row) -> collectRow(row));
+		for (block in 0...body.blockCount()) {
+			if (!reachable[block])
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				collectRow(row);
+				row = body.nextRow(row);
+			}
+		}
 	}
 
 	/** The HashLink type of `value`, interned (`collect`). */
@@ -314,10 +333,21 @@ class CFunctionLower {
 		}
 		markReachable();
 		var inlined = false;
-		eachRow((block, row) -> {
-			if (body.position(row).isInlined())
-				inlined = true;
-		});
+		var blockCount = body.blockCount();
+		for (block in 0...blockCount) {
+			if (!reachable[block])
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.position(row).isInlined()) {
+					inlined = true;
+					break;
+				}
+				row = body.nextRow(row);
+			}
+			if (inlined)
+				break;
+		}
 		frames.start(inlined, module.code.sources);
 		CFunctionAnalysis.countUses(body, uses);
 		scalarLocalTypes.truncate(0);
@@ -329,7 +359,10 @@ class CFunctionLower {
 		arrayBounds.startFunction(body, graph);
 		var signature = types.signature(module.slotType(slot));
 		functionResult = signature.result;
-		var arguments = [for (index in 0...body.argumentCount()) body.argument(index)];
+		var arguments = scratchArguments;
+		arguments.truncate(0);
+		for (index in 0...body.argumentCount())
+			arguments.push(body.argument(index));
 		if (arguments.length != signature.arguments.length)
 			throw new InternalError('C lowering of ${body.name}: ${arguments.length} arguments for a slot type of ${signature.arguments.length}');
 		// The definition is at its first row's line, so its prologue is a Haxe line too, and a function of one Haxe file has no
@@ -360,59 +393,92 @@ class CFunctionLower {
 		catchScalarLocals.clear();
 		if (hasTry)
 			markCatchUsed();
-		eachRow((block, row) -> {
-			var value = body.output(row);
-			if (!value.exists() || declared.has(value) || types.isVoid(typeOf(value)))
-				return;
-			declared.add(value);
-			out.add("\t")
-				.add(cTypeOf(typeOf(value)))
-				.add(hasTry && phis.has(value) && catchUsed.has(value) ? " volatile " : " ")
-				.add(v(value))
-				.add(";\n");
-		});
+		for (block in 0...blockCount) {
+			if (!reachable[block])
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var value = body.output(row);
+				if (value.exists() && !declared.has(value) && !types.isVoid(typeOf(value))) {
+					declared.add(value);
+					out.add("\t")
+						.add(cTypeOf(typeOf(value)))
+						.add(hasTry && phis.has(value) && catchUsed.has(value) ? " volatile " : " ")
+						.add(v(value))
+						.add(";\n");
+				}
+				row = body.nextRow(row);
+			}
+		}
 		for (local in 0...scalarLocalTypes.length)
 			if (!types.isVoid(scalarLocalTypes[local]))
-				write('\t${cTypeOf(scalarLocalTypes[local])}${catchScalarLocals.has(local) ? " volatile" : ""} s$local;\n');
+				out.add("\t")
+					.add(cTypeOf(scalarLocalTypes[local]))
+					.add(catchScalarLocals.has(local) ? " volatile s" : " s")
+					.int(local)
+					.add(";\n");
 		mirrors.clear();
 		if (module.debugLocals)
 			declareSourceLocals(arguments, signature.arguments, receiver);
 		// A call's result area: words in this frame, which the collector scans with the rest of the stack.
-		eachRow((block, row) -> {
-			if (body.opcode(row) == IrOpcode.Call
-				&& (body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.ResultArea
-				|| body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.FrameBytes)) {
-				var words = Math.trunc((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
-				write('\tint64 ra${body.output(row)}[$words];\n');
+		for (block in 0...blockCount) {
+			if (!reachable[block])
+				continue;
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				if (body.opcode(row) == IrOpcode.Call
+					&& (body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.ResultArea
+					|| body.symbol(row).intrinsic() == compiler.ir.IrIntrinsic.FrameBytes)) {
+					var words = Math.trunc((HlLoweringDecisions.resultAreaSize(body, row) + 7) / 8);
+					out.add("\tint64 ra").int(body.output(row)).add("[").int(words).add("];\n");
+				}
+				row = body.nextRow(row);
 			}
-		});
+		}
 		for (array in viewedArrays.keys()) {
 			readsValueArrays = true;
 			var qualifier = catchUsed.has(array) ? " volatile" : "";
-			write('\tvbyte *$qualifier va$array = NULL; int$qualifier vs$array = 0;\n');
+			out.add("\tvbyte *")
+				.add(qualifier)
+				.add(" va")
+				.int(array)
+				.add(" = NULL; int")
+				.add(qualifier)
+				.add(" vs")
+				.int(array)
+				.add(" = 0;\n");
 		}
 		computeCachedArrays(arguments);
 		for (array => info in cachedArrays) {
 			if (info.needData)
-				write('\t${info.elemType}* ad$array = NULL;\n');
+				out.add("\t").add(info.elemType).add("* ad").int(array).add(" = NULL;\n");
 			if (info.needSize)
-				write('\tint as$array = 0;\n');
+				out.add("\tint as").int(array).add(" = 0;\n");
 		}
 		// The thread info the inline allocations read, fetched once (gc_inline.h) when that can save a fetch.
 		hoistedThread = hoistsThread();
 		if (hoistedThread)
 			write("\thl_thread_info *_hl_t = hl_inline_hoisted_thread();\n");
-		var traps:Map<Int, Bool> = [];
-		eachRow((block, row) -> {
-			if (body.opcode(row) == IrOpcode.BeginTry) {
-				var catchBlock = body.auxInt(row, 0);
-				if (!traps.exists(catchBlock)) {
-					traps.set(catchBlock, true);
-					write(body.auxInt(row, 2) == 1
-						? '\thl_cleanup_trap_ctx trap$catchBlock;\n' : '\thl_trap_ctx trap$catchBlock;\n');
+		var traps = scratchTraps;
+		traps.clear();
+		if (hasTry)
+			for (block in 0...blockCount) {
+				if (!reachable[block])
+					continue;
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					if (body.opcode(row) == IrOpcode.BeginTry) {
+						var catchBlock = body.auxInt(row, 0);
+						if (!traps.exists(catchBlock)) {
+							traps.set(catchBlock, true);
+							out.add(body.auxInt(row, 2) == 1 ? "\thl_cleanup_trap_ctx trap" : "\thl_trap_ctx trap")
+								.int(catchBlock)
+								.add(";\n");
+						}
+					}
+					row = body.nextRow(row);
 				}
 			}
-		});
 		var key = module.view.typedInterfaceKey(body.name);
 		if (key != null)
 			typedInterfacePrologue(key, arguments, signature);

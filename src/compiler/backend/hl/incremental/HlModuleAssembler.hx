@@ -1290,6 +1290,9 @@ class HlModuleAssembler {
 				runtimeNatives = prevDecls.runtimeNatives;
 			else
 				runtimeNatives = HlNativeLower.discoverRuntimeNatives(ordered, nativeUses);
+		} else if (layoutOnly) {
+			// The C backend already registered its synthesized runtime natives via CRuntimeNatives.ensure.
+			runtimeNatives = ordered.natives.copy();
 		} else
 			runtimeNatives = HlNativeLower.discoverRuntimeNatives(ordered, nativeUses);
 		// New runtime imports shift every function slot, and the published code calls a changed one as it was. Publish a fresh

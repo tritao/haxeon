@@ -132,9 +132,9 @@ class CImage {
 		buffer.add('const int hlc_signature_count = ${sorted.length};\n');
 		assignments(buffer, "hlc_fill_signatures", "void", "", sorted.length, index -> {
 			var key = sorted[index];
-			buffer.add('hlc_signatures[$index].key = "$key";\n\t')
-				.add('hlc_signatures[$index].call = hlc_call_$key;\n\t')
-				.add('hlc_signatures[$index].wrap = (void*)hlc_wrap_$key;');
+			buffer.add("hlc_signatures[").int(index).add('].key = "').add(key).add('";\n\thlc_signatures[')
+				.int(index).add("].call = hlc_call_").add(key).add(";\n\thlc_signatures[")
+				.int(index).add("].wrap = (void*)hlc_wrap_").add(key).add(";");
 		});
 	}
 
@@ -149,7 +149,7 @@ class CImage {
 			assign:(Int) -> Void):Void {
 		var parts = Math.trunc((count + ASSIGNMENTS - 1) / ASSIGNMENTS);
 		for (part in 0...parts) {
-			buffer.add('HLC_ONCE static void ${name}_$part( $parameters ) {');
+			buffer.add("HLC_ONCE static void ").add(name).add("_").int(part).add("( ").add(parameters).add(" ) {");
 			var end = (part + 1) * ASSIGNMENTS;
 			for (index in part * ASSIGNMENTS...(end < count ? end : count)) {
 				buffer.add("\n\t");
@@ -157,9 +157,9 @@ class CImage {
 			}
 			buffer.add("\n}\n");
 		}
-		buffer.add('void $name( $parameters ) {');
+		buffer.add("void ").add(name).add("( ").add(parameters).add(" ) {");
 		for (part in 0...parts)
-			buffer.add('\n\t${name}_$part($arguments);');
+			buffer.add("\n\t").add(name).add("_").int(part).add("(").add(arguments).add(");");
 		buffer.add("\n}\n\n");
 	}
 
@@ -176,10 +176,10 @@ class CImage {
 		];
 		for (name in names)
 			if (name != null)
-				buffer.add('extern void *$name( const char **sign );\n');
+				buffer.add("extern void *").add(name).add("( const char **sign );\n");
 		buffer.add("void *(*const hlc_native_registrations[])( const char **sign ) = {");
 		for (name in names)
-			buffer.add('\n\t${name ?? "NULL"},');
+			buffer.add("\n\t").add(name ?? "NULL").add(",");
 		buffer.add("\n\tNULL};\n\n");
 	}
 
@@ -187,19 +187,21 @@ class CImage {
 	public static function words(buffer:CText, name:String, bytes:std.bytes.Bytes):Void {
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
 		// would read as bytes.
-		buffer.add('const unsigned long long $name[] = {');
+		var length = bytes.length;
+		buffer.reserve(name.byteLength() + 48 + length * 3);
+		buffer.add("const unsigned long long ").add(name).add("[] = {");
 		var index = 0;
-		while (index < bytes.length) {
-			if (index % 128 == 0)
-				buffer.add("\n");
+		while (index < length) {
+			if ((index & 127) == 0)
+				buffer.addChar("\n".code);
 			// The word's hexadecimal digits, most significant first, without leading zeros.
 			buffer.add("0x");
 			var started = false, nibble = 15;
 			while (nibble >= 0) {
-				var at = index + (nibble >> 1),
-					value = at < bytes.length ? (bytes.get(at) >> ((nibble & 1) << 2)) & 15 : 0;
+				var at = index + (nibble >> 1);
+				var value = at < length ? (bytes.get(at) >> ((nibble & 1) << 2)) & 15 : 0;
 				if (started || value != 0 || nibble == 0) {
-					buffer.addChar(value < 10 ? "0".code + value : "A".code + value - 10);
+					buffer.addChar(value < 10 ? 48 + value : 55 + value);
 					started = true;
 				}
 				nibble--;
@@ -268,15 +270,15 @@ class CImage {
 				+ '#elif defined(__ELF__)\n__attribute__((section("hlc_inline"), used))\n#endif\n');
 			words(buffer, "hlc_inline_table", CInlineTable.section(inlineTable));
 		}
-		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
-		buffer.add('const int hlc_entry = ${code.entryPoint};\n');
+		buffer.add("const int hlc_slot_count = ").int(module.slotTypes.length).add(";\n");
+		buffer.add("const int hlc_entry = ").int(code.entryPoint).add(";\n");
 		// Zero until the entry point has them filled, as each would be a relocation.
 		var generated =
 			[for (slot in 0...module.slotTypes.length) if (module.slotTypes[slot] >= 0 && !module.native[slot]) slot];
-		buffer.add('void *hlc_functions[${module.slotTypes.length + 1}];\n');
+		buffer.add("void *hlc_functions[").int(module.slotTypes.length + 1).add("];\n");
 		assignments(buffer, "hlc_fill_functions", "void", "", generated.length, index -> {
 			var slot = generated[index];
-			buffer.add('hlc_functions[$slot] = (void*)').add(module.functionPointer(slot, null)).add(";");
+			buffer.add("hlc_functions[").int(slot).add("] = (void*)").add(module.functionPointer(slot, null)).add(";");
 		});
 		functionNames(buffer, generated.copy());
 		registrations(buffer);
@@ -286,19 +288,19 @@ class CImage {
 		var usedTypes = [for (type in module.used.types.keys()) type];
 		usedTypes.sort((a, b) -> a - b);
 		for (type in usedTypes)
-			buffer.add('hl_type *${module.typeNames[type]};\n');
+			buffer.add("hl_type *").add(module.typeNames[type]).add(";\n");
 		assignments(buffer, "hlc_fill_types", "void", "", usedTypes.length, index -> {
 			var type = usedTypes[index];
-			buffer.add('${module.typeNames[type]} = hlc_type_table + $type;');
+			buffer.add(module.typeNames[type]).add(" = hlc_type_table + ").int(type).add(";");
 		});
 		var usedGlobals = [for (global in module.used.globals.keys()) global];
 		usedGlobals.sort((a, b) -> a - b);
 		for (global in usedGlobals)
-			buffer.add('void *${module.globalNames[global]};\n');
+			buffer.add("void *").add(module.globalNames[global]).add(";\n");
 		assignments(buffer, "hlc_fill_globals", "unsigned char *data, const int *at", "data,at", usedGlobals.length,
 			index -> {
 				var global = usedGlobals[index];
-				buffer.add('${module.globalNames[global]} = data + at[$global];');
+				buffer.add(module.globalNames[global]).add(" = data + at[").int(global).add("];");
 			});
 		var usedNatives = [for (slot in module.used.natives.keys()) slot];
 		usedNatives.sort((a, b) -> a - b);
@@ -309,44 +311,58 @@ class CImage {
 			pointer;
 		}];
 		for (name in nativeNames)
-			buffer.add('void *$name;\n');
+			buffer.add("void *").add(name).add(";\n");
 		assignments(buffer, "hlc_fill_natives", "void **functions", "functions", usedNatives.length,
-			index -> buffer.add('${nativeNames[index]} = functions[${usedNatives[index]}];'));
+			index -> buffer.add(nativeNames[index]).add(" = functions[").int(usedNatives[index]).add("];"));
 		var allocations = [for (type in module.allocationTypes.keys()) type];
 		allocations.sort((a, b) -> a - b);
-		buffer.add('const int hlc_alloc_count = ${allocations.length};\n');
-		buffer.add('const int hlc_alloc_types[] = {${allocations.concat([-1]).join(",")}};\n');
+		buffer.add("const int hlc_alloc_count = ").int(allocations.length).add(";\n");
+		buffer.add("const int hlc_alloc_types[] = {");
 		for (type in allocations)
-			buffer.add('hl_jit_alloc_data ${module.allocationNames[type]};\n');
+			buffer.int(type).addChar(",".code);
+		buffer.add("-1};\n");
+		for (type in allocations)
+			buffer.add("hl_jit_alloc_data ").add(module.allocationNames[type]).add(";\n");
 		buffer.add("hl_jit_alloc_data *const hlc_alloc_refs[] = {");
 		for (type in allocations)
-			buffer.add('&${module.allocationNames[type]},');
+			buffer.add("&").add(module.allocationNames[type]).addChar(",".code);
 		buffer.add("NULL};\n\n");
 		// The C compiler's line table keeps a `#line` path relative to its working directory when the path is under it, so the
 		// stack traces read the paths as written from here (`hlc_stack.c`).
 		var paths = [for (pathId in module.sourcePaths.keys()) pathId.name()];
 		std.Comparison.sort(paths);
-		buffer.add('const int hlc_source_path_count = ${paths.length};\n');
+		buffer.add("const int hlc_source_path_count = ").int(paths.length).add(";\n");
 		buffer.add("const char *const hlc_source_paths[] = {");
 		for (path in paths)
-			buffer.add('\n\t${CModule.quote(path)},');
+			buffer.add("\n\t").add(CModule.quote(path)).addChar(",".code);
 		buffer.add("\n\tNULL};\n\n");
-		buffer.add('const int hlc_global_count = ${module.globalOffsets.length};\n');
-		buffer.add('const int hlc_global_offsets[] = {${module.globalOffsets.concat([-1]).join(",")}};\n\n');
+		buffer.add("const int hlc_global_count = ").int(module.globalOffsets.length).add(";\n");
+		buffer.add("const int hlc_global_offsets[] = {");
+		for (offset in module.globalOffsets)
+			buffer.int(offset).addChar(",".code);
+		buffer.add("-1};\n\n");
 		buffer.add("/* Object layouts: type, field count, then field index and offset pairs; -1 ends the list. */\n");
 		buffer.add("const int hlc_object_layouts[] = {\n");
 		for (index in 0...code.types.length)
 			if (types.isObject(index)) {
-				var fields = [for (field in types.fields(index)) if (!types.isVoid(field.type)) field];
-				buffer.add('\t$index,${fields.length},');
-				for (field in fields)
-					buffer.int(field.index)
-						.add(",(int)offsetof(")
-						.add(types.structName(index, null))
-						.add(",")
-						.add(field.cName)
-						.add("),");
-				buffer.add("\n");
+				var allFields = types.fields(index);
+				var nonVoidCount = 0;
+				for (field in allFields)
+					if (!types.isVoid(field.type))
+						nonVoidCount++;
+				buffer.add("\t").int(index).addChar(",".code).int(nonVoidCount).addChar(",".code);
+				if (nonVoidCount > 0) {
+					var structName = types.structName(index, null);
+					for (field in allFields)
+						if (!types.isVoid(field.type))
+							buffer.int(field.index)
+								.add(",(int)offsetof(")
+								.add(structName)
+								.addChar(",".code)
+								.add(field.cName)
+								.add("),");
+				}
+				buffer.addChar("\n".code);
 			}
 		buffer.add("\t-1};\n");
 	}

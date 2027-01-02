@@ -820,7 +820,8 @@ class CModule {
 		}:HlcEmitWorker), (groupIndex, worker) -> {
 			results[groupIndex] = module.lowerModuleGroup(groups[groupIndex], inputs, worker);
 		}, 1);
-		var files:Array<HlcFile> = [], defined:Map<Int, Bool> = [];
+		var files:Array<HlcFile> = [];
+		var defined:Array<Bool> = [for (_ in 0...slotTypes.length) false];
 		var nextUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit> = [];
 		var nextBodies:Map<String, CEmitMemo.CBodyDigest> = [];
 		var nextGroups:Map<String, CGroupRecord> = [];
@@ -829,7 +830,7 @@ class CModule {
 			if (result == null)
 				throw new InternalError('C backend: no lowering of ${group.module}');
 			for (index in group.indices)
-				defined.set(functionSlots[index], true);
+				defined[functionSlots[index]] = true;
 			for (entry in result.files) {
 				files.push(entry.file);
 				markUsed(entry.usage);
@@ -853,7 +854,7 @@ class CModule {
 		if (unitCache != null)
 			unitCache.recordUnits(CUnitCache.FORMAT, nextUnits);
 		for (slot in 0...slotTypes.length)
-			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
+			if (slotTypes[slot] >= 0 && !native[slot] && !defined[slot])
 				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
 		files.sort((a, b) -> std.Comparison.compare(a.path, b.path));
 		var text = new CText(), lastFiles:Map<String, HlcFile> = memo == null ? [] : memo.files;

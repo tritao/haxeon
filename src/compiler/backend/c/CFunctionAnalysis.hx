@@ -282,6 +282,14 @@ class CFunctionAnalysis {
 		cachedArrays.clear();
 		if (hasTry)
 			return;
+		var hasArrayOp = false;
+		eachReachableRow(body, reachable, (_, row) -> {
+			var op = body.opcode(row);
+			if (op == IrOpcode.ArrayGet || op == IrOpcode.ArraySet || op == IrOpcode.ArraySize)
+				hasArrayOp = true;
+		});
+		if (!hasArrayOp)
+			return;
 		var pureCallsOnly = true;
 		var candidates:Map<Int, {elemType:String, needData:Bool, needSize:Bool, valid:Bool}> = [];
 		var escaped:Map<Int, Bool> = [];
