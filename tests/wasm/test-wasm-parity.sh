@@ -350,6 +350,10 @@ for inline in 0 1; do
 			--output="$parity_output_dir/wasm-parity-$target-nullable-field-census-inline-$inline.wasm" \
 			--entry=nullable-scalar-fields --root=tests/programs tests/programs/nullable-scalar-fields.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=NullableCollectionCensus.prepare --export=NullableCollectionCensus.perform \
+			--output="$parity_output_dir/wasm-parity-$target-nullable-collection-census-inline-$inline.wasm" \
+			--entry=nullable-collections-unboxed --root=tests/programs tests/programs/nullable-collections-unboxed.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
 			--export=ScopedCensus.prepare --export=ScopedCensus.perform --export=ScopedCensus.performValue --export=ScopedCensus.performNullableValue \
 			--export=ScopedCensus.performMutableValue --export=ScopedCensus.performNullableMutableValue --export=ScopedCensus.prepareComposite --export=ScopedCensus.performComposite \
 			--output="$parity_output_dir/wasm-parity-$target-scoped-census-inline-$inline.wasm" \
@@ -1369,7 +1373,8 @@ async function run(name, target, program = name) {
 	  for (const [kind, file, prefix, expected] of [
 	    ["result", "nullable-result-census", "NullableResultCensus",
 	      n => { let found = 0; for (let i = 0; i < n; i++) found += (i % 3 !== 0 ? 2 : 0) + (i % 3 !== 0 && i % 2 === 0 ? 1 : 0); return found; }],
-	    ["field", "nullable-field-census", "NullableFieldCensus", n => n * (n - 1) / 2]]) {
+	    ["field", "nullable-field-census", "NullableFieldCensus", n => n * (n - 1) / 2],
+	    ["collection", "nullable-collection-census", "NullableCollectionCensus", n => n * 6]]) {
 	    const bytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-${file}-inline-${inline}.wasm`));
 	    const census = (await WebAssembly.instantiate(bytes, {haxeon_runtime: runtime, std})).instance;
 	    census.exports.main();

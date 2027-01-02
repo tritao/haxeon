@@ -146,6 +146,7 @@ class WasmGcValueArrayAccessors {
 				if (object == null || !object.isValue) return null;
 			case Enum(nameSym), Nullable(Enum(nameSym)): var name = nameSym.name();
 				if (compiler.ir.passes.enums.IrInlineEnumStorage.resolve(enums, objects, name) == null) return null;
+			case Nullable(I32 | I64 | F32 | F64 | Bool):
 			default: return null;
 		}
 		var key = std.encoding.Base64.encode(compiler.ir.codec.IrTypeCodec.encode(element)), layout = layouts.get(key);

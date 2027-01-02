@@ -125,8 +125,15 @@ class RuntimeType {
 			case TAbstract(_, _, representation): mapStoredValue(representation, isValueClass);
 			case TMonomorph(cell) if (cell.bound != null): mapStoredValue(cell.bound, isValueClass);
 			case TInt, TInt64, TFloat, TBool, TNativeScalar(_): value;
-			case TNullable(element) if (isValueClass(TypeRelations.abstractRepresentation(element))): value;
+			case TNullable(element) if (isValueClass(TypeRelations.abstractRepresentation(element))
+				|| isStoredScalar(TypeRelations.abstractRepresentation(element))): value;
 			default: isValueClass(value) ? value : GenericSpecializationPolicy.SHARED_REFERENCE;
+		};
+
+	static function isStoredScalar(type:CompilerType):Bool
+		return switch type {
+			case TInt, TInt64, TFloat, TBool, TNativeScalar(_): true;
+			default: false;
 		};
 
 	/**

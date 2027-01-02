@@ -6,6 +6,7 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
+import compiler.ir.passes.nullability.IrNullableScalarFlow;
 
 /**
  * Typed element boundaries, lowered to scalar call components when the backend supports them. Each helper declares the boundary it is
@@ -109,13 +110,29 @@ class IrValueArrayElements {
 	}
 
 	public function emit(add:(name:String, build:() -> IrFunction) -> Void):Void {
-		var arrayType:IrType = Array(element);
+		var arrayType:IrType = Array(element),
+			scalar = IrNullableScalarFlow.inner(element);
+		inline function readNullableScalar(builder:IrBuilder, array:IrValue, index:IrValue, inner:IrType):IrValue {
+			var flag = builder.call(helpers.getter(helpers.slot([], true)), [array, index], Bool),
+				payload = builder.call(helpers.getter(helpers.slot([], false, true)), [array, index], inner);
+			return builder.call(IrNullableScalarFlow.fieldHelperName(true, inner), [flag, payload], element);
+		}
+		inline function writeNullableScalar(builder:IrBuilder, array:IrValue, index:IrValue, value:IrValue,
+				inner:IrType):Void {
+			var absent = builder.equal(value, builder.constNull(element)),
+				present = builder.equal(absent, builder.constBool(false)),
+				payload = builder.call(IrNullableScalarFlow.fieldHelperName(false, inner), [value], inner);
+			builder.call(helpers.setter(helpers.slot([], false, true)), [array, index, payload], Void);
+			builder.call(helpers.setter(helpers.slot([], true)), [array, index, present], Void);
+		}
 		add(getName(), () -> {
 			var get = new IrBuilder(),
 				array = get.argument("array", arrayType),
 				index = get.argument("index", I32);
 			get.call(helpers.checker([], false), [array, index], Void);
-			get.returnValue(bridge.readValue(get, array, index, storage, []));
+			var inner = scalar;
+			get.returnValue(inner != null ? readNullableScalar(get, array, index, inner)
+				: bridge.readValue(get, array, index, storage, []));
 			get.finish(getName(), storage, Provider(element, ProviderOperation.ValueArrayGet));
 		});
 		add(setName(), () -> {
@@ -124,8 +141,13 @@ class IrValueArrayElements {
 				position = set.argument("index", I32),
 				value = set.argument("value", storage);
 			set.call("__value_array_check_index", [target, position], Void);
-			bridge.writeValue(set, target, position, value, storage, []);
-			set.call("__value_array_mark", [target, position], Void);
+			var inner = scalar;
+			if (inner != null)
+				writeNullableScalar(set, target, position, value, inner);
+			else {
+				bridge.writeValue(set, target, position, value, storage, []);
+				set.call("__value_array_mark", [target, position], Void);
+			}
 			set.returnValue(set.constVoid());
 			set.finish(setName(), Void, Provider(element, ProviderOperation.ValueArraySet));
 		});
@@ -138,8 +160,13 @@ class IrValueArrayElements {
 			// A set stays inside the array (ADR 0031): a push is an insert at the end.
 			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
 			// The element's index is the one just made, so the write needs none of a set's checks.
-			bridge.writeValue(push, pushArray, appended, pushValue, storage, []);
-			push.call("__value_array_mark", [pushArray, appended], Void);
+			var inner = scalar;
+			if (inner != null)
+				writeNullableScalar(push, pushArray, appended, pushValue, inner);
+			else {
+				bridge.writeValue(push, pushArray, appended, pushValue, storage, []);
+				push.call("__value_array_mark", [pushArray, appended], Void);
+			}
 			push.returnValue(push.add(length, push.constInt(1)));
 			push.finish(pushName(), I32, Provider(element, ProviderOperation.ValueArrayPush));
 		});
@@ -212,7 +239,9 @@ class IrValueArrayElements {
 					iteratorArray = next.call(iteratorArrayName(), [iterator], arrayType),
 					iteratorIndex = next.call(iteratorAdvanceName(), [iterator], I32);
 				next.call(helpers.checker([], false), [iteratorArray, iteratorIndex], Void);
-				next.returnValue(bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
+				var inner = scalar;
+				next.returnValue(inner != null ? readNullableScalar(next, iteratorArray, iteratorIndex, inner)
+					: bridge.readValue(next, iteratorArray, iteratorIndex, storage, []));
 				next.finish(iteratorNextName(), storage, Provider(element, ProviderOperation.ValueArrayIteratorNext));
 			});
 	}

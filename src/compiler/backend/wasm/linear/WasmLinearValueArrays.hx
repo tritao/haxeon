@@ -136,6 +136,13 @@ class WasmLinearValueArrays {
 		])
 			b.emitAll([LocalGet(resolved), I32Load(pair.offset), LocalGet(pair.arg), I32Eq, I32Eqz, If(null)]
 				.concat(mismatch).concat([End]));
+		var isScalarTarget:Array<WasmInstruction> = [
+			LocalGet(1), I32Const(module.runtimeTypeId(I32)), I32Eq,
+			LocalGet(1), I32Const(module.runtimeTypeId(I64)), I32Eq, I32Or,
+			LocalGet(1), I32Const(module.runtimeTypeId(F32)), I32Eq, I32Or,
+			LocalGet(1), I32Const(module.runtimeTypeId(F64)), I32Eq, I32Or,
+			LocalGet(1), I32Const(module.runtimeTypeId(Bool)), I32Eq, I32Or
+		];
 		b.emitAll(WasmArraySemantics.validWordBits(4).concat([I32Eqz, If(null)]).concat(invalidLayout).concat([
 			End,
 			LocalGet(0),
@@ -148,7 +155,10 @@ class WasmLinearValueArrays {
 			LocalGet(0),
 			I32Load(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET),
 			LocalGet(1),
-			I32Eq,
+			I32Eq
+		]).concat(isScalarTarget).concat([
+			I32Eqz,
+			I32And,
 			I32Or,
 			I32Eqz,
 			If(null)

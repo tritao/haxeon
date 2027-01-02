@@ -1002,6 +1002,7 @@ class WasmLinearDynamicArrays {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
 			array = builder.parameter("array", 0),
 			target = builder.parameter("target", 1),
+			resolved = builder.local("resolved", I32),
 			elementType = builder.local("elementType", I32);
 		builder.localGet(array);
 		builder.i32Eqz();
@@ -1010,7 +1011,21 @@ class WasmLinearDynamicArrays {
 			builder.return_();
 		});
 		loadElementType(builder, array);
-		builder.localTee(elementType);
+		builder.localSet(elementType);
+		builder.localGet(array);
+		builder.localSet(resolved);
+		builder.emitAll(WasmLinearValueArrays.resolveForward(resolved));
+		builder.emitAll([
+			LocalGet(resolved),
+			I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
+			I32Const(WasmLayout.VALUE_ARRAY_MARKER),
+			I32Eq
+		]);
+		builder.if_(builder -> {
+			isOneOf(builder, target, [I32, I64, F32, F64, Bool, I8, U8, I16, U16, U32, U64]);
+			builder.if_(builder -> raiseMismatch(builder, elementType, target));
+		});
+		builder.localGet(elementType);
 		builder.localGet(target);
 		builder.emit(I32Eq);
 		builder.if_(builder -> {

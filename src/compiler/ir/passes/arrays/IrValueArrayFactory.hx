@@ -194,6 +194,14 @@ class IrValueArrayFactory {
 				result: Bool
 			}
 		];
+		if (IrValueArrayLayout.isNullableScalar(element))
+			natives.push({
+				name: "__std_is_of_type",
+				library: "haxeon_runtime",
+				symbol: "__std_is_of_type",
+				arguments: [Dyn, TypeRef],
+				result: Bool
+			});
 		return natives.concat(bridge.natives());
 	}
 

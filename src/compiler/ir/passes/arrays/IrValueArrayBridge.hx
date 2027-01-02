@@ -164,7 +164,8 @@ class IrValueArrayBridge {
 				default: valueType(element);
 			},
 				type = accepts.typeValue(logical);
-		var matches = accepts.call("__std_is_exact_type", [value, type], Bool);
+		var test = IrValueArrayLayout.isNullableScalar(element) ? "__std_is_of_type" : "__std_is_exact_type",
+			matches = accepts.call(test, [value, type], Bool);
 		if (isOptional(element) || switch element {
 			case Enum(_), EnumTag(_): true;
 			default: false;

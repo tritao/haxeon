@@ -65,7 +65,10 @@ class GenericScalarMapOwnerMain {
 			+ 'function main():Int { var map:Map<String,Bool>=[]; var row:Row<Bool>={values:map}; var view=new Multi<Bool>({stable:row,changing:row}); return 0; }');
 		Frontend.compile('class Reference { public function new() {} } ' + declaration
 			+ 'function main():Int { var map:Map<String,Reference>=[]; var view=new ReadView<Reference>(map); return 0; }');
-		Frontend.compile(declaration
+		rejects(declaration
+			+ 'function main():Int { var map:Map<String,Null<Bool>>=[]; var view=new ReadView<Null<Bool>>(map); return 0; }',
+			'ReadView<Null<Bool>>');
+		Frontend.compile(declaration.replace("ReadView<V>", "ReadView<V:Equatable>")
 			+ 'function main():Int { var map:Map<String,Null<Bool>>=[]; var view=new ReadView<Null<Bool>>(map); return 0; }');
 		Frontend.compile(declaration
 			+ 'function main():Int { var map:Map<String,Dynamic>=[]; var view=new ReadView<Dynamic>(map); return 0; }');

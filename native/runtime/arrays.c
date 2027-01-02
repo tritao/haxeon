@@ -303,6 +303,8 @@ static bool hx_array_accepts(hl_type *elementType, vdynamic *value);
 
 /* Whether `array` has storage of `elementType` or can take it: open storage whose every element is accepted. */
 static bool hx_array_adoptable(varray *array, hl_type *elementType) {
+	if (HL_NAME(__value_array_is)(array))
+		return (elementType->kind == HSTRUCT || elementType->kind == HENUM) && hx_array_same_storage(array->at, elementType);
 	if (hx_array_same_storage(array->at, elementType)) return true;
 	if (array->at->kind != HDYN) return false;
 	vdynamic **values = hl_aptr(array, vdynamic *);
@@ -449,7 +451,14 @@ static bool hx_array_record_storage(hl_type *type) {
 HL_PRIM varray *HL_NAME(__array_check_cast)( varray *array, hl_type *elementType ) {
 	if (elementType == NULL)
 		hl_error("Invalid array element type");
-	if (array == NULL || hx_array_same_storage(array->at, elementType))
+	if (array == NULL)
+		return array;
+	if (HL_NAME(__value_array_is)(array)) {
+		if ((elementType->kind == HSTRUCT || elementType->kind == HENUM) && hx_array_same_storage(array->at, elementType))
+			return array;
+		hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch: %s -> %s", hx_array_type_name(array->at), hx_array_type_name(elementType));
+	}
+	if (hx_array_same_storage(array->at, elementType))
 		return array;
 	if (elementType->kind == HDYN && hx_array_record_storage(array->at))
 		return array;

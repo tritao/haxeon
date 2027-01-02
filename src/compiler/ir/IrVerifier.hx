@@ -500,7 +500,7 @@ class IrValueArrayLanes {
 			case Array(Enum(nameSym)) | Array(Nullable(Enum(nameSym))): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				!id.isNone() && valueEnums.exists(id);
-			case Array(EnumTag(_)): true;
+			case Array(EnumTag(_)), Array(Nullable(I32 | I64 | F32 | F64 | Bool)): true;
 			default: false;
 		};
 

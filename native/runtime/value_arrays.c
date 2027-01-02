@@ -225,7 +225,9 @@ failed:
 
 HL_PRIM varray *HL_NAME(__value_array_alloc)(int length, hl_type *element, int scalar_stride_bits, int reference_stride,
 	int word_bits, bool has_validity) {
-	if( length < 0 || element == NULL || (element->kind != HSTRUCT && element->kind != HENUM) || scalar_stride_bits < 0 || (scalar_stride_bits & 7)
+	if( length < 0 || element == NULL || (element->kind != HSTRUCT && element->kind != HENUM
+		&& element->kind != HI32 && element->kind != HI64 && element->kind != HF32 && element->kind != HF64
+		&& element->kind != HBOOL) || scalar_stride_bits < 0 || (scalar_stride_bits & 7)
 		|| reference_stride < 0 || (word_bits != 32 && word_bits != 64) )
 		hl_error("Invalid inline value array layout");
 	hx_value_array *array = (hx_value_array*)hl_gc_alloc_gen_owner(&hx_value_array_type,
@@ -323,8 +325,10 @@ HL_PRIM varray *HL_NAME(__value_array_retype)(varray *value, hl_type *element, i
 			|| existing->has_validity != has_validity ) hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 		return value;
 	}
+	bool native_retype = element != NULL && (element->kind == HSTRUCT || element->kind == HENUM)
+		&& hl_same_type(value->at, element);
 	if( element == NULL || read == NULL || write == NULL || accepts == NULL
-		|| (value->at->kind != HDYN && !hl_same_type(value->at, element)) )
+		|| (value->at->kind != HDYN && !native_retype) )
 		hl_error_kind(HL_ERROR_INVALID_CAST, "Array element type mismatch");
 	int length = value->size;
 	vdynamic **values = hl_aptr(value, vdynamic*);

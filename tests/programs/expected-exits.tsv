@@ -999,3 +999,4 @@ structure-forwarded-open	42
 typed-dispatch-single-field-struct	42
 closure-inlining-defer	42
 dynamic-array-typed-cast	42
+nullable-collections-unboxed	42

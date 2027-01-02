@@ -1336,6 +1336,24 @@ class WasmGcDynamicArrays {
 	function checkCast(array:Int, target:Int, result:Int):Void {
 		push([LocalGet(array), LocalSet(result), LocalGet(array), RefIsNull, I32Eqz, If(null)]);
 		var current = elementType(array);
+		if (plan.valueArrayWrapperTypeIndex >= 0) {
+			var resolved = allocateLocal(plan.valueType(Array(Dyn))),
+				isScalar = allocateLocal(I32);
+			push([LocalGet(array), LocalSet(resolved)]);
+			push(WasmGcValueArrays.resolveForward(plan, resolved));
+			push([
+				LocalGet(resolved),
+				RefTest({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),
+				If(null)
+			]);
+			var scalars:Array<IrType> = [I32, I64, F32, F64, Bool, I8, U8, I16, U16, U32, U64];
+			push(sharedRepresentation.gc.emitSparseIdSetTest(target,
+				[for (scalar in scalars) typeId(scalar)],
+				allocateLocal, isScalar));
+			push([LocalGet(isScalar), If(null)]);
+			raiseMismatch(current, target);
+			push([End, End]);
+		}
 		push([LocalGet(current), LocalGet(target), I32Eq, I32Eqz, If(null)]);
 		// A checked Dynamic target denotes an open structure, which may view closed records.
 		var records = elements.filter(IrTypeTools.isRecordStorage);

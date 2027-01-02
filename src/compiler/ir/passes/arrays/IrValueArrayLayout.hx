@@ -17,6 +17,13 @@ class IrValueArrayLayout {
 	/** Non-null struct arrays need to distinguish grown, unwritten slots from initialized values. */
 	public final hasValidity:Bool;
 
+	/** Whether `type` is a nullable scalar stored inline as a presence flag and a payload leaf. */
+	public static inline function isNullableScalar(type:IrType):Bool
+		return switch type {
+			case Nullable(I32 | I64 | F32 | F64 | Bool): true;
+			default: false;
+		};
+
 	public function new(objects:IrObjectTable, element:IrType, pointerBits:Int, target:IrValueLaneTarget,
 			?enums:Array<IrEnum>) {
 		this.element = element;
@@ -24,6 +31,7 @@ class IrValueArrayLayout {
 		var validity = false, stored = element, name:Null<String> = null;
 		switch element {
 			case EnumTag(_):
+			case Nullable(I32 | I64 | F32 | F64 | Bool):
 			case Obj(valueSym): var value = valueSym.name();
 				validity = true;
 				name = value;

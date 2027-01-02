@@ -61,6 +61,7 @@ class IrValueArrayElementRewrite {
 	public static function rewriteBody(body:IrBody, element:IrType, helpers:IrValueArrayElements,
 			tagUnboxes:SymbolMap<IrType>, dynamicCasts:SymbolMap<Bool>, uses:Array<Int>):Bool {
 		var changed = rewriteCheckedSplice(body, element, helpers, tagUnboxes, dynamicCasts, uses);
+		changed = rewriteNullableScalarAny(body, element, helpers, uses) || changed;
 		var arrayType = body.typeId(Array(element)),
 			iteratorType = body.typeId(Iterator(element)),
 			storage = body.typeId(helpers.storage),
@@ -145,6 +146,10 @@ class IrValueArrayElementRewrite {
 				if (!typed(body.operand(row, 1), i32) || !typed(out, voidType))
 					throw new InternalError('Wrong inline array ${body.symbol(row).name} type');
 				body.symbol(row).name == CLEAR_SLOT ? "__value_array_clear" : "__value_array_remove_at";
+			case "__array_remove_at_any" if (count == 2 && IrValueArrayLayout.isNullableScalar(element)):
+				if (!typed(body.operand(row, 1), i32) || !typed(out, voidType))
+					throw new InternalError("Wrong inline array remove_at type");
+				"__value_array_remove_at";
 			default: null;
 		};
 	}
@@ -230,5 +235,144 @@ class IrValueArrayElementRewrite {
 			return false;
 		IrValueArrayRows.removeBindings(body, value -> removed.exists(value));
 		return true;
+	}
+
+	/**
+	 * Target lowering turns accesses on `Array<Null<S>>` into `__array_*_any` calls when `nativeArrayChecks` is enabled.
+	 * Rewrite them back to the typed element boundaries so `IrValueArrayScalarLowering` and `IrNullableScalarFlow` keep
+	 * every read and write unboxed.
+	 */
+	static function rewriteNullableScalarAny(body:IrBody, element:IrType, helpers:IrValueArrayElements,
+			uses:Array<Int>):Bool {
+		var scalar = compiler.ir.passes.nullability.IrNullableScalarFlow.inner(element);
+		if (scalar == null)
+			return false;
+		var arrayType = body.typeId(Array(element)),
+			storage = body.typeId(helpers.storage),
+			scalarType = body.typeId(scalar),
+			dynType = body.typeId(Dyn),
+			i32 = body.typeId(I32),
+			voidType = body.typeId(Void),
+			counted = false,
+			changed = false,
+			removed:Null<Map<Int, Bool>> = null,
+			deadDefs:Null<Array<Int>> = null;
+		inline function ensureUses():Void {
+			if (!counted) {
+				IrValueArrayRows.countUses(body, uses);
+				counted = true;
+			}
+		}
+		inline function markRemoved(id:Int):Void {
+			var map = removed;
+			if (map == null)
+				removed = map = [];
+			map.set(id, true);
+		}
+		function dropIfUnused(value:IrValueId, defRow:Int):Void {
+			uses[value]--;
+			if (uses[value] == 0) {
+				var list = deadDefs;
+				if (list == null)
+					deadDefs = list = [];
+				list.push(defRow);
+				markRemoved(value);
+			}
+		}
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var following = body.nextRow(row);
+				if (body.opcode(row) == IrOpcode.Call && body.operandCount(row) > 0
+					&& IrValueArrayRows.typed(body, body.operand(row, 0), arrayType)) {
+					var name = body.symbol(row).name, count = body.operandCount(row), out = body.output(row);
+					if ((name == "__array_get_any" && count == 2
+						|| (name == "__array_pop_any" || name == "__array_shift_any") && count == 1)
+						&& IrValueArrayRows.typed(body, out, dynType)) {
+						var castRow = IrValueArrayRows.nextInstruction(body, row);
+						if (castRow >= 0 && body.opcode(castRow) == IrOpcode.SafeCast
+							&& body.operandCount(castRow) == 1 && body.operand(castRow, 0) == out
+							&& IrValueArrayRows.typed(body, body.output(castRow), storage)) {
+							ensureUses();
+							if (uses[out] == 1) {
+								var castOut = body.output(castRow),
+									target = name == "__array_get_any" ? helpers.getName()
+										: name == "__array_pop_any" ? helpers.popName() : helpers.shiftName();
+								following = body.nextRow(castRow);
+								body.removeRow(block, castRow);
+								IrValueArrayRows.replaceByCall(body, block, row, castOut, target);
+								markRemoved(out);
+								changed = true;
+							}
+						}
+					} else {
+						var writeTarget = switch name {
+							case "__array_set_any" if (count == 3
+								&& IrValueArrayRows.typed(body, body.operand(row, 1), i32)
+								&& IrValueArrayRows.typed(body, out, voidType)): helpers.setName();
+							case "__array_push_any" if (count == 2 && IrValueArrayRows.typed(body, out, i32)):
+								helpers.pushName();
+							case "__array_unshift_any" if (count == 2 && IrValueArrayRows.typed(body, out, i32)):
+								helpers.unshiftName();
+							case "__array_insert_any" if (count == 3
+								&& IrValueArrayRows.typed(body, body.operand(row, 1), i32)
+								&& IrValueArrayRows.typed(body, out, voidType)): helpers.insertName();
+							default: null;
+						};
+						if (writeTarget != null) {
+							var argIdx = count - 1,
+								arg = body.operand(row, argIdx),
+								typedArg = arg;
+							if (!IrValueArrayRows.typed(body, arg, storage)) {
+								ensureUses();
+								var defRow = body.definingRow(arg),
+									where = body.position(row);
+								if (defRow >= 0 && body.opcode(defRow) == IrOpcode.ToDyn
+									&& IrValueArrayRows.typed(body, body.operand(defRow, 0), storage)) {
+									typedArg = body.operand(defRow, 0);
+									dropIfUnused(arg, defRow);
+								} else if (defRow >= 0 && body.opcode(defRow) == IrOpcode.ToDyn
+									&& IrValueArrayRows.typed(body, body.operand(defRow, 0), scalarType)) {
+									typedArg = body.newValue("$nullable-scalar-elem", storage);
+									body.beginRow();
+									body.pushOperand(body.operand(defRow, 0));
+									body.linkBefore(block, row, body.endRow(IrOpcode.ToDyn, typedArg, 0, where));
+									dropIfUnused(arg, defRow);
+								} else if (defRow >= 0 && body.opcode(defRow) == IrOpcode.ConstNull) {
+									typedArg = body.newValue("$nullable-scalar-null", storage);
+									body.beginRow();
+									body.linkBefore(block, row, body.endRow(IrOpcode.ConstNull, typedArg, 0, where));
+									dropIfUnused(arg, defRow);
+								} else {
+									typedArg = body.newValue("$nullable-scalar-cast", storage);
+									body.beginRow();
+									body.pushOperand(arg);
+									body.linkBefore(block, row, body.endRow(IrOpcode.SafeCast, typedArg, 0, where));
+								}
+							}
+							body.setOperand(row, argIdx, typedArg);
+							body.setAux(row, IrSymbol.of(writeTarget).id);
+							changed = true;
+						}
+					}
+				}
+				row = following;
+			}
+		}
+		if (deadDefs != null) {
+			var deadSet:Map<Int, Bool> = [for (r in deadDefs) r => true];
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var following = body.nextRow(row);
+					if (deadSet.exists(row))
+						body.removeRow(block, row);
+					row = following;
+				}
+			}
+		}
+		if (removed != null)
+			IrValueArrayRows.removeBindings(body, value -> removed.exists(value));
+		return changed;
 	}
 }

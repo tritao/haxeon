@@ -75,6 +75,7 @@ private class ValueArrayFunctionIndex {
 
 	final objectKeys = new SymbolMap<Int>();
 	final optionalKeys = new SymbolMap<Int>();
+	final nullableScalarKeys = new SymbolMap<Int>();
 	final enumKeys = new SymbolMap<Int>();
 	final tagKeys = new SymbolMap<Int>();
 	final arrayDynTypeId = IrTypeIds.id(Array(Dyn));
@@ -89,6 +90,8 @@ private class ValueArrayFunctionIndex {
 					objectKeys.set(SymbolTable.intern(name), index);
 				case Nullable(Obj(nameSym)): var name = nameSym.name();
 					optionalKeys.set(SymbolTable.intern(name), index);
+				case Nullable(I32 | I64 | F32 | F64 | Bool):
+					nullableScalarKeys.set(SymbolTable.intern(IrTypeIdentity.text(elements[index])), index);
 				case Enum(nameSym): var name = nameSym.name();
 					enumKeys.set(SymbolTable.intern(name), index);
 				case EnumTag(nameSym): var name = nameSym.name();
@@ -109,6 +112,9 @@ private class ValueArrayFunctionIndex {
 			case Nullable(Obj(nameSym)): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				id.isNone() ? -1 : (optionalKeys.get(id) ?? -1);
+			case Nullable(I32 | I64 | F32 | F64 | Bool):
+				var id = SymbolTable.known(IrTypeIdentity.text(type));
+				id.isNone() ? -1 : (nullableScalarKeys.get(id) ?? -1);
 			case Enum(nameSym): var name = nameSym.name();
 				var id = SymbolTable.known(name);
 				id.isNone() ? -1 : (enumKeys.get(id) ?? -1);
@@ -385,6 +391,7 @@ class IrValueArrayProgramRewrite {
 			case Array(element), Iterator(element):
 				(switch element {
 					case EnumTag(_): true;
+					case Nullable(I32 | I64 | F32 | F64 | Bool): true;
 					case Enum(nameSym): var name = nameSym.name();
 						var id = SymbolTable.known(name);
 						!id.isNone() && inlineEnums.exists(id);
@@ -451,6 +458,8 @@ class IrValueArrayProgramRewrite {
 				case Array(element), Iterator(element):
 					switch element {
 						case EnumTag(_):
+							outElements.set(SymbolTable.intern(IrTypeIdentity.text(element)), true);
+						case Nullable(I32 | I64 | F32 | F64 | Bool):
 							outElements.set(SymbolTable.intern(IrTypeIdentity.text(element)), true);
 						case Enum(nameSym):
 							var id = SymbolTable.known(nameSym.name());
@@ -572,6 +581,11 @@ class IrValueArrayProgramRewrite {
 				checkHelper(name);
 			factory.emit((name, _) -> checkHelper(name));
 			elements.emit((name, _) -> checkHelper(name));
+			var scalar = compiler.ir.passes.nullability.IrNullableScalarFlow.inner(cachedElem.element);
+			if (scalar != null) {
+				checkHelper(compiler.ir.passes.nullability.IrNullableScalarFlow.fieldHelperName(true, scalar));
+				checkHelper(compiler.ir.passes.nullability.IrNullableScalarFlow.fieldHelperName(false, scalar));
+			}
 			if (optional != null)
 				optional.emit((name, _) -> checkHelper(name));
 			factory.helpers.emit((name, _) -> checkHelper(name));
@@ -827,7 +841,8 @@ class IrValueArrayProgramRewrite {
 		var seenTags = new SymbolMap<Bool>(),
 			seenEnums = new SymbolMap<Bool>(),
 			seenValues = new SymbolMap<Bool>(),
-			seenOptionalValues = new SymbolMap<Bool>();
+			seenOptionalValues = new SymbolMap<Bool>(),
+			seenNullableScalars = new SymbolMap<Bool>();
 		function register(element:IrType, seen:SymbolMap<Bool>, id:SymbolId):Void {
 			if (seen.exists(id))
 				return;
@@ -841,6 +856,8 @@ class IrValueArrayProgramRewrite {
 					switch element {
 						case EnumTag(nameSym): var name = nameSym.name();
 							register(element, seenTags, SymbolTable.intern(name));
+						case Nullable(I32 | I64 | F32 | F64 | Bool):
+							register(element, seenNullableScalars, SymbolTable.intern(IrTypeIdentity.text(element)));
 						case Enum(nameSym): var name = nameSym.name();
 							var id = SymbolTable.known(name);
 							if (!id.isNone() && inlineEnums.exists(id))
@@ -1454,6 +1471,16 @@ class IrValueArrayProgramRewrite {
 		}
 		factory.emit((name, build) -> deriveHelper(name, null, build));
 		elements.emit((name, build) -> deriveHelper(name, null, build));
+		var nullableScalar = compiler.ir.passes.nullability.IrNullableScalarFlow.inner(element);
+		if (nullableScalar != null) {
+			var scalarType:IrType = nullableScalar;
+			for (make in [true, false]) {
+				var helperName = compiler.ir.passes.nullability.IrNullableScalarFlow.fieldHelperName(make, scalarType);
+				if (!shared.functionNames.exists(SymbolTable.intern(helperName)))
+					deriveHelper(helperName, null,
+						() -> compiler.ir.passes.nullability.IrNullableScalarFlow.fieldHelper(make, scalarType));
+			}
+		}
 		if (optional != null)
 			optional.emit((name, build) -> deriveHelper(name, null, build));
 		factory.helpers.emit((name, build) -> deriveHelper(name, null, build));
@@ -1881,6 +1908,7 @@ private class ValueArrayProgramState {
 	public final dynamicCasts = new SymbolMap<IrType>();
 	public final tagAdaptersPresent = new SymbolMap<Int>();
 	public final nativeNames = new SymbolMap<Bool>();
+	public final functionNames = new SymbolMap<Bool>();
 
 	function new() {}
 
@@ -1900,6 +1928,7 @@ private class ValueArrayProgramState {
 	}
 
 	public function noteFunction(fn:IrFunction):Void {
+		functionNames.set(fn.symbol.symbolId(), true);
 		var castTo = IrValueArrayElementRewrite.castsTo(fn);
 		if (castTo != null)
 			dynamicCasts.set(fn.symbol.symbolId(), castTo);

@@ -312,7 +312,8 @@ class HlLoweringDecisions {
 	/** Whether a value array of `array`'s type is read inline (`hasValidity` tells how). */
 	public static function readsInline(array:IrType):Bool
 		return switch array {
-			case Array(EnumTag(_)), Array(Enum(_)), Array(Nullable(Obj(_))), Array(Obj(_)): true;
+			case Array(EnumTag(_)), Array(Enum(_)), Array(Nullable(Obj(_))), Array(Obj(_)),
+				Array(Nullable(I32 | I64 | F32 | F64 | Bool)): true;
 			default: false;
 		};
 
