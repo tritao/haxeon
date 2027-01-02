@@ -195,6 +195,8 @@ mixed-array-wasm                 ci          lane=wasm requires=wasmtime shard=w
 enum-typedef-wasm                ci          lane=wasm requires=wasmtime shard=wasm,one-platform -- bash tests/integration/test-enum-typedef-wasm.sh
 nullable-enum-pattern-wasm       ci          lane=wasm requires=wasmtime shard=wasm,one-platform -- bash tests/integration/test-nullable-enum-pattern-wasm.sh
 wasm-gc-wasmtime                 ci          lane=wasm requires=wasmtime shard=wasm,one-platform -- bash tests/wasm/test-wasm-gc-wasmtime.sh
+# Deterministic cross-target differential fuzzer (HL JIT vs HLC AOT C vs Wasm-GC, dev & release builds).
+cross-target-diff-fuzz           ci          lane=wasm shard=wasm,one-platform -- TEST_JOBS={jobs} bash tests/differential/test-cross-target-fuzz.sh
 
 driver-default                   quick,ci    shard=driver -- scripts/test-driver.sh {jobs}
 # The C backend (docs/design/AOT_BACKEND.md): each program of tests/programs/expected-exits.tsv (except tests/aot/skips.tsv) compiled for hl and for hlc must give the
