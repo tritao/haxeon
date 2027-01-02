@@ -85,7 +85,7 @@ class IrEscapeSroa extends IrFunctionPass {
 	static inline final OBJECT_LAYOUT = 0;
 
 	@:processWide("per-thread IrBodyEscapeSroa scratch for parallel IR stages")
-	static final threadWorker = new std.thread.ThreadLocal<IrBodyEscapeSroa>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrBodyEscapeSroa>>();
 
 	static function worker():IrBodyEscapeSroa {
 		var current = threadWorker.value;
@@ -95,6 +95,10 @@ class IrEscapeSroa extends IrFunctionPass {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached SRoA scratch buffers. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {

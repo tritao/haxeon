@@ -51,7 +51,7 @@ class IrExactValues {
 	static inline final RELEASE_LIMIT = 1 << 16;
 
 	@:processWide("per-thread exact-value tables, refilled for each body")
-	static final threads = new std.thread.ThreadLocal<IrExactValues>();
+	static final threads = new std.thread.ThreadLocal<Null<IrExactValues>>();
 
 	/** The calling thread's analysis. */
 	public static function worker():IrExactValues {
@@ -62,6 +62,10 @@ class IrExactValues {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached exact-value tables. */
+	public static function releaseThreadScratch():Void
+		threads.value = null;
 
 	var body:Null<IrBody> = null;
 

@@ -51,7 +51,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 		return aux & UNCHECKED_AUX != 0;
 
 	@:processWide("per-thread IrBodyBoundsCheckElimination scratch for parallel IR stages")
-	static final threadWorker = new std.thread.ThreadLocal<IrBodyBoundsCheckElimination>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrBodyBoundsCheckElimination>>();
 
 	static function worker():IrBodyBoundsCheckElimination {
 		var current = threadWorker.value;
@@ -61,6 +61,10 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached BCE scratch buffers. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {

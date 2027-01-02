@@ -60,7 +60,7 @@ class IrGvn extends IrFunctionPass {
 	static inline final OBJECT_IS_VALUE = 0;
 
 	@:processWide("per-thread IrBodyGvn scratch for parallel IR stages")
-	static final threadWorker = new std.thread.ThreadLocal<IrBodyGvn>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrBodyGvn>>();
 
 	static function worker():IrBodyGvn {
 		var current = threadWorker.value;
@@ -70,6 +70,10 @@ class IrGvn extends IrFunctionPass {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached GVN scratch buffers. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Cheap O(1) pre-filter: a body needs at least 2 instructions + 1 terminator to have any duplicate. */
 	public static inline function mayHaveCandidates(fn:IrFunction):Bool

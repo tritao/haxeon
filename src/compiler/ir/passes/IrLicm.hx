@@ -76,7 +76,7 @@ class IrLicm extends IrFunctionPass {
 	static inline final METHOD_RECEIVER = 1;
 
 	@:processWide("per-thread IrBodyLicm scratch for parallel IR stages")
-	static final threadWorker = new std.thread.ThreadLocal<IrBodyLicm>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrBodyLicm>>();
 
 	static function worker():IrBodyLicm {
 		var current = threadWorker.value;
@@ -86,6 +86,10 @@ class IrLicm extends IrFunctionPass {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached LICM scratch buffers. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {

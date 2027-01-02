@@ -33,7 +33,7 @@ class IrSccp {
 	static inline final INT32_MIN = -2147483648;
 
 	@:processWide("per-thread scratch for parallel IrSccp")
-	static final threadWorker = new std.thread.ThreadLocal<IrSccp>();
+	static final threadWorker = new std.thread.ThreadLocal<Null<IrSccp>>();
 
 	public static function worker():IrSccp {
 		var current = threadWorker.value;
@@ -43,6 +43,10 @@ class IrSccp {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached SCCP scratch buffers. */
+	public static function releaseThreadScratch():Void
+		threadWorker.value = null;
 
 	/** Fast bitset pre-filter: true only when `fn` has at least one constant/non-null source and one foldable consumer. */
 	public static inline function mayHaveCandidates(fn:IrFunction):Bool
