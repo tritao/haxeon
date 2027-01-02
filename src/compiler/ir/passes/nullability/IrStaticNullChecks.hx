@@ -8,6 +8,7 @@ import compiler.ir.analysis.IrInitializationCalls;
 import compiler.ir.analysis.IrInitializationCalls.IrInitCalls;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -232,7 +233,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			return fn;
 		var body = fn.encodedBody();
 		var origins = staticOrigins(body);
-		var edited:Null<IrBody> = null;
+		var edit = IrBodyEdit.openLazy(body);
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -248,8 +249,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 						};
 					reader.request(valueType == null ? ANY : OF_VALUE, valueType ?? Dyn, name);
 					// A function given to the stage belongs to the stage before; it is never instrumented in place.
-					if (edited == null)
-						edited = body.forEditing(IrBodyBuilder.worker());
+					var edited = edit.acquire(IrBodyBuilder.worker());
 					var actual = receiver;
 					if (valueType == null) {
 						actual = edited.newValue("staticReceiver", edited.typeId(Dyn));
@@ -268,7 +268,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			}
 		}
 		// A function with no static receiver gets no check, and stays the object it was given.
-		return edited == null ? fn : IrFunction.ofOwnedBody(edited);
+		return !edit.isOpen() ? fn : IrFunction.ofOwnedBody(edit.take());
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {

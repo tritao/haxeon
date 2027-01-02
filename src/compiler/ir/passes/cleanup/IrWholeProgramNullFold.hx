@@ -9,6 +9,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -970,14 +971,16 @@ class IrWholeProgramNullFold {
 	/** Folds the function at `place`; with `session`, it is frozen and registered for packing, as the stages after edit copies. */
 	static function foldPlace(round:IrNullFoldRound, place:Int, scratch:IrPassScratch,
 			session:Null<IrNullFoldSession>):Void {
-		var fn = round.functions[place], edited = fn.encodedBody().forEditing(scratch.bodyBuilder);
+		var fn = round.functions[place];
+		var edit = IrBodyEdit.open(fn.encodedBody(), scratch.bodyBuilder);
+		var edited = edit.acquire(scratch.bodyBuilder);
 		foldReads(edited, round.answers);
 		var sccp = IrSccp.worker();
 		if (IrSccp.mayHaveBodyCandidates(edited) && sccp.analyze(edited) > 0)
 			sccp.apply(edited, scratch);
 		IrReceiverCheckElision.runBody(edited, scratch);
 		IrDeadPureValues.runBody(edited, scratch);
-		var madeFn = IrFunction.ofOwnedBody(edited.freeze(session != null, scratch.bodyBuilder), fn);
+		var madeFn = IrFunction.ofOwnedBody(edit.publish(session != null, scratch.bodyBuilder), fn);
 		if (session != null) {
 			madeFn = session.memos.sharedStage("ir-settled", true).settle(session.memos.database,
 				"post-inline-prune", madeFn, scratch.bodyBuilder);

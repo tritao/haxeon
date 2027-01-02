@@ -5,6 +5,7 @@ import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrFunction;
@@ -151,11 +152,13 @@ class IrEscapeSroa extends IrFunctionPass {
 		var engine = worker();
 		if (!engine.hasEliminableCandidate(body, objects, preserveBindings))
 			return fn;
-		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
-		engine.runOn(edited, objects, preserveBindings);
-		if (edited.edits == before)
+		var edit = IrBodyEdit.open(body, scratch.bodyBuilder);
+		engine.runOn(edit.acquire(scratch.bodyBuilder), objects, preserveBindings);
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(edited, fn);
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	final objects:IrObjectTable;
@@ -220,17 +223,19 @@ class IrEscapeSroa extends IrFunctionPass {
 		if (!engine.hasEliminableCandidate(body, objects, preserveBindings))
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
-		var edited = body.forEditing(localScratch.bodyBuilder), before = edited.edits;
-		engine.runOn(edited, objects, preserveBindings);
-		if (edited.edits == before)
+		var edit = IrBodyEdit.open(body, localScratch.bodyBuilder);
+		engine.runOn(edit.acquire(localScratch.bodyBuilder), objects, preserveBindings);
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
+		}
 		if (statsEnabled) {
 			eliminatedObjects += engine.lastEliminatedObjects;
 			eliminatedEnums += engine.lastEliminatedEnums;
 			eliminatedArrays += engine.lastEliminatedArrays;
 			eliminatedFunctions++;
 		}
-		return IrFunction.ofOwnedBody(edited, fn);
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

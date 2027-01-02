@@ -3,6 +3,7 @@ package compiler.ir.analysis;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -584,7 +585,7 @@ class IrEntryPrune {
 
 	static function trimmed(body:IrBody, read:compiler.core.Symbol.SymbolMap<Bool>, scratch:IrPassScratch):IrFunction {
 		// A copy: the function may be a cache's, and a copy's rows are its own to remove.
-		var edited = body.thaw();
+		var edited = IrBodyEdit.acquireBody(body, scratch.bodyBuilder, false, true);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
@@ -646,7 +647,9 @@ class IrEntryPrune {
 		if (!hits)
 			return null;
 		function make():IrFunction {
-			var body = fn.encodedBody(), edited = body.thaw(), used = scratch.marked;
+			var body = fn.encodedBody(),
+				edited = IrBodyEdit.acquireBody(body, scratch.bodyBuilder, false, true),
+				used = scratch.marked;
 			used.clear();
 			for (block in 0...edited.blockCount()) {
 				var row = edited.firstRow(block);

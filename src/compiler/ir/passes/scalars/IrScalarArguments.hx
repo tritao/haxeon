@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrPosition;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.passes.values.IrInlineValueLayout;
@@ -1457,13 +1458,16 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		// Rewrites run on workers, so what they work with is the thread's.
 		var excluded:Map<Int, Bool> = [], own = IrPassScratch.worker();
 		for (_ in 0...MaxJoinRounds) {
-			var attempt = body.thaw(own.bodyBuilder),
+			var edit = IrBodyEdit.openCopy(body, own.bodyBuilder);
+			var attempt = edit.acquire(own.bodyBuilder),
 				outputs = IrValuePhiScalarization.splitJoins(attempt, objectTable(), layoutsTable(), own,
 					excluded);
-			if (outputs.length == 0)
+			if (outputs.length == 0) {
+				edit.discard();
 				return null;
+			}
 			rewriteCalls(attempt);
-			attempt = replaceValues(attempt);
+			attempt = edit.adopt(replaceValues(attempt));
 			var places = new IrScalarValuePlaces(attempt, name -> objectTable().get(name)), kept = false;
 			for (output in outputs) {
 				var row = attempt.definingRow(IrValueId.of(output));
@@ -1473,7 +1477,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				}
 			}
 			if (!kept)
-				return attempt;
+				return edit.take();
+			edit.discard();
 		}
 		return null;
 	}
@@ -1639,7 +1644,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var plans = planCalls(body);
 		if (plans.length == 0)
 			return fn;
-		var edited = body.forEditing(IrBodyBuilder.worker());
+		var edited = IrBodyEdit.acquireBody(body, IrBodyBuilder.worker());
 		if (edited != body)
 			plans = planCalls(edited);
 		applyCalls(edited, plans);

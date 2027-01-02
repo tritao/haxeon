@@ -3,6 +3,7 @@ package compiler.ir.passes.scalars;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -156,8 +157,8 @@ class IrValueScalarReplacement extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		if (summary == 0)
 			return fn;
-		var currentBody = fn.encodedBody();
-		var edited:Null<IrBody> = null;
+		var edit = IrBodyEdit.openLazy(fn.encodedBody());
+		var currentBody = edit.current();
 		var mutated = false;
 		var localScratch:Null<IrPassScratch> = null;
 
@@ -185,12 +186,11 @@ class IrValueScalarReplacement extends IrFunctionPass {
 				reader.read(FACT_PHI_DECLARATIONS, "");
 				var s = parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch;
 				localScratch = s;
-				var thawed = currentBody.forEditing(s.bodyBuilder);
+				var thawed = edit.acquire(s.bodyBuilder);
 				var before = thawed.edits;
 				var result = IrValuePhiScalarization.runBody(thawed, table, layouts, packets, s);
 				if (result != thawed || thawed.edits != before) {
-					edited = result;
-					currentBody = result;
+					currentBody = edit.adopt(result);
 					mutated = true;
 				}
 			}
@@ -220,25 +220,20 @@ class IrValueScalarReplacement extends IrFunctionPass {
 				reader.read(FACT_SR_DECLARATIONS, "");
 				var s:IrPassScratch = localScratch != null
 					? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
-				if (edited == null) {
-					var thawed = currentBody.forEditing(s.bodyBuilder);
-					var before = thawed.edits;
-					if (IrScalarReplacement.runBody(thawed, table, s, false, hashLink) && thawed.edits != before) {
-						edited = thawed;
-						currentBody = thawed;
-						mutated = true;
-					}
-				} else {
-					var before = edited.edits;
-					if (IrScalarReplacement.runBody(edited, table, s, false, hashLink) && edited.edits != before)
-						mutated = true;
+				var thawed = edit.acquire(s.bodyBuilder);
+				var before = thawed.edits;
+				if (IrScalarReplacement.runBody(thawed, table, s, false, hashLink) && thawed.edits != before) {
+					currentBody = thawed;
+					mutated = true;
 				}
 			}
 		}
 
-		if (!mutated || edited == null)
+		if (!mutated) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

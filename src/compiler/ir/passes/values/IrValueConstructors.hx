@@ -5,6 +5,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -407,7 +408,7 @@ class IrValueConstructors extends IrFunctionPass {
 			return body;
 		var b = bodyBuilder ?? scratch.bodyBuilder,
 			v = valuesScratch ?? calleeValues;
-		var edited = copy ? body.thaw(b) : body.forEditing(b);
+		var edited = IrBodyEdit.acquireBody(body, b, false, copy);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {
@@ -479,7 +480,8 @@ class IrValueConstructors extends IrFunctionPass {
 		}
 		if (!found)
 			return body;
-		var edited = body.forEditing(bodyBuilder ?? scratch.bodyBuilder),
+		var edit = IrBodyEdit.open(body, bodyBuilder ?? scratch.bodyBuilder),
+			edited = edit.acquire(bodyBuilder ?? scratch.bodyBuilder),
 			nextBlock = 0,
 			expander = expansion ?? new compiler.ir.passes.IrBodyCallExpansion();
 		for (block in 0...edited.blockCount())
@@ -507,7 +509,11 @@ class IrValueConstructors extends IrFunctionPass {
 			// stay calls, while every independent call site can be expanded.
 			index += callee.blockCount() + 1;
 		}
-		return changes == 0 ? body : edited;
+		if (changes == 0) {
+			edit.discard();
+			return body;
+		}
+		return edit.take();
 	}
 
 	/**
@@ -532,7 +538,7 @@ class IrValueConstructors extends IrFunctionPass {
 			return body;
 		var b = bodyBuilder ?? scratch.bodyBuilder,
 			v = valuesScratch ?? calleeValues;
-		var edited = copy ? body.thaw(b) : body.forEditing(b);
+		var edited = IrBodyEdit.acquireBody(body, b, false, copy);
 		for (block in 0...edited.blockCount()) {
 			var row = edited.firstRow(block);
 			while (row >= 0) {

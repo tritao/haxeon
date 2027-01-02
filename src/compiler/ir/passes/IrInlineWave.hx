@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -182,8 +183,7 @@ class IrInlineWave {
 				}
 			}
 		}
-		var working = inliner.ownsSource(id)
-			? source.forEditing(scratch.bodyBuilder) : source.thaw(scratch.bodyBuilder),
+		var working = IrBodyEdit.acquireBody(source, scratch.bodyBuilder, false, !inliner.ownsSource(id)),
 			body = working,
 			before = body.edits;
 		if (inliner.allowInline) {
@@ -515,17 +515,13 @@ class IrInlineWave {
 			}
 		}
 		worker.beginFunction();
-		var working = source.thaw(scratch.bodyBuilder),
-			body = working,
-			before = body.edits;
+		var edit = IrBodyEdit.openCopy(source, scratch.bodyBuilder),
+			body = edit.acquire(scratch.bodyBuilder);
 		if (inliner.allowInline) {
 			if (!canSkipInline)
-				body = inlineCallsMemoWave(inliner, id, body, worker, resolved, prePackets);
+				body = edit.adopt(inlineCallsMemoWave(inliner, id, body, worker, resolved, prePackets));
 			if (worker.deferred || worker.copyCallees.metPacked) {
-				if (body == working && body.edits == before)
-					body.release();
-				else
-					body.recycle();
+				edit.discard();
 				return null;
 			}
 		} else if (inliner.profile.packedValueFields)
@@ -534,7 +530,7 @@ class IrInlineWave {
 			IrLoadStoreForwarding.runBody(body, worker.table, scratch);
 		if (inliner.strengthReduction)
 			IrStrengthReduction.runBody(body);
-		var unchanged = body == working && body.edits == before;
+		var unchanged = !edit.hasEdits();
 		var formBody:Null<IrBody> = null;
 		var cleanedBody:Null<IrBody> = null;
 		var rule = 0;
@@ -542,15 +538,17 @@ class IrInlineWave {
 			if (inliner.looksInlinable(id) && (rule = IrInlinePolicy.keptRule(body)) != 0) {
 				formBody = body.freeze(true, scratch.bodyBuilder);
 				cleanedBody = IrInlinePolicy.cleanUpKept(body, scratch);
+				// The body the passes edited is done with once compacted copies of it are what is kept.
+				if (body != formBody && body != cleanedBody)
+					edit.discard();
+				else
+					edit.take();
 			} else {
 				IrInlinePolicy.cleanUpPasses(body, scratch);
-				cleanedBody = body.freeze(true, scratch.bodyBuilder);
+				cleanedBody = edit.publish(true, scratch.bodyBuilder);
 			}
-			// The body the passes edited is done with once compacted copies of it are what is kept.
-			if (body != formBody && body != cleanedBody)
-				body.recycle();
 		} else
-			body.release();
+			edit.discard();
 		return worker.finishFunction(formBody, rule, cleanedBody, unchanged);
 	}
 

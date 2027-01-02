@@ -3,6 +3,7 @@ package compiler.ir.passes;
 import compiler.core.SourceAnchor;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -426,17 +427,11 @@ class IrInlinePolicy {
 	/** Cleanup after keeping an inline form. Freezing may have kept the working body itself.
 	 * Edit a thaw in that case, and reuse the kept form when cleanup changes nothing. */
 	static function cleanUpKept(working:IrBody, scratch:IrPassScratch):Null<IrBody> {
-		var body = working.forEditing(scratch.bodyBuilder), before = body.edits;
-		cleanUpPasses(body, scratch);
-		if (body.edits != before) {
-			var kept = body.freeze(true, scratch.bodyBuilder);
-			// A thaw the cleanup edited is done with once a compacted copy of it is what is kept.
-			if (kept != body && body != working)
-				body.recycle();
-			return kept;
-		}
-		if (body != working)
-			body.release(); // The unused thaw must give up its loan on the kept form.
+		var edit = IrBodyEdit.open(working, scratch.bodyBuilder);
+		cleanUpPasses(edit.acquire(scratch.bodyBuilder), scratch);
+		if (edit.hasEdits())
+			return edit.publish(true, scratch.bodyBuilder);
+		edit.discard();
 		return null;
 	}
 

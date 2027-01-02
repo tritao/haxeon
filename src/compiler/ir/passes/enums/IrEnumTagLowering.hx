@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
@@ -468,10 +469,13 @@ class IrTagEscapeReader extends IrFunctionPass {
 		var walk = new IrBodyTagEscapes(this, current);
 		if (!walk.rewrite(body, false))
 			return null;
-		var edited = body.forEditing(builder);
-		var before = edited.edits;
-		walk.rewrite(edited, true);
-		return edited.edits != before ? edited : null;
+		var edit = IrBodyEdit.open(body, builder);
+		walk.rewrite(edit.acquire(builder), true);
+		if (!edit.hasEdits()) {
+			edit.discard();
+			return null;
+		}
+		return edit.take();
 	}
 }
 

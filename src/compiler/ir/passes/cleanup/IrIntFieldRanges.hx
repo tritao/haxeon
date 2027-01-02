@@ -9,6 +9,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
@@ -1581,15 +1582,15 @@ class IrIntFieldRanges {
 			if (candidates.length == 0)
 				continue;
 			var s = scratch != null ? scratch : IrPassScratch.worker();
-			var edited = body.forEditing(s.bodyBuilder);
-			var rewritten = rewriteOps(edited, candidates);
+			var edit = IrBodyEdit.open(body, s.bodyBuilder);
+			var rewritten = rewriteOps(edit.acquire(s.bodyBuilder), candidates);
 			if (rewritten > 0) {
-				edited.freeze(false);
-				program.functions[i] = IrFunction.ofOwnedBody(edited, fn);
+				program.functions[i] = IrFunction.ofOwnedBody(edit.publish(false), fn);
 				if (rewrittenIndices != null)
 					rewrittenIndices.push(i);
 				total += rewritten;
-			}
+			} else
+				edit.discard();
 		}
 		return total;
 	}
@@ -1605,12 +1606,13 @@ class IrIntFieldRanges {
 		var candidates = findRewritableOps(body);
 		if (candidates.length == 0)
 			return null;
-		var edited = body.forEditing(scratch.bodyBuilder);
-		var rewritten = rewriteOps(edited, candidates);
-		if (rewritten <= 0)
+		var edit = IrBodyEdit.open(body, scratch.bodyBuilder);
+		var rewritten = rewriteOps(edit.acquire(scratch.bodyBuilder), candidates);
+		if (rewritten <= 0) {
+			edit.discard();
 			return null;
-		edited.freeze(false);
-		var made = IrFunction.ofOwnedBody(edited, fn);
+		}
+		var made = IrFunction.ofOwnedBody(edit.publish(false), fn);
 		var settled = memos.sharedStage("ir-settled", true);
 		var key = settled.sharedKey(STAGE_NAME, made.symbol.functionKey());
 		made.freeze(builder);

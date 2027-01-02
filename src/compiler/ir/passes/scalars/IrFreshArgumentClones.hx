@@ -5,6 +5,7 @@ import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -615,7 +616,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			return fn;
 		// Parallel workers concurrently inspect other functions' bodies via `parameterReads`; thaw a copy rather than
 		// mutating an unfrozen input body in place.
-		var edited = copyOnEdit ? body.thaw(builder) : body.forEditing(builder);
+		var edited = IrBodyEdit.acquireBody(body, builder, false, copyOnEdit);
 		if (edited != body)
 			planCalls(edited, reader);
 		for (plan in 0...planRows.length)

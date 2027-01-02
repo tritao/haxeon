@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -1636,13 +1637,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	/** Run cleanup without publishing a result. Null means the original function can be reused. */
 	function cleanUpUnfrozen(fn:IrFunction, inlined:IrBody, scratch:IrPassScratch):Null<IrBody> {
-		var body = inlined.forEditing(scratch.bodyBuilder),
-			before = body.edits;
-		IrInlinePolicy.cleanUpPasses(body, scratch);
+		var edit = IrBodyEdit.open(inlined, scratch.bodyBuilder);
+		IrInlinePolicy.cleanUpPasses(edit.acquire(scratch.bodyBuilder), scratch);
 		var id = idOfKey(fn.symbol.givenFunctionKey());
-		if (id >= 0 && sourceUnchanged[id] && body.edits == before)
+		if (id >= 0 && sourceUnchanged[id] && !edit.hasEdits()) {
+			edit.discard();
 			return null;
-		return body;
+		}
+		return edit.take();
 	}
 
 	function cleanUpWith(fn:IrFunction, inlined:IrBody, scratch:IrPassScratch):IrFunction {
@@ -1653,7 +1655,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				own.freeze(false, null, memoizes);
 			return fn;
 		}
-		return IrFunction.ofBody(body.freeze(memoizes, scratch.bodyBuilder), fn);
+		return IrFunction.ofBody(IrBodyEdit.publishBody(inlined, inlined.frozen, body, memoizes, scratch.bodyBuilder),
+			fn);
 	}
 
 	/**
@@ -1737,9 +1740,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The body function `id`'s inlining edits: its source's, when the inliner owns it (`ownsSource`), else a copy of it. */
 	function workingBody(id:Int):IrBody {
 		var source = sourceBody(functions[id]);
-		if (memoizes)
-			return source.thaw(passScratch.bodyBuilder);
-		return ownsSource(id) ? source.forEditing(passScratch.bodyBuilder) : source.thaw(passScratch.bodyBuilder);
+		return IrBodyEdit.acquireBody(source, passScratch.bodyBuilder, false, memoizes || !ownsSource(id));
 	}
 
 	/** The source body of the function named `name` (null for none), as copy elision reads its callees. */
@@ -1997,9 +1998,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var unchanged = body == working && body.edits == before, rule = 0;
 		var result:Null<IrBody> = if (!memoizes)
 			body;
-		else if (unchanged)
-			sourceBody(original);
-		else if (looksInlinable(id) && (rule = keptRule(body)) != 0)
+		else if (unchanged) {
+			var source = sourceBody(original);
+			IrBodyEdit.discardBody(source, source.frozen, body);
+			source;
+		} else if (looksInlinable(id) && (rule = keptRule(body)) != 0)
 			body.freeze(memoizes, passScratch.bodyBuilder);
 		else
 			null;

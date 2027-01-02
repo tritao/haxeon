@@ -6,6 +6,7 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.core.RuntimeNativeFlags;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -118,14 +119,17 @@ class IrGvn extends IrFunctionPass {
 			engine.releaseLargeBuffers();
 			return fn;
 		}
-		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
+		var edit = IrBodyEdit.open(body, scratch.bodyBuilder);
+		var edited = edit.acquire(scratch.bodyBuilder);
 		if (edited != body && body.edited)
 			engine.analyze(edited, scratch.bodyGraph, objects, false, callees);
 		engine.apply(edited);
 		engine.releaseLargeBuffers();
-		if (edited.edits == before)
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(edited, fn);
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	final objects:Null<IrObjectTable>;
@@ -205,20 +209,23 @@ class IrGvn extends IrFunctionPass {
 			engine.releaseLargeBuffers();
 			return fn;
 		}
-		var edited = body.forEditing(localScratch.bodyBuilder), before = edited.edits;
+		var edit = IrBodyEdit.open(body, localScratch.bodyBuilder);
+		var edited = edit.acquire(localScratch.bodyBuilder);
 		if (edited != body && body.edited)
 			engine.analyze(edited, localScratch.bodyGraph, objects, false);
 		engine.apply(edited);
 		engine.releaseLargeBuffers();
-		if (edited.edits == before)
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
+		}
 		if (statsEnabled) {
 			eliminatedPure += engine.lastPure;
 			eliminatedArraySize += engine.lastArraySize;
 			eliminatedFieldGet += engine.lastFieldGet;
 			eliminatedFunctions++;
 		}
-		return IrFunction.ofOwnedBody(edited, fn);
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	static function mayReadObjectFacts(body:IrBody):Bool

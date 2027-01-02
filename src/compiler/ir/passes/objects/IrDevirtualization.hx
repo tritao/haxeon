@@ -11,6 +11,7 @@ import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -307,11 +308,12 @@ class IrDevirtualization extends IrFunctionPass {
 			return null;
 		}
 
+		var edit = IrBodyEdit.openLazy(source);
 		var edited:IrBody;
 		if (existingEdited != null) {
 			edited = existingEdited;
 		} else {
-			edited = source.forEditing(localScratch.bodyBuilder);
+			edited = edit.acquire(localScratch.bodyBuilder);
 			// If thawing compacted row indices, re-collect row indices against `edited`.
 			if (edited != source && source.edited) {
 				devirt.clear();
@@ -331,6 +333,7 @@ class IrDevirtualization extends IrFunctionPass {
 				count = devirt.count;
 				if (count == 0) {
 					exact.release();
+					edit.discard();
 					return null;
 				}
 			}
@@ -416,11 +419,13 @@ class IrDevirtualization extends IrFunctionPass {
 		exact.release();
 		if (needsNonNullAnalysis)
 			localScratch.releaseLargeBuffers();
-		if (edited.edits == before)
+		if (edited.edits == before) {
+			edit.discard();
 			return null;
+		}
 		if (statsEnabled)
 			rewrittenFunctions++;
-		return edited;
+		return existingEdited != null ? edited : edit.take();
 	}
 
 	function resolveCall(body:IrBody, exact:IrExactValues, row:Int, reader:Null<IrFactReader>, factBase:Int,

@@ -5,6 +5,7 @@ import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -239,8 +240,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	@:allow(IrThreadScratchAndClaimMain)
 	inline function acquireEditable(body:IrBody, s:IrPassScratch):IrBody {
 		var sole = soleBodies;
-		var claimed = sole != null && sole.get(body) == true ? body.claim() : null;
-		return claimed != null ? claimed : body.forEditing(s.bodyBuilder);
+		return IrBodyEdit.acquireBody(body, s.bodyBuilder, sole != null && sole.get(body) == true);
 	}
 
 	/**
@@ -251,15 +251,8 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	 *   and any owned edit slab is returned to the thread's spare pool.
 	 */
 	@:allow(IrThreadScratchAndClaimMain)
-	static function releaseUnpublished(original:IrBody, originalFrozen:Bool, acquired:Null<IrBody>):Void {
-		if (acquired == null)
-			return;
-		if (acquired == original) {
-			if (originalFrozen && !acquired.frozen)
-				acquired.freeze(false, null, true);
-		} else
-			acquired.recycle();
-	}
+	static inline function releaseUnpublished(original:IrBody, originalFrozen:Bool, acquired:Null<IrBody>):Void
+		IrBodyEdit.discardBody(original, originalFrozen, acquired);
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
@@ -751,12 +744,12 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			localScratch.releaseLargeBuffers();
 		var published = mutated ? editable : null;
 		if (published == null) {
-			releaseUnpublished(originalBody, originalFrozen, editable);
+			IrBodyEdit.discardBody(originalBody, originalFrozen, editable);
 			return fn;
 		}
-		if (memos == null)
-			published.freeze(false);
-		return IrFunction.ofOwnedBody(published, fn);
+		var outBody = memos == null
+			? IrBodyEdit.publishBody(originalBody, originalFrozen, published, false) : published;
+		return IrFunction.ofOwnedBody(outBody, fn);
 	}
 
 	/**

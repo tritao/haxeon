@@ -483,6 +483,7 @@ class TestCatalog {
 		"IrDevirtualizationMain",
 		"IrEscapeSroaMain",
 		"IrThreadScratchAndClaimMain",
+		"IrBodyEditMain",
 		"SafeAnyMain",
 		"OptionalNewMain",
 		"ResultTryAndRangeMain",

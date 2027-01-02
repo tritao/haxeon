@@ -9,6 +9,7 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -544,7 +545,8 @@ class IrValueArrayProgramRewrite {
 				optional = cachedElem.hasOptional
 					? new IrValueArrayOptionalComponents(objects, cachedElem.element, factory.helpers) : null;
 			var source = current.encodedBody(),
-				body = source.frozen ? source.thaw(builder) : IrBodyBuilder.copy(source, builder),
+				edit = IrBodyEdit.openCopy(source, builder),
+				body = edit.acquire(builder),
 				changed = false;
 			if (selected) {
 				changed = IrValueArrayRangeRewrite.rewriteBody(body, cachedElem.element, factory, uses) || changed;
@@ -589,13 +591,17 @@ class IrValueArrayProgramRewrite {
 			if (optional != null)
 				optional.emit((name, _) -> checkHelper(name));
 			factory.helpers.emit((name, _) -> checkHelper(name));
-			if (missingHelper)
+			if (missingHelper) {
+				edit.discard();
 				return null;
+			}
 			for (native in factory.natives().concat(factory.helpers.natives()).concat(elements.natives()))
-				if (!kept.existingNatives.exists(SymbolTable.intern(native.name)))
+				if (!kept.existingNatives.exists(SymbolTable.intern(native.name))) {
+					edit.discard();
 					return null;
+				}
 			if (changed) {
-				var stepOut = IrFunction.ofOwnedBody(body);
+				var stepOut = IrFunction.ofOwnedBody(edit.take());
 				var lowered = IrValueArrayScalarLowering.rewrite([stepOut], cachedElem.generated, cachedElem.element,
 					cachedElem.expandAll, scratch, null);
 				current = lowered[0];
@@ -605,7 +611,8 @@ class IrValueArrayProgramRewrite {
 				if (nextInfo.hasEmptyFactory)
 					return null;
 				hasDynamic = nextInfo.hasDynamic;
-			}
+			} else
+				edit.discard();
 		}
 		return current;
 	}
@@ -927,18 +934,20 @@ class IrValueArrayProgramRewrite {
 						compiler.core.Parallel.forEachWith(dynIndices.length, threads,
 							() -> compiler.ir.IrBodyBuilder.worker(), (pos, workerBuilder) -> {
 								var fn = fns[dynIndices[pos]],
-									source = fn.encodedBody(),
-									body = source.forEditing(workerBuilder);
-								if (rewriteDynamicViews(body))
-									out[pos] = IrFunction.ofOwnedBody(body);
+									edit = IrBodyEdit.open(fn.encodedBody(), workerBuilder);
+								if (rewriteDynamicViews(edit.acquire(workerBuilder)))
+									out[pos] = IrFunction.ofOwnedBody(edit.take());
+								else
+									edit.discard();
 							});
 					else
 						for (pos in 0...dynIndices.length) {
 							var fn = fns[dynIndices[pos]],
-								source = fn.encodedBody(),
-								body = source.forEditing(builder);
-							if (rewriteDynamicViews(body))
-								out[pos] = IrFunction.ofOwnedBody(body);
+								edit = IrBodyEdit.open(fn.encodedBody(), builder);
+							if (rewriteDynamicViews(edit.acquire(builder)))
+								out[pos] = IrFunction.ofOwnedBody(edit.take());
+							else
+								edit.discard();
 						}
 					var copied:Null<Array<IrFunction>> = null;
 					for (pos in 0...dynIndices.length) {
@@ -1321,7 +1330,8 @@ class IrValueArrayProgramRewrite {
 				}
 				// A copy: the function stays as it was for the place methods that clone it.
 				var source = index.bodyOf(fn),
-					body = source.frozen ? source.thaw(builder) : IrBodyBuilder.copy(source, builder),
+					edit = IrBodyEdit.openCopy(source, builder),
+					body = edit.acquire(builder),
 					changed = false;
 				if (selected) {
 					changed = IrValueArrayRangeRewrite.rewriteBody(body, element, factory, uses) || changed;
@@ -1346,7 +1356,9 @@ class IrValueArrayProgramRewrite {
 					changed = rewriteCasts(body, element, factory.retypeName()) || changed;
 				}
 				if (changed)
-					current = IrFunction.ofOwnedBody(body);
+					current = IrFunction.ofOwnedBody(edit.take());
+				else
+					edit.discard();
 			}
 			index.finish(current);
 			return current;

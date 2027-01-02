@@ -5,6 +5,7 @@ import compiler.ir.IrPosition;
 import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrBody.IrBodyTrial;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -54,10 +55,12 @@ class IrScalarReplacement {
 		var builder = scratch.bodyBuilder, body = fn.encodedBody();
 		if (!hasCandidates(body, objects))
 			return fn;
-		var edited = body.forEditing(builder), before = edited.edits;
-		if (!runBody(edited, objects, scratch, forcePhis, constructFields) || edited.edits == before)
+		var edit = IrBodyEdit.open(body, builder);
+		if (!runBody(edit.acquire(builder), objects, scratch, forcePhis, constructFields) || !edit.hasEdits()) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(edited, fn);
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	/** Whether `body` allocates a value object, which both replacement and in-place construction need. */

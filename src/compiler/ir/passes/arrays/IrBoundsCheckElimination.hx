@@ -5,6 +5,7 @@ import compiler.core.HostEnv;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
@@ -97,13 +98,16 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 		var count = engine.analyze(body, allArrayTypes, null, callees);
 		if (count == 0)
 			return fn;
-		var edited = body.forEditing(scratch.bodyBuilder), before = edited.edits;
+		var edit = IrBodyEdit.open(body, scratch.bodyBuilder);
+		var edited = edit.acquire(scratch.bodyBuilder);
 		if (edited != body && body.edited)
 			engine.analyze(edited, allArrayTypes, null, callees);
 		engine.applyMarks(edited);
-		if (edited.edits == before)
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(edited, fn);
+		}
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	static inline function mayHaveCandidates(fn:IrFunction):Bool
@@ -163,12 +167,15 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 		if (count == 0)
 			return fn;
 		var localScratch = parallel() ? IrPassScratch.worker() : scratch;
-		var edited = body.forEditing(localScratch.bodyBuilder), before = edited.edits;
+		var edit = IrBodyEdit.open(body, localScratch.bodyBuilder);
+		var edited = edit.acquire(localScratch.bodyBuilder);
 		if (edited != body && body.edited)
 			engine.analyze(edited, allArrayTypes);
 		engine.applyMarks(edited);
-		if (edited.edits == before)
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
+		}
 		if (statsEnabled) {
 			eliminatedLoop += engine.lastLoop;
 			eliminatedGuard += engine.lastGuard;
@@ -176,7 +183,7 @@ class IrBoundsCheckElimination extends IrFunctionPass {
 			eliminatedRedundant += engine.lastRedundant;
 			eliminatedFunctions++;
 		}
-		return IrFunction.ofOwnedBody(edited, fn);
+		return IrFunction.ofOwnedBody(edit.take(), fn);
 	}
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void

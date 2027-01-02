@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
@@ -67,11 +68,16 @@ class IrValuePhiScalarization {
 		var builder = scratch.bodyBuilder, body = fn.encodedBody();
 		if (!hasValuePhi(body, table))
 			return fn;
-		var edited = body.forEditing(builder), before = edited.edits;
+		var edit = IrBodyEdit.open(body, builder);
+		var edited = edit.acquire(builder);
 		var result = new IrBodyValuePhis(table, layouts, alwaysPresent, scratch).run(edited);
-		if (result == edited && edited.edits == before)
+		if (result != edited)
+			edit.adopt(result);
+		if (!edit.hasEdits()) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(result);
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 
 	/**
@@ -164,7 +170,8 @@ private class IrBodyValuePhis {
 		var plans = plan(body);
 		if (plans.length == 0)
 			return body;
-		var attempt = body.thaw(scratch.bodyBuilder);
+		var edit = IrBodyEdit.openCopy(body, scratch.bodyBuilder);
+		var attempt = edit.acquire(scratch.bodyBuilder);
 		split(attempt, plans);
 		IrScalarReplacement.runBody(attempt, table, scratch, true, true);
 		var planned:Map<Int, Bool> = [for (plan in plans) plan.output => true];
@@ -173,13 +180,15 @@ private class IrBodyValuePhis {
 			while (row >= 0) {
 				if (attempt.opcode(row) == IrOpcode.ValueInit) {
 					var out = attempt.output(row);
-					if (planned.exists(out) && !packet(valueName(attempt, out)))
+					if (planned.exists(out) && !packet(valueName(attempt, out))) {
+						edit.discard();
 						return body;
+					}
 				}
 				row = attempt.nextRow(row);
 			}
 		}
-		return attempt;
+		return edit.take();
 	}
 
 	/**

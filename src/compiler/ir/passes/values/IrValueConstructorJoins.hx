@@ -5,6 +5,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyEdit;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -260,8 +261,8 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		if (summary == 0)
 			return fn;
 		var source = fn.encodedBody();
+		var edit = IrBodyEdit.openLazy(source);
 		var currentBody = source;
-		var edited:Null<IrBody> = null;
 		var mutated = false, expandedCalls = false;
 
 		// 1. Bounded value constructor and struct accessor expansion.
@@ -270,8 +271,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			// A body no cache holds is expanded in place, and the function then stays the same object.
 			expandedCalls = expanded != source || source.edits != before;
 			if (expanded != source) {
-				edited = expanded;
-				currentBody = expanded;
+				currentBody = edit.adopt(expanded);
 				mutated = true;
 			}
 		}
@@ -301,29 +301,20 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			if (found) {
 				reader.read(FACT_PHI_DECLARATIONS, "");
 				var s = parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch;
-				if (edited == null) {
-					var thawed = currentBody.forEditing(s.bodyBuilder);
-					var before = thawed.edits;
-					var result = IrValuePhiScalarization.runBody(thawed, table, layouts, packets, s);
-					if (result != thawed || thawed.edits != before) {
-						edited = result;
-						currentBody = result;
-						mutated = true;
-					}
-				} else {
-					var before = edited.edits;
-					var result = IrValuePhiScalarization.runBody(edited, table, layouts, packets, s);
-					if (result != edited || edited.edits != before) {
-						edited = result;
-						currentBody = result;
-						mutated = true;
-					}
+				var thawed = edit.acquire(s.bodyBuilder);
+				var before = thawed.edits;
+				var result = IrValuePhiScalarization.runBody(thawed, table, layouts, packets, s);
+				if (result != thawed || thawed.edits != before) {
+					currentBody = edit.adopt(result);
+					mutated = true;
 				}
 			}
 		}
 
-		if (!mutated || edited == null)
+		if (!mutated) {
+			edit.discard();
 			return fn;
-		return IrFunction.ofOwnedBody(edited);
+		}
+		return IrFunction.ofOwnedBody(edit.take());
 	}
 }
