@@ -13,7 +13,7 @@ class ValueStructMain {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;
 		compiler.update("Main.hx",
-			"@:value class Vec2 { public var x:Float; public var y:Float; public function new(x:Float, y:Float) { this.x = x; this.y = y; } } class Holder { public var point:Vec2; public function new(point:Vec2) { this.point = point; } } function main():Int { var holder = new Holder(new Vec2(20.0, 22.0)); return holder.point.x + holder.point.y == 42.0 ? 42 : 0; }");
+			"struct Vec2 { public var x:Float; public var y:Float; public function new(x:Float, y:Float) { this.x = x; this.y = y; } } class Holder { public var point:Vec2; public function new(point:Vec2) { this.point = point; } } function main():Int { var holder = new Holder(new Vec2(20.0, 22.0)); return holder.point.x + holder.point.y == 42.0 ? 42 : 0; }");
 		var result = compiler.compile("Main"),
 			foundStructure = false,
 			foundPacked = false;
@@ -41,26 +41,29 @@ class ValueStructMain {
 		representationChange.update("Main.hx", "class Point { public var x:Int = 0; } function main():Int return 0;");
 		representationChange.compile("Main");
 		representationChange.update("Main.hx",
-			"@:value class Point { public var x:Int = 0; } function main():Int return 0;");
+			"struct Point { public var x:Int = 0; } function main():Int return 0;");
 		if (!representationChange.compile("Main").requiresReload)
 			throw "changing object/value representation must require a reload";
-		expectCompileError("class Base {} @:value class Point extends Base {} function main():Int return 0;",
-			"cannot extend");
-		expectCompileError("interface Located {} @:value class Point implements Located {} function main():Int return 0;",
-			"cannot implement");
+		expectCompileError("@:value class Point { public var x:Int = 0; } function main():Int return 0;",
+			"@:value has been replaced by 'struct'; declare 'struct Point' instead");
+		expectCompileError('@:value @:repr("C") class Point { public var x:Int; } function main():Int return 0;',
+			"@:value has been replaced by 'struct'; declare 'struct Point' instead");
+		expectCompileError("@:value struct Point { public var x:Int = 0; } function main():Int return 0;",
+			"@:value has been replaced by 'struct'; remove @:value from 'struct Point'");
 		expectCompileError('@:repr("C") class Point { public var x:Int; } function main():Int return 0;',
-			"requires @:value");
-		expectCompileError('@:value @:repr("Rust") class Point { public var x:Int; } function main():Int return 0;',
-			"Unsupported native representation");
-		expectCompileError("@:value @:repr class Point { public var x:Int; } function main():Int return 0;",
-			"requires exactly one string argument");
-		var nativeValue = new Compiler("stdlib");
-		nativeValue.livePatching = true;
-		nativeValue.update("Main.hx",
-			'@:value @:repr("C") class Point { public var x:Int32; } function main():Int return 42;');
-		var nativeResult = nativeValue.compile("Main");
-		if ([for (object in nativeResult.ir.objects) if (object.name == "Point") object].length != 0)
-			throw "C-represented values must not produce HashLink object declarations";
+			"@:repr has been replaced by 'struct'; declare 'struct Point' instead");
+		expectCompileError('@:repr("Rust") class Point { public var x:Int; } function main():Int return 0;',
+			"@:repr has been replaced by 'struct'; declare 'struct Point' instead");
+		expectCompileError("@:repr class Point { public var x:Int; } function main():Int return 0;",
+			"@:repr has been replaced by 'struct'; declare 'struct Point' instead");
+		var flatStruct = new Compiler("stdlib");
+		flatStruct.livePatching = true;
+		flatStruct.update("Main.hx",
+			'struct Point { public var x:Int32; } function main():Int return sizeof<Point>() == 4 ? 42 : 1;');
+		var flatResult = flatStruct.compile("Main");
+		var pointObjects = [for (object in flatResult.ir.objects) if (object.name == "Point") object];
+		if (pointObjects.length != 1 || !pointObjects[0].isValue)
+			throw "flat struct declarations must produce value IR objects";
 		HostFiles.writeBytes(Environment.arguments()[0], result.artifact.hashLink().hashLinkBytes().toBytes());
 	}
 

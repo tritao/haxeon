@@ -1,5 +1,4 @@
-@:value
-class Span {
+struct Span {
 	public var start:Int;
 	public var length:Int;
 

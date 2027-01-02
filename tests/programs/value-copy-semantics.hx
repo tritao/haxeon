@@ -1,5 +1,4 @@
-@:value
-class Span {
+struct Span {
 	public var start:Int;
 	public var length:Int;
 
@@ -13,8 +12,7 @@ class Span {
 	}
 }
 
-@:value
-class Pair {
+struct Pair {
 	public var first:Span;
 	public var second:Span;
 
@@ -26,8 +24,7 @@ class Pair {
 
 // Every field is final, so an instance cannot be told apart from its copy.
 
-@:value
-class Frozen {
+struct Frozen {
 	public final a:Int;
 	public final b:Int;
 

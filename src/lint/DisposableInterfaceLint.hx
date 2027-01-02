@@ -26,8 +26,8 @@ typedef DisposableInterfaceFinding = {
  * `implements std.Disposable` or `implements Disposable`.
  *
  * `--fix` adds `implements std.Disposable` after what the header already extends and implements. It leaves a class whose
- * header holds an `#if`, one that cannot implement an interface (`@:value`), and a `dispose` that does not satisfy the
- * interface as written: `async`, generic, or with no result type and a `return` of a value.
+ * header holds an `#if`, and a `dispose` that does not satisfy the interface as written: `async`, generic, or with no
+ * result type and a `return` of a value.
  */
 class DisposableInterfaceLint {
 	public static final INSERTED = " implements std.Disposable";
@@ -56,7 +56,7 @@ class DisposableInterfaceLint {
 					findings.push({
 						start: (method.nameSpan ?? method.span).start,
 						className: cls.name,
-						insertAt: canImplement(cls, method, scanned) ? headerEnd(cls, scanned) : -1
+						insertAt: canImplement(method, scanned) ? headerEnd(cls, scanned) : -1
 					});
 				}
 		}
@@ -74,10 +74,7 @@ class DisposableInterfaceLint {
 		return false;
 	}
 
-	static function canImplement(cls:AstClass, method:AstFunction, tokens:Array<FormatToken>):Bool {
-		for (entry in cls.metadata)
-			if (entry.name == "value")
-				return false;
+	static function canImplement(method:AstFunction, tokens:Array<FormatToken>):Bool {
 		if (method.isAsync == true || (method.typeParameters ?? []).length > 0)
 			return false;
 		return switch method.result {

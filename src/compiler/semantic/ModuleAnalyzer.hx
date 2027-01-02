@@ -1298,22 +1298,12 @@ class ModuleAnalyzer {
 						name: method.name,
 						signature: SemanticSignature.parsedFunctionWithDefinitions(method, definitions)
 					}];
-			var isValue = classDecl.isStruct == true, isNativeValue = false;
-			for (metadata in classDecl.metadata)
-				if (metadata.name == "value")
-					isValue = true;
-				else if (metadata.name == "repr" && metadata.arguments.length == 1)
-					switch metadata.arguments[0] {
-						case compiler.syntax.Ast.AstExpression.StringLiteral("C", _):
-							isNativeValue = true;
-						case _:
-					}
 			result.push({
 				className: className,
 				base: base == null ? null : SemanticSignature.parsedWithDefinitions(base, definitions),
 				fields: fields,
 				methods: methods,
-				isValue: isValue && !isNativeValue
+				isValue: classDecl.isStruct == true
 			});
 		}
 		return result;

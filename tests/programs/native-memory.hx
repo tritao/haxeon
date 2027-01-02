@@ -1,8 +1,7 @@
 import runtime.memory.NativeArena;
 import runtime.memory.RawPtr;
 
-@:value @:repr("C")
-class NativeNode {
+struct NativeNode {
 	public var tag:UInt8;
 	public var value:Int64;
 	public var ratio:Float32;

@@ -33,9 +33,9 @@ class NativeLayoutMain {
 		expect(compiler.types.NativeTypeDescriptor.float32DefaultBits(3.4028235677973366e38) == null,
 			"Float32 descriptor rounding must reject the overflow midpoint");
 		var source =
-			'@:value @:repr("C") class Pair { public var tag:UInt8; public var value:Int64; public var ratio:Float32; } '
-			+ '@:value @:repr("C") class Outer { public var first:Pair; public var second:Pair; } '
-			+ '@:value @:repr("C") class LongValue { public var value:CLong; } '
+			'struct Pair { public var tag:UInt8; public var value:Int64; public var ratio:Float32; } '
+			+ 'struct Outer { public var first:Pair; public var second:Pair; } '
+			+ 'struct LongValue { public var value:CLong; } '
 			+ 'function pairSize():Int return sizeof<Pair>(); '
 			+ 'function pairAlignment():Int return alignof<Pair>(); '
 			+ 'function valueOffset():Int return offsetof<Pair>("value"); '
@@ -47,13 +47,13 @@ class NativeLayoutMain {
 			pair = requireClass(typed.classes, "Pair"),
 			outer = requireClass(typed.classes, "Outer"),
 			longValue = requireClass(typed.classes, "LongValue");
-		if (!pair.isNativeValue || pair.isValue || pair.nativeLayouts.length < 2)
-			throw "C-represented values must be distinct typed declarations with per-ABI layouts";
+		if (!pair.isValue || !pair.isFlat || pair.nativeLayouts.length < 2)
+			throw "flat structs must carry per-ABI native layouts";
 		switch compiler.types.DeclarationIndex.validated(program)
 			.resolve(compiler.syntax.Ast.AstType.NamedType("Pair")) {
-			case CompilerType.TInstance(NominalKind.NativeValue, declaration, []) if (declaration.name == "Pair"):
+			case CompilerType.TInstance(NominalKind.Class, declaration, []) if (declaration.name == "Pair"):
 			case _:
-				throw "native value declarations resolved as managed classes";
+				throw "struct declarations resolved with unexpected nominal kind";
 		}
 		var pair32 = requireLayout(pair.nativeLayouts, "portable-abi32"),
 			pair64 = requireLayout(pair.nativeLayouts, "portable-abi64"),
@@ -133,7 +133,7 @@ class NativeLayoutMain {
 		var targetCompiler = new Compiler("stdlib");
 		targetCompiler.configure("native-layout-wasm32", "native-layout-wasm32", ["target=wasm32"]);
 		targetCompiler.update("NativeLayoutMain.hx",
-			'@:value @:repr("C") class Pair { public var tag:UInt8; public var value:Int64; public var ratio:Float32; } '
+			'struct Pair { public var tag:UInt8; public var value:Int64; public var ratio:Float32; } '
 			+ 'function main():Int return sizeof<Pair>();');
 		var compiled = targetCompiler.compile("NativeLayoutMain"),
 			compiledPair = requireClass(Needed.present(targetCompiler.lastTypedProgram,
@@ -147,7 +147,7 @@ class NativeLayoutMain {
 		expect(hxiTargetCompiler.nativeLayoutTarget() == "x86_64-pc-windows-msvc",
 			"the registered HXI target must select source-declared C record layouts");
 		hxiTargetCompiler.update("Target.hx",
-			'@:value @:repr("C") class LongRecord { public var value:CLong; } '
+			'struct LongRecord { public var value:CLong; } '
 			+ 'function main():Int return sizeof<LongRecord>();');
 		var hxiCompiled = hxiTargetCompiler.compile("Target"),
 			hxiLongRecord = requireClass(Needed.present(hxiTargetCompiler.lastTypedProgram,
@@ -159,7 +159,7 @@ class NativeLayoutMain {
 		cachedLayoutCompiler.configure("native-layout-cached", "native-layout-cached",
 			["native-abi-target=portable-abi64"]);
 		cachedLayoutCompiler.update("Transform.hx",
-			'@:value @:repr("C") class Transform { public var x:Float; public var y:Float; public var z:Float; }');
+			'struct Transform { public var x:Float; public var y:Float; public var z:Float; }');
 		var cachedMain = 'class Main { static function main():Int return sizeof<Transform>() == 24 ? 42 : 1; }';
 		cachedLayoutCompiler.update("Main.hx", cachedMain);
 		cachedLayoutCompiler.compile("Main");
@@ -319,12 +319,13 @@ class NativeLayoutMain {
 			&& changedFloat32Root.hash != beforeFloat32Change
 			&& changedFloat32Compile.retyped.indexOf("Main.main") >= 0,
 			"changing a nested Float32 default must round to its declared precision and invalidate descriptor callers");
-		if ([
+		var valueObjects = [
 			for (object in compiler.ir.pipeline.IrProgramAssembler
 				.objectsFrom(compiler.ir.gen.IrGenerator.forProgram(typed), typed))
 				if (object.name == "Pair" || object.name == "Outer") object
-		].length != 0)
-			throw "native value records must not be emitted as HashLink objects or HSTRUCT values";
+		];
+		if (valueObjects.length != 2 || !valueObjects[0].isValue || !valueObjects[1].isValue)
+			throw "flat structs must be emitted as IR value objects";
 
 		// One portable interface is laid out for each profile as the Haxe record is.
 		var portable = HxiParser.parse("native-layout.hxi",
@@ -348,16 +349,10 @@ class NativeLayoutMain {
 		expect(holder32.fieldOffset("Holder", "data") == 4 && holder32.structLayout("Holder").size == 8
 			&& holder64.fieldOffset("Holder", "data") == 8 && holder64.structLayout("Holder").size == 16,
 			"a portable interface should lay pointers out for the profile it is built for");
-		expectError('@:value @:repr("C") class Bad { public var label:String; }', "not an unmanaged native field type");
-		expectError('@:value @:repr("C") class Bad { public var values:Array<Int>; }',
-			"not an unmanaged native field type");
-		expectError('@:value @:repr("C") class Bad { public function new() {} }', "instance methods or constructors");
-		expectError('@:value @:repr("C") class Bad { public var self:Bad; }', "by-value layout cycle");
-		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function consume(value:Pair):Void {}',
-			"cannot be passed or stored as a Haxe runtime value");
-		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function make():Pair return new Pair();',
-			"cannot be returned as a Haxe runtime value");
-		expectError('@:value @:repr("C") class Pair { public var x:Int32; } function bad():Int return offsetof<Pair>("missing");',
+		expectError('@:flat struct Bad { public var label:String; }', "is not Flat");
+		expectError('@:flat struct Bad { public var values:Array<Int>; }', "is not Flat");
+		expectError('struct Bad { public var self:Bad; }', "by-value cycle");
+		expectError('struct Pair { public var x:Int32; } function bad():Int return offsetof<Pair>("missing");',
 			'has no field "missing"');
 		expectError('function bad():Int return sizeof<String>();', "no fixed native ABI layout");
 		// An edit of a generic struct, or of what one holds, in another module folds the queries again.
@@ -379,10 +374,7 @@ class NativeLayoutMain {
 			var exit = GeneratedProgramRunner.exitCode(genericCompiler.compile("Main"));
 			expect(exit == edit.main % 256, 'a generic layout after the edit to ${edit.field} gave $exit');
 		}
-		// A generic struct has a layout for each instance, but is no C type: no record native code is given holds one.
 		var both = "struct Both<A, B> { public var a:A; public var b:B; } ";
-		expectError(both + '@:value @:repr("C") class Bad { public var both:Both<Int, Float>; }',
-			"has no fixed layout");
 		expectError(both + 'function bad():Int return sizeof<Both<Int, String>>();', "no fixed native ABI layout");
 		expectError(both + 'function bad():Int return offsetof<Both<Int, Float>>("c");', 'has no field "c"');
 		for (target in ["portable-abi32", "portable-abi64"]) {
@@ -397,8 +389,7 @@ class NativeLayoutMain {
 		}
 		expectError('function bad():Int return offsetof<Int32>("x");',
 			"requires a flat struct or native value record type");
-		expectError('function bad():Int return typeInfo<String>().size;',
-			"typeInfo requires a struct or legacy C value record");
+		expectError('function bad():Int return typeInfo<String>().size;', "typeInfo requires a struct");
 		// A computed default runs in the struct's memberwise initializer, so its descriptor holds none.
 		var computed = requireDescriptor(Frontend.typeFile(new SourceFile("computed-default.hx",
 			'struct Computed { public var count:Int = next(); } function next():Int return 1;'),
@@ -406,8 +397,6 @@ class NativeLayoutMain {
 			true).nativeTypeDescriptors, "Computed");
 		expect(descriptorField(computed.fields, "count").defaultValue == null,
 			"a computed struct default must leave the descriptor's default absent");
-		expectError('@:value @:repr("C") class Bad { public var count:Int = next(); } function next():Int return 1;',
-			"cannot have an initializer");
 		expectError('struct Bad { public var value:UInt8 = 256; } function main():Int return typeInfo<Bad>().hash.length;',
 			"outside the range");
 		expectError('struct Bad { public var value:UInt8 = -1; } function main():Int return typeInfo<Bad>().hash.length;',

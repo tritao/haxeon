@@ -131,7 +131,7 @@ class InlinerMain {
 		expect(nativeClone, "full-width native value arguments stay scalar across exception handlers");
 		expect(!narrowClone, "narrow native fields keep their stored representation across exception handlers");
 		var source =
-			"@:value class P { public var a:Int; public function new(a:Int) this.a = a; public function twiceA():Int return a + a; } "
+			"struct P { public var a:Int; public function new(a:Int) this.a = a; public function twiceA():Int return a + a; } "
 			+ "function twice(x:Int):Int return x + x; "
 			+ "inline function pickFirst(flag:Bool, a:Int, b:Int):Int { if (flag) return a; return b; } "
 			+ "function loops(n:Int):Int { var total = 0; for (i in 0...n) total += i; return total; } "
@@ -166,7 +166,7 @@ class InlinerMain {
 			"the cached IR of main must still contain the call");
 		// Scalar replacement removes an allocation that never leaves its block, and only then.
 		var scalarProgram =
-			Frontend.compile("@:value class P { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } "
+			Frontend.compile("struct P { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } "
 			+ "public function sum():Int return a + b; } function keep(p:P):Int { var t = 0; for (i in 0...3) t += p.a * i; return t; } "
 			+ "function gone():Int { var p = new P(1, 2); return p.sum(); } "
 			+ "function escapes():Int { var p = new P(1, 2); return keep(p); } function main():Int return gone() + escapes();");
@@ -179,7 +179,7 @@ class InlinerMain {
 		// Uses spread over branches and loops turn fields into phis. That only pays when the allocation runs repeatedly, so an
 		// object created once keeps its allocation and one created inside a loop loses it.
 		var flowProgram =
-			Frontend.compile("@:value class Acc { public var count:Int = 0; public var total:Int = 0; public function new() {} "
+			Frontend.compile("struct Acc { public var count:Int = 0; public var total:Int = 0; public function new() {} "
 			+ "public function add(v:Int):Void { count = count + 1; total = total + v; } } "
 			+ "function keep(a:Acc):Int { var t = 0; for (i in 0...3) t += a.total * i; return t; } "
 			+ "function branches(flag:Bool):Int { var a = new Acc(); a.add(1); if (flag) a.add(2); return a.total; } "
@@ -198,7 +198,7 @@ class InlinerMain {
 		expect(allocations(programFunction(flowProgram, named("late"))) == 1,
 			"late passes its object to keep without copying it");
 		var returnedValue =
-			Frontend.compile("@:value class Box { public var value:Int; public function new(value:Int) this.value = value; } "
+			Frontend.compile("struct Box { public var value:Int; public function new(value:Int) this.value = value; } "
 			+ "function identity(box:Box):Box return box; function main():Int { var original = new Box(1); var copy = original; copy.value = 2; "
 			+ "var returned = identity(copy); returned.value = 3; return original.value; }");
 		IrInliner.run(returnedValue, compiler.ir.pipeline.TargetProfile.wasm);
@@ -211,7 +211,7 @@ class InlinerMain {
 			"an object in a function with exception handling is handled safely");
 		// Where a value field is stored inline, `field = new V(...)` writes into the slot instead of allocating.
 		var slotSource =
-			"@:value class S { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } } "
+			"struct S { public var a:Int; public var b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } } "
 			+ "class H { public var s:S; public function new() { s = new S(0, 0); } public function set(a:Int):Void { s = new S(a, 1); } } "
 			+ "function main():Int { var h = new H(); h.set(3); return h.s.a; }";
 		var slotProgram = Frontend.compile(slotSource);
@@ -219,8 +219,8 @@ class InlinerMain {
 		IrVerifier.verify(slotProgram);
 		expect(allocations(programFunction(slotProgram, "H.set")) == 0,
 			"storing a new value into an inline field should not allocate");
-		var nestedSlotSource = "@:value class Inner { public var a:Int = 0; public function new() {} } "
-			+ "@:value class Outer { public var inner:Inner; public function new(a:Int) { inner = new Inner(); inner.a = a; } } "
+		var nestedSlotSource = "struct Inner { public var a:Int = 0; public function new() {} } "
+			+ "struct Outer { public var inner:Inner; public function new(a:Int) { inner = new Inner(); inner.a = a; } } "
 			+ "class Holder { public var value:Outer; public function new() value = new Outer(0); public function set(a:Int):Void { value = new Outer(a); } } "
 			+ "function main():Int { var h = new Holder(); h.set(3); return h.value.inner.a; }";
 		var nestedSlotProgram = Frontend.compile(nestedSlotSource);
@@ -235,7 +235,7 @@ class InlinerMain {
 		// A copy stays whenever the callee could observe the difference.
 		var readsOnlyBody = "function readsOnly(b:Box):Int { var t = 0; for (i in 0...3) t += b.v * i; return t; }";
 		var elisionSource =
-			(readsOnlyBody:String) -> ("@:value class Box { public var v:Int; public function new(v:Int) this.v = v; } "
+			(readsOnlyBody:String) -> ("struct Box { public var v:Int; public function new(v:Int) this.v = v; } "
 			+ "class Sink { public static var kept:Box = new Box(0); } "
 			+ readsOnlyBody
 			+ " "

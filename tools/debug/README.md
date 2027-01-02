@@ -103,6 +103,6 @@ Natvis cannot express everything the scripts do: objects show their C fields (`f
 
 Strings, `Bytes`, arrays, `Map`/`HashMap`, objects with their field names, anonymous structures, enums with their parameters,
 `Null<T>` and `Dynamic` boxes, and closures. Values the C compiler or Haxeon split up have no storage to decode: a
-`Null<Int>` parameter passed as a flag and a value shows as those two. An array of `@:value` structs shows its length alone,
+`Null<Int>` parameter passed as a flag and a value shows as those two. An array of `struct` values shows its length alone,
 as the runtime records no layout of its elements. Memory that is not a value (an uninitialized local, a freed object) shows
 as the debugger would show it without the scripts.

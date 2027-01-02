@@ -366,15 +366,11 @@ class LintSyntaxCorrectnessMain {
 			|| HostFiles.readText(path) != fixed)
 			throw new Exception("disposable-interface --fix is not idempotent");
 
-		// A `dispose` that is not the interface's, a type that implements none, and a header `#if` divides are only reported.
+		// A `dispose` that is not the interface's and a header `#if` divides are only reported.
 		var left = [
 			'class Valued {',
 			'\tpublic function dispose()',
 			'\t\treturn 3;',
-			'}',
-			'',
-			'@:value class Flat {',
-			'\tpublic function dispose():Void {}',
 			'}',
 			'',
 			'class Divided #if never extends Base #end {',

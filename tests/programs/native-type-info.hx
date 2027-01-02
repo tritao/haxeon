@@ -1,4 +1,4 @@
-@:value @:repr("C") class Pair {
+struct Pair {
 	public var tag:UInt8;
 	public var value:Int64;
 	public var ratio:Float32;
@@ -6,7 +6,7 @@
 
 function main():Int {
 	var info = typeInfo<Pair>();
-	if (info.name != "Pair" || info.sourceKind != "native-value" || info.interfaces.length != 0
+	if (info.name != "Pair" || info.sourceKind != "struct" || info.interfaces.length != 0
 		|| info.size != sizeof<Pair>()
 		|| info.alignment != alignof<Pair>() || info.size != 24 || info.alignment != 8)
 		return 1;
@@ -22,7 +22,7 @@ function main():Int {
 	if (info.fields[0].annotations.length != 0 || info.fields[1].annotations.length != 0
 		|| info.fields[2].annotations.length != 0)
 		return 6;
-	if (info.hash != "3bd4ae8bbdce2d885f7f7b8b057fc98ae657f560fb6a47842b3ba751fe40bfa1"
+	if (info.hash != "c8d29c1bd8e5e14a5535327adaac97f3936ffbbfbbbca1a16f3dfc7415f56b6a"
 		|| info.hash != typeInfo<Pair>().hash)
 		return 7;
 	return 42;

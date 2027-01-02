@@ -34,7 +34,7 @@ class NativeDescriptorConformanceMain {
 			"package model; import schema.Resource; import schema.Component; struct ConflictingRoles implements Resource implements Component { "
 			+ "public var count:Int; public function new() count = 3; }");
 		compiler.update("model/NativeValue.hx",
-			"package model; @:value @:repr(\"C\") class NativeValue { public var count:Int; }");
+			"package model; struct NativeValue { public var count:Int; }");
 		compiler.update("app/Main.hx",
 			"package app; import model.FlatResource; import model.InheritedResource; import model.ConflictingRoles; "
 			+ "import model.NativeValue; import schema.Resource; class Main { "
@@ -59,10 +59,11 @@ class NativeDescriptorConformanceMain {
 			"descriptor interfaces include sorted inherited and instantiated generic interface facts");
 		expect(conflicting.interfaces.join(",") == "interface:schema.Component<>,interface:schema.Resource<>",
 			"compiler reports both declared roles without applying World registration policy");
-		expect(nativeValue.sourceKind == "native-value"
-			&& nativeValue.type == "native-value:model.NativeValue<>"
+		expect(nativeValue.sourceKind == "struct"
+			&& nativeValue.type == "class:model.NativeValue<>"
+			&& nativeValue.interfaces.length == 0
 			&& nativeValue.version == 5,
-			"legacy C value descriptor identity matches the typeInfo<T>() semantic identity");
+			"plain flat struct descriptor identity matches the typeInfo<T>() semantic identity");
 
 		var bytes = NativeTypeDescriptorCodec.encode(descriptors),
 			decoded = NativeTypeDescriptorCodec.decode(bytes),

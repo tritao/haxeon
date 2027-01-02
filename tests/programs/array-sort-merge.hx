@@ -12,8 +12,7 @@ class Item {
 	}
 }
 
-@:value
-class Pair {
+struct Pair {
 	public final key:Int;
 	public final index:Int;
 

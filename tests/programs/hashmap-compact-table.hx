@@ -1,8 +1,7 @@
 import std.collections.HashMap;
 
 /** A value class, so a `Map` of it is a `HashMap` that loops walk where the entries are. */
-@:value
-class Score {
+struct Score {
 	public final points:Int;
 
 	public function new(points:Int)

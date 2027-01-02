@@ -665,11 +665,8 @@ class PurityInference {
 		return result;
 	}
 
-	public static function isValueClass(declaration:AstClass):Bool {
-		if (declaration.isStruct == true) return true;
-		for (metadata in declaration.metadata) if (metadata.name == "value") return true;
-		return false;
-	}
+	public static inline function isValueClass(declaration:AstClass):Bool
+		return declaration.isStruct == true;
 
 	/**
 	 * Whether `type` holds a value with no identity: Int, Float, Bool or String, through typedefs and abstracts over one

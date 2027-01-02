@@ -1,7 +1,6 @@
 // A captured value-type local that a closure writes through a field is one variable: the closure and the function see each
 // other's writes, as for a whole-value write.
-@:value
-class Counter {
+struct Counter {
 	public var n:Int;
 
 	public function new(n:Int) {

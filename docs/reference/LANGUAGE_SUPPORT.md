@@ -683,8 +683,8 @@ through its own ordinary-C bridge, separate from HashLink's `@:hlNative` convent
 
 The native-memory model keeps GC-managed Haxe objects separate from fixed-layout
 native records. See [native values and memory](NATIVE_MEMORY.md) for the
-representation contract and implementation sequence. The frontend recognizes
-`@:value @:repr("C")` records, shares ABI layout rules with HXI, and folds
+representation contract and implementation sequence. The frontend infers C ABI
+layout for flat `struct` declarations, shares ABI layout rules with HXI, and folds
 `sizeof`, `alignof`, and `offsetof` queries to constants. HashLink now lowers
 typed `RawPtr<T>` memory operations to SSA loads, stores, and offsets, and the
 Haxeon `NativeArena` provides stable bump-allocated native blocks.

@@ -5,39 +5,33 @@ Ordinary Haxe classes are GC-managed references. Their object headers, identity,
 and lifetime belong to the HashLink runtime.
 
 For a value you can copy in Haxeon and also access through a pointer, use a
-`struct` with a flat layout. Haxeon infers the layout from its fields; use
+`struct` with a flat layout. Haxeon infers the C ABI layout from its fields; use
 `@:flat` to require a type without managed references or `@:portable` to also
 rule out pointers and target-dependent widths. Generic functions can require
 `T:Flat` or `T:Portable`. Use the latter for [arena scratch storage](ARENAS.md).
 
-For an **address-only** C record, add `@:repr("C")` to an `@:value` class instead:
-
 ```haxe
-@:nullSafety(Off)
-@:value
-@:repr("C")
+@:flat
 @:assertLayout(8, "y", 4)
-class Vec2 {
+struct Vec2 {
 	public var x:Float32;
 	public var y:Float32;
 }
 ```
 
-In a strict project, limit `@:nullSafety(Off)` to this address-only declaration.
-The checker otherwise requires initial values for these fields (`E1005`), but
-native value fields reject initializers (`E1022`). Initialize the memory before reading it.
+Flat structs have no HashLink object header, GC metadata, object identity,
+inheritance, or virtual dispatch in native memory. Their size, alignment, and
+field offsets are target-specific C ABI facts. Haxeon-declared flat structs use
+`HxiAbi`, the same classifier used for HXI-imported C records; HXI's
+Clang-reported record sizes and offsets remain authoritative for imported
+declarations. (The legacy `@:value class` and `@:value @:repr("C") class` forms
+have been retired in favor of `struct`.)
 
-Native records have no HashLink object header, GC metadata, object identity,
-inheritance, or virtual dispatch. Their size, alignment, and field offsets are
-target-specific C ABI facts. Haxe-declared records use `HxiAbi`, the same
-classifier used for HXI-imported C records; HXI's Clang-reported record sizes
-and offsets remain authoritative for imported declarations.
-
-Native records can be used only through pointers. They cannot be constructed,
-passed, returned, or stored by value as Haxe runtime values. Supported record
-fields are fixed-width scalars, target-defined C scalar aliases, `Int`, `Float`,
-`Bool`, pointers, and nested native records. Strings, arrays, ordinary classes,
-closures, `Dynamic`, and all other GC-managed references are rejected.
+Supported flat native fields are fixed-width scalars, target-defined C scalar
+aliases, `Int`, `Float`, `Bool`, tag-only enums, pointers, and nested flat
+structs. Structs containing strings, arrays, ordinary classes, closures,
+`Dynamic`, or other GC-managed references are still valid value structs, but
+they are not `Flat` and do not have a C memory layout.
 
 The fixed-width scalars `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `UInt64` and
 `Float32` are also ordinary runtime values, including as array elements and

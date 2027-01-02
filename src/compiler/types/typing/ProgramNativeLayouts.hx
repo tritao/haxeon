@@ -107,19 +107,17 @@ class ProgramNativeLayouts {
 	 */
 	static function prepareNativeLayouts(session:TypingSession, externTyper:ExternTyper, declarations:Array<AstClass>,
 			?keptClasses:Array<TypedClass>):Void {
-		var valueClasses:Array<{declaration:AstClass, isNativeValue:Bool}> = [];
+		var valueClasses:Array<AstClass> = [];
 		// The kept classes gave the session the last build's layouts, and a class of `declarations` may have none now.
 		if (keptClasses != null)
 			for (classDecl in declarations)
 				session.forgetNativeLayout(classDecl.name);
 		for (classDecl in declarations) {
+			ProgramDeclarationValidator.validateRetiredValueMetadata(classDecl);
+			ProgramDeclarationValidator.validateRepresentationMetadata(classDecl);
 			if (classDecl.isExtern == true || externTyper.nativeLibrary(classDecl.name, classDecl.metadata) != null)
 				continue;
-			var requestedValue = classDecl.isStruct == true
-				|| ProgramDeclarationValidator.hasMetadata(classDecl.metadata, "value"),
-				isNativeValue = ProgramDeclarationValidator.validateRepresentationMetadata(classDecl.metadata,
-					requestedValue);
-			if (!requestedValue && !isNativeValue) {
+			if (classDecl.isStruct != true) {
 				if (ProgramDeclarationValidator.hasMetadata(classDecl.metadata, "assertLayout"))
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, "@:assertLayout requires a native layout",
 						classDecl.span);
@@ -128,25 +126,24 @@ class ProgramNativeLayouts {
 			for (field in classDecl.fields)
 				if (!field.isStatic && field.type == null)
 					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'${isNativeValue ? "Native value" : "Value"} field "${classDecl.name}.${field.name}" needs a type annotation: its type is part of the layout',
+						'Value field "${classDecl.name}.${field.name}" needs a type annotation: its type is part of the layout',
 						field.span);
-			// A generic value class is rejected when the class is typed: it has no layout.
+			// A generic struct has no single fixed layout; each instantiation is laid out by FlatLayouts.
 			if (classDecl.typeParameters.length == 0)
-				valueClasses.push({declaration: classDecl, isNativeValue: isNativeValue});
+				valueClasses.push(classDecl);
 		}
 		var records:Array<TypedClass> = [];
-		for (entry in valueClasses) {
-			var classDecl = entry.declaration,
-				isFlat = StructProperties.evaluate(session.declarations,
-					TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [])).native;
-			if (!entry.isNativeValue && !isFlat)
+		for (classDecl in valueClasses) {
+			var isFlat = StructProperties.evaluate(session.declarations,
+				TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [])).native;
+			if (!isFlat)
 				continue;
 			records.push({
 				name: classDecl.name,
-				isValue: !entry.isNativeValue,
+				isValue: true,
 				isFlat: isFlat,
 				isPortable: false,
-				isNativeValue: entry.isNativeValue,
+				isNativeValue: false,
 				nativeLayouts: [],
 				base: null,
 				interfaces: [],
@@ -169,12 +166,10 @@ class ProgramNativeLayouts {
 			});
 		}
 		layoutNativeClasses(session, records, keptClasses);
-		for (entry in valueClasses) {
-			var declaration = entry.declaration;
+		for (declaration in valueClasses)
 			for (metadata in declaration.metadata)
 				if (metadata.name == "assertLayout")
 					validateLayoutAssertion(session, declaration.name, metadata);
-		}
 	}
 
 	static function validateLayoutAssertion(session:TypingSession, name:String, metadata:AstMetadata):Void {

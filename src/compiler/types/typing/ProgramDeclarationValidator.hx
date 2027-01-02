@@ -644,34 +644,24 @@ class ProgramDeclarationValidator {
 			}
 	}
 
-	static function validateRepresentationMetadata(metadata:Array<AstMetadata>, isValue:Bool):Bool {
-		var hasRepresentation = false;
-		for (entry in metadata)
-			if (entry.name == "repr") {
-				if (hasRepresentation)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Duplicate @:repr metadata', entry.span);
-				hasRepresentation = true;
-				if (entry.arguments.length != 1)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, '@:repr requires exactly one string argument',
-						entry.span);
-				var representation:Null<String> = null;
-				switch entry.arguments[0] {
-					case StringLiteral(value, _):
-						representation = value;
-					case _:
-						BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, '@:repr requires exactly one string argument',
-							entry.span);
-				}
-				if (representation == null)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, '@:repr requires exactly one string argument',
-						entry.span);
-				if (representation != "C")
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Unsupported native representation "$representation"', entry.span);
-				if (!isValue)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, '@:repr("C") requires @:value', entry.span);
-			}
-		return hasRepresentation;
+	static function validateRetiredValueMetadata(classDecl:AstClass):Void {
+		for (entry in classDecl.metadata)
+			if (entry.name == "value")
+				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
+					classDecl.isStruct == true
+					? '@:value has been replaced by \'struct\'; remove @:value from \'struct ${classDecl.name}\''
+					: '@:value has been replaced by \'struct\'; declare \'struct ${classDecl.name}\' instead',
+					entry.span);
+	}
+
+	static function validateRepresentationMetadata(classDecl:AstClass):Void {
+		for (entry in classDecl.metadata)
+			if (entry.name == "repr")
+				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
+					classDecl.isStruct == true
+					? 'Struct "${classDecl.name}" does not use @:repr; native layout is inferred from its fields'
+					: '@:repr has been replaced by \'struct\'; declare \'struct ${classDecl.name}\' instead; native layout is inferred from its fields',
+					entry.span);
 	}
 
 	static function validateInterfaceImplementation(session:TypingSession, bodyTyper:BodyTyper, classDecl:AstClass,

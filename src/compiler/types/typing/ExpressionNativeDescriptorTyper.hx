@@ -99,17 +99,6 @@ class ExpressionNativeDescriptorTyper {
 	static function deferredLayout(type:CompilerType):Bool
 		return type.match(TTypeParameter(_, _));
 
-	static function hasCRepresentation(declaration:compiler.syntax.Ast.AstClass):Bool {
-		for (metadata in declaration.metadata)
-			if (metadata.name == "repr" && metadata.arguments.length == 1)
-				switch metadata.arguments[0] {
-					case compiler.syntax.Ast.AstExpression.StringLiteral("C", _):
-						return true;
-					case _:
-				}
-		return false;
-	}
-
 	/** The type of `typeInfo<T>()`'s value, which the module that makes it declares. */
 	static function typeInfoType(typer:ExpressionTyper, span:SourceSpan):CompilerType {
 		if (typer.session.declarations.aliases.entry(StdlibNames.TYPE_INFO) == null)
@@ -136,7 +125,7 @@ class ExpressionNativeDescriptorTyper {
 		var recordId = descriptorRecordId(typer, resolved);
 		if (recordId == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
-				'typeInfo requires a struct or legacy C value record, got "${SemanticSignature.display(resolved)}"',
+				'typeInfo requires a struct, got "${SemanticSignature.display(resolved)}"',
 				span));
 		return buildNativeTypeDescriptor(typer, resolved)
 			?? throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
@@ -164,9 +153,8 @@ class ExpressionNativeDescriptorTyper {
 		var descriptors:Array<NativeTypeDescriptorData> = [];
 		typer.checksDescriptorsOnly = !emitted;
 		for (name in names) {
-			var declaration = session.classDecls.get(name),
-				kind = hasCRepresentation(declaration) ? NominalKind.NativeValue : NominalKind.Class,
-				descriptor = buildNativeTypeDescriptor(typer, TInstance(kind, DeclarationId.of(name), []));
+			var descriptor = buildNativeTypeDescriptor(typer,
+				TInstance(NominalKind.Class, DeclarationId.of(name), []));
 			if (descriptor != null && emitted)
 				descriptors.push(descriptor);
 		}
@@ -648,8 +636,7 @@ class ExpressionNativeDescriptorTyper {
 	}
 
 	static function descriptorSourceKind(declaration:AstClass):String
-		return if (declaration.isStruct == true) "struct" else if (hasCRepresentation(declaration)) "native-value"
-			else "class";
+		return declaration.isStruct == true ? "struct" : "class";
 
 	static function descriptorInterfaces(typer:ExpressionTyper, type:CompilerType):Array<String> {
 		var unique:Map<String, Bool> = [], values:Array<String> = [];
@@ -1011,7 +998,7 @@ class ExpressionNativeDescriptorTyper {
 		};
 
 	static function isStructDeclaration(declaration:Null<compiler.syntax.Ast.AstClass>):Bool
-		return declaration != null && (declaration.isStruct == true || hasCRepresentation(declaration));
+		return declaration != null && declaration.isStruct == true;
 
 	static function descriptorFieldHasStorage(field:compiler.syntax.Ast.AstField):Bool {
 		if (descriptorHasDirectAccess(field.readAccess) || descriptorHasDirectAccess(field.writeAccess))

@@ -1,5 +1,4 @@
-@:value
-class Pair {
+struct Pair {
 	public var a:Int;
 	public var b:Int;
 
@@ -18,8 +17,7 @@ class Pair {
 }
 
 @:nullSafety(Off)
-@:value
-class Cell {
+struct Cell {
 	public var value:Float;
 	public var flag:Bool;
 	public var count:Int;

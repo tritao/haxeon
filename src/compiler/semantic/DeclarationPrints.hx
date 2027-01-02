@@ -1259,14 +1259,8 @@ class DeclarationPrints {
 		entry(id, FACT, tag);
 	}
 
-	static function isValueClass(decl:AstClass):Bool {
-		if (decl.isStruct == true)
-			return true;
-		for (metadata in decl.metadata)
-			if (metadata.name == "value" || metadata.name == "repr")
-				return true;
-		return false;
-	}
+	static function isValueClass(decl:AstClass):Bool
+		return decl.isStruct == true;
 
 	static function signatureTypes(functions:Array<AstFunction>):Array<AstType> {
 		var types:Array<AstType> = [];

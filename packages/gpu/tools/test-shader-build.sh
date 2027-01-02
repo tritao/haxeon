@@ -107,6 +107,7 @@ second_schema="$output/shaders/Second.schema.hxon"
 rg -q '^enum FirstQuadVariant \{' "$first"
 rg -q '^enum FirstAlternateQuadVariant \{' "$first"
 rg -q '^enum SecondVariant \{' "$second"
+rg -q '^struct SecondVsParams \{' "$second"
 rg -q 'target: ShaderTarget.Glsl410' "$first"
 ! rg -q 'target: ShaderTarget.(Glsl300Es|Hlsl5|MetalMacos|MetalIos)' "$first"
 rg -q '^schema "FirstMaterial" \{$' "$first_schema"
@@ -200,18 +201,4 @@ haxeon check --project haxeon.toml
 [[ ! -e "$first" ]]
 [[ ! -e "$first_schema" ]]
 rg -qF "$output/shaders/LibraryQuad.hx" "$output/shaders.sources"
-mkdir "$work/stock-haxe"
-cat > "$work/stock-haxe/Main.hx" <<'HX'
-@:value
-@:repr("C")
-@:assertLayout(4, "x", 0)
-class Record {
-	public var x:Int;
-}
-
-class Main {
-	static function main() {}
-}
-HX
-"$root/.tools/haxe/haxe" -cp "$work/stock-haxe" -main Main --interp
 echo "PASS: project and library shader discovery, variants, target filtering, compute targets, cache reuse, include invalidation, diagnostics, missing driver, and removal"

@@ -552,7 +552,7 @@ class WasmBackendMain {
 		if (!callbackSafepoint)
 			throw "Missing callback root safepoint";
 		var nestedProgram =
-			Frontend.compile("@:value class RootChild { public final number:Int; public function new() number = 1; } @:value class RootParent { public final child:RootChild; public final tag:Int; public function new() { child = new RootChild(); tag = 2; } } function main():Int return new RootParent().tag;");
+			Frontend.compile("struct RootChild { public final number:Int; public function new() number = 1; } struct RootParent { public final child:RootChild; public final tag:Int; public function new() { child = new RootChild(); tag = 2; } } function main():Int return new RootParent().tag;");
 		var nestedBuilder = new IrBuilder(),
 			nestedSource = nestedBuilder.argument("source", Obj(SymbolTable.intern("RootParent"))),
 			nestedCopy = nestedBuilder.valueInit("RootParent"),

@@ -1,5 +1,4 @@
-@:value
-class Rgb {
+struct Rgb {
 	public final r:Float;
 	public final g:Float;
 

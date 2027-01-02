@@ -14,8 +14,7 @@ class Base implements Named {
 
 class Child extends Base {}
 
-@:value
-class Point {
+struct Point {
 	public final x:Int;
 
 	public function new(x:Int)

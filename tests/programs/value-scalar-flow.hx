@@ -1,6 +1,5 @@
 @:nullSafety(Off)
-@:value
-class Acc {
+struct Acc {
 	public var count:Int;
 	public var total:Int;
 	public var flag:Bool;
@@ -13,8 +12,7 @@ class Acc {
 	}
 }
 
-@:value
-class Point {
+struct Point {
 	public var x:Float;
 	public var y:Float;
 

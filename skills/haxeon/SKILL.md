@@ -56,7 +56,7 @@ description: Work on Haxeon .hx code, haxeon.toml/haxeon.json projects, Immix GC
 | Shared identity | class | Ordinary classes cannot implement `Equatable`, `Hashable` or `Comparable`. |
 | Structural shape | anonymous record / typedef | Wider records, classes, interfaces and Dynamic view as narrower structures without copying, but opening a hot typedef adds guarded field accesses; keys use identity. |
 | Copied data or composite key | `struct` | Nested values copy; referenced objects stay shared. `rows[i].x++` writes back; `var p = rows[i]; p.x++;` edits a copy (watch W1004). |
-| Low-level representation | legacy `@:value class` (no interfaces) or `@:value @:repr("C") class` | The C record is address-only. Prefer a flat struct for both copying and pointer access. |
+| Low-level C representation | flat `struct` (`@:flat` / `@:portable`, `@:assertLayout`) | C ABI layout is inferred from fields; use for both copying and `RawPtr<T>` access. Legacy `@:value` / `@:repr("C")` metadata are retired. |
 
 ```haxe
 struct Cell implements Hashable { public final row:Int; public final col:Int = 0; }

@@ -63,6 +63,8 @@ class StructSyntaxMain {
 		expectTypingError("interface Sized { function size():Int; } struct Generic<T:Sized> { public var value:T; "
 			+ "public function new(value:T) this.value = value; } function main():Int { new Generic(1); return 0; }",
 			'does not satisfy constraint');
+		expectTypingError('@:value class Point { public var x:Int; } function main():Int return 0;',
+			"@:value has been replaced by 'struct'; declare 'struct Point' instead");
 		expectTypingError('@:repr("C") struct Point { public var x:Int; } function main():Int return 0;',
 			'does not use @:repr');
 		expectTypingError("interface HasX { function xValue():Int; } struct Missing implements HasX { public var value:Int; } function main():Int return 0;",

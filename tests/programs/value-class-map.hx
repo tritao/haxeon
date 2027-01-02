@@ -1,5 +1,4 @@
-@:value
-class Rgb {
+struct Rgb {
 	public final r:Float;
 	public final g:Float;
 
@@ -13,8 +12,7 @@ class Rgb {
 	}
 }
 
-@:value
-class Counter {
+struct Counter {
 	public var count:Int;
 
 	public function new(count:Int) {

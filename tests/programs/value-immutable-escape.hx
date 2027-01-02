@@ -1,5 +1,4 @@
-@:value
-class Padding {
+struct Padding {
 	public final left:Float;
 	public final top:Float;
 	public final right:Float;
@@ -13,8 +12,7 @@ class Padding {
 	}
 }
 
-@:value
-class Nested {
+struct Nested {
 	public final padding:Padding;
 	public final tag:Int;
 

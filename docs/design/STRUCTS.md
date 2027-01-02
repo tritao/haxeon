@@ -1,7 +1,6 @@
 # Structs
 
-Status: implementation in progress. `struct` replaces
-both `@:value class` and `@:value @:repr("C") class`; their uses will be ported and the old forms removed in the same change.
+Status: `struct` has replaced both legacy `@:value class` and `@:value @:repr("C") class`, which are now retired with a diagnostic directing callers to `struct`.
 The broader plan for conformances and struct-specialized generics is in [LANGUAGE_ROADMAP.md](LANGUAGE_ROADMAP.md).
 
 ## Implemented so far

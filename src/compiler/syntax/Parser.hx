@@ -2037,8 +2037,7 @@ class Parser {
 		}
 		consume(TokenKind.LeftBrace);
 		var previousRequiresBodies = enclosingTypeRequiresBodies;
-		enclosingTypeRequiresBodies = isStruct || typeParameters.length > 0 || hasMetadataNamed(metadata, "value")
-			|| hasMetadataNamed(metadata, "noGc");
+		enclosingTypeRequiresBodies = isStruct || typeParameters.length > 0 || hasMetadataNamed(metadata, "noGc");
 		defer enclosingTypeRequiresBodies = previousRequiresBodies;
 		var fields = [], methods = [], bodyStart = position;
 		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {

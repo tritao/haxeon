@@ -33,7 +33,7 @@ typedef ProvidedConstructor = {
  *
  * Three kinds of struct keep the constructor typing supplies, which runs the initializers and leaves other fields zero: one
  * with a stored field without a type annotation, whose type is its initializer's; an annotation struct, which metadata
- * builds and which declares no methods; and a native-layout one (a native scalar field, `@:repr("C")`, or such a struct as
+ * builds and which declares no methods; and a native-layout one (a native scalar field, or such a struct as
  * a field), since native-layout values cannot be passed as parameters yet.
  */
 class ImplicitConstructors {
@@ -89,7 +89,6 @@ class ImplicitConstructors {
 			var found = false;
 			if (index != null) {
 				var declaration = classes[index];
-				found = declaration.isStruct == true && hasRepr(declaration);
 				for (field in declaration.fields)
 					if (!found && !field.isStatic && field.type != null
 						&& mentionsNativeLayout(field.type, isNativeLayout))
@@ -172,14 +171,6 @@ class ImplicitConstructors {
 	static function hasMetadata(declaration:AstClass, name:String):Bool {
 		for (metadata in declaration.metadata)
 			if (metadata.name == name)
-				return true;
-		return false;
-	}
-
-	static function hasRepr(declaration:AstClass):Bool {
-		for (metadata in declaration.metadata)
-			if (metadata.name == "repr" && metadata.arguments.length == 1
-				&& metadata.arguments[0].match(StringLiteral("C", _)))
 				return true;
 		return false;
 	}

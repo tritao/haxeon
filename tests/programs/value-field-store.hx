@@ -1,5 +1,4 @@
-@:value
-class Span {
+struct Span {
 	public var start:Int;
 	public var length:Int;
 
@@ -10,8 +9,7 @@ class Span {
 }
 
 @:nullSafety(Off)
-@:value
-class Wide {
+struct Wide {
 	public var a:Int;
 	public var b:Float;
 	public var flag:Bool;

@@ -1,5 +1,4 @@
-@:value
-class Pair {
+struct Pair {
 	public var a:Int;
 	public var b:Int;
 

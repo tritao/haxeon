@@ -38,8 +38,8 @@ class TyperBoundaryMain {
 		assertDiagnosticAt("project/stdlib/Intruder.hx",
 			"class Key {} function main():Int return __reference_equal(new Key(), new Key()) ? 42 : 0;",
 			"E1025", "stdlib-only");
-		// Value class instances are stored inline in fields, so null cannot reach one; it used to segfault at runtime.
-		var value = "@:value class V { public var x:Int; public function new(x:Int) this.x = x; } ";
+		// Struct instances are stored inline in fields, so null cannot reach one; it used to segfault at runtime.
+		var value = "struct V { public var x:Int; public function new(x:Int) this.x = x; } ";
 		assertDiagnostic(value
 			+ "class H { public var v:V; public function new() v = new V(1); } function main():Int { var h = new H(); h.v = null; return 0; }",
 			"E1002",

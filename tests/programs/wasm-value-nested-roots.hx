@@ -1,11 +1,11 @@
-@:value class Padding {
+struct Padding {
 	public final bottom:Float;
 
 	public function new(seed:Int)
 		bottom = seed + 4.0;
 }
 
-@:value class Nested {
+struct Nested {
 	public final padding:Padding;
 	public final tag:Int;
 

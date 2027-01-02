@@ -55,8 +55,7 @@ class ValueCopy {
 			// A generic struct may hold another instance of itself (`Box<Box<Vec2>>`), which is no cycle.
 			key = arguments.length == 0 ? name : compiler.semantic.SemanticSignature.type(type);
 		if (declaration == null
-			|| (declaration.isStruct != true && !hasMetadata(declaration, "value"))
-			|| hasMetadata(declaration, "repr")
+			|| declaration.isStruct != true
 			|| declaration.typeParameters.length != arguments.length
 			|| (visiting != null && visiting.indexOf(key) >= 0))
 			return null;
@@ -80,13 +79,6 @@ class ValueCopy {
 		}
 		var owner = generic ? session.representation.representedOwner(type) : null;
 		return {name: owner == null ? name : owner.name, fields: fields};
-	}
-
-	static function hasMetadata(declaration:compiler.syntax.Ast.AstClass, name:String):Bool {
-		for (entry in declaration.metadata)
-			if (entry.name == name)
-				return true;
-		return false;
 	}
 
 	static function hasStorage(field:compiler.syntax.Ast.AstField):Bool {

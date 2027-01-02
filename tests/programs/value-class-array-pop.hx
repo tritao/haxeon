@@ -2,8 +2,7 @@
 // element through the reference array runtime as `Dyn` and cast it back, reading a header the struct does not have
 // (SIGSEGV at address 0), whether or not the result was used.
 
-@:value
-class Point {
+struct Point {
 	public final x:Float;
 	public final y:Int;
 
@@ -13,8 +12,7 @@ class Point {
 	}
 }
 
-@:value
-class Cell {
+struct Cell {
 	public var count:Int;
 
 	public function new(count:Int) {

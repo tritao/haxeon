@@ -21,8 +21,7 @@ class Box<T> {
 		this.item = item;
 }
 
-@:value
-class Span {
+struct Span {
 	public final start:Int;
 
 	public function new(start:Int)

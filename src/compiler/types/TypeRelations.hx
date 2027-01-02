@@ -889,21 +889,9 @@ class TypeRelations {
 			default: false;
 		};
 
-	/** Whether `type` is a value class or a struct with non-null value semantics. */
-	public function isValueClass(type:CompilerType):Bool
-		return switch type {
-			case TInstance(NominalKind.Class, name, _):
-				var declaration = declarations.classes.headerById(name.symbol);
-				if (declaration == null) false;
-				else {
-					var found = declaration.isStruct == true;
-					for (entry in declaration.metadata)
-						if (entry.name == "value")
-							found = true;
-					found;
-				}
-			default: false;
-		};
+	/** Whether `type` is a struct with non-null value semantics. */
+	public inline function isValueClass(type:CompilerType):Bool
+		return isStructType(type);
 
 	function isStructType(type:CompilerType):Bool
 		return switch type {

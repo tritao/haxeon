@@ -174,7 +174,7 @@ class ShaderModule {
 			declarations.push('private var pad$cursor:Int;');
 			cursor += 4;
 		}
-		return '@:value @:repr("C") @:assertLayout(${assertions.join(", ")})\nclass $name {\n\t${declarations.join("\n\t")}\n}';
+		return '@:assertLayout(${assertions.join(", ")})\nstruct $name {\n\t${declarations.join("\n\t")}\n}';
 	}
 
 	static function components(kind:String):Int

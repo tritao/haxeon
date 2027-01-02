@@ -190,14 +190,8 @@ class StructProperties {
 			portablePath: path
 		};
 
-	static function isValueDeclaration(declaration:AstClass):Bool {
-		if (declaration.isStruct == true)
-			return true;
-		for (metadata in declaration.metadata)
-			if (metadata.name == "value")
-				return true;
-		return false;
-	}
+	static inline function isValueDeclaration(declaration:AstClass):Bool
+		return declaration.isStruct == true;
 
 	/** Whether `field` holds a value: a property that only calls its accessors does not, unless it is `@:isVar`. */
 	public static function hasStorage(field:AstField):Bool

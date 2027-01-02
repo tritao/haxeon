@@ -15,8 +15,8 @@ import runtime.ValueText;
  * of another candidate. Each warm module is a fresh build's, as it is and checking its reuse.
  */
 class OptionalScalarFlowWarmEditMain {
-	static final valueSource = "@:value class V { public var x:Int; public function new(x:Int) this.x = x; }";
-	static final spareSource = "@:value class Spare { public var a:Int; public function new(a:Int) this.a = a; }";
+	static final valueSource = "struct V { public var x:Int; public function new(x:Int) this.x = x; }";
+	static final spareSource = "struct Spare { public var a:Int; public function new(a:Int) this.a = a; }";
 	static final readSource = "class Read { public static function of(v:Null<V>):Int return v == null ? 0 : v.x; }";
 	static final otherSource =
 		"class Other { public static function of(v:Null<V>):Int return v == null ? 1 : v.x * 2; }";
@@ -50,7 +50,7 @@ class OptionalScalarFlowWarmEditMain {
 				"UseOther.run"
 			]);
 		edit(failures, "an edit of a value object no candidate names", files -> files.set("Spare.hx",
-			"@:value class Spare { public var a:Int; public var b:Int; public function new(a:Int) { this.a = a; b = 0; } }"),
+			"struct Spare { public var a:Int; public var b:Int; public function new(a:Int) { this.a = a; b = 0; } }"),
 			["Other.of"], ["Plain.next"], ["UseRead.run", "UseOther.run"]);
 		edit(failures, "an edit of one candidate's body that keeps it one", files -> files.set("Other.hx",
 			otherSource.replace("v.x * 2", "v.x * 3")), ["Other.of"], [], [

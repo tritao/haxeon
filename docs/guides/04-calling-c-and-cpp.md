@@ -314,6 +314,6 @@ suffix. Ship the native libraries with the executable ([Shipping](05-shipping.md
 - [Calling a Rust crate](07-calling-rust.md): build a `cdylib` with Cargo and bind it with a handwritten `.hxi` file.
 - [C_HEADER_FFI.md](../reference/C_HEADER_FFI.md): the importer, the recipe and projection-map fields, the annotations
   (out-parameters, arrays, callbacks, byte buffers, spans), and the C++ profiles.
-- [NATIVE_MEMORY.md](../reference/NATIVE_MEMORY.md): records declared in Haxe with a C layout (`@:value @:repr("C")`),
+- [NATIVE_MEMORY.md](../reference/NATIVE_MEMORY.md): flat `struct` records with inferred C layout,
   raw pointers (`RawPtr<T>`) and arenas (`NativeArena`) for memory you manage yourself.
 - [MANIFEST.md](../reference/MANIFEST.md): the `native` and `ffi` sections.

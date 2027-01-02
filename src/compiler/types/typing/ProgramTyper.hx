@@ -1733,11 +1733,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			specialization:Null<compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation>,
 			fieldUnits:Null<Array<TypingOutput>>):TypedClass {
 		var isStruct = classDecl.isStruct == true,
-			requestedValue = isStruct || ProgramDeclarationValidator.hasMetadata(classDecl.metadata, "value"),
-			isNativeValue = ProgramDeclarationValidator.validateRepresentationMetadata(classDecl.metadata,
-				requestedValue),
-			isValue = requestedValue && !isNativeValue;
-		ProgramDeclarationValidator.validateStructPropertyMetadata(classDecl, isValue, isNativeValue);
+			isValue = isStruct;
+		ProgramDeclarationValidator.validateRetiredValueMetadata(classDecl);
+		ProgramDeclarationValidator.validateRepresentationMetadata(classDecl);
+		ProgramDeclarationValidator.validateStructPropertyMetadata(classDecl, isValue, false);
 		// Reject value capabilities on reference declarations before typing their fields or initializers.
 		if (!isStruct && (classDecl.interfaces.length > 0 || classDecl.base != null)) {
 			var actual = TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), [
@@ -1757,37 +1756,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				DeclaredConformance.rejectReference(session, "Struct", classDecl.name,
 					session.declarations.resolve(declared, classDecl.span,
 					BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters)), classDecl.span);
-		if (isStruct && isNativeValue)
-			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Struct "${classDecl.name}" does not use @:repr; native layout is inferred from its fields',
-				classDecl.span);
 		if (isValue)
 			ProgramDeclarationValidator.validateFiniteValueLayout(session, classDecl, [], new SymbolMap());
-		if ((isValue || isNativeValue) && classDecl.base != null)
+		if (isValue && classDecl.base != null)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Value class "${classDecl.name}" cannot extend another class', classDecl.span);
-		if (((isValue && !isStruct) || isNativeValue) && classDecl.interfaces.length > 0)
-			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-				'Value class "${classDecl.name}" cannot implement interfaces', classDecl.span);
-		if (isNativeValue && classDecl.typeParameters.length > 0)
-			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH, 'Native value record "${classDecl.name}" cannot be generic',
-				classDecl.span);
-		if (isNativeValue) {
-			for (field in classDecl.fields) {
-				if (field.isStatic)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Native value record "${classDecl.name}" cannot declare static fields',
-						field.span);
-				if (field.initializer != null)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Native value field "${classDecl.name}.${field.name}" cannot have an initializer', field.span);
-			}
-			for (method in classDecl.methods)
-				if (!method.isStatic)
-					BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
-						'Native value record "${classDecl.name}" cannot declare instance methods or constructors',
-						method.span);
-		}
 		var fields:Array<TypedField> = [],
 			fieldNames = new SymbolMap<Bool>(),
 			previousClass = (specialization == null
@@ -1815,7 +1788,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}))
 				BodyTyper.fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 				'Field "${classDecl.name}.${field.name}" cannot have type Void', field.span);
-			if (!requestedValue && !isNativeValue && NativeLayout.containsNativeMemoryOnlyType(type))
+			if (!isValue && NativeLayout.containsNativeMemoryOnlyType(type))
 				BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 					'C types and native records can only appear in value structs or native value record fields',
 					field.span);
@@ -1890,7 +1863,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (method in abstractDecl.methods)
 				if (method.isDynamic == true)
 					fields.push(DynamicMethods.field(session, classDecl.name, method, [], abstractOwner));
-		var propertyFacts = !isValue && !isNativeValue && classDecl.metadata.length == 0 ? NON_VALUE_FACTS
+		var propertyFacts = !isValue && classDecl.metadata.length == 0 ? NON_VALUE_FACTS
 			: StructProperties.evaluate(session.declarations,
 			TInstance(NominalKind.Class, DeclarationId.of(classDecl.name), []));
 		for (metadata in classDecl.metadata) {
@@ -1928,7 +1901,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				TTypeParameter(DeclarationId.of(classDecl.name), parameter)
 		]);
 		ProgramDeclarationValidator.validateObservable(session, classDecl, declaredType, classSemanticSubstitutions,
-			isValue, isNativeValue);
+			isValue, false);
 		ProgramDeclarationValidator.validateDeclaredConformance(session, classDecl, declaredType,
 			classSemanticSubstitutions);
 		if (specialization == null)
@@ -1945,11 +1918,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			// A generic struct, and one that holds one, has no layout to give native code; `FlatLayouts` works its layout out.
 			isFlat: propertyFacts.native,
 			isPortable: propertyFacts.portable && propertyFacts.native,
-			isNativeValue: isNativeValue,
+			isNativeValue: false,
 			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: baseName,
-			erasedStorage: (isValue || isNativeValue) ? null : ProgramOwnerSpecializer.erasedStorage(session, classDecl,
+			erasedStorage: isValue ? null : ProgramOwnerSpecializer.erasedStorage(session, classDecl,
 				fields, classSemanticSubstitutions),
 			interfaces: [
 				for (interfaceType in classDecl.interfaces)

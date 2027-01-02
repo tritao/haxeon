@@ -91,7 +91,7 @@ Haxeon implements a subset of Haxe and adds its own syntax:
 | Live code changes | Compilation server speeds up rebuilds; the app restarts | Transactional patches applied to the running program |
 | Calling C and C++ | A different mechanism per target: hand-written HashLink C glue, hxcpp externs, JS externs | One typed interface format (**HXI**), generated from headers, shared by every target |
 | WebAssembly | No official target | Self-hosted `wasm32` and `wasm-gc` backends |
-| Native data layout | Target-specific bindings | Flat structs, address-only `@:value @:repr("C")` records, `RawPtr<T>` and arenas, with `sizeof`/`offsetof` folded to constants |
+| Native data layout | Target-specific bindings | Flat `struct` records with inferred C layout, `RawPtr<T>` and arenas, with `sizeof`/`offsetof` folded to constants |
 | Native build | Left to the user | Packages declare C/C++ sources or a CMake project; the CLI plans, caches, and builds them |
 | Mobile | Via other targets | Android host with the same runtime and live patching |
 

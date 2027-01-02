@@ -851,7 +851,7 @@ class DeclarationIndex {
 					entry.bareNominal(name, NominalKind.Enum);
 				// The kind resolution gives the class (`resolveNamedType`): the cached type is the one every later read of it returns.
 				case ClassType(decl) if (decl.typeParameters.length == 0):
-					entry.bareNominal(name, isNativeValueClass(decl) ? NominalKind.NativeValue : NominalKind.Class);
+					entry.bareNominal(name, NominalKind.Class);
 				case AbstractType(decl) if (decl.typeParameters.length == 0):
 					var primitive = primitiveAbstractRepresentation(decl);
 					if (primitive != null)
@@ -1987,7 +1987,7 @@ class DeclarationIndex {
 									case ClassType(found):
 										parameters = found.typeParameters;
 										constraints = found.typeConstraints;
-										kind = isNativeValueClass(found) ? NominalKind.NativeValue : NominalKind.Class;
+										kind = NominalKind.Class;
 									case InterfaceType(found):
 										parameters = found.typeParameters;
 										constraints = found.typeConstraints;
@@ -2147,8 +2147,7 @@ class DeclarationIndex {
 				case ClassType(classDecl):
 					if (classDecl.typeParameters.length != 0)
 						fail('Type "$name" expects ${classDecl.typeParameters.length} type arguments, got 0', span);
-					entry.bareNominal(name,
-						isNativeValueClass(classDecl) ? NominalKind.NativeValue : NominalKind.Class);
+					entry.bareNominal(name, NominalKind.Class);
 			};
 		}
 		readShape(name);
@@ -3099,17 +3098,6 @@ class DeclarationIndex {
 			case TInstance(_, name, _): name.name;
 			default: null;
 		};
-
-	static function isNativeValueClass(declaration:AstClass):Bool {
-		for (entry in declaration.metadata)
-			if (entry.name == "repr" && entry.arguments.length == 1)
-				switch entry.arguments[0] {
-					case StringLiteral("C", _):
-						return true;
-					case _:
-				}
-		return false;
-	}
 
 	static function requiredNominalName(type:CompilerType):String {
 		var name = nominalName(type);

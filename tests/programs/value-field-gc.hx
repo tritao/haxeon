@@ -1,7 +1,6 @@
 import runtime.NumberText;
 
-@:value
-class Lines {
+struct Lines {
 	public var height:Null<Float>;
 	public var label:String;
 	public var count:Int;

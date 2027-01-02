@@ -23,7 +23,7 @@ interface GenericMarker<T> {}
 	public var value:Int;
 }
 
-@:value @:repr("C") class SchemaNative {
+struct SchemaNative {
 	public var count:Int;
 }
 
@@ -116,8 +116,8 @@ function main():Int {
 	var nativeInfo:Dynamic = typeInfo<SchemaNative>();
 	schema.requireDescriptor(nativeInfo.hash, nativeInfo.type).unwrap();
 	var nativeFacts = schema.requireSourceFacts(nativeInfo.hash, nativeInfo.type).unwrap();
-	if (nativeInfo.type != "native-value:SchemaNative<>" || nativeFacts.sourceKind
-		!= MessagePackSchemaSourceKind.NativeValue || nativeFacts.interfaces.length != 0) return 15;
+	if (nativeInfo.type != "class:SchemaNative<>" || nativeFacts.sourceKind
+		!= MessagePackSchemaSourceKind.Struct || nativeFacts.interfaces.length != 0) return 15;
 	var answersInfo:Dynamic = typeInfo<SchemaAnswers>();
 	schema.requireDescriptor(answersInfo.hash, answersInfo.type).unwrap();
 	var unicodeInfo:Dynamic = typeInfo<SchemaUnicodeDefault>();

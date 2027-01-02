@@ -42,10 +42,9 @@ class NullSafetyInitialization {
 			else
 				unassigned.push(field);
 		}
-		// A struct without an explicit constructor gets a synthesized memberwise or zero-initializing constructor,
-		// and a `@:repr("C")` native value record forbids both constructors and field initializers (E1022).
+		// A struct without an explicit constructor gets a synthesized memberwise or zero-initializing constructor.
 		if (unassigned.length == 0 || (!constructorTyped && hasConstructor(classDecl))
-			|| ((classDecl.isStruct == true || isNativeValue(classDecl)) && !hasConstructor(classDecl)))
+			|| (classDecl.isStruct == true && !hasConstructor(classDecl)))
 			return;
 		var pending:Map<String, Bool> = [for (field in unassigned) field.name => true];
 		if (constructor != null) {
@@ -59,13 +58,6 @@ class NullSafetyInitialization {
 			if (pending.exists(field.name))
 				report('Field "${field.name}" is not nullable thus should have an initial value or should be initialized in constructor.',
 					declarationSpan(field));
-	}
-
-	static function isNativeValue(classDecl:AstClass):Bool {
-		for (entry in classDecl.metadata)
-			if (entry.name == "repr")
-				return true;
-		return false;
 	}
 
 	static function hasConstructor(classDecl:AstClass):Bool {

@@ -36,7 +36,7 @@ class InferredTypeWarmEditMain {
 	// The file's classes are typed again with `RecordUser`, whose base an edit changes.
 	static final recordSource =
 		"class Record { public static final NONE = new Record(); public final list = [1]; function new() {} public function size() return list.length; } class RecordUser extends Base { public function new() super(); }";
-	static final pairSource = "@:value class Pair { public final a:Int; public function new(seed:Int) a = seed; }";
+	static final pairSource = "struct Pair { public final a:Int; public function new(seed:Int) a = seed; }";
 	static final middleSource =
 		"class Middle { public static var y = Other.x; public static var a = Lib.annotated(); public static var z = Lib.count(); public static var list = [for (i in 0...2) i * 2]; public static function viaLib() return Lib.count() * 2; }";
 
@@ -162,7 +162,7 @@ class InferredTypeWarmEditMain {
 			files -> files.set("Lib.hx", libSource.replace("plain:Null<Int>;", "plain:Null<Float>;")));
 		edit(failures, "a value class held by an unannotated field gains a field",
 			files -> files.set("Pair.hx",
-			"@:value class Pair { public final a:Int; public final b:Float; public function new(seed:Int) { a = seed; b = 0.5; } }"));
+			"struct Pair { public final a:Int; public final b:Float; public function new(seed:Int) { a = seed; b = 0.5; } }"));
 		edit(failures, "a property's type changes, its unannotated getter takes it",
 			files -> files.set("Lib.hx",
 			libSource.replace("prop(get, never):Int;", "prop(get, never):Float;")));

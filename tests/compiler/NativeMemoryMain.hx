@@ -31,11 +31,12 @@ class NativeMemoryMain {
 		}
 		if (!sawOffset || !sawLoad || !sawStore || !sawF32Load)
 			throw "RawPtr operations must lower to explicit pointer and memory IR instructions";
-		if ([
+		var nativeNodeObjects = [
 			for (object in result.ir.objects)
 				if (object.name.contains("NativeNode")) object
-		].length != 0)
-			throw "Native records must not become HashLink objects";
+		];
+		if (nativeNodeObjects.length != 1 || !nativeNodeObjects[0].isValue)
+			throw "Flat structs must become IR value objects";
 		if (mainFunction == null)
 			throw "Native memory fixture did not produce an entry function";
 		var restored = IrBodyCodec.decode(IrBodyCodec.encode(mainFunction)),
@@ -114,13 +115,8 @@ class NativeMemoryMain {
 			"has no fixed native memory layout");
 		expectCompileError('import runtime.memory.RawPtr; struct Rich { public var text:String; } function bad(pointer:RawPtr<Rich>):String return pointer.ref.text; function main():Int return 0;',
 			"RawPtr.ref requires a Flat struct pointee");
-		expectCompileError('import runtime.memory.RawPtr; @:value @:repr("C") class Pair { public var value:Int32; } function bad(pointer:RawPtr<Pair>):Void { pointer.store(null); } function main():Int return 0;',
-			"address-only and cannot be stored by value");
-		expectCompileError('import runtime.memory.RawPtr; @:value @:repr("C") class Pair { public var value:Int32; } function bad(pointer:RawPtr<Pair>):Int return pointer.ref.value; function main():Int return 0;',
-			"RawPtr.ref requires a Flat struct pointee");
 		var layoutCompiler = new Compiler("stdlib");
-		var validLayout =
-			'@:value @:repr("C") @:assertLayout(4, "x", 0) class Pair { public var x:Int; } function main():Int return 0;';
+		var validLayout = '@:assertLayout(4, "x", 0) struct Pair { public var x:Int; } function main():Int return 0;';
 		layoutCompiler.update("Layout.hx", validLayout);
 		layoutCompiler.compile("Layout");
 		layoutCompiler.update("Layout.hx", validLayout.replace('"x", 0', '"x", 4'));
@@ -133,15 +129,15 @@ class NativeMemoryMain {
 				throw error;
 		}
 
-		expectCompileError('@:value @:repr("C") @:assertLayout(8) class Pair { public var x:Int; } function main():Int return 0;',
+		expectCompileError('@:assertLayout(8) struct Pair { public var x:Int; } function main():Int return 0;',
 			"sizeof<Pair>() is 4, expected 8");
-		expectCompileError('@:value @:repr("C") @:assertLayout(4, "missing", 0) class Pair { public var x:Int; } function main():Int return 0;',
+		expectCompileError('@:assertLayout(4, "missing", 0) struct Pair { public var x:Int; } function main():Int return 0;',
 			'Record "Pair" has no field "missing"');
-		expectCompileError('@:value @:repr("C") @:assertLayout(4, "x", 4) class Pair { public var x:Int; } function main():Int return 0;',
+		expectCompileError('@:assertLayout(4, "x", 4) struct Pair { public var x:Int; } function main():Int return 0;',
 			'offsetof<Pair>("x") is 0, expected 4');
 		expectCompileError('@:assertLayout(4) class Pair { public var x:Int; } function main():Int return 0;',
 			"@:assertLayout requires a native layout");
-		// A flat struct that holds a generic one is asserted as any other; a C record holds none, nor does one of references lie flat.
+		// A flat struct that holds a generic one is asserted as any other; one of references does not lie flat.
 		var both = 'struct Both<A, B> { public var a:A; public var b:B; } ';
 		expectCompileError(both
 			+ '@:assertLayout(13) struct Labelled { public var both:Both<UInt8, Int>; public var label:UInt8; } function main():Int return 0;',
@@ -152,9 +148,6 @@ class NativeMemoryMain {
 		expectCompileError(both
 			+ '@:assertLayout(16) struct Named { public var both:Both<UInt8, String>; } function main():Int return 0;',
 			"@:assertLayout requires a native layout");
-		expectCompileError(both
-			+ '@:value @:repr("C") class Held { public var both:Both<UInt8, Int>; } function main():Int return sizeof<Held>();',
-			"Generic struct field \"Both\" has no fixed layout");
 		expectCompileError('import runtime.memory.RawPtr; ' + both
 			+ 'function f(at:RawPtr<Both<Int, String>>):Int return at.ref.a; function main():Int return 0;',
 			"RawPtr.ref requires a Flat struct pointee");

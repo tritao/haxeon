@@ -9,7 +9,7 @@ class AllocationReportMain {
 	static final source =
 		'
 class Box { public var v:Int; public function new(v:Int) { this.v = v; } }
-@:value class P { public var x:Float; public var y:Float; public function new(x:Float, y:Float) { this.x = x; this.y = y; } }
+struct P { public var x:Float; public var y:Float; public function new(x:Float, y:Float) { this.x = x; this.y = y; } }
 class Base { public function new() {} public function f():Int return 0; }
 class Heavy extends Base { public function new() { super(); } override public function f():Int { var b = new Box(1); return b.v; } }
 interface Shape { function area():Int; }
