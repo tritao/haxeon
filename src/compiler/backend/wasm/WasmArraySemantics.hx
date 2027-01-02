@@ -118,7 +118,7 @@ class WasmArraySemantics {
 
 	/** Whether a dynamic-array operation needs forwarding resolution on its receiver before dispatching. */
 	public static function needsDynamicArrayForwardResolution(name:String):Bool
-		return name != "__array_alloc_typed_ref" && name != "__array_check_cast";
+		return name != "__array_alloc_typed_ref";
 
 	/** Whether a dynamic-array operation reads elements through the value-array read bridge. */
 	public static function isDynamicValueReadOperation(name:String):Bool

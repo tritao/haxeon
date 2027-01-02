@@ -31,6 +31,7 @@ programs=(
 	dispatch-entry-null-receiver
 	interface-value-dispatch-table
 	typed-dispatch-single-field-struct
+	dynamic-array-typed-cast
 	map-key-value-iterator
 )
 for name in "${printed[@]}" "${programs[@]}"; do
