@@ -39,6 +39,15 @@ class WasmLinearValueArrays {
 	static function supports(symbol:String):Bool
 		return WasmArraySemantics.isValueArrayOperation(symbol);
 
+	public static function uses(program:compiler.ir.Ir.IrProgram, ?usedNatives:Map<String, Bool>):Bool {
+		for (native in program.natives)
+			if ((usedNatives == null || usedNatives.exists(native.name))
+				&& (supports(native.symbol)
+				|| compiler.ir.passes.values.IrValueLaneRuntime.storageOperation(native) != null))
+				return true;
+		return false;
+	}
+
 	/** A converted Dynamic array keeps its original header as a forwarding handle. */
 	public static function resolveForward(array:Int):Array<WasmInstruction> return [
 		LocalGet(array),

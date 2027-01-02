@@ -61,6 +61,8 @@ class WasmLinearContext {
 	public var gcTraceDenseCount:Int = 0;
 	public var gcTraceSparseTable:Int = 0;
 	public var gcTraceSparseCount:Int = 0;
+	public var gcTraceHasNativeLayout:Bool = false;
+	public var gcTraceHasEnumDescriptors:Bool = false;
 	public var classNameTable:Int = 0;
 	public var classNameCount:Int = 0;
 	public var arrayTypeNameSparseTable:Int = 0;

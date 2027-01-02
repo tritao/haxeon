@@ -27,6 +27,8 @@ class WasmLinearGc {
 				denseCount:Int,
 				sparseAddress:Int,
 				sparseCount:Int,
+				hasNativeLayout:Bool,
+				hasEnumDescriptors:Bool,
 				end:Int
 			} {
 		var plan = module.runtimeTypeIds,
@@ -68,11 +70,13 @@ class WasmLinearGc {
 		for (leaf in leafTypes)
 			record(module.runtimeTypeId(leaf), 0, 0);
 
+		var hasNativeLayout = false;
 		for (object in program.objects) {
 			if (liveObjects != null && !liveObjects.exists(object.name))
 				continue;
 			var id = module.runtimeTypeId(Obj(SymbolTable.intern(object.name)));
 			if (object.nativeLayout != null) {
+				hasNativeLayout = true;
 				record(id, 1, 0);
 			} else {
 				var offsets:Array<Int> = [];
@@ -148,7 +152,15 @@ class WasmLinearGc {
 		}
 		var totalSize = WasmModuleSupport.align(cursor, 4);
 		if (totalSize == 0)
-			return {denseAddress: 0, denseCount: 0, sparseAddress: 0, sparseCount: 0, end: start};
+			return {
+				denseAddress: 0,
+				denseCount: 0,
+				sparseAddress: 0,
+				sparseCount: 0,
+				hasNativeLayout: false,
+				hasEnumDescriptors: false,
+				end: start
+			};
 
 		var bytes = std.bytes.Bytes.alloc(totalSize);
 		function encodeDesc(kind:Int, index:Int):Int
@@ -199,6 +211,8 @@ class WasmLinearGc {
 			denseCount: denseCount,
 			sparseAddress: sparseEntries.length > 0 ? address + sparseOffset : 0,
 			sparseCount: sparseEntries.length,
+			hasNativeLayout: hasNativeLayout,
+			hasEnumDescriptors: enumTables.length > 0,
 			end: address + totalSize
 		};
 	}
@@ -235,28 +249,40 @@ class WasmLinearGc {
 			rootLimit = context.rootLimit,
 			exceptionTag = context.exceptionTag,
 			runtimeNeutral = context.options.wasmRuntimeNeutral == true;
+		// A collection only starts inside a call, so the frame has to be current at each call that can return to
+		// code reading locals. Tail calls (`Call; Return`) read no caller locals afterwards, so they need no root
+		// snapshot; a helper with only tail calls needs no shadow frame at all.
+		var nonTailCalls:Array<Int> = [];
+		for (index in 0...fn.body.length)
+			if (mayCollectOrThrow(context, fn.body[index]) && !isTailCall(fn.body, index))
+				nonTailCalls.push(index);
+		var makesAnyCalls = nonTailCalls.length > 0;
+		if (!makesAnyCalls) {
+			for (instruction in fn.body)
+				if (mayCollectOrThrow(context, instruction)) {
+					makesAnyCalls = true;
+					break;
+				}
+		}
+		if (!makesAnyCalls || (nonTailCalls.length == 0 && !runtimeNeutral))
+			return fn;
 		var rootSlots:Array<Int> = [];
-		for (index in 0...fn.type.parameters.length)
-			if ((switch (fn.type.parameters[index]) {
-				case I32: true;
-				default: false;
-			}))
-				rootSlots.push(index);
-		for (index in 0...fn.locals.length)
-			if ((switch (fn.locals[index].type) {
-				case I32: true;
-				default: false;
-			}))
-				rootSlots.push(fn.type.parameters.length + index);
-		// A collection only starts inside a call, so the frame has to be current at each call and nowhere else; a helper
-		// that makes no call needs no frame at all.
-		var makesCalls = false;
-		for (instruction in fn.body)
-			if (mayCollectOrThrow(context, instruction)) {
-				makesCalls = true;
-				break;
-			}
-		if (!makesCalls || (rootSlots.length == 0 && !runtimeNeutral))
+		if (nonTailCalls.length > 0) {
+			var liveAcrossCall = localsLiveAcrossNonTailCalls(fn.body, nonTailCalls);
+			for (index in 0...fn.type.parameters.length)
+				if ((switch (fn.type.parameters[index]) {
+					case I32: true;
+					default: false;
+				}) && liveAcrossCall.exists(index))
+					rootSlots.push(index);
+			for (index in 0...fn.locals.length)
+				if ((switch (fn.locals[index].type) {
+					case I32: true;
+					default: false;
+				}) && liveAcrossCall.exists(fn.type.parameters.length + index))
+					rootSlots.push(fn.type.parameters.length + index);
+		}
+		if (rootSlots.length == 0 && !runtimeNeutral)
 			return fn;
 		var frame:Null<Int> = null,
 			locals = fn.locals.copy(),
@@ -289,8 +315,9 @@ class WasmLinearGc {
 			guardBuilder.emit(GlobalSet(rootTop));
 			body = guardBuilder.body.copy();
 		}
-		for (instruction in fn.body) {
-			if (frame != null && mayCollectOrThrow(context, instruction))
+		for (index in 0...fn.body.length) {
+			var instruction = fn.body[index];
+			if (frame != null && mayCollectOrThrow(context, instruction) && !isTailCall(fn.body, index))
 				appendRuntimeRootSnapshot(body, frame, rootSlots);
 			if ((switch (instruction) {
 				case Return: true;
@@ -339,6 +366,62 @@ class WasmLinearGc {
 		return WasmFunctionBuilder.fromRaw(fn.name, fn.type, locals, body);
 	}
 
+	static function isTailCall(body:Array<WasmInstruction>, index:Int):Bool
+		return index + 1 < body.length && (switch body[index + 1] {
+			case Return: true;
+			default: false;
+		});
+
+	/**
+	 * Conservative set of locals that may be read after at least one non-tail collecting call: any local read after the
+	 * first non-tail call or anywhere inside a loop containing a non-tail call.
+	 */
+	static function localsLiveAcrossNonTailCalls(body:Array<WasmInstruction>,
+			nonTailCalls:Array<Int>):Map<Int, Bool> {
+		var firstCall = nonTailCalls[0],
+			callSet:Map<Int, Bool> = [for (c in nonTailCalls) c => true],
+			loopHasCall:Array<{start:Int, end:Int}> = [],
+			stack:Array<{isLoop:Bool, start:Int, hasCall:Bool}> = [];
+		for (i in 0...body.length) {
+			switch body[i] {
+				case Loop(_) | Block(_) | If(_) | Try(_):
+					var isLoop = switch body[i] {
+						case Loop(_): true;
+						default: false;
+					};
+					stack.push({isLoop: isLoop, start: i, hasCall: false});
+				case End:
+					var top = stack.pop();
+					if (top != null) {
+						if (top.hasCall && stack.length > 0)
+							stack[stack.length - 1].hasCall = true;
+						if (top.isLoop && top.hasCall)
+							loopHasCall.push({start: top.start, end: i});
+					}
+				default:
+					if (callSet.exists(i) && stack.length > 0)
+						stack[stack.length - 1].hasCall = true;
+			}
+		}
+		var live:Map<Int, Bool> = [];
+		for (i in 0...body.length) {
+			switch body[i] {
+				case LocalGet(local):
+					if (i > firstCall) {
+						live.set(local, true);
+					} else {
+						for (loop in loopHasCall)
+							if (i >= loop.start && i <= loop.end) {
+								live.set(local, true);
+								break;
+							}
+					}
+				default:
+			}
+		}
+		return live;
+	}
+
 	/** Whether `instruction` calls something a shadow root frame must be current for: any call but one of a leaf. */
 	static function mayCollectOrThrow(context:WasmLinearContext, instruction:WasmInstruction):Bool
 		return switch instruction {
@@ -358,6 +441,9 @@ class WasmLinearGc {
 		if (position < 0 || context.runtimePositions.indexOf(position) < 0)
 			return false;
 		var fn = module.functions[position];
+		// The string pool materializes literals into its immortal arena below heapStart: no GC allocation or throw.
+		if (fn.name == "__haxeon_string_literal")
+			return true;
 		if (fn.encodedBody != null || fn.body.length == 0 || fn.name.startsWith("__haxeon_gc_")
 			|| fn.name == "__haxeon_alloc")
 			return false;
@@ -605,47 +691,51 @@ class WasmLinearGc {
 			builder.i32Const(TRACE_LEAF);
 			builder.emit(I32Eq);
 			builder.if_(builder -> builder.return_());
-			builder.localGet(desc);
-			builder.i32Const(TRACE_NATIVE_LAYOUT);
-			builder.emit(I32Eq);
-			builder.if_(builder -> {
-				// A nested flat-value view keeps its owning root object alive in header word one.
-				builder.localGet(value);
-				builder.emit(I32Load(4));
-				builder.localTee(backingOwner);
+			if (context.gcTraceHasNativeLayout) {
+				builder.localGet(desc);
+				builder.i32Const(TRACE_NATIVE_LAYOUT);
+				builder.emit(I32Eq);
 				builder.if_(builder -> {
-					builder.localGet(backingOwner);
-					builder.call(builder.functionRef(mark));
+					// A nested flat-value view keeps its owning root object alive in header word one.
+					builder.localGet(value);
+					builder.emit(I32Load(4));
+					builder.localTee(backingOwner);
+					builder.if_(builder -> {
+						builder.localGet(backingOwner);
+						builder.call(builder.functionRef(mark));
+					});
+					builder.return_();
 				});
-				builder.return_();
-			});
-			builder.localGet(desc);
-			builder.i32Const(1);
-			builder.emit(I32And);
-			builder.if_(builder -> {
-				// Enum descriptor: [u32 caseCount, u32 caseDesc_0, ...].
+			}
+			if (context.gcTraceHasEnumDescriptors) {
 				builder.localGet(desc);
 				builder.i32Const(1);
-				builder.i32Sub();
-				builder.localSet(desc);
-				builder.localGet(value);
-				builder.emit(I32Load(WasmLayout.HEADER_SIZE));
-				builder.localTee(enumConstructor);
-				builder.localGet(desc);
-				builder.emit(I32Load(0));
-				builder.emit(I32LtU);
-				builder.i32Eqz();
-				builder.if_(builder -> builder.return_());
-				builder.localGet(desc);
-				builder.localGet(enumConstructor);
-				builder.i32Const(2);
-				builder.emit(I32Shl);
-				builder.i32Add();
-				builder.emit(I32Load(4));
-				builder.localTee(desc);
-				builder.i32Eqz();
-				builder.if_(builder -> builder.return_());
-			});
+				builder.emit(I32And);
+				builder.if_(builder -> {
+					// Enum descriptor: [u32 caseCount, u32 caseDesc_0, ...].
+					builder.localGet(desc);
+					builder.i32Const(1);
+					builder.i32Sub();
+					builder.localSet(desc);
+					builder.localGet(value);
+					builder.emit(I32Load(WasmLayout.HEADER_SIZE));
+					builder.localTee(enumConstructor);
+					builder.localGet(desc);
+					builder.emit(I32Load(0));
+					builder.emit(I32LtU);
+					builder.i32Eqz();
+					builder.if_(builder -> builder.return_());
+					builder.localGet(desc);
+					builder.localGet(enumConstructor);
+					builder.i32Const(2);
+					builder.emit(I32Shl);
+					builder.i32Add();
+					builder.emit(I32Load(4));
+					builder.localTee(desc);
+					builder.i32Eqz();
+					builder.if_(builder -> builder.return_());
+				});
+			}
 			// Offset list: [u16 count, u16 offset_0, ...].
 			builder.localGet(desc);
 			builder.emit(I32Load16U(0));
@@ -678,47 +768,65 @@ class WasmLinearGc {
 		});
 
 		// Byte views and arrays inspect auxiliary marker words before tracing.
-		for (bytesType in [Bytes, ManagedBytes])
-			appendGcTraceCase(builder, value, context.module.runtimeTypeId(bytesType), builder -> {
-				builder.localGet(value);
-				builder.emit(I32Load(WasmLayout.BYTES_VIEW_MARKER_OFFSET));
-				builder.i32Const(WasmLayout.BYTES_VIEW_MAGIC);
-				builder.emit(I32Eq);
-				builder.if_(builder -> {
+		if (usesBytesViews(context))
+			for (bytesType in [Bytes, ManagedBytes])
+				appendGcTraceCase(builder, value, context.module.runtimeTypeId(bytesType), builder -> {
 					builder.localGet(value);
-					builder.emit(I32Load(WasmLayout.BYTES_VIEW_OWNER_OFFSET));
-					builder.call(builder.functionRef(mark));
-					builder.localGet(value);
-					builder.emit(I32Load(WasmLayout.BYTES_VIEW_ROOTS_OFFSET));
-					builder.call(builder.functionRef(mark));
+					builder.emit(I32Load(WasmLayout.BYTES_VIEW_MARKER_OFFSET));
+					builder.i32Const(WasmLayout.BYTES_VIEW_MAGIC);
+					builder.emit(I32Eq);
+					builder.if_(builder -> {
+						builder.localGet(value);
+						builder.emit(I32Load(WasmLayout.BYTES_VIEW_OWNER_OFFSET));
+						builder.call(builder.functionRef(mark));
+						builder.localGet(value);
+						builder.emit(I32Load(WasmLayout.BYTES_VIEW_ROOTS_OFFSET));
+						builder.call(builder.functionRef(mark));
+					});
 				});
-			});
+		var hasValueArrays = WasmLinearValueArrays.uses(context.program, context.usedNatives);
 		appendGcTraceCase(builder, value, context.module.runtimeTypeId(Array(Dyn)), builder -> {
 			builder.localGet(value);
 			builder.emit(I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET));
 			builder.call(builder.functionRef(mark));
-			builder.localGet(value);
-			builder.emit(I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET));
-			builder.i32Const(WasmLayout.VALUE_ARRAY_MARKER);
-			builder.emit(I32Eq);
-			builder.if_(builder -> {
-				for (offset in [
-					WasmLayout.VALUE_ARRAY_REFERENCE_DATA_OFFSET,
-					WasmLayout.VALUE_ARRAY_READ_BRIDGE_OFFSET,
-					WasmLayout.VALUE_ARRAY_WRITE_BRIDGE_OFFSET,
-					WasmLayout.VALUE_ARRAY_ACCEPTS_BRIDGE_OFFSET,
-					WasmLayout.VALUE_ARRAY_FORWARD_HEADER_OFFSET
-				]) {
-					builder.localGet(value);
-					builder.emit(I32Load(offset));
-					builder.call(builder.functionRef(mark));
-				}
-			});
+			if (hasValueArrays) {
+				builder.localGet(value);
+				builder.emit(I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET));
+				builder.i32Const(WasmLayout.VALUE_ARRAY_MARKER);
+				builder.emit(I32Eq);
+				builder.if_(builder -> {
+					for (offset in [
+						WasmLayout.VALUE_ARRAY_REFERENCE_DATA_OFFSET,
+						WasmLayout.VALUE_ARRAY_READ_BRIDGE_OFFSET,
+						WasmLayout.VALUE_ARRAY_WRITE_BRIDGE_OFFSET,
+						WasmLayout.VALUE_ARRAY_ACCEPTS_BRIDGE_OFFSET,
+						WasmLayout.VALUE_ARRAY_FORWARD_HEADER_OFFSET
+					]) {
+						builder.localGet(value);
+						builder.emit(I32Load(offset));
+						builder.call(builder.functionRef(mark));
+					}
+				});
+			}
 		});
 		appendGcConservativeTrace(builder, value, header, entryCount, entryIndex, mark);
 		builder.return_();
 		module.setFunction(index, builder.finish());
 		return index;
+	}
+
+	static function usesBytesViews(context:WasmLinearContext):Bool {
+		var used = context.usedNatives;
+		for (native in context.program.natives) {
+			if (used != null && !used.exists(native.name))
+				continue;
+			switch native.symbol {
+				case "__bytes_view", "structSlice", "structStorage":
+					return true;
+				default:
+			}
+		}
+		return false;
 	}
 
 	/** Marks the word on the stack unless it is null, as most reference fields of a small object are. */

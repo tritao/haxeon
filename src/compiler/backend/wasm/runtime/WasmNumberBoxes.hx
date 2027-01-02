@@ -77,7 +77,17 @@ class WasmNumberBoxes {
 			.concat(isF64)
 			.concat([If(null)])
 			.concat(loadF64)
-			.concat([LocalSet(number), I32Const(FLOAT), LocalSet(kind), End, End, End]);
+			.concat([
+				LocalSet(number),
+				I32Const(FLOAT),
+				LocalSet(kind),
+				Else,
+				I32Const(NONE),
+				LocalSet(kind),
+				End,
+				End,
+				End
+			]);
 
 	/** Converts a decoded number in `(kind, integer, number)` to `target` (`I32`, `I64`, or `F64`) on the stack. */
 	public static function emitToNumeric(target:IrType, kind:Int, integer:Int, number:Int):Array<WasmInstruction>

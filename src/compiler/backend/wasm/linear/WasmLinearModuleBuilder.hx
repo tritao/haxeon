@@ -201,21 +201,29 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 			usedGlobals = usage.usedGlobals;
 		var nextData = memoryBase + WasmLayout.STRING_DATA_OFFSET;
 		var usesDynamicString = usedNatives.exists("__std_string"),
-			usesDynamicArrays = WasmLinearDynamicArrays.uses(program, usedNatives),
-			usesClassNames = usesDynamicString || usesDynamicArrays,
+			usesDynamicArrayTypeNames = WasmLinearDynamicArrays.usesTypeNames(program, usedNatives),
+			usesClassNames = usesDynamicString || usesDynamicArrayTypeNames,
 			reflectsClasses = usedNatives.exists("__type_class_create")
 				|| usedNatives.exists("__type_class_create_empty"),
 			liveNamedObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects;
 		this.liveNamedObjects = liveNamedObjects;
-		if (liveNamedObjects != null && usesDynamicArrays)
+		if (liveNamedObjects != null && usesDynamicArrayTypeNames)
 			for (type in WasmLinearDynamicArrays.viewedElementTypes(program, reachable))
 				switch IrTypeTools.valueType(type) {
 					case Obj(nameSym): var name = nameSym.name();
 						liveNamedObjects.set(name, true);
 					default:
 				}
-		for (value in ["null", "true", "false", "Object"]
-			.concat(usesDynamicString ? WasmLinearStrings.dynamicStringConstants(program, enumStringDescriptors,
+		var staticStrings:Array<String> = [];
+		if (usesDynamicString || usedNatives.exists("__string_concat"))
+			staticStrings.push("null");
+		if (usesDynamicString) {
+			staticStrings.push("true");
+			staticStrings.push("false");
+			staticStrings.push("Object");
+		}
+		for (value in staticStrings.concat(usesDynamicString
+			? WasmLinearStrings.dynamicStringConstants(program, enumStringDescriptors,
 			liveNamedObjects) : [])
 			.concat(WasmLinearDynamicArrays.runtimeStrings(program, liveNamedObjects, usedNatives, reachable)))
 			if (!strings.exists(value)) {
@@ -313,7 +321,9 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 		markStackTop = module.globals.length;
 		module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
 		// The C runtime's heap state starts empty, with the minimum collection budget.
-		var state = std.bytes.Bytes.alloc(WasmLayout.HEAP_STATE_SIZE);
+		// An owned Wasm memory is already zero-initialized, so trailing zero words only need data bytes when memory is imported.
+		var stateBytes = importMemory ? WasmLayout.HEAP_STATE_SIZE : WasmLayout.HEAP_STATE_FLAGS + 4;
+		var state = std.bytes.Bytes.alloc(stateBytes);
 		state.setInt32(WasmLayout.HEAP_STATE_HEAP_START, heapStart);
 		state.setInt32(WasmLayout.HEAP_STATE_HEAP_TOP, heapStart);
 		state.setInt32(WasmLayout.HEAP_STATE_BUDGET, WasmLayout.GC_MIN_ALLOCATION_BUDGET);
@@ -377,6 +387,8 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 		context.gcTraceDenseCount = gcTrace.denseCount;
 		context.gcTraceSparseTable = gcTrace.sparseAddress;
 		context.gcTraceSparseCount = gcTrace.sparseCount;
+		context.gcTraceHasNativeLayout = gcTrace.hasNativeLayout;
+		context.gcTraceHasEnumDescriptors = gcTrace.hasEnumDescriptors;
 		context.pendingExceptionFlag = pendingExceptionFlag;
 		context.pendingExceptionValue = pendingExceptionValue;
 		context.reachable = reachable;

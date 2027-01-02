@@ -182,10 +182,11 @@ class WasmLinearRuntime {
 				}, [], body));
 			// One body per test: an exception's match is the subtype test.
 			case "__std_is_of_type" | "__exception_matches":
-				if (name == "__std_is_of_type") addTypeTest(module, name, program, false);
+				if (name == "__std_is_of_type") addTypeTest(module, name, program, false, context.reachable,
+					context.usedNatives);
 				else context.runtimeFunction("__std_is_of_type");
 			case "__std_is_exact_type":
-				if (name == symbol) addTypeTest(module, name, program, true);
+				if (name == symbol) addTypeTest(module, name, program, true, context.reachable, context.usedNatives);
 				else context.runtimeFunction(symbol);
 			case "__dynamic_equal": addDynamicEqual(module, name, context.runtimeFunction("__string_equal"), program,
 				context.functions.get(WasmClosureIdentity.FUNCTION));
@@ -481,17 +482,25 @@ class WasmLinearRuntime {
 		function family(core:IrType):Array<WasmInstruction> {
 			var test:Array<WasmInstruction> = [];
 			for (member in WasmNumberBoxes.members(core)) {
-				test = test.concat([LocalGet(value), I32Load(0), I32Const(module.runtimeTypeId(member)), I32Eq]);
-				if (test.length > 4)
+				test = test.concat([LocalGet(kind), I32Const(module.runtimeTypeId(member)), I32Eq]);
+				if (test.length > 3)
 					test.push(I32Or);
 			}
 			return test;
 		}
-		return [I32Const(WasmNumberBoxes.NONE), LocalSet(kind), LocalGet(value), If(null)]
+		return [
+			I32Const(WasmNumberBoxes.NONE),
+			LocalSet(kind),
+			LocalGet(value),
+			If(null),
+			LocalGet(value),
+			I32Load(0),
+			LocalSet(kind)
+		]
 			.concat(WasmNumberBoxes.emitReadBox(kind, integer, number, family(I32),
 			[LocalGet(value), I32Load(WasmLayout.DYN_PAYLOAD_OFFSET)], family(I64),
 			[LocalGet(value), I64Load(WasmLayout.DYN_PAYLOAD_OFFSET)],
-			[LocalGet(value), I32Load(0), I32Const(module.runtimeTypeId(U64)), I32Eq], family(F64),
+			[LocalGet(kind), I32Const(module.runtimeTypeId(U64)), I32Eq], family(F64),
 			[LocalGet(value), F64Load(WasmLayout.DYN_PAYLOAD_OFFSET)]))
 			.concat([End]);
 	}
@@ -574,11 +583,13 @@ class WasmLinearRuntime {
 	 * table puts it in that class's subtree, under an interface or a class without an id when its id lies in the type's ranges
 	 * (`WasmModuleSupport.classIdTests`); only values with no class id walk the types one by one.
 	 */
-	public static function addTypeTest(module:WasmModule, name:String, program:IrProgram, exact:Bool):Int {
+	public static function addTypeTest(module:WasmModule, name:String, program:IrProgram, exact:Bool,
+			?reachable:compiler.core.Symbol.SymbolMap<Bool>, ?usedNatives:Map<String, Bool>):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
 			value = builder.parameter("value", 0),
 			typeId = builder.parameter("typeId", 1),
-			result = builder.local("result", I32);
+			result = builder.local("result", I32),
+			valueType = builder.local("valueType", I32);
 		builder.localGet(value);
 		builder.i32Eqz();
 		builder.ifElse(builder -> {
@@ -595,14 +606,51 @@ class WasmLinearRuntime {
 			});
 			builder.localGet(value);
 			builder.emit(I32Load(0));
+			builder.localTee(valueType);
 			builder.localGet(typeId);
 			builder.emit(I32Eq);
 			builder.localSet(result);
 			var classIds = !exact && module.classSubtreeEnds >= 0 ? program.classIds : null;
 			if (classIds != null)
-				classTypeTest(builder, module, program, value, typeId, result);
-			var iteratorTypes:Map<String, Bool> = [];
+				classTypeTest(builder, module, program, valueType, typeId, result);
+			var iteratorTypes:Map<String, Bool> = [],
+				testedNumbers:Null<Map<String, Bool>> = null;
+			if (!exact && reachable != null && usedNatives != null) {
+				var dynamicTypeIds = false;
+				for (native in program.natives)
+					if (usedNatives.exists(native.name) && native.symbol.startsWith("__type_")) {
+						dynamicTypeIds = true;
+						break;
+					}
+				if (!dynamicTypeIds) {
+					var collected:Map<String, Bool> = [];
+					for (fn in program.functions) {
+						if (!reachable.exists(fn.symbol.symbolId()))
+							continue;
+						if (fn.retention != Reachable) {
+							for (argument in fn.arguments)
+								if (argument.type.match(TypeRef)) {
+									dynamicTypeIds = true;
+									break;
+								}
+							if (dynamicTypeIds)
+								break;
+						}
+						var ir = fn.encodedBody();
+						for (row in ir.rows())
+							if (ir.opcode(row) == IrOpcode.TypeValue)
+								collected.set(IrTypeIdentity.text(ir.typeOperand(row)), true);
+					}
+					if (!dynamicTypeIds && WasmLinearDynamicArrays.uses(program, usedNatives))
+						for (type in WasmLinearDynamicArrays.viewedElementTypes(program, reachable))
+							collected.set(IrTypeIdentity.text(type), true);
+					if (!dynamicTypeIds)
+						testedNumbers = collected;
+				}
+			}
 			for (fn in program.functions) {
+				if (reachable != null && !reachable.exists(fn.symbol.symbolId()))
+					continue;
 				var ir = fn.encodedBody();
 				for (row in ir.rows())
 					if (ir.opcode(row) == IrOpcode.TypeValue) {
@@ -614,8 +662,7 @@ class WasmLinearRuntime {
 								builder.i32Const(module.runtimeTypeId(type));
 								builder.emit(I32Eq);
 								builder.if_(builder -> {
-									builder.localGet(value);
-									builder.emit(I32Load(0));
+									builder.localGet(valueType);
 									builder.i32Const(module.runtimeTypeId(Abstract(compiler.ir.IrTypeTools
 										.HX_ITERATOR)));
 									builder.emit(I32Eq);
@@ -634,6 +681,8 @@ class WasmLinearRuntime {
 			// an Int64, a boxed Int16 an Int16, an Int and a Float.
 			if (!exact)
 				for (target in WasmNumberBoxes.TYPES) {
+					if (testedNumbers != null && !testedNumbers.exists(IrTypeIdentity.text(target)))
+						continue;
 					var sources = [
 						for (source in WasmNumberBoxes.TYPES)
 							if (!IrTypeIdentity.same(source, target) && IrTypeTools.widens(source, target))
@@ -644,10 +693,7 @@ class WasmLinearRuntime {
 					builder.localGet(typeId);
 					builder.i32Const(module.runtimeTypeId(target));
 					builder.emit(I32Eq);
-					idIn(builder, builder -> {
-						builder.localGet(value);
-						builder.emit(I32Load(0));
-					}, sources);
+					idIn(builder, builder -> builder.localGet(valueType), sources);
 					builder.emit(I32And);
 					builder.if_(builder -> {
 						builder.i32Const(1);
@@ -691,8 +737,7 @@ class WasmLinearRuntime {
 					// supertypes or interfaces need an extra check.
 					if (accepted.length <= 1)
 						continue;
-					builder.localGet(value);
-					builder.emit(I32Load(0));
+					builder.localGet(valueType);
 					builder.i32Const(module.runtimeTypeId(Obj(SymbolTable.intern(object.name))));
 					builder.emit(I32Eq);
 					builder.if_(builder -> {
@@ -716,7 +761,7 @@ class WasmLinearRuntime {
 	 * The subtype test of an object with a class id, which returns; a value with none goes on. The value's class is under a class with an
 	 * id when `t <= c < end[t]` in the subtree table; an interface or a class without an id covers its ranges.
 	 */
-	static function classTypeTest(builder:WasmFunctionBuilder, module:WasmModule, program:IrProgram, value:Int,
+	static function classTypeTest(builder:WasmFunctionBuilder, module:WasmModule, program:IrProgram, valueType:Int,
 			typeId:Int,
 			result:Int):Void {
 		var plan = module.runtimeTypeIds;
@@ -727,8 +772,7 @@ class WasmLinearRuntime {
 			classId = builder.local("classId", I32),
 			tested = builder.local("tested", I32);
 		builder.emitAll([
-			LocalGet(value),
-			I32Load(0),
+			LocalGet(valueType),
 			I32Const(base),
 			I32Sub,
 			LocalTee(classId),

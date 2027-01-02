@@ -54,12 +54,88 @@ class WasmLinearDynamicArrays {
 	public static function uses(program:IrProgram, ?usedNatives:Map<String, Bool>):Bool
 		return WasmArraySemantics.usesDynamicArrays(program, usedNatives);
 
+	/** Whether any used dynamic-array operation formats runtime type names in error messages. */
+	public static function usesTypeNames(program:IrProgram, ?usedNatives:Map<String, Bool>):Bool {
+		for (native in program.natives) {
+			if (usedNatives != null && !usedNatives.exists(native.name))
+				continue;
+			switch native.name {
+				case "__array_set_any", "__array_push_any", "__array_unshift_any", "__array_insert_any",
+					"__array_concat_any", "__array_check_cast":
+					return true;
+				default:
+			}
+		}
+		return false;
+	}
+
 	/** Static strings the runtime needs for diagnostics; empty unless dynamic views are used. */
 	public static function runtimeStrings(program:IrProgram, ?liveObjects:Map<String, Bool>,
 			?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Array<String> {
 		if (!uses(program, usedNatives))
 			return [];
-		return WasmArraySemantics.DYNAMIC_DIAGNOSTIC_MESSAGES.copy();
+		var hasGet = false,
+			hasSet = false,
+			hasRemoveAt = false,
+			hasPop = false,
+			hasShift = false,
+			hasResize = false,
+			hasWrite = false,
+			hasInsert = false,
+			hasConcat = false,
+			hasCheckCast = false;
+		for (native in program.natives) {
+			if (usedNatives != null && !usedNatives.exists(native.name))
+				continue;
+			switch native.name {
+				case "__array_get_any": hasGet = true;
+				case "__array_set_any": hasSet = true;
+					hasWrite = true;
+				case "__array_remove_at_any": hasRemoveAt = true;
+				case "__array_pop_any": hasPop = true;
+				case "__array_shift_any": hasShift = true;
+				case "__array_resize_any": hasResize = true;
+				case "__array_push_any", "__array_unshift_any": hasWrite = true;
+				case "__array_insert_any": hasInsert = true;
+					hasWrite = true;
+				case "__array_concat_any": hasConcat = true;
+				case "__array_check_cast": hasCheckCast = true;
+				default:
+			}
+		}
+		var result:Array<String> = [];
+		if (hasGet || hasSet || hasRemoveAt || hasInsert)
+			result.push(WasmArraySemantics.MSG_INDEX_OUT_OF_BOUNDS);
+		if (hasPop)
+			result.push(WasmArraySemantics.MSG_EMPTY_POP);
+		if (hasShift)
+			result.push(WasmArraySemantics.MSG_EMPTY_SHIFT);
+		if (hasResize)
+			result.push(WasmArraySemantics.MSG_NEGATIVE_RESIZE);
+		if (hasWrite) {
+			result.push(WasmArraySemantics.MSG_CANT_CAST);
+			result.push(WasmArraySemantics.MSG_TO);
+			result.push("null");
+			result.push("Object");
+			if (WasmLinearValueArrays.uses(program, usedNatives))
+				result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
+		}
+		if (hasConcat) {
+			result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
+			result.push(WasmArraySemantics.MSG_ARROW);
+			result.push("Object");
+		}
+		if (hasCheckCast) {
+			result.push(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH);
+			result.push(WasmArraySemantics.MSG_ARROW);
+			result.push("Dynamic");
+			result.push(WasmArraySemantics.MSG_ELEMENT_PREFIX);
+			result.push(WasmArraySemantics.MSG_IS);
+			result.push(WasmArraySemantics.MSG_CLOSE_PAREN);
+			result.push("null");
+			result.push("Object");
+		}
+		return result;
 	}
 
 	/** Places the sorted sparse `(typeId, stringPoolId)` table for non-class types used by `__haxeon_array_type_name`. */
@@ -70,7 +146,7 @@ class WasmLinearDynamicArrays {
 				count:Int,
 				end:Int
 			} {
-		if (!uses(program, usedNatives))
+		if (!usesTypeNames(program, usedNatives))
 			return {address: 0, count: 0, end: start};
 		var plan = module.runtimeTypeIds,
 			denseCount = plan == null ? 0 : plan.classHashes.length,

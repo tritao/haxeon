@@ -46,8 +46,7 @@ class WasmLinearStrings {
 				context.functions.set(name, index);
 				module.setFunction(index, dynamicString(module, name, strings, program, integerString, int64String,
 					unsigned64String, context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT), context.functions,
-					context.enumStringTable, context.enumStringRows,
-					context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload,
+					context.enumStringTable, context.enumStringRows, context.enumStringDescriptors,
 					context.classNameTable, context.classNameCount, context.stringPoolFn, context.liveNamedObjects));
 				index;
 			default: null;
@@ -242,8 +241,9 @@ class WasmLinearStrings {
 
 	static function dynamicString(module:WasmModule, name:String, strings:Map<String, Int>, program:IrProgram,
 			integerString:Null<Int>, int64String:Null<Int>, unsigned64String:Null<Int>, floatString:Null<Int>,
-			functions:Map<String, Int>, enumTable:Int, enumRows:Int, enumPayloads:Bool, classNameTable:Int,
-			classNameCount:Int, stringPoolFn:Int, liveNamedObjects:Null<Map<String, Bool>>):WasmFunction {
+			functions:Map<String, Int>, enumTable:Int, enumRows:Int, enumDescriptors:Null<EnumStringDescriptors>,
+			classNameTable:Int, classNameCount:Int, stringPoolFn:Int,
+			liveNamedObjects:Null<Map<String, Bool>>):WasmFunction {
 		var nullString = requiredStringOffset(strings, "null"),
 			objectString = requiredStringOffset(strings, "Object"),
 			trueString = requiredStringOffset(strings, "true"),
@@ -326,7 +326,7 @@ class WasmLinearStrings {
 		]);
 		if (enumRows > 0 && functions != null)
 			emitEnumString(builder, value, enumTable, enumRows, strings, integerString, int64String, unsigned64String,
-				floatString, functions, enumPayloads, stringPoolFn);
+				floatString, functions, enumDescriptors, stringPoolFn);
 		// Keep dynamic object stringification total. Some objects can arrive
 		// through generated/native boundaries without appearing in the program's
 		// concrete object table; they still follow the standard "Object" fallback.
@@ -337,7 +337,14 @@ class WasmLinearStrings {
 	/** Scan static constructor and field descriptors using one formatter for every enum. */
 	static function emitEnumString(builder:WasmFunctionBuilder, value:WasmLocalRef, table:Int, rows:Int,
 			strings:Map<String, Int>, integerString:Null<Int>, int64String:Null<Int>, unsigned64String:Null<Int>,
-			floatString:Null<Int>, functions:Map<String, Int>, hasPayloads:Bool, stringPoolFn:Int):Void {
+			floatString:Null<Int>, functions:Map<String, Int>, enumDescriptors:Null<EnumStringDescriptors>,
+			stringPoolFn:Int):Void {
+		var hasPayloads = enumDescriptors != null && enumDescriptors.hasPayload;
+		var usedKinds:Map<Int, Bool> = [];
+		if (enumDescriptors != null)
+			for (fields in enumDescriptors.descriptors)
+				for (field in fields)
+					usedKinds.set(EnumStringDescriptors.code(field.kind), true);
 		var row = builder.local("enumRow", I32),
 			cursor = builder.local("enumCursor", I32),
 			field = builder.local("enumField", I32),
@@ -442,63 +449,74 @@ class WasmLinearStrings {
 						I32Load(4),
 						LocalSet(kind)
 					]);
-					emitFormattedField(b, EnumStringDescriptors.REFERENCE, [LocalGet(address), I32Load(0)],
-						recursiveIndex);
-					emitFormattedField(b, EnumStringDescriptors.INTEGER, [LocalGet(address), I32Load(0)],
-						integerString);
+					if (usedKinds.exists(EnumStringDescriptors.REFERENCE))
+						emitFormattedField(b, EnumStringDescriptors.REFERENCE, [LocalGet(address), I32Load(0)],
+							recursiveIndex);
+					if (usedKinds.exists(EnumStringDescriptors.INTEGER))
+						emitFormattedField(b, EnumStringDescriptors.INTEGER, [LocalGet(address), I32Load(0)],
+							integerString);
+					if (usedKinds.exists(EnumStringDescriptors.BOOLEAN))
+						b.emitAll([
+							LocalGet(kind),
+							I32Const(EnumStringDescriptors.BOOLEAN),
+							I32Eq,
+							If(null),
+							LocalGet(address),
+							I32Load(0),
+							If(I32),
+							I32Const(requiredStringOffset(strings, "true")),
+							Else,
+							I32Const(requiredStringOffset(strings, "false")),
+							End,
+							LocalSet(part),
+							End
+						]);
+					if (usedKinds.exists(EnumStringDescriptors.INTEGER64))
+						emitFormattedField(b, EnumStringDescriptors.INTEGER64, [LocalGet(address), I64Load(0)],
+							int64String);
+					if (usedKinds.exists(EnumStringDescriptors.UNSIGNED32))
+						emitFormattedField(b, EnumStringDescriptors.UNSIGNED32,
+							[LocalGet(address), I32Load(0), I64ExtendI32U], int64String);
+					if (usedKinds.exists(EnumStringDescriptors.UNSIGNED64))
+						emitFormattedField(b, EnumStringDescriptors.UNSIGNED64, [LocalGet(address), I64Load(0)],
+							unsigned64String);
+					if (usedKinds.exists(EnumStringDescriptors.FLOAT))
+						emitFormattedField(b, EnumStringDescriptors.FLOAT, [LocalGet(address), F64Load(0)],
+							floatString);
+					if (usedKinds.exists(EnumStringDescriptors.TAG))
+						b.emitAll([
+							LocalGet(kind),
+							I32Const(EnumStringDescriptors.TAG),
+							I32Eq,
+							If(null),
+							I32Const(requiredStringOffset(strings, "null")),
+							LocalSet(part),
+							LocalGet(address),
+							I32Load(0),
+							LocalTee(tag),
+							I32Const(1),
+							I32LtS,
+							I32Eqz,
+							LocalGet(tag),
+							LocalGet(cursor),
+							I32Load(8),
+							I32Load(0),
+							I32LeS,
+							I32And,
+							If(null),
+							LocalGet(cursor),
+							I32Load(8),
+							LocalGet(tag),
+							I32Const(4),
+							I32Mul,
+							I32Add,
+							I32Load(0),
+							Call(stringPoolFn),
+							LocalSet(part),
+							End,
+							End
+						]);
 					b.emitAll([
-						LocalGet(kind),
-						I32Const(EnumStringDescriptors.BOOLEAN),
-						I32Eq,
-						If(null),
-						LocalGet(address),
-						I32Load(0),
-						If(I32),
-						I32Const(requiredStringOffset(strings, "true")),
-						Else,
-						I32Const(requiredStringOffset(strings, "false")),
-						End,
-						LocalSet(part),
-						End
-					]);
-					emitFormattedField(b, EnumStringDescriptors.INTEGER64, [LocalGet(address), I64Load(0)],
-						int64String);
-					emitFormattedField(b, EnumStringDescriptors.UNSIGNED32,
-						[LocalGet(address), I32Load(0), I64ExtendI32U], int64String);
-					emitFormattedField(b, EnumStringDescriptors.UNSIGNED64, [LocalGet(address), I64Load(0)],
-						unsigned64String);
-					emitFormattedField(b, EnumStringDescriptors.FLOAT, [LocalGet(address), F64Load(0)], floatString);
-					b.emitAll([
-						LocalGet(kind),
-						I32Const(EnumStringDescriptors.TAG),
-						I32Eq,
-						If(null),
-						I32Const(requiredStringOffset(strings, "null")),
-						LocalSet(part),
-						LocalGet(address),
-						I32Load(0),
-						LocalTee(tag),
-						I32Const(1),
-						I32LtS,
-						I32Eqz,
-						LocalGet(tag),
-						LocalGet(cursor),
-						I32Load(8),
-						I32Load(0),
-						I32LeS,
-						I32And,
-						If(null),
-						LocalGet(cursor),
-						I32Load(8),
-						LocalGet(tag),
-						I32Const(4),
-						I32Mul,
-						I32Add,
-						I32Load(0),
-						Call(stringPoolFn),
-						LocalSet(part),
-						End,
-						End,
 						LocalGet(result),
 						LocalGet(part),
 						Call(concatIndex),
