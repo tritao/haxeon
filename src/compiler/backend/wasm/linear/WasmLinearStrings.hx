@@ -48,7 +48,7 @@ class WasmLinearStrings {
 					unsigned64String, context.functions.get(StdlibNames.FLOAT_TEXT_FORMAT), context.functions,
 					context.enumStringTable, context.enumStringRows,
 					context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload,
-					context.classNameTable, context.classNameCount, context.stringPoolFn));
+					context.classNameTable, context.classNameCount, context.stringPoolFn, context.liveNamedObjects));
 				index;
 			default: null;
 		};
@@ -247,7 +247,7 @@ class WasmLinearStrings {
 	static function dynamicString(module:WasmModule, name:String, strings:Map<String, Int>, program:IrProgram,
 			integerString:Null<Int>, int64String:Null<Int>, unsigned64String:Null<Int>, floatString:Null<Int>,
 			functions:Map<String, Int>, enumTable:Int, enumRows:Int, enumPayloads:Bool, classNameTable:Int,
-			classNameCount:Int, stringPoolFn:Int):WasmFunction {
+			classNameCount:Int, stringPoolFn:Int, liveNamedObjects:Null<Map<String, Bool>>):WasmFunction {
 		var nullString = requiredStringOffset(strings, "null"),
 			objectString = requiredStringOffset(strings, "Object"),
 			trueString = requiredStringOffset(strings, "true"),
@@ -289,6 +289,8 @@ class WasmLinearStrings {
 			]);
 		// Objects print through their class's toString, or their class name without one, as on HL.
 		for (object in program.objects) {
+			if (liveNamedObjects != null && !liveNamedObjects.exists(object.name))
+				continue;
 			var method = IrReachability.stringMethod(program, object.name),
 				methodIndex = method == null ? null : functions.get(method),
 				id = module.runtimeTypeId(Obj(SymbolTable.intern(object.name))),

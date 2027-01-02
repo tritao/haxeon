@@ -95,6 +95,11 @@ class WasmLinearContext {
 	/** The dynamic-view array runtime, made on its first operation. */
 	public var dynamicArrays:Null<WasmLinearDynamicArrays>;
 
+	/** Reachable IR functions, used natives, and live named objects (for dead-runtime pruning). */
+	public var reachable:Null<compiler.core.Symbol.SymbolMap<Bool>>;
+	public var usedNatives:Null<Map<String, Bool>>;
+	public var liveNamedObjects:Null<Map<String, Bool>>;
+
 	var defining = 0;
 
 	public function new(module:WasmModule, program:IrProgram, layout:WasmLayout, options:BackendOptions,

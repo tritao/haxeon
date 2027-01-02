@@ -862,7 +862,7 @@ class IrLoopBounds {
 				if (depth < 2) {
 					var arrDef2 = body.definingRow(array);
 					if (k >= minMargin && arrDef2 >= 0 && isArrayAlloc(body, arrDef2)
-						&& body.operand(arrDef2, 0) == lhs && unchangedBetween(arrDef2, atBlock, atRow))
+						&& allocLengthAtLeast(arrDef2, lhs, atBlock) && unchangedBetween(arrDef2, atBlock, atRow))
 						return true;
 					var remMargin = minMargin > k ? minMargin - k : 0;
 					if (isTriviallyNonnegativeOf(body, lhs) || dominatingLowerBound(lhs, 0, atBlock)) {
@@ -885,9 +885,10 @@ class IrLoopBounds {
 			}
 		}
 
-		// 3. Array allocated with known length `NewArray(allocLen)` or `__array_alloc_*(allocLen)` where `allocLen == limit` (when `minMargin == 0`).
+		// 3. Array allocated with known length `NewArray(allocLen)` or `__array_alloc_*(allocLen)` where `allocLen >= limit` (when `minMargin == 0`).
 		var arrDef = body.definingRow(array);
-		if (minMargin == 0 && arrDef >= 0 && isArrayAlloc(body, arrDef) && body.operand(arrDef, 0) == limit) {
+		if (minMargin == 0 && arrDef >= 0 && isArrayAlloc(body, arrDef)
+			&& allocLengthAtLeast(arrDef, limit, atBlock)) {
 			if (unchangedBetween(arrDef, atBlock, atRow))
 				return true;
 		}
@@ -993,6 +994,29 @@ class IrLoopBounds {
 			}
 		}
 
+		return false;
+	}
+
+	/**
+	 * Whether a completed `NewArray(allocLen)` row proves `allocLen >= minLen`.
+	 * For `allocLen = Add(a, b)` where both `a >= 0` and `b >= 0`, `NewArray` having completed without trapping
+	 * guarantees `allocLen >= 0` in signed 32-bit arithmetic, which rules out overflow and proves `allocLen >= a`
+	 * and `allocLen >= b`.
+	 */
+	function allocLengthAtLeast(arrDef:Int, minLen:IrValueId, atBlock:Int):Bool {
+		var allocLen = body.operand(arrDef, 0);
+		if (allocLen == minLen)
+			return true;
+		var lenDef = body.definingRow(allocLen);
+		if (lenDef < 0 || body.opcode(lenDef) != IrOpcode.Add || body.operandCount(lenDef) != 2)
+			return false;
+		var a = body.operand(lenDef, 0), b = body.operand(lenDef, 1);
+		if (a == minLen)
+			return (isTriviallyNonnegativeOf(body, a) || dominatingLowerBound(a, 0, atBlock))
+				&& (isTriviallyNonnegativeOf(body, b) || dominatingLowerBound(b, 0, atBlock));
+		if (b == minLen)
+			return (isTriviallyNonnegativeOf(body, a) || dominatingLowerBound(a, 0, atBlock))
+				&& (isTriviallyNonnegativeOf(body, b) || dominatingLowerBound(b, 0, atBlock));
 		return false;
 	}
 

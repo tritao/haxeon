@@ -1681,6 +1681,69 @@ class IrBoundsCheckEliminationMain {
 		expect(offOobMsg.contains("out of bounds"), 'offset_plus_two_n with N=3 must throw OOB, got "$offOobMsg"');
 	}
 
+	static function testBitAndMaskOnAdditiveAlloc():Void {
+		// Positive: HashMap-style table allocated as `cap + (cap >>> 1)`, masked by `cap - 1` with `cap >= 1`.
+		var b = new IrBuilder();
+		var cap = b.argument("cap", I32);
+		var h = b.argument("h", I32);
+		var ok = b.createBlock(), fail = b.createBlock();
+		var header = b.createBlock(), step = b.createBlock(), exit = b.createBlock();
+		var one = b.constInt(1);
+		b.branch(b.less(cap, one), fail, ok);
+
+		b.select(fail);
+		b.returnValue(b.constInt(-1));
+
+		b.select(ok);
+		var half = b.freshValue("half", I32);
+		b.rowsIn(b.currentBlock()).binary(IrOpcode.UnsignedShiftRight, half, cap, one, IrPosition.ofInt(0));
+		var tableLen = b.add(cap, half);
+		var buckets = b.newArray(tableLen, Array(I32));
+		var mask = b.sub(cap, one);
+		var at0 = b.bitAnd(h, mask);
+		var okId = ok.id;
+		b.jump(header);
+
+		b.select(header);
+		var atInputs:Array<IrPhiInput> = [{block: okId, value: at0}];
+		var at = b.phi(I32, atInputs);
+		var bucket = b.arrayGet(buckets, at, I32);
+		b.branch(b.equal(bucket, b.constInt(0)), exit, step);
+
+		b.select(step);
+		var nextAt = b.bitAnd(b.add(at, one), mask);
+		atInputs.push({block: step.id, value: nextAt});
+		b.jump(header);
+
+		b.select(exit);
+		b.returnValue(at);
+
+		var fn = runPass(b.finish("mask_additive_alloc", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 1, 'mask_additive_alloc: expected 0/1, got $c');
+		IrVerifier.verify(makeProgram([fn]));
+
+		// Negative: `extra` is an unguarded parameter that may be negative (making `cap + extra < cap`).
+		var bNeg = new IrBuilder();
+		var ncap = bNeg.argument("cap", I32);
+		var nextra = bNeg.argument("extra", I32);
+		var nh = bNeg.argument("h", I32);
+		var nok = bNeg.createBlock(), nfail = bNeg.createBlock();
+		bNeg.branch(bNeg.less(ncap, bNeg.constInt(1)), nfail, nok);
+		bNeg.select(nfail);
+		bNeg.returnValue(bNeg.constInt(-1));
+		bNeg.select(nok);
+		var nbuckets = bNeg.newArray(bNeg.add(ncap, nextra), Array(I32));
+		var nmask = bNeg.sub(ncap, bNeg.constInt(1));
+		var nat = bNeg.bitAnd(nh, nmask);
+		bNeg.returnValue(bNeg.arrayGet(nbuckets, nat, I32));
+
+		var nfn = runPass(bNeg.finish("mask_additive_neg_extra", I32, Ordinary));
+		var nc = countChecks(nfn);
+		expect(nc.checked == 1 && nc.unchecked == 0, 'mask_additive_neg_extra MUST NOT eliminate: got $nc');
+		IrVerifier.verify(makeProgram([nfn]));
+	}
+
 	public static function main():Void {
 		testStructureAccessInsideCountedLoop();
 		testCalleeEffectsInLoop();
@@ -1700,6 +1763,7 @@ class IrBoundsCheckEliminationMain {
 		testDominatingAccessAcrossBlocks();
 		testNoElimDominatingAccessWithDiamondPop();
 		testBitAndMaskBoundedAndPhiLoop();
+		testBitAndMaskOnAdditiveAlloc();
 		testNoElimBitAndMaskZeroLength();
 		testMultiBackEdgeAndStepWithMargin();
 		testGuardedSecondArrayAndNonShrinkingCalls();

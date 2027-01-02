@@ -47,8 +47,8 @@ class WasmLinearDynamicArrays {
 		this.context = context;
 		module = context.module;
 		program = context.program;
-		elementTypes = viewedElementTypes(program);
-		unboxed = unboxedStorage(program);
+		elementTypes = viewedElementTypes(program, context.reachable);
+		unboxed = unboxedStorage(program, context.usedNatives, context.reachable);
 	}
 
 	public static function uses(program:IrProgram, ?usedNatives:Map<String, Bool>):Bool
@@ -135,7 +135,8 @@ class WasmLinearDynamicArrays {
 	 * Int, Float and Int64 storage, which every program can have, then each other unboxed storage type the program
 	 * allocates an array of: a dynamic view dispatches only on kinds that can exist.
 	 */
-	static function unboxedStorage(program:IrProgram, ?usedNatives:Map<String, Bool>):Array<IrType> {
+	static function unboxedStorage(program:IrProgram, ?usedNatives:Map<String, Bool>,
+			?reachable:SymbolMap<Bool>):Array<IrType> {
 		var used:Map<String, Bool> = [];
 		for (native in program.natives) {
 			if (usedNatives != null && !usedNatives.exists(native.name))
@@ -144,10 +145,35 @@ class WasmLinearDynamicArrays {
 			if (parts != null)
 				used.set(IrTypeIdentity.text(parts.element), true);
 		}
-		return ([I32, F64, I64, F32, I8, U8, I16, U16, U32, U64]:Array<IrType>).filter(type -> switch type {
-			case I32, F64, I64: true;
-			default: used.exists(IrTypeIdentity.text(type));
-		});
+		if (reachable != null) {
+			for (fn in program.functions) {
+				if (!reachable.exists(fn.symbol.symbolId()))
+					continue;
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					switch body.opcode(row) {
+						case IrOpcode.NewArray:
+							switch body.valueType(body.output(row)) {
+								case Array(Bool): used.set(IrTypeIdentity.text(I32), true);
+								case Array(elem): used.set(IrTypeIdentity.text(elem), true);
+								default:
+							}
+						case IrOpcode.ArrayGet | IrOpcode.ArraySet:
+							if (body.operandCount(row) > 0)
+								switch body.valueType(body.operand(row, 0)) {
+									case Array(Bool): used.set(IrTypeIdentity.text(I32), true);
+									case Array(elem): used.set(IrTypeIdentity.text(elem), true);
+									default:
+								}
+						default:
+					}
+			}
+		}
+		return ([I32, F64, I64, F32, I8, U8, I16, U16, U32, U64]:Array<IrType>).filter(type -> reachable != null
+			? used.exists(IrTypeIdentity.text(type)) : switch type {
+				case I32, F64, I64: true;
+				default: used.exists(IrTypeIdentity.text(type));
+			});
 	}
 
 	/** The value a dynamic value encodes as for storage `stored`: Float32 narrows the Float it gets. */
@@ -712,6 +738,8 @@ class WasmLinearDynamicArrays {
 				valueType = builder.local("valueType", I32),
 				test = typeTest();
 			function when(types:Array<IrType>, body:(WasmFunctionBuilder) -> Void):Void {
+				if (types.length == 0)
+					return;
 				isOneOf(builder, target, types);
 				builder.if_(body);
 			}

@@ -438,10 +438,34 @@ class WasmOptimizer {
 					default:
 				}
 			}
+			// Pattern 2b: [LocalGet(local), RefIsNull] folds to I32Const(0) when `local` is proven non-null;
+			// followed by BrIf(_), it proves `local` non-null on fallthrough.
+			if (index + 1 < len) {
+				switch [ins, body[index + 1]] {
+					case [LocalGet(local), RefIsNull]:
+						if (nonNull.exists(local)) {
+							body[index] = Nop;
+							body[index + 1] = I32Const(0);
+							changed = true;
+							index += 2;
+							continue;
+						}
+						if (index + 2 < len && body[index + 2].match(BrIf(_))) {
+							nonNull.set(local, true);
+							index += 3;
+							continue;
+						}
+					default:
+				}
+			}
 			// Pattern 3: [LocalGet(local), RefCast({nullable: false})] proves local non-null afterwards.
 			if (index + 1 < len) {
 				switch [ins, body[index + 1]] {
 					case [LocalGet(local), RefCast(target)] if (!target.nullable):
+						nonNull.set(local, true);
+					// Pattern 4: StructGet / ArrayLen on a local traps on null, proving it non-null afterwards.
+					case [LocalGet(local),
+						StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayLen]:
 						nonNull.set(local, true);
 					default:
 				}
@@ -509,6 +533,16 @@ class WasmOptimizer {
 						nonNull.set(local, true);
 					else
 						nonNull.remove(local);
+					if (ins.match(LocalTee(_)) && index + 1 < len)
+						switch body[index + 1] {
+							case StructGet(_, _) | StructGetSigned(_, _) | StructGetUnsigned(_, _) | ArrayLen:
+								nonNull.set(local, true);
+							case RefCast(target) if (!target.nullable):
+								nonNull.set(local, true);
+							case RefIsNull if (index + 2 < len && body[index + 2].match(BrIf(_))):
+								nonNull.set(local, true);
+							default:
+						}
 				case Unreachable | Return | Br(_) | Throw(_):
 				// Dead until next Else/End; keep facts empty so nothing bogus propagates if merged.
 				default:

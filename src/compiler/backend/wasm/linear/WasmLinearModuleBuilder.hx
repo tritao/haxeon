@@ -90,6 +90,7 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 	var staticDataAddresses:Map<String, Int> = [];
 	var staticClosureDescriptors:Map<String, Int> = [];
 	var staticClosureRecords:Map<String, {name:String, bytes:std.bytes.Bytes}> = [];
+	var liveNamedObjects:Null<Map<String, Bool>>;
 	var closureTypes:Map<Int, WasmClosureTypes> = [];
 	var representation:Null<WasmRepresentationSet>;
 	var tableSlots:Map<String, Int> = [];
@@ -205,6 +206,7 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 			reflectsClasses = usedNatives.exists("__type_class_create")
 				|| usedNatives.exists("__type_class_create_empty"),
 			liveNamedObjects:Null<Map<String, Bool>> = reflectsClasses ? null : constructedObjects;
+		this.liveNamedObjects = liveNamedObjects;
 		if (liveNamedObjects != null && usesDynamicArrays)
 			for (type in WasmLinearDynamicArrays.viewedElementTypes(program, reachable))
 				switch IrTypeTools.valueType(type) {
@@ -377,6 +379,9 @@ class WasmLinearModuleBuilder implements WasmModuleStages {
 		context.gcTraceSparseCount = gcTrace.sparseCount;
 		context.pendingExceptionFlag = pendingExceptionFlag;
 		context.pendingExceptionValue = pendingExceptionValue;
+		context.reachable = reachable;
+		context.usedNatives = usedNatives;
+		context.liveNamedObjects = liveNamedObjects;
 		linear = context;
 	}
 
