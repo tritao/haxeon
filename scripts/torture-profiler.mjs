@@ -142,9 +142,10 @@ function processesNaming(marker) {
 				{ encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
 			)
 		: execFileSync("ps", ["-ax", "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+	const needle = WINDOWS ? marker.toLowerCase() : marker;
 	return output
 		.split(/\r?\n/)
-		.filter((line) => line.includes(marker) && !line.includes("Get-CimInstance") && Number.parseInt(line, 10) !== process.pid);
+		.filter((line) => (WINDOWS ? line.toLowerCase() : line).includes(needle) && !line.includes("Get-CimInstance") && Number.parseInt(line, 10) !== process.pid);
 }
 
 // ------------------------------------------------------------------------------------------------------------- processes
@@ -432,7 +433,7 @@ class Suite {
 		this.hlprof = path.join(sdk, `hlprof-live${EXE}`);
 		for (const tool of [opts.haxeonBin, this.hl, this.hlprof])
 			assert(fs.existsSync(tool), `Missing ${tool}; run scripts/build-native first`);
-		this.scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "haxeon-profiler-torture-")));
+		this.scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "haxeon-profiler-torture-")));
 		this.temp = path.join(this.scratch, "tmp");
 		this.project = path.join(this.scratch, "project");
 		this.manifest = path.join(this.project, "haxeon.toml");

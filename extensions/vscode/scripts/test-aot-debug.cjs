@@ -84,7 +84,7 @@ const target = {
 test("gdb sources the printers and searches the source roots, first root first", () => {
   assert.deepEqual(aot.gdbArguments(target), [
     "-q", "-i=dap",
-    "-iex", `source ${path.join("/sdk with space/share/debug", "haxeon_gdb.py")}`,
+    "-iex", "source /sdk with space/share/debug/haxeon_gdb.py",
     "-iex", "directory \"/sdk with space/stdlib\"",
     "-iex", "directory \"/work/app/src\""
   ]);
@@ -104,7 +104,7 @@ test("lldb-dap imports the printers and maps the build directory to the source r
   assert.deepEqual(launch.env, ["A=1", "B=x=y"]);
   assert.equal(launch.stopOnEntry, true);
   assert.deepEqual(launch.initCommands, [
-    `command script import "${path.join("/sdk with space/share/debug", "haxeon_lldb.py")}"`,
+    "command script import \"/sdk with space/share/debug/haxeon_lldb.py\"",
     "settings append target.source-map \"/work/app/build/linux-debug\" \"/work/app/src\"",
     "settings append target.source-map \"/work/app/build/linux-debug\" \"/sdk with space/stdlib\"",
     "settings show"
