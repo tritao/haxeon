@@ -168,8 +168,16 @@ class WasmLinearDynamicArrays {
 			for (row in body.rows())
 				if (body.opcode(row) == IrOpcode.TypeValue)
 					typeValues.set(body.output(row), body.typeOperand(row));
-			for (row in body.rows())
-				if (body.operandCount(row) == 2) {
+			for (row in body.rows()) {
+				var type:Null<IrType> = null;
+				if (body.opcode(row) == IrOpcode.NewArray) {
+					switch body.valueType(body.output(row)) {
+						case Array(element) if (!IrTypeTools.isDynamic(element) && !element.match(Structure(_))
+							&& IrArrayNatives.kindOf(element) == "ref"):
+							type = element;
+						default:
+					}
+				} else if (body.operandCount(row) == 2) {
 					// An instance holds the element types of its erased arrays, which a store by name checks (`IrObjectReflection`).
 					var receives = switch body.opcode(row) {
 						case IrOpcode.Call: switch body.symbol(row).name {
@@ -179,16 +187,16 @@ class WasmLinearDynamicArrays {
 						case IrOpcode.FieldSet: true;
 						default: false;
 					};
-					if (!receives)
-						continue;
-					var type = typeValues.get(body.operand(row, 1));
-					// Storage of arrays of arrays adopts the arrays it holds (`nestedElement`), so their element types are viewed too.
-					while (type != null && !seen.exists(IrTypeIdentity.text(type))) {
-						seen.set(IrTypeIdentity.text(type), true);
-						result.push(type);
-						type = WasmArraySemantics.nestedElement(type);
-					}
+					if (receives)
+						type = typeValues.get(body.operand(row, 1));
 				}
+				// Storage of arrays of arrays adopts the arrays it holds (`nestedElement`), so their element types are viewed too.
+				while (type != null && !seen.exists(IrTypeIdentity.text(type))) {
+					seen.set(IrTypeIdentity.text(type), true);
+					result.push(type);
+					type = WasmArraySemantics.nestedElement(type);
+				}
+			}
 		}
 		return result;
 	}

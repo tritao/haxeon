@@ -864,7 +864,9 @@ class WasmGcDynamicArrays {
 					push([
 						End,
 						LocalGet(result),
-						Call(WasmModuleSupport.requiredFunctionIndex(functions, adoptName(nested, plan)))
+						Call(WasmModuleSupport.requiredFunctionIndex(functions, adoptName(nested, plan))),
+						RefCast(reference),
+						LocalSet(result)
 					]);
 				}
 				body.push(Else);
@@ -1204,7 +1206,6 @@ class WasmGcDynamicArrays {
 					End,
 					LocalGet(arr),
 					Call(WasmModuleSupport.requiredFunctionIndex(helper.functions, adoptName(nested, helper.plan))),
-					LocalGet(valueLocal),
 					Return,
 					End
 				]);

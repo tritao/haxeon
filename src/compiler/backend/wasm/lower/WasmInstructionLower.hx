@@ -681,11 +681,18 @@ class WasmInstructionLower {
 						lenLocal = WasmFunctionLower.requiredLocal(values, length.id);
 				var represented = context.representation.aggregates.newArray(element, lenLocal, destLocal);
 				if (WasmFunctionLower.emitIfHandled(body, represented)) {} else {
-					var allocName = "__array_alloc_" + compiler.ir.IrArrayNatives.kindOf(element);
+					var kind = compiler.ir.IrArrayNatives.kindOf(element);
+					var allocName = "__array_alloc_" + kind;
 					var allocFn = functions.get(IrSymbol.of(allocName).symbolId());
 					if (allocFn == null)
 						throw new InternalError('Missing linear array allocator $allocName');
-					WasmFunctionLower.emit(body, [LocalGet(lenLocal), Call(allocFn), LocalSet(destLocal)]);
+					var instrs:Array<WasmInstruction> = [LocalGet(lenLocal), Call(allocFn), LocalSet(destLocal)];
+					if (kind == "ref" && !IrTypeTools.isDynamic(element) && !element.match(Structure(_))) {
+						instrs.push(LocalGet(destLocal));
+						instrs.push(I32Const(lower.typeId(element)));
+						instrs.push(I32Store(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET));
+					}
+					WasmFunctionLower.emit(body, instrs);
 				}
 			case IrOpcode.ValueInit:
 				var output = ir.value(ir.output(row));

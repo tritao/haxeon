@@ -35,7 +35,7 @@ debuggers and other development tools. Use `--build-mode release` to build a nat
 for a host console project or desktop app, or to build a Wasm artifact for distribution.
 Use development mode for `run --watch` with a desktop app or host console project.
 `--build-mode optimized-debug` is the release build ahead of time with full debug information, for debugging what ships
-with gdb or lldb ([ADR 0026](../adr/0026-debugging-optimized-and-aot-builds.md)); it is for host console projects and apps,
+with gdb or lldb; it is for host console projects and apps,
 and builds into `build/OS-optimized-debug/`.
 The Android debug host uses development metadata for live patching. Release HashLink
 modules retain function names and line tables for profiler output and stack

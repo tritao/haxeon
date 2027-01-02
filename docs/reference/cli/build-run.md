@@ -332,15 +332,14 @@ See [Editor and debugging](../../guides/00-get-started.md#editor-and-debugging).
 
 A build for a debugger inlines as a build without one does, and records what it inlined: an inlined call is a frame of its
 own in the debugger, which takes line and function breakpoints in every inlined copy and steps into, over and out of it.
-What inlining removed cannot be stopped in or called (a bare `return`, a function whose result is unused;
-[ADR 0026](../../adr/0026-debugging-optimized-and-aot-builds.md#what-the-hl-debugger-shows-of-inlined-code)); `--no-inline`,
+What inlining removed cannot be stopped in or called (a bare `return`, a function whose result is unused); `--no-inline`,
 or `inline = false` in `haxeon.toml`, keeps every function a function.
 
 `build --aot` and `run --aot` compile a host console program ahead of time (`--target=hlc`, as a release build does) in
 either build mode. A development one is for a native debugger: no inlining, `-O0`, full debug information, into
 `build/<platform>-debug/bin/`, with its C under `build/host/aot-debug/`. With `--launch-plan`, the plan's `command` and
 `program` are the executable, and `debugScripts` is the SDK's directory of debugger scripts
-([tools/debug](../../../tools/debug/README.md)), `stdlib` its standard library. `--aot` takes no `--watch`, `--profile`,
+(`share/debug`), `stdlib` its standard library. `--aot` takes no `--watch`, `--profile`,
 `--debug-port` or `--diagnostics-port`, and does not apply to apps.
 
 ### Profiling

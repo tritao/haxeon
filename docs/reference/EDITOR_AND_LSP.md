@@ -90,8 +90,7 @@ To attach to an already running process:
 > permissions; on Linux, `ptrace` restrictions can block attach even when F5 launch works.
 
 A launch configuration with `"backend": "aot"` instead compiles the program ahead of time (`haxeon build --aot`) and debugs
-it with lldb-dap, gdb or the Visual Studio debugger, with the printers that show Haxe values loaded. See the
-[extension's README](../../extensions/vscode/README.md#debug-natively-ahead-of-time).
+it with lldb-dap, gdb or the Visual Studio debugger, with the printers that show Haxe values loaded.
 
 ### Realtime profiler
 

@@ -201,7 +201,7 @@ The current subset includes:
   `catch (e)` catches `Exception`, as in Haxe 4.2. In `Strict` code a catch of `Dynamic` warns (`W1011`, `catch-dynamic`), and
   so does throwing a value that is no `Exception` (`W1010`, `throw-non-exception`).
   A thrown `String` is the exception: `throw "text"` throws an `Exception` with that message, without a warning, so catch
-  it as `Exception`, as a `catch (e:String)` clause never matches it ([error model](../design/ERROR_MODEL.md)).
+  it as `Exception`, as a `catch (e:String)` clause never matches it.
 - In unchecked code a nullable `Int`, `Float`, `Bool` or `Int64` reads as the plain type wherever one is needed, null giving its default (0,
   0.0, false), as in Haxe: an assignment, argument or return (`var count:Int = map.get(key)` is 0 for a missing key), an
   arithmetic, bitwise or ordering operand, `++` and `--`, a condition, an array index, a range bound or the receiver of a
