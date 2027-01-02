@@ -163,6 +163,9 @@ class CompilationContext {
 	/** How many times the compile started again before this attempt because a body the parse skipped was needed. */
 	public var bodyRestarts = 0;
 
+	/** How many times the compile started again before this attempt to type demanded bodies (`DemandBodiesNeeded`). */
+	public var demandRestarts = 0;
+
 	/** The functions this build exports in place of the compiler's own (`Compiler.setExportedFunctions`), or null. */
 	public var exportsInstead:Null<Array<String>> = null;
 

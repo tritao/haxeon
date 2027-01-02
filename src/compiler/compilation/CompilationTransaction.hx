@@ -49,6 +49,7 @@ class CompilationTransaction {
 				context.allowRestoredHeaders = allowHeaders && !inPlace && !indexSemantics;
 				context.fullBodyModules = fullBodyModules;
 				context.bodyRestarts = bodyRestarts;
+				context.demandRestarts = attempts;
 				var frontendStartedAt = Clock.unixTime() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,

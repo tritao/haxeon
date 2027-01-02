@@ -6,18 +6,47 @@ import compiler.core.AllocationMeter;
 import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.core.Maps;
+import compiler.core.Provides.ProviderOperation;
 import compiler.core.QualifiedName;
+import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
+import compiler.ir.Ir.IrCNative;
+import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrStaticField;
+import compiler.ir.Ir.IrType;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrProgramIndex;
+import compiler.ir.IrProviders;
 import compiler.ir.IrSymbol;
+import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
+import compiler.ir.analysis.IrEdges;
+import compiler.ir.analysis.IrEdges.IrEdgeKind;
+import compiler.ir.analysis.IrReachability.IrConstructed;
+import compiler.ir.analysis.IrTypeAwareWalk;
 import compiler.ir.analysis.PreparedEdges;
+import compiler.ir.gen.IrDemandWalk.DemandWalkResult;
 import compiler.ir.gen.IrGenerator;
+import compiler.ir.gen.IrMethodReferences;
+import compiler.ir.gen.IrValueAndArrayLowering;
+import compiler.ir.passes.IrTargetLowering;
+import compiler.ir.passes.enums.IrEnumDynamicDispatch;
+import compiler.ir.passes.objects.IrGenericOwnerErasure;
+import compiler.ir.passes.objects.IrTypeDescriptors;
 import compiler.modules.ModuleState;
+import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.LambdaName;
 import compiler.semantic.SemanticSignature;
 import compiler.semantic.UnitKind;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.LintFact;
+import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
 import std.time.Clock;
 
@@ -1134,6 +1163,11 @@ class FrontendLoweringPhase {
 			previousIr = build.demandPreviousIr,
 			freeWorkers:Array<IrGenerator> = [],
 			workersLock = new std.thread.Mutex();
+		var edgesOf = (ir:IrFunction) -> {
+			var edges = demandEdges;
+			return edges != null ? edges.made(ir, fn -> prepared.take(fn) ?? IrEdges.ofTypes(fn))
+				: prepared.take(ir) ?? IrEdges.ofTypes(ir, scratch);
+		};
 		var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
 			build.irCNatives, staticFields, readyIr, deferredTyped, deferredHeaderOnly, demandRoots(build), rp.probes,
 			declaredMethods, stageMemos, wave -> {
@@ -1201,27 +1235,28 @@ class FrontendLoweringPhase {
 					out.push(committed);
 				}
 				return out;
-			}, ir -> {
-			var edges = demandEdges;
-			return edges != null ? edges.made(ir, fn -> prepared.take(fn) ?? compiler.ir.analysis.IrEdges.ofTypes(fn))
-				: prepared.take(ir) ?? compiler.ir.analysis.IrEdges.ofTypes(ir, scratch);
-		});
+			}, edgesOf);
 		for (worker in freeWorkers)
 			worker.releaseScratch();
 		// Clear any lowering reads accumulated while generating declaration stubs or provider rows.
 		generator.takeReads();
 		if (walk.missingBodies.length > 0) {
-			var missing:Array<{module:String, name:String}> = [];
-			for (fnName in walk.missingBodies) {
+			var missing:Array<{module:String, name:String}> = [],
+				queued:Map<String, Bool> = [];
+			for (fnName in DemandBodyClosure.collect(build, generator, walk, readyIr, deferredTyped,
+				deferredHeaderOnly, staticFields, edgesOf)) {
 				var needed:Null<String> = fnName, holder:Null<String> = null;
 				while (needed != null) {
 					var mod = owners.get(needed);
 					if (mod == null && fallbackModules != null)
-						mod = fallbackModules.get(compiler.core.Symbol.SymbolTable.intern(needed));
+						mod = fallbackModules.get(SymbolTable.intern(needed));
 					mod = mod ?? holder;
 					if (mod == null)
 						break;
-					missing.push({module: mod, name: needed});
+					if (!queued.exists(needed)) {
+						queued.set(needed, true);
+						missing.push({module: mod, name: needed});
+					}
 					holder = mod;
 					needed = madeWith(modules.get(mod), needed);
 				}
@@ -1874,4 +1909,771 @@ class FrontendLoweringPhase {
 		if (current != null)
 			current.check();
 	}
+}
+
+/**
+ * Transitive closure of header-only bodies (`deferredHeaderOnly`) needed after `IrDemandWalk` stops at `walk.missingBodies`.
+ *
+ * The demand walk follows IR edges (`IrEdges`), which header-only restored functions lack until they are retyped. Retyping only
+ * the frontier `walk.missingBodies` discovers each deeper call level, reflected method set, virtual override, dynamic provider,
+ * or shared specialization only on a subsequent restart. Continuing from the completed walk's state (`walk.reached`,
+ * `walk.createdClassIds`, `walk.created`, `walk.seenSites`, `walk.calledNatives`, `walk.stringUsed`) across `releasedReaches`,
+ * `FactAspect.Unit` shared-unit reads, unreached `readyIr` edges, and native/reflection/dispatch/provider rules collects every
+ * missing body up front so the retry converges in a single pass without touching unrelated modules.
+ */
+private class DemandBodyClosure {
+	final generator:IrGenerator;
+	final facts:compiler.ir.pipeline.ProgramFacts;
+	final declarationFacts:DeclarationFacts;
+	final walk:DemandWalkResult;
+	final index:IrProgramIndex;
+	final objectTable:IrObjectTable;
+	final readyIr:SymbolMap<IrFunction>;
+	final deferredTyped:SymbolMap<TypedFunction>;
+	final headers:SymbolMap<TypedFunction>;
+	final edgesOf:IrFunction->IrEdges;
+
+	final nativesByName = new SymbolMap<IrNative>();
+	final cNativesByName = new SymbolMap<IrCNative>();
+	final staticTypes = new SymbolMap<IrType>();
+	final dynamicSites = new SymbolMap<Array<SymbolId>>();
+
+	final missing:Array<String> = [];
+	final seen = new SymbolMap<Bool>();
+	final seenNatives = new SymbolMap<Bool>();
+	final seenUnits:Map<String, Bool> = [];
+	final pendingTyped:Array<TypedFunction> = [];
+	final pendingIr:Array<IrFunction> = [];
+
+	final createdClasses = new SymbolMap<Bool>();
+	final createdTypes:Map<Int, Bool> = [];
+	final createdEnums = new SymbolMap<Bool>();
+	final sitesByType = new SymbolMap<Array<String>>();
+	final dynamicOps = new SymbolMap<Bool>();
+	final erasedProcessed:Map<String, Bool> = [];
+	final made:Map<String, Array<String>> = [];
+
+	var derivedByOrigin:Null<Map<String, Array<IrObject>>> = null;
+	var specializedOrigins:Null<Map<String, Bool>> = null;
+	var providers:Null<SymbolMap<Map<Int, Array<IrSymbol>>>> = null;
+	var providersByBaseOp:Null<SymbolMap<Array<IrSymbol>>> = null;
+
+	var stringUsed:Bool;
+	var reflectionCopyDone = false;
+	var reflectionWriteDone = false;
+	var reflectionToStringDone = false;
+	var reflectionAllMethodsDone = false;
+	var anyObservableObjectChecked = false;
+	var hasAnyObservableObject = false;
+
+	final exceptionId:SymbolId;
+	final boxDynamicOpId:SymbolId;
+	final viewDynamicOpId:SymbolId;
+	final enumParamsOpId:SymbolId;
+	final enumCreateOpId:SymbolId;
+	final reflectConstructOpId:SymbolId;
+	final reflectConstructEmptyOpId:SymbolId;
+	final dynamicTestOpId:SymbolId;
+
+	public static function collect(build:FrontendBuild, generator:IrGenerator, walk:DemandWalkResult,
+			readyIr:SymbolMap<IrFunction>, deferredTyped:SymbolMap<TypedFunction>,
+			deferredHeaderOnly:Null<SymbolMap<TypedFunction>>, staticFields:Array<IrStaticField>,
+			@:escaping edgesOf:IrFunction->IrEdges):Array<String> {
+		if (deferredHeaderOnly == null)
+			return walk.missingBodies.copy();
+		return new DemandBodyClosure(build, generator, walk, readyIr, deferredTyped, deferredHeaderOnly,
+			staticFields, edgesOf).run();
+	}
+
+	function new(build:FrontendBuild, generator:IrGenerator, walk:DemandWalkResult,
+			readyIr:SymbolMap<IrFunction>, deferredTyped:SymbolMap<TypedFunction>,
+			headers:SymbolMap<TypedFunction>, staticFields:Array<IrStaticField>,
+			@:escaping edgesOf:IrFunction->IrEdges) {
+		this.generator = generator;
+		this.facts = generator.facts;
+		this.declarationFacts = build.context.state.declarationFacts;
+		this.walk = walk;
+		this.index = walk.index;
+		this.objectTable = IrObjectTable.ofIndex(index);
+		this.readyIr = readyIr;
+		this.deferredTyped = deferredTyped;
+		this.headers = headers;
+		this.edgesOf = edgesOf;
+		this.stringUsed = walk.stringUsed;
+
+		exceptionId = SymbolTable.intern(StdlibNames.EXCEPTION);
+		boxDynamicOpId = SymbolTable.intern(ProviderOperation.BoxDynamic);
+		viewDynamicOpId = SymbolTable.intern(ProviderOperation.ViewDynamic);
+		enumParamsOpId = SymbolTable.intern(ProviderOperation.ReflectParameters);
+		enumCreateOpId = SymbolTable.intern(ProviderOperation.ReflectCreate);
+		reflectConstructOpId = SymbolTable.intern(ProviderOperation.ReflectConstruct);
+		reflectConstructEmptyOpId = SymbolTable.intern(ProviderOperation.ReflectConstructEmpty);
+		dynamicTestOpId = SymbolTable.intern(ProviderOperation.DynamicTest);
+
+		for (native in build.irNatives)
+			nativesByName.set(SymbolTable.intern(native.name), native);
+		for (native in build.irCNatives)
+			cNativesByName.set(SymbolTable.intern(native.name), native);
+		for (field in staticFields)
+			staticTypes.set(SymbolTable.intern(field.name), IrTypeTools.valueType(field.type));
+		for (name => ops in IrTypeAwareWalk.defaultDynamicSites())
+			dynamicSites.set(SymbolTable.intern(name), [for (op in ops) SymbolTable.intern(op)]);
+
+		// Seed sites, dynamic operations, and reflection flags already activated during `walk`.
+		for (edge in walk.seenSites.keys())
+			recordSite(SymbolTable.intern(IrEdges.siteType(edge)), IrEdges.siteMethod(edge));
+		for (symId in walk.calledNatives.keys()) {
+			var ops = dynamicSites.get(symId);
+			if (ops != null)
+				for (op in ops)
+					dynamicOps.set(op, true);
+			var native = nativesByName.get(symId);
+			if (native != null) {
+				if (native.symbol == IrTypeDescriptors.IS_INSTANCE)
+					dynamicOps.set(dynamicTestOpId, true);
+				if (native.name != IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD) {
+					var s = native.symbol;
+					if (s == "__reflect_copy" || s == "__reflect_object_copy")
+						reflectionCopyDone = true;
+					if (writesReflectedFields(s))
+						reflectionWriteDone = true;
+					if (s == "__std_string")
+						reflectionToStringDone = true;
+					if (reflectsMethods(s))
+						reflectionAllMethodsDone = true;
+				}
+			}
+		}
+
+		// A lambda or an adapter is a function of its own that no call names: it is made by the function it came from.
+		for (functions in [headers, deferredTyped])
+			for (_ => fn in functions) {
+				var origin = fn.origin;
+				if (origin != null && origin != fn.name && fn.originKind != FunctionOriginKind.Specialization)
+					addMade(origin, fn.name);
+				var physical = fn.physicalOwner;
+				if (physical != null && physical != fn.name && physical != origin)
+					addMade(physical, fn.name);
+			}
+	}
+
+	function addMade(owner:String, child:String):Void {
+		var children = made.get(owner);
+		if (children == null)
+			made.set(owner, children = []);
+		children.push(child);
+	}
+
+	function run():Array<String> {
+		for (name in walk.missingBodies)
+			reachSym(SymbolTable.intern(name));
+		var typedNext = 0, irNext = 0;
+		while (typedNext < pendingTyped.length || irNext < pendingIr.length) {
+			while (typedNext < pendingTyped.length) {
+				var fn = pendingTyped[typedNext++];
+				compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, followName, constructClass);
+				followUnitReads(fn.name);
+				if (fn.physicalOwner != null)
+					followName(fn.physicalOwner);
+				if (fn.dispatchEntry != null)
+					followName(fn.dispatchEntry);
+				var children = made.get(fn.name);
+				if (children != null) {
+					std.Comparison.sort(children);
+					for (child in children)
+						followName(child);
+				}
+			}
+			while (irNext < pendingIr.length)
+				followIr(pendingIr[irNext++]);
+		}
+		return missing;
+	}
+
+	inline function hasCandidate(symId:SymbolId):Bool
+		return readyIr.exists(symId) || deferredTyped.exists(symId) || headers.exists(symId);
+
+	inline function isClassCreated(id:SymbolId):Bool
+		return walk.createdClassIds.exists(id) || createdClasses.exists(id);
+
+	inline function isTypeCreated(tid:Int):Bool
+		return walk.created.exists(tid) || createdTypes.exists(tid);
+
+	function reachSym(symId:SymbolId):Void {
+		if (symId.isNone() || walk.reached.exists(symId) || seen.exists(symId))
+			return;
+		var ir = readyIr.get(symId);
+		if (ir != null) {
+			seen.set(symId, true);
+			pendingIr.push(ir);
+			return;
+		}
+		var fn = deferredTyped.get(symId);
+		if (fn != null) {
+			seen.set(symId, true);
+			pendingTyped.push(fn);
+			return;
+		}
+		var header = headers.get(symId);
+		if (header != null) {
+			seen.set(symId, true);
+			missing.push(header.name);
+			pendingTyped.push(header);
+		}
+	}
+
+	function followName(name:String):Void {
+		var symId = SymbolTable.known(name);
+		if (!symId.isNone()) {
+			if (hasCandidate(symId))
+				reachSym(symId);
+			checkNativeOrSite(symId, name);
+		}
+		var parent = QualifiedName.parentOrEmpty(name);
+		if (!parent.isEmpty()) {
+			var member = QualifiedName.last(name);
+			if (index.interfaceOf(parent) != null)
+				addSite(parent, member, true);
+			else if (member != "new" && member != "__init__" && index.object(parent) != null
+				&& index.findMethodSymbol(parent, member) != null)
+				addSite(parent, member, false);
+			if (hasGenericOwnerSpecializations(parent))
+				followErasedGeneric(parent, "call", member);
+		}
+	}
+
+	function followUnitReads(unitName:String):Void {
+		if (seenUnits.exists(unitName))
+			return;
+		seenUnits.set(unitName, true);
+		var record = declarationFacts.unitRecord(declarationFacts.existing(FactAspect.Unit, unitName));
+		if (record == null)
+			return;
+		for (fact in record.reads) {
+			if (declarationFacts.aspect(fact) != FactAspect.Unit)
+				continue;
+			var dep = declarationFacts.name(fact);
+			if (dep == unitName)
+				continue;
+			var symId = SymbolTable.known(dep);
+			if (!symId.isNone() && hasCandidate(symId))
+				reachSym(symId);
+			else
+				followUnitReads(dep);
+		}
+	}
+
+	function followIr(ir:IrFunction):Void {
+		var edges = edgesOf(ir);
+		for (i in 0...edges.length)
+			followEdge(edges.at(i));
+	}
+
+	function followEdge(edge:Int):Void
+		switch IrEdges.kindOf(edge) {
+			case IrEdgeKind.Value:
+				var tid = IrEdges.subject(edge);
+				if (!isTypeCreated(tid) && tid >= IrTypeIds.SIMPLE_COUNT)
+					switch IrTypeIds.type(tid) {
+						case Obj(name):
+							var nameStr = name.name(), object = index.objectById(name);
+							if (object != null && IrConstructed.withoutConstruction(nameStr, object))
+								createClass(nameStr);
+						default:
+					}
+			case IrEdgeKind.Construct:
+				var id = SymbolId.fromInt(IrEdges.subject(edge));
+				if (!isClassCreated(id))
+					createClass(id.name());
+			case IrEdgeKind.Call:
+				var symbol = IrEdges.symbolOf(edge);
+				callTarget(symbol);
+				dispatcherSite(symbol);
+				enumHelper(symbol);
+			case IrEdgeKind.StaticClosure:
+				callTarget(IrEdges.symbolOf(edge));
+			case IrEdgeKind.InstanceClosure:
+				var symbol = IrEdges.symbolOf(edge);
+				reachSym(symbol.symbolId());
+				dispatcherSite(symbol);
+				methodReferenceSite(symbol);
+			case IrEdgeKind.Convert:
+				createTypeId(IrEdges.subject(edge));
+			case IrEdgeKind.GlobalRead:
+				var type = staticTypes.get(SymbolId.fromInt(IrEdges.subject(edge)));
+				if (type != null)
+					createIrType(type);
+			case IrEdgeKind.ClassSite:
+				addSite(IrEdges.siteType(edge), IrEdges.siteMethod(edge), false);
+			case IrEdgeKind.InterfaceSite:
+				addSite(IrEdges.siteType(edge), IrEdges.siteMethod(edge), true);
+			case IrEdgeKind.Thrown:
+				markStringUsed();
+			default:
+		}
+
+	function callTarget(target:IrSymbol):Void {
+		var symId = target.symbolId();
+		if (hasCandidate(symId)) {
+			reachSym(symId);
+			return;
+		}
+		switch target.request {
+			case OptionalFieldMethod(_, _, method, _) | OptionalPlace(Call(_, method, _)):
+				followName(method);
+			case GenericErased(owner, op, member):
+				followErasedGeneric(owner, op, member);
+			default:
+		}
+		checkNativeOrSite(symId, target.name);
+	}
+
+	function checkNativeOrSite(symId:SymbolId, name:String):Void {
+		if (seenNatives.exists(symId))
+			return;
+		seenNatives.set(symId, true);
+		if (name.endsWith("." + IrValueAndArrayLowering.ObservableReadMethod)) {
+			followName(StdlibNames.CREATE_OBSERVABLE_SOURCE);
+			followName(StdlibNames.RECORD_OBSERVABLE_READ);
+		}
+		var cNative = cNativesByName.get(symId);
+		if (cNative != null)
+			createIrType(cNative.result);
+		var native = nativesByName.get(symId);
+		if (native != null) {
+			createIrType(native.result);
+			if (native.generatedFunctionDependencies != null)
+				for (dependency in native.generatedFunctionDependencies)
+					followName(dependency);
+			var symbolName = native.symbol;
+			if (symbolName == "__std_string")
+				markStringUsed();
+			followTypeDescriptorNative(symbolName);
+			if (native.name != IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD) {
+				if ((symbolName == "__reflect_copy" || symbolName == "__reflect_object_copy") && !reflectionCopyDone) {
+					reflectionCopyDone = true;
+					if (anyObservableObject())
+						followName(StdlibNames.RECORD_OBSERVABLE_CREATION);
+				}
+				if (writesReflectedFields(symbolName) && !reflectionWriteDone) {
+					reflectionWriteDone = true;
+					if (!facts.observableFieldBitsById.isEmpty() && anyObservableObject())
+						followName(StdlibNames.OBSERVABLE_WRITE_STATUS);
+				}
+				if (symbolName == "__std_string" && !reflectionToStringDone) {
+					reflectionToStringDone = true;
+					for (object in index.objects()) {
+						var method = index.findMethodSymbol(object.name, "toString");
+						if (method != null)
+							reachSym(method.symbolId());
+					}
+				}
+				if (reflectsMethods(symbolName) && !reflectionAllMethodsDone) {
+					reflectionAllMethodsDone = true;
+					for (object in index.objects())
+						for (method in object.methods)
+							reachSym(method.functionName.symbolId());
+				}
+			}
+		} else if (isArrayIndexStringNative(name))
+			followName(StdlibNames.WASM_STRINGS_INT_TO_STRING);
+		var ops = dynamicSites.get(symId);
+		if (ops != null)
+			for (op in ops)
+				addDynamicOp(op);
+	}
+
+	function markStringUsed():Void {
+		if (stringUsed)
+			return;
+		stringUsed = true;
+		for (id in walk.createdClassIds.keys()) {
+			var strMethod = index.findMethodSymbol(id.name(), "__string");
+			if (strMethod != null)
+				reachSym(strMethod.symbolId());
+		}
+		for (id in createdClasses.keys()) {
+			var strMethod = index.findMethodSymbol(id.name(), "__string");
+			if (strMethod != null)
+				reachSym(strMethod.symbolId());
+		}
+	}
+
+	function followTypeDescriptorNative(symbolName:String):Void
+		switch symbolName {
+			case IrTypeDescriptors.ENUM_PARAMETERS:
+				reachAllProviders(enumParamsOpId);
+			case IrTypeDescriptors.ENUM_CREATE:
+				reachAllProviders(enumCreateOpId);
+			case IrTypeDescriptors.CLASS_CREATE:
+				reachAllProviders(reflectConstructOpId);
+			case IrTypeDescriptors.CLASS_CREATE_EMPTY:
+				reachAllProviders(reflectConstructEmptyOpId);
+			case IrTypeDescriptors.IS_INSTANCE:
+				addDynamicOp(dynamicTestOpId);
+			default:
+		}
+
+	function ensureProviders():Void {
+		if (providers != null)
+			return;
+		var byOp = new SymbolMap<Map<Int, Array<IrSymbol>>>(),
+			byBase = new SymbolMap<Array<IrSymbol>>();
+		function add(operation:String, typeId:Int, sym:IrSymbol):Void {
+			var opId = SymbolTable.intern(operation);
+			addProviderOp(byOp, opId, typeId, sym);
+			var baseOp = IrProviders.base(operation);
+			var baseId = baseOp == operation ? opId : SymbolTable.intern(baseOp);
+			if (baseOp != operation)
+				addProviderOp(byOp, baseId, typeId, sym);
+			var list = byBase.get(baseId);
+			if (list == null)
+				byBase.set(baseId, list = []);
+			list.push(sym);
+		}
+		for (_ => ir in readyIr)
+			switch ir.provides {
+				case Serves(type, operation):
+					add(operation, IrTypeIds.id(type), ir.symbol);
+				case None:
+			}
+		for (symId => fn in deferredTyped) {
+			var row = generator.providerRowOf(fn);
+			if (row != null)
+				add(row.operation, IrTypeIds.id(row.subject), IrSymbol.ofSymbol(symId));
+		}
+		for (symId => fn in headers) {
+			var row = generator.providerRowOf(fn);
+			if (row != null)
+				add(row.operation, IrTypeIds.id(row.subject), IrSymbol.ofSymbol(symId));
+		}
+		providers = byOp;
+		providersByBaseOp = byBase;
+	}
+
+	static function addProviderOp(byOp:SymbolMap<Map<Int, Array<IrSymbol>>>, opId:SymbolId, typeId:Int,
+			sym:IrSymbol):Void {
+		var byType = byOp.get(opId);
+		if (byType == null)
+			byOp.set(opId, byType = []);
+		var served = byType.get(typeId);
+		if (served == null)
+			byType.set(typeId, served = []);
+		served.push(sym);
+	}
+
+	function reachAllProviders(baseOpId:SymbolId):Void {
+		ensureProviders();
+		var byBase = providersByBaseOp;
+		var list = byBase == null ? null : byBase.get(baseOpId);
+		if (list != null)
+			for (sym in list)
+				reachSym(sym.symbolId());
+	}
+
+	function addDynamicOp(opId:SymbolId):Void {
+		if (dynamicOps.exists(opId))
+			return;
+		dynamicOps.set(opId, true);
+		ensureProviders();
+		var byOp = providers;
+		var byType = byOp == null ? null : byOp.get(opId);
+		if (byType == null)
+			return;
+		for (tid in walk.created.keys()) {
+			var served = byType.get(tid);
+			if (served != null)
+				for (provider in served)
+					reachSym(provider.symbolId());
+		}
+		for (tid in createdTypes.keys()) {
+			var served = byType.get(tid);
+			if (served != null)
+				for (provider in served)
+					reachSym(provider.symbolId());
+		}
+	}
+
+	function matchTypeAgainstDynamicOps(tid:Int):Void {
+		if (dynamicOps.isEmpty())
+			return;
+		ensureProviders();
+		var byOp = providers;
+		if (byOp == null)
+			return;
+		for (opId in dynamicOps.keys()) {
+			var byType = byOp.get(opId);
+			var served = byType == null ? null : byType.get(tid);
+			if (served != null)
+				for (provider in served)
+					reachSym(provider.symbolId());
+		}
+	}
+
+	function enumHelper(symbol:IrSymbol):Void {
+		var requested = IrEnumDynamicDispatch.helperType(symbol);
+		if (requested == null || hasCandidate(symbol.symbolId()))
+			return;
+		var isBox = symbol.hasFlag(IrSymbol.FLAG_ENUM_DYNAMIC_BOX),
+			opId = isBox ? boxDynamicOpId : viewDynamicOpId,
+			tid = IrTypeIds.id(requested);
+		createTypeId(tid);
+		ensureProviders();
+		var byOp = providers;
+		var byType = byOp == null ? null : byOp.get(opId);
+		var served = byType == null ? null : byType.get(tid);
+		if (served != null)
+			for (provider in served)
+				reachSym(provider.symbolId());
+	}
+
+	inline function dispatcherSite(symbol:IrSymbol):Void
+		switch symbol.request {
+			case TypedDispatch(contract, method):
+				addSite(contract, method, true);
+			default:
+		}
+
+	function methodReferenceSite(symbol:IrSymbol):Void {
+		var ref = IrMethodReferences.of(symbol.name);
+		if (ref == null)
+			return;
+		var owner = ref.owner, member = ref.member;
+		if (index.object(owner) != null)
+			addSite(owner, member, false);
+		else if (index.interfaceOf(owner) != null)
+			addSite(owner, member, true);
+		if (hasGenericOwnerSpecializations(owner))
+			followErasedGeneric(owner, "call", member);
+	}
+
+	function hasGenericOwnerSpecializations(owner:String):Bool {
+		var known = specializedOrigins;
+		if (known == null) {
+			known = [for (origin in facts.genericOwnerOrigins) origin => true];
+			specializedOrigins = known;
+		}
+		return known.exists(owner);
+	}
+
+	function derivedFrom(owner:String):Array<IrObject> {
+		var known = derivedByOrigin;
+		if (known == null) {
+			known = [];
+			for (object in index.objects()) {
+				if (object.isValue)
+					continue;
+				var current:Null<IrObject> = object;
+				while (current != null) {
+					var origin = facts.genericOwnerOrigin(current.name), derived = known.get(origin);
+					if (derived == null)
+						known.set(origin, derived = []);
+					if (derived.length == 0 || derived[derived.length - 1] != object)
+						derived.push(object);
+					current = current.base == null ? null : objectTable.get(current.base);
+				}
+			}
+			derivedByOrigin = known;
+		}
+		return known.get(owner) ?? [];
+	}
+
+	function followErasedGeneric(owner:String, op:String, member:String):Void {
+		var key = owner + "\u0001" + op + "\u0001" + member;
+		if (erasedProcessed.exists(key))
+			return;
+		erasedProcessed.set(key, true);
+		for (object in derivedFrom(owner)) {
+			if (op == "call") {
+				if (index.findMethodSymbol(object.name, member) != null) {
+					createClass(object.name);
+					addSite(object.name, member, false);
+				}
+			} else if (IrGenericOwnerErasure.findField(object, member, objectTable) != null)
+				createClass(object.name);
+		}
+	}
+
+	function recordSite(typeId:SymbolId, method:String):Bool {
+		var methods = sitesByType.get(typeId);
+		if (methods == null) {
+			sitesByType.set(typeId, [method]);
+			return true;
+		}
+		if (methods.indexOf(method) >= 0)
+			return false;
+		methods.push(method);
+		return true;
+	}
+
+	function addSite(typeName:String, method:String, isInterface:Bool):Void {
+		var typeId = SymbolTable.intern(typeName);
+		if (!recordSite(typeId, method))
+			return;
+		var list:std.collections.ReadonlyArray<IrObject> = isInterface ? index.implementorsOfById(typeId)
+			: index.subtypesOfById(typeId);
+		for (candidate in list) {
+			var candId = SymbolTable.known(candidate.name);
+			if (!candId.isNone() && isClassCreated(candId)) {
+				var found = index.findMethodSymbol(candidate.name, method);
+				if (found != null)
+					reachSym(found.symbolId());
+			}
+		}
+	}
+
+	function constructClass(name:String):Void {
+		followName(name + ".new");
+		followName(name + ".__init__");
+		createClass(name);
+	}
+
+	function createClass(name:String):Void {
+		var current = SymbolTable.intern(name),
+			bases = index.objectBaseIds();
+		while (!current.isNone() && !isClassCreated(current)) {
+			createdClasses.set(current, true);
+			var curName = current.name();
+			var tid = IrTypeIds.id(Obj(current));
+			if (!isTypeCreated(tid)) {
+				createdTypes.set(tid, true);
+				matchTypeAgainstDynamicOps(tid);
+			}
+			expandCreatedClass(current, curName);
+			var object = index.objectById(current);
+			if (object == null)
+				break;
+			for (field in object.fields)
+				createIrType(IrTypeTools.valueType(field.type));
+			var base = bases.get(current);
+			current = base != null ? base : SymbolId.NONE;
+		}
+	}
+
+	function expandCreatedClass(id:SymbolId, name:String):Void {
+		var bases = index.objectBaseIds(),
+			obj = index.objectById(id),
+			cur = id,
+			isExc = false;
+		while (!cur.isNone()) {
+			if (cur == exceptionId)
+				isExc = true;
+			var calledMethods = sitesByType.get(cur);
+			if (calledMethods != null)
+				for (method in calledMethods) {
+					var found = index.findMethodSymbol(name, method);
+					if (found != null)
+						reachSym(found.symbolId());
+				}
+			var curObj = index.objectById(cur);
+			if (curObj != null && curObj.interfaces.length > 0) {
+				var seenIfaces:Null<SymbolMap<Bool>> = null,
+					ifaceStack:Array<SymbolId> = [];
+				for (iface in curObj.interfaces) {
+					var ifaceId = SymbolTable.known(iface);
+					if (!ifaceId.isNone())
+						ifaceStack.push(ifaceId);
+				}
+				while (ifaceStack.length > 0) {
+					var ifaceId = ifaceStack.pop();
+					if (ifaceId == null)
+						break;
+					if (seenIfaces != null && seenIfaces.exists(ifaceId))
+						continue;
+					if (seenIfaces == null)
+						seenIfaces = new SymbolMap<Bool>();
+					seenIfaces.set(ifaceId, true);
+					var ifaceMethods = sitesByType.get(ifaceId);
+					if (ifaceMethods != null)
+						for (method in ifaceMethods) {
+							var found = index.findMethodSymbol(name, method);
+							if (found != null)
+								reachSym(found.symbolId());
+						}
+					var ifaceDecl = index.interfaceById(ifaceId);
+					if (ifaceDecl != null)
+						for (baseIface in ifaceDecl.bases) {
+							var baseId = SymbolTable.known(baseIface);
+							if (!baseId.isNone() && !seenIfaces.exists(baseId))
+								ifaceStack.push(baseId);
+						}
+				}
+			}
+			var base = bases.get(cur);
+			cur = base != null ? base : SymbolId.NONE;
+		}
+		if (stringUsed || isExc) {
+			var strMethod = index.findMethodSymbol(name, "__string");
+			if (strMethod != null)
+				reachSym(strMethod.symbolId());
+		}
+		if (obj != null && facts.observableClassFieldCount(name) != null) {
+			followName(StdlibNames.CREATE_OBSERVABLE_SOURCE);
+			followName(StdlibNames.RECORD_OBSERVABLE_READ);
+		}
+	}
+
+	inline function createTypeId(id:Int):Void
+		if (id >= IrTypeIds.SIMPLE_COUNT && !isTypeCreated(id))
+			createIrType(IrTypeIds.type(id));
+
+	function createIrType(type:IrType):Void
+		switch type {
+			case Obj(name):
+				if (!isClassCreated(name))
+					createClass(name.name());
+			case Enum(name), EnumTag(name):
+				if (!createdEnums.exists(name)) {
+					createdEnums.set(name, true);
+					var enumTid = IrTypeIds.id(Enum(name));
+					if (!isTypeCreated(enumTid)) {
+						createdTypes.set(enumTid, true);
+						matchTypeAgainstDynamicOps(enumTid);
+					}
+					var tagTid = IrTypeIds.id(EnumTag(name));
+					if (!isTypeCreated(tagTid)) {
+						createdTypes.set(tagTid, true);
+						matchTypeAgainstDynamicOps(tagTid);
+					}
+				}
+			case Array(element), Nullable(element), Iterator(element):
+				createIrType(element);
+			case Function(arguments, result):
+				for (argument in arguments)
+					createIrType(argument);
+				createIrType(result);
+			default:
+		}
+
+	function anyObservableObject():Bool {
+		if (!anyObservableObjectChecked) {
+			anyObservableObjectChecked = true;
+			for (object in index.objects()) {
+				for (field in object.fields)
+					if (field.name == "$haxeonObservableState") {
+						hasAnyObservableObject = true;
+						break;
+					}
+				if (hasAnyObservableObject)
+					break;
+			}
+		}
+		return hasAnyObservableObject;
+	}
+
+	static function isArrayIndexStringNative(name:String):Bool
+		return name == "__array_check_cast" || name == "__array_set_any" || name == "__array_push_any"
+			|| name == "__array_unshift_any" || name == "__array_insert_any" || name == "__array_concat_any";
+
+	static function reflectsMethods(symbol:String):Bool
+		return switch symbol {
+			case "__reflect_field", "__reflect_object_field", "__reflect_has_field", "__reflect_field_name",
+				"__reflect_object_field_name", "__reflect_field_count", "__reflect_object_field_count",
+				"__type_class_create", "__type_class_create_empty": true;
+			default: false;
+		};
+
+	static function writesReflectedFields(symbol:String):Bool
+		return symbol == "__reflect_set_field" || symbol == "__reflect_delete_field"
+			|| symbol == "__reflect_object_set_field" || symbol == "__reflect_object_delete_field";
 }
